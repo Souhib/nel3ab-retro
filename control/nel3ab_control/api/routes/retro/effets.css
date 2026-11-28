@@ -826,6 +826,27 @@ h3,
   display: block;
 }
 
+/* « ciel »: un ciel de pixels qui défile derrière les rangées de l'écran de
+   choix (`retro/ciel.ts`, ADR D58), sur son propre canevas, sous tout ce que
+   l'écran éteint porte. Sans l'effet, le canevas n'a pas de boîte : l'écran
+   reste noir et plat. */
+.rt-ciel {
+  display: none;
+}
+.fx-ciel .rt-ciel {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+.fx-ciel .n3-ecran-eteint > :not(.rt-ciel) {
+  position: relative;
+  z-index: 1;
+}
+
 /* « lancement »: le jeu entre dans sa console, sur l'écran de chargement
    (`ConsoleLancement`, ADR D58). Sans l'effet, la pose finale : le jeu est
    dedans, la console est allumée, les places assises sont éclairées. Avec

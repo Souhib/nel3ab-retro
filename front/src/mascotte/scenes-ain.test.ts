@@ -56,6 +56,8 @@ function salle(image: Ancre | null = ancre(16, 44, 1080, 560)): Decor {
     depot: ancre(700, 600, 300, 120),
     "depot-mot": ancre(760, 690, 200, 20),
     "place-libre": ancre(300, 700, 30, 30),
+    // La cartouche ouverte de l'écran de choix, loin de l'image (« rayons »).
+    rayon: ancre(1120, 700, 2, 2),
   };
   const zones = (): Zone[] =>
     image
@@ -114,6 +116,7 @@ const SALLE: IdAin[] = [
   "pret",
   "fier",
   "dort",
+  "rayons",
 ];
 const SALON: IdAin[] = [
   "ouvre",
@@ -128,9 +131,9 @@ const SALON: IdAin[] = [
   "dort-salon",
 ];
 
-describe("les 27 scènes", () => {
-  it("17 de la salle, 10 du salon, et deux de la page", () => {
-    expect(SALLE).toHaveLength(17);
+describe("les 28 scènes", () => {
+  it("18 de la salle, 10 du salon, et deux de la page", () => {
+    expect(SALLE).toHaveLength(18);
     expect(SALON).toHaveLength(10);
     expect([...IDS].sort()).toEqual([...SALLE, ...SALON, "clic", "retour"].sort());
   });

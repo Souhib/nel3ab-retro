@@ -260,6 +260,17 @@ function Plateau() {
         <span data-texte="" style={{ ...MOT, ...boite(120, 40, 160, 14), color: "#fff" }}>
           La salle est au repos
         </span>
+        {/* Une cartouche ouverte, un bouton, et l'ancre sous elle : « rayons »
+            y mène Aïn sans le faire passer sur le bouton (ADR D58). */}
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-expanded="true"
+          style={{ ...MOT, ...boite(300, 2, 64, 70), color: "#fff", border: "2px solid #f2e14b" }}
+        >
+          Cartouche
+        </button>
+        <A nom="rayon" style={boite(331, 73, 2, 2)} />
       </div>
       <Maison hote="plateau" x={16} y={120} w={404} h={150} />
       <div style={{ ...FACE, ...boite(440, 0, 200, 400) }} />

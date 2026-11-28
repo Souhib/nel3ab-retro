@@ -762,6 +762,45 @@ const demo: DefScene = {
   cle: () => null,
 };
 
+/**
+ * Aïn fait les rayons (ADR D58, choisi par le propriétaire le 28 novembre
+ * 2026) : une fiche est ouverte à côté des rangées. Aïn sort sur le plateau
+ * de l'écran noir, marche sous la cartouche choisie (l'ancre `rayon`,
+ * posée sous elle), lève les yeux, sautille, une étoile au-dessus de la
+ * tête, puis revient. Il marche sur le sol du plateau : les cartouches sont
+ * des boutons, et il ne passe pas dessus. La marche dure 1,4 ms par pixel,
+ * entre 260 et 760 ms : toute la scène tient sous 2,5 s.
+ */
+const marcheVers = (P: Plan, x: number) =>
+  Math.min(760, Math.max(260, Math.abs(x - P.pos[0]) * 1.4));
+const rayons: DefScene = {
+  complete(P) {
+    const cible = P.ancre("rayon");
+    const sol = P.maison[1];
+    const x = cible.cx;
+    const v = versX(P, x);
+    P.sortir(90, { ...ACCROUPI, oeil: "ouvert", rx: v });
+    P.marche([x, sol], marcheVers(P, x), { fps: 8 });
+    P.tient(240, { oeil: "ouvert", ry: -1 });
+    P.saute(P.pos, 300, 6, {
+      poses: [
+        { barres: B_ET, pieds: "rentres", oeil: "heureux", ry: -1 },
+        { oeil: "heureux", ry: -1, fx: fxEtoile() },
+      ],
+    });
+    P.tient(300, { oeil: "heureux", ry: -1, fx: fxEtoile() });
+    const retour = P.maison[0];
+    P.marche([retour, sol], marcheVers(P, retour), { fps: 8 });
+    P.atterrit(80);
+    P.retour = P.t;
+  },
+  courte(P) {
+    const cible = P.ancre("rayon");
+    sautille(P, { oeil: "ouvert", rx: versX(P, cible.cx), ry: -1, fx: fxEtoile() }, 300, 360);
+  },
+  cle: () => null,
+};
+
 /** Les variantes du salon : dans le logo du rail, sans trajet. */
 const auSalon = (poses: [number, Pose][], cle: Pose): DefScene => ({
   complete: (P) => dansLeLogo(P, poses),
@@ -801,7 +840,7 @@ const retour: DefScene = {
   cle: () => null,
 };
 
-/** Les 27 scènes (17 de la salle, 10 du salon), et les deux de la page. */
+/** Les 28 scènes (18 de la salle, 10 du salon), et les deux de la page. */
 export const SCENES_AIN = {
   arrivee,
   spectateur,
@@ -825,6 +864,7 @@ export const SCENES_AIN = {
   depot,
   refus,
   demo,
+  rayons,
   "rebrancher-salon": auSalon(
     [
       [700, { oeil: "ouvert", rx: 1, ry: 1 }],

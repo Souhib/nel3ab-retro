@@ -88,7 +88,7 @@ afterEach(() => {
 const coin = () => document.getElementById("coin") as HTMLElement;
 
 describe("les scènes", () => {
-  it("les vingt-deux identifiants communs, chacun avec ses deux durées", () => {
+  it("les vingt-trois identifiants communs, chacun avec ses deux durées", () => {
     expect([...SCENES].sort()).toEqual(
       [
         "arrivee",
@@ -113,6 +113,7 @@ describe("les scènes", () => {
         "spectateur",
         "attente-chargement",
         "hoquet",
+        "rayons",
       ].sort(),
     );
     for (const scene of SCENES) {

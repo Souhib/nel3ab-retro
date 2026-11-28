@@ -1258,6 +1258,129 @@ async function principal() {
       verdict(fautes);
     },
 
+    /**
+     * L'écran de choix plus vivant (ADR D58), au repos à 1440×900 :
+     * - « Un ciel de pixels » : au niveau « conseillé », un canevas derrière
+     *   les rangées, à 2 px par pixel, qui peint des étoiles et bouge ; au
+     *   niveau « sobre », aucun ciel ;
+     * - « Une rangée, une console » : chaque rangée porte sa console, son
+     *   filet à la teinte du jeton de cette console, et sa petite console ;
+     * - « Aïn fait les rayons » : une fiche ouverte à côté des rangées, Aïn
+     *   joue « rayons » en entier, passe sous la cartouche choisie (son
+     *   centre à moins de 40 px du sien), et aucun de ses sprites ne touche
+     *   une cartouche.
+     */
+    async "ecran-choix"() {
+      const fautes = [];
+      const lireCiel = (page) =>
+        page.evaluate(() => {
+          const c = document.querySelector("#idle-room canvas.rt-ciel");
+          if (!c) return null;
+          const salle = document.querySelector("#idle-room").getBoundingClientRect();
+          const r = c.getBoundingClientRect();
+          let allumes = 0;
+          let signature = 0;
+          try {
+            const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+            for (let i = 3; i < d.length; i += 4)
+              if (d[i] > 0) {
+                allumes += 1;
+                signature = (signature * 31 + i) % 1000000007;
+              }
+          } catch {
+            // Un canevas sans contexte ne peint rien : zéro pixel.
+          }
+          return {
+            vu: getComputedStyle(c).display !== "none" && r.width > 0,
+            echelle: [Math.round(r.width / c.width), Math.round(r.height / c.height)],
+            couvre: Math.abs(r.width - salle.width) < 2 && Math.abs(r.height - salle.height) < 2,
+            allumes,
+            signature,
+          };
+        });
+      let page = await nouvelle({ width: 1440, height: 900 }, { salle: { jeu: null }, niveau: "conseille" });
+      await entrerAuRepos(page);
+      await sleep(800);
+      const ciel1 = await lireCiel(page);
+      // Les fautes s'additionnent : une page d'avant doit rougir sur chacune
+      // des trois idées, pas seulement sur la première.
+      if (ciel1 === null || !ciel1.vu) fautes.push("conseillé : aucun ciel de pixels derrière les rangées");
+      else {
+        if (!ciel1.couvre) fautes.push("le ciel ne couvre pas l'écran éteint");
+        if (ciel1.echelle[0] !== 2 || ciel1.echelle[1] !== 2) fautes.push(`le ciel n'est pas à 2 px par pixel (${ciel1.echelle})`);
+        if (ciel1.allumes < 50) fautes.push(`le ciel n'a que ${ciel1.allumes} étoiles peintes`);
+        await sleep(700);
+        const ciel2 = await lireCiel(page);
+        if (ciel2.signature === ciel1.signature) fautes.push("le ciel ne bouge pas en 0,7 s");
+      }
+      // Une rangée, une console.
+      const rangees = await page.evaluate(() =>
+        [...document.querySelectorAll("#rayonnage .n3-rangee")].map((r) => {
+          const sonde = document.createElement("i");
+          sonde.style.color = `var(--console-${r.dataset.console})`;
+          r.append(sonde);
+          const attendu = getComputedStyle(sonde).color;
+          sonde.remove();
+          return {
+            console: r.dataset.console ?? null,
+            filet: getComputedStyle(r).borderLeftColor,
+            attendu,
+            icone: r.querySelector(".n3-rangee-titre > svg.n3-icone-console")?.getAttribute("data-console") ?? null,
+          };
+        }),
+      );
+      if (rangees.length < 3) throw new Precondition(`${rangees.length} rangées au repos`);
+      for (const r of rangees) {
+        if (!r.console) fautes.push("une rangée ne dit pas sa console");
+        else if (r.filet !== r.attendu) fautes.push(`la rangée ${r.console} a un filet ${r.filet}, pas ${r.attendu}`);
+        if (r.icone !== r.console) fautes.push(`la rangée ${r.console} n'a pas sa petite console (${r.icone})`);
+      }
+      if (new Set(rangees.map((r) => r.filet)).size !== rangees.length) fautes.push("deux rangées ont la même teinte");
+      // Aïn fait les rayons.
+      await page.click('[data-jeu="2"]');
+      const cible = await page.evaluate(() => {
+        const r = document.querySelector('[data-jeu="2"]').getBoundingClientRect();
+        return r.left + r.width / 2;
+      });
+      const vus = { rayons: false, version: null, plusPres: Infinity, touches: [] };
+      const fin = Date.now() + 6000;
+      while (Date.now() < fin) {
+        const lu = await page.evaluate(() => {
+          const m = document.querySelector(".rt-mascotte[data-scene]");
+          const cartouches = [...document.querySelectorAll("#rayonnage [data-jeu]")].map((c) => c.getBoundingClientRect());
+          const sprites = [...document.querySelectorAll(".rt-ain-sprite")]
+            .filter((s) => getComputedStyle(s).opacity !== "0")
+            .map((s) => s.getBoundingClientRect())
+            .filter((b) => b.width > 0 && b.left > 0);
+          const touche = sprites.some((b) => cartouches.some((c) => Math.min(b.right, c.right) - Math.max(b.left, c.left) > 0.5 && Math.min(b.bottom, c.bottom) - Math.max(b.top, c.top) > 0.5));
+          return { scene: m?.dataset.scene ?? null, version: m?.dataset.version ?? null, centres: sprites.map((b) => b.left + b.width / 2), touche };
+        });
+        if (lu.scene === "rayons") {
+          vus.rayons = true;
+          vus.version = lu.version;
+          for (const x of lu.centres) vus.plusPres = Math.min(vus.plusPres, Math.abs(x - cible));
+          if (lu.touche) vus.touches.push("un sprite d'Aïn touche une cartouche");
+        } else if (vus.rayons) break;
+        await sleep(60);
+      }
+      if (!vus.rayons) fautes.push("Aïn ne fait pas les rayons quand une fiche s'ouvre à côté des rangées");
+      else {
+        if (vus.version !== "complete") fautes.push(`« rayons » joue sa version ${vus.version}`);
+        if (vus.plusPres > 40) fautes.push(`Aïn passe à ${Math.round(vus.plusPres)} px de la cartouche choisie au plus près`);
+        if (vus.touches.length) fautes.push(vus.touches[0]);
+      }
+      await capture(page, "ecran-choix");
+      await page.close();
+      // Le jumeau : au niveau sobre, aucun ciel.
+      page = await nouvelle({ width: 1440, height: 900 }, { salle: { jeu: null }, niveau: "sobre" });
+      await entrerAuRepos(page);
+      await sleep(500);
+      const sobre = await lireCiel(page);
+      if (sobre?.vu) fautes.push("sobre : le ciel se montre");
+      await page.close();
+      verdict(fautes);
+    },
+
     /** L'effet « credit » (K02) : « places libres N » au bout du panneau, et
      * N baisse d'un en moins d'une seconde quand une autre page prend une
      * place. */

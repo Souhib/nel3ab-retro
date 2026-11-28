@@ -784,3 +784,28 @@ describe("les teintes sombres des joueurs, au relief d'Aïn", () => {
     }
   });
 });
+
+describe("l'écran de choix, une rangée par console (ADR D58)", () => {
+  const CONSOLES = ["gc", "wii", "switch", "switch2", "x360"] as const;
+  // L'écran éteint est noir dans les deux régies (`regie-nuit`).
+  const ecran = () => couleur("nuit", "--ecran");
+
+  it("le filet de chaque console se voit sur l'écran noir : 3:1 au moins", () => {
+    for (const c of CONSOLES)
+      expect(contrast(couleur("nuit", `--console-${c}`), ecran()), c).toBeGreaterThanOrEqual(3);
+  });
+
+  it("le titre d'une rangée se lit sur son fond teinté à 18 % : 4,5:1 au moins", () => {
+    for (const c of CONSOLES) {
+      const fond = mix(couleur("nuit", `--console-${c}`), ecran(), 0.18);
+      expect(contrast(couleur("nuit", "--encre-ecran"), fond), c).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+  });
+
+  it("deux consoles voisines ne se confondent pas, ni avec la surbrillance", () => {
+    // Le jumeau des deux précédents : cinq fois la même teinte passerait.
+    const teintes = CONSOLES.map((c) => couleur("nuit", `--console-${c}`));
+    expect(new Set(teintes).size).toBe(CONSOLES.length);
+    for (const t of teintes) expect(t).not.toBe(couleur("nuit", "--signal"));
+  });
+});

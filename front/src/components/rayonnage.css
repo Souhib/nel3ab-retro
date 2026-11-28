@@ -150,3 +150,69 @@
   gap: 0.5rem;
   font-size: var(--text-corps);
 }
+
+/* Une rangée, une console (ADR D58) : la teinte de la console en filet à
+   gauche de la rangée, en fond à 18 % qui s'efface vers la droite, et sur
+   sa planche ; sa petite console devant le titre. Le titre garde l'encre de
+   l'écran : aucun texte n'est écrit dans la teinte (`lib/regie.test.ts`). */
+.n3-rangee[data-console="gc"] {
+  --teinte: var(--console-gc);
+}
+.n3-rangee[data-console="wii"] {
+  --teinte: var(--console-wii);
+}
+.n3-rangee[data-console="switch"] {
+  --teinte: var(--console-switch);
+}
+.n3-rangee[data-console="switch2"] {
+  --teinte: var(--console-switch2);
+}
+.n3-rangee[data-console="x360"] {
+  --teinte: var(--console-x360);
+}
+.n3-rangee {
+  position: relative;
+  padding: 0.375rem 0 0 0.625rem;
+  border-left: 4px solid var(--teinte, var(--filet));
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--teinte, var(--filet)) 18%, transparent),
+    transparent 85%
+  );
+}
+.n3-rangee .n3-rangee-planche {
+  background: var(--teinte, var(--filet));
+}
+.n3-rangee-titre {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.n3-icone-console {
+  width: 24px;
+  height: 18px;
+  flex: none;
+  image-rendering: pixelated;
+}
+/* L'ancre d'Aïn sous la cartouche ouverte (« Aïn fait les rayons ») : un
+   point de 2 px, hors du bouton, que rien ne peint. */
+.n3-rangee-jeux > li {
+  position: relative;
+}
+.n3-rayon-ancre {
+  position: absolute;
+  left: calc(50% - 1px);
+  bottom: 0;
+  width: 2px;
+  height: 2px;
+  pointer-events: none;
+}
+/* Au niveau de l'effet « tramage », la planche garde ses points, à la
+   teinte de sa console. */
+.fx-tramage .n3-rangee .n3-rangee-planche.rt-tramage {
+  background: repeating-conic-gradient(
+      var(--teinte, var(--filet)) 0 25%,
+      color-mix(in srgb, var(--teinte, var(--filet)) 40%, var(--ecran)) 0 50%
+    )
+    0 0 / 4px 4px;
+}

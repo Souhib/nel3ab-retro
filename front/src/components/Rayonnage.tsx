@@ -18,6 +18,17 @@
  * ouvrir le menu. La manette fait pareil par `onPad`, tant que le menu ne
  * la tient pas : sans elle, une manette ne pourrait plus choisir un jeu
  * dans une salle vide.
+ *
+ * # Une rangée, une console ; Aïn fait les rayons (ADR D58)
+ *
+ * Chaque rangée porte la teinte de sa console (`data-console`, jetons
+ * `--console-*` de la régie) et sa petite console devant son titre. Quand
+ * une fiche s'ouvre à côté des rangées, Aïn vient de temps en temps sur le
+ * plateau de l'écran noir, s'arrête sous la cartouche choisie et la regarde
+ * (scène « rayons ») : 1,2 s après l'ouverture, si elle est encore ouverte,
+ * et pas plus d'une fois toutes les 20 s. Il vise l'ancre `rayon`, posée
+ * sous la cartouche ouverte, À CÔTÉ de son bouton : un bouton qui porte une
+ * ancre cesse d'être un mur pour le planificateur.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { DernierJeu, Game } from "../client";
@@ -27,6 +38,8 @@ import { ZONE_JEU } from "../lib/focus-jeu";
 import type { FicheDeLigne } from "../lib/menu";
 import { BIBLIO } from "../lib/mots";
 import { Art } from "./Art";
+import { useArbitre } from "./Cadre";
+import { IconeConsole } from "./ConsoleLancement";
 import { Fiche } from "./menu/Fiche";
 import "./rayonnage.css";
 
@@ -54,6 +67,10 @@ const MAINTENANT = () => new Date();
 
 /** La largeur d'une étiquette : trois pour un, 48 px de haut. */
 const ETIQUETTE = 144;
+/** Aïn fait les rayons : ce délai après l'ouverture d'une fiche, au plus une
+ * fois par intervalle. */
+export const RAYONS_APRES_MS = 1200;
+export const RAYONS_INTERVALLE_MS = 20_000;
 
 export function Rayonnage({
   library,
@@ -90,6 +107,20 @@ export function Rayonnage({
   const aPoser = useRef<"fiche" | "attente" | number | null>(null);
   const jeu = ouvert === null ? undefined : library.find((g) => g.index === ouvert);
   const fiche = jeu ? ficheDe(jeu) : null;
+  /* Aïn fait les rayons, quand la fiche s'ouvre à côté des rangées : au
+     téléphone, elle prend leur place, et la cartouche ne se voit plus. */
+  const arbitre = useArbitre();
+  const dernierRayon = useRef(Number.NEGATIVE_INFINITY);
+  useEffect(() => {
+    if (ouvert === null || !cote || !arbitre) return;
+    const minuterie = window.setTimeout(() => {
+      const ici = performance.now();
+      if (ici - dernierRayon.current < RAYONS_INTERVALLE_MS) return;
+      if (arbitre.demander({ scene: "rayons", par: "menus", hote: "plateau" }) !== null)
+        dernierRayon.current = ici;
+    }, RAYONS_APRES_MS);
+    return () => window.clearTimeout(minuterie);
+  }, [ouvert, cote, arbitre]);
 
   useEffect(() => {
     if (!focusEntree) return;
@@ -205,8 +236,14 @@ export function Rayonnage({
     >
       <div className="n3-rayonnage-rangees" hidden={ouvert !== null && !cote}>
         {rangees(library).map((rangee, r) => (
-          <section key={rangee.code} className="n3-rangee" aria-labelledby={`rangee-${r}`}>
+          <section
+            key={rangee.code}
+            className="n3-rangee"
+            data-console={rangee.code}
+            aria-labelledby={`rangee-${r}`}
+          >
             <h3 id={`rangee-${r}`} className="n3-rangee-titre">
+              <IconeConsole console={rangee.code} />
               {rangee.titre}
             </h3>
             {rangee.essai ? <p className="n3-rangee-note">{BIBLIO.essai}</p> : null}
@@ -229,6 +266,9 @@ export function Rayonnage({
                     />
                     <span className="n3-cartouche-titre">{game.name}</span>
                   </button>
+                  {ouvert === game.index ? (
+                    <i className="n3-rayon-ancre" data-ancre="rayon" aria-hidden="true" />
+                  ) : null}
                 </li>
               ))}
             </ul>

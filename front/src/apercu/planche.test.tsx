@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Plan, SansAncre, type Ancre, type Decor, type Sol } from "../mascotte/moteur";
 import { AU_SALON, SCENES_AIN, type DefScene, type IdAin } from "../mascotte/scenes-ain";
 import type { Scene } from "../mascotte/scenes";
-import { DE_LA_SALLE, DU_SALON } from "./lieux";
+import { DE_LA_SALLE, DU_PLATEAU, DU_SALON } from "./lieux";
 
 const ICI: Ancre = { x: 100, y: 100, w: 20, h: 20, cx: 110, cy: 110, droite: 120, bas: 120 };
 
@@ -88,12 +88,14 @@ const manquantes = (lieu: string, noms: Set<string>) =>
   );
 
 describe("la planche d'Aïn", () => {
-  it("joue toutes les scènes : la salle et le plateau les seize de la salle, le salon ses dix", () => {
+  it("joue toutes les scènes : la salle les seize de la salle, le plateau aussi « rayons », le salon ses dix", () => {
     expect(DE_LA_SALLE).toHaveLength(16);
+    expect(DU_PLATEAU).toEqual([...DE_LA_SALLE, "rayons"]);
     expect(DU_SALON).toHaveLength(10);
-    // 16 + 10, plus « premiere-image » (une coupe, rien à voir), plus les
-    // cinq variantes du salon, plus le clic et le retour : les 27 + 2.
-    expect(Object.keys(SCENES_AIN)).toHaveLength(16 + 5 + 1 + 5 + 2);
+    // 16 + 10, plus « premiere-image » (une coupe, rien à voir), plus
+    // « rayons » (le plateau seul), plus les cinq variantes du salon, plus
+    // le clic et le retour : les 28 + 2.
+    expect(Object.keys(SCENES_AIN)).toHaveLength(16 + 5 + 1 + 1 + 5 + 2);
   });
 
   it("chaque ancre et chaque sol que les scènes demandent est dans son décor", async () => {
@@ -106,6 +108,11 @@ describe("la planche d'Aïn", () => {
     expect([...salon]).toEqual(expect.arrayContaining(["salles", "depot", "etagere-bas"]));
     expect(manquantes("salle", salle)).toEqual([]);
     expect(manquantes("salon", salon)).toEqual([]);
+    // « rayons » ne joue que sur le plateau, où la cartouche ouverte porte
+    // son ancre (ADR D58).
+    const plateau = toutesLesDemandes(["rayons"], false);
+    expect([...plateau]).toEqual(["rayon"]);
+    expect(manquantes("plateau", plateau)).toEqual([]);
   });
 
   it("jumeau : une ancre retirée par l'adresse manque, et l'essai le voit", async () => {

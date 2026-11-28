@@ -67,7 +67,8 @@ export const SCENES_DE: Readonly<Record<Chantier, readonly Scene[]>> = {
     "pret",
     "hoquet",
   ],
-  menus: ["attente", "chercher", "pret", "refus", "attente-chargement"],
+  // « rayons » : Aïn va voir la cartouche ouverte (ADR D58).
+  menus: ["attente", "chercher", "pret", "refus", "attente-chargement", "rayons"],
   personnes: ["arrivee", "depart", "spectateur"],
   manettes: ["fier"],
   salle: ["attente", "premiere-image", "fier"],

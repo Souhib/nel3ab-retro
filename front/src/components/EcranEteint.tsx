@@ -19,6 +19,7 @@ import { demarrerAttention } from "../lib/attention";
 import type { Role } from "../lib/chef";
 import { ZONE_JEU } from "../lib/focus-jeu";
 import { chefChoisit, REPOS } from "../lib/mots";
+import { poserCiel } from "../retro/ciel";
 import { useArbitre } from "./Cadre";
 
 /**
@@ -52,6 +53,10 @@ export function EcranEteint({
 }) {
   const arbitre = useArbitre();
   const bouton = useRef<HTMLButtonElement>(null);
+  /* Le ciel de pixels derrière les rangées (effet « ciel », ADR D58) : sa
+     boucle vit avec l'écran éteint, et s'arrête avec lui. */
+  const ciel = useRef<HTMLCanvasElement>(null);
+  useEffect(() => (ciel.current ? poserCiel(ciel.current) : undefined), []);
   const decide = phrase === null;
 
   // Le focus d'entrée, une fois, et seulement si rien d'autre ne l'a pris :
@@ -76,6 +81,7 @@ export function EcranEteint({
 
   return (
     <div id="idle-room" className="n3-ecran-eteint regie-nuit absolute inset-0 z-30">
+      <canvas ref={ciel} className="rt-ciel n3-ciel" aria-hidden="true" />
       {/* Les mots de l'écran sont ceux de l'événement (`data-texte`) : Aïn,
           qui joue sur le plateau dessous, ne les couvre pas. */}
       <h2 className="n3-ecran-titre" data-texte="">

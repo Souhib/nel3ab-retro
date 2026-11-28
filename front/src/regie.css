@@ -520,3 +520,21 @@
   --trou-prise: #050509;
   --broche-prise: #8a8fa8;
 }
+
+/* L'écran de choix, une rangée par console (« Une rangée, une console »,
+   choisie par le propriétaire le 28 novembre 2026, ADR D58) : chaque rangée
+   prend la teinte de sa console, sur l'écran noir des deux thèmes. Le
+   violet de la GameCube, le bleu de la fente de la Wii, le rouge du Joy-Con
+   droit de la Switch, le vert de l'anneau de la Xbox 360 ; la Switch 2,
+   sombre, prend le magenta, la seule teinte libre loin des autres et du
+   jaune de la surbrillance (`--signal`). Un filet de 4 px et un fond à 18 %
+   : `lib/regie.test.ts` calcule 3:1 au moins pour le filet sur l'écran, et
+   4,5:1 pour l'encre de l'écran sur le fond teinté. Aucun texte n'est écrit
+   à la couleur de la teinte. */
+:root {
+  --console-gc: #7a6ad8;
+  --console-wii: #5ad1ff;
+  --console-switch: #ff4f45;
+  --console-switch2: #e05ad8;
+  --console-x360: #6fd12f;
+}

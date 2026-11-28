@@ -9,6 +9,8 @@
  * « le scotch résiste » devient l'arrivée, « l'oreille » le départ. Aïn
  * (ADR D46) en ajoute trois : « spectateur », « attente-chargement » et
  * « hoquet » ; les variantes du salon gardent l'identifiant de leur scène.
+ * « rayons » (ADR D58) : sur l'écran de choix, Aïn va voir la cartouche
+ * dont la fiche est ouverte.
  *
  * Chaque scène a une version complète et une version courte. La complète
  * joue à chaque fois (`version`), la courte quand un écran la demande (la
@@ -42,6 +44,7 @@ export const SCENES = [
   "spectateur",
   "attente-chargement",
   "hoquet",
+  "rayons",
 ] as const;
 export type Scene = (typeof SCENES)[number];
 export type Version = "complete" | "courte";
@@ -79,6 +82,11 @@ export const DUREES: Record<Scene, { complete: number; courte: number; sens: str
     sens: "le jeu démarre depuis plus de 20 s",
   },
   hoquet: { complete: 1100, courte: 420, sens: "l'image arrive par à-coups" },
+  rayons: {
+    complete: 2500,
+    courte: 900,
+    sens: "une fiche est ouverte : Aïn va voir la cartouche choisie",
+  },
 };
 
 /**

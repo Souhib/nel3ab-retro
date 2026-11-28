@@ -1400,6 +1400,11 @@ cadre-navigateur-rouge *args:
     git show 87cad6f:core/crates/worker/src/page/index.html > "$dossier/avant-lancement.html"
     node cadre.mjs --page "$dossier/avant-lancement.html" --flux "$dossier/flux.h264" \
         --etapes lancement-console --rouge-attendu lancement-console {{args}}
+    # La page de 1dc456f n'a ni ciel de pixels, ni rangées teintées par
+    # console, et Aïn n'y va voir aucune cartouche (ADR D58).
+    git show 1dc456f:core/crates/worker/src/page/index.html > "$dossier/avant-choix.html"
+    node cadre.mjs --page "$dossier/avant-choix.html" --flux "$dossier/flux.h264" \
+        --etapes ecran-choix --rouge-attendu ecran-choix {{args}}
 # ==== fin salle ====
 # ==== manettes ====
 # « Touches et manettes » dans un vrai navigateur (chantier manettes, L7) : le

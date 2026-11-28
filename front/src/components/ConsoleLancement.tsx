@@ -14,9 +14,18 @@
  * Décoratif : le titre de l'écran dit déjà quel jeu se charge.
  */
 import { createElement, type ReactNode } from "react";
-import { BOITE, DECOUPES, estDessinee, formesDe, type Forme } from "../lib/dessin-consoles";
+import {
+  BOITE,
+  BOITE_ICONE,
+  DECOUPES,
+  estDessinee,
+  formesDe,
+  iconeDe,
+  type Forme,
+} from "../lib/dessin-consoles";
 
-function rendre(f: Forme, cle: number): ReactNode {
+/** Une forme du dessin, en SVG. */
+export function rendre(f: Forme, cle: number): ReactNode {
   switch (f.t) {
     case "r":
       return <rect key={cle} className={f.c} x={f.x} y={f.y} width={f.w} height={f.h} fill={f.f} />;
@@ -72,6 +81,25 @@ export function ConsoleLancement({
         ))}
       </defs>
       {formesDe(code, places).map(rendre)}
+    </svg>
+  );
+}
+
+/** La petite console du titre d'une rangée (« Une rangée, une console »,
+ * ADR D58) : rien pour une console sans dessin. Décorative, le titre dit
+ * son nom. */
+export function IconeConsole({ console: code }: { console: string | undefined }) {
+  if (!estDessinee(code)) return null;
+  return (
+    <svg
+      className="n3-icone-console"
+      data-console={code}
+      viewBox={`0 0 ${BOITE_ICONE.w} ${BOITE_ICONE.h}`}
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {iconeDe(code).map(rendre)}
     </svg>
   );
 }

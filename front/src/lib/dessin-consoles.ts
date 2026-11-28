@@ -684,3 +684,69 @@ export function classesDe(formes: readonly Forme[]): string[] {
     ...(f.t === "g" ? classesDe(f.kids) : []),
   ]);
 }
+
+/** La petite console du titre d'une rangée, dans une boîte de 12 × 9. */
+export const BOITE_ICONE = { w: 12, h: 9 } as const;
+
+/** Les formes de la petite console d'une rangée. */
+export function iconeDe(code: ConsoleDessinee): Forme[] {
+  switch (code) {
+    case "gc":
+      return [
+        R(4, 0, 6, 1, "#4c3fa6"),
+        P(
+          [
+            [2, 3],
+            [4, 1],
+            [11, 1],
+            [9, 3],
+          ],
+          "#8f84e6",
+        ),
+        P(
+          [
+            [9, 3],
+            [11, 1],
+            [11, 7],
+            [9, 9],
+          ],
+          "#3b2f8f",
+        ),
+        R(2, 3, 7, 6, "#5d4dbd"),
+        R(2, 7, 7, 2, "#2a2068"),
+        R(3, 8, 1, 1, "#07061a"),
+        R(5, 8, 1, 1, "#07061a"),
+        R(7, 8, 1, 1, "#07061a"),
+      ];
+    case "wii":
+      return [
+        R(3, 8, 6, 1, "#9aa3b4"),
+        R(4, 0, 4, 8, "#f4f6f9"),
+        R(7, 0, 1, 8, "#bcc4d0"),
+        R(5, 1, 1, 5, "#5ad1ff"),
+      ];
+    case "switch":
+      return [
+        R(0, 2, 2, 6, "#00b9e8"),
+        R(10, 2, 2, 6, "#ff4f45"),
+        R(2, 2, 8, 6, "#2a2d35"),
+        R(3, 3, 6, 4, "#000000"),
+      ];
+    case "switch2":
+      return [
+        R(0, 2, 2, 6, "#25272e"),
+        R(1, 2, 1, 6, "#36c4f0"),
+        R(10, 2, 2, 6, "#25272e"),
+        R(10, 2, 1, 6, "#ff5a6e"),
+        R(2, 2, 8, 6, "#1c1e24"),
+        R(3, 3, 6, 4, "#0a0c16"),
+      ];
+    case "x360":
+      return [
+        R(1, 2, 11, 1, "#d5dae2"),
+        R(0, 3, 12, 4, "#f2f4f7"),
+        R(1, 4, 6, 1, "#3a4050"),
+        R(9, 4, 2, 2, "#6fd12f"),
+      ];
+  }
+}

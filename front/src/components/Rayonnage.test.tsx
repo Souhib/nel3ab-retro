@@ -275,3 +275,40 @@ describe("les effets du rayonnage", () => {
     );
   });
 });
+
+describe("une rangée, une console ; Aïn fait les rayons (ADR D58)", () => {
+  it("chaque rangée porte sa console, sa teinte et sa petite console devant le titre", () => {
+    const { container } = render(
+      <Rayonnage library={BANC} ficheDe={ficheDe()} focusEntree={false} />,
+    );
+    const rangees = [...container.querySelectorAll<HTMLElement>(".n3-rangee")];
+    expect(rangees.map((r) => r.dataset.console)).toEqual(["gc", "wii", "x360"]);
+    for (const r of rangees) {
+      const icone = r.querySelector(".n3-rangee-titre > svg.n3-icone-console");
+      expect(icone?.getAttribute("data-console"), r.dataset.console).toBe(r.dataset.console);
+      expect(icone?.getAttribute("aria-hidden")).toBe("true");
+    }
+    // Chaque console du rayonnage a sa teinte dans la feuille, et la teinte
+    // vient d'un jeton de la régie.
+    for (const code of ["gc", "wii", "switch", "switch2", "x360"])
+      expect(css, code).toMatch(
+        new RegExp(
+          `\\.n3-rangee\\[data-console="${code}"\\]\\s*\\{\\s*--teinte: var\\(--console-${code}\\);`,
+        ),
+      );
+  });
+
+  it("pose l'ancre d'Aïn sous la cartouche ouverte seulement, hors de son bouton", () => {
+    const { container } = render(
+      <Rayonnage library={BANC} ficheDe={ficheDe()} focusEntree={false} cote />,
+    );
+    expect(container.querySelector('[data-ancre="rayon"]')).toBeNull();
+    act(() => cartouche(2).click());
+    const ancres = container.querySelectorAll('[data-ancre="rayon"]');
+    expect(ancres).toHaveLength(1);
+    // Sous la cartouche ouverte, dans son <li>, mais pas dans le bouton : un
+    // bouton qui porte une ancre n'est plus un mur pour le planificateur.
+    expect(ancres[0]?.closest("li")).toBe(cartouche(2).closest("li"));
+    expect(cartouche(2).contains(ancres[0]!)).toBe(false);
+  });
+});

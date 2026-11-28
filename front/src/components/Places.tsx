@@ -123,7 +123,7 @@ export function Places({
               </span>
               <span className="n3-place-texte">
                 {p.nom !== null ? (
-                  <Etiquette nom={p.nom} place={p.port} lettres={p.lettres} mot />
+                  <Etiquette nom={p.nom} place={p.port} lettres={p.lettres} mot entier />
                 ) : (
                   <span className="n3-place-vide" data-texte="">
                     {libre ? PLACES.vide : PLACES.sansNom}

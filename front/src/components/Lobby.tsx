@@ -298,7 +298,7 @@ function PlaceDuPanneau({
           {pastille(seat.port)}
         </span>
         {seat.player ? (
-          <Etiquette nom={seat.player} place={seat.port} />
+          <Etiquette nom={seat.player} place={seat.port} entier />
         ) : (
           <span className="n3-avant-mot">{pastille(seat.port)}</span>
         )}

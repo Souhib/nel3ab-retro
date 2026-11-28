@@ -155,14 +155,19 @@ describe("les places START", () => {
         onCarte={() => {}}
       />,
     );
-    // L'étiquette tapée se lit par son nom affiché (`rt-nom-plein`).
+    // L'étiquette tapée se lit par son nom affiché (`n3-etiquette-nom`) : sur
+    // une place, le nom entier, sans initiales (ADR D58).
     const mots = (n: number) =>
       [...port(n).querySelectorAll("[data-texte]")].map(
-        (e) => e.querySelector(".rt-nom-plein")?.textContent ?? e.textContent,
+        (e) => e.querySelector(".n3-etiquette-nom")?.textContent ?? e.textContent,
       );
     expect(mots(1)).toEqual(["1P", "libre"]);
     expect(mots(2)).toEqual(["2P", "Bilel", "2P prêt !"]);
     expect(mots(3)).toEqual(["3P", "Moi", "toi"]);
+    // Le nom entier, à toutes les places tenues : aucune initiale, que
+    // l'effet « initiales » montrerait à la place du nom.
+    expect(document.querySelectorAll("#ports .rt-initiales")).toHaveLength(0);
+    expect(document.querySelectorAll("#ports .n3-etiquette-entiere")).toHaveLength(2);
     // Le jumeau : ni la phrase du rôle, ni le bouton entier, ni son rond.
     expect(document.querySelector(".n3-places-role")?.hasAttribute("data-texte")).toBe(false);
     expect(port(2).hasAttribute("data-texte")).toBe(false);

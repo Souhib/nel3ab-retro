@@ -92,6 +92,12 @@ button.n3-avant-place {
 .n3-avant-place .n3-etiquette {
   max-width: 100%;
 }
+/* Le pseudo en entier (`places.css`, ADR D58) : l'étiquette est la boîte
+   que la police du nom mesure, elle prend toute la largeur de la place. */
+.n3-avant-place .n3-etiquette-entiere {
+  align-self: stretch;
+  text-align: center;
+}
 .n3-avant-mot {
   font-family: var(--police-titre);
   font-size: var(--text-note);

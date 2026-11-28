@@ -24,6 +24,76 @@
   text-overflow: ellipsis;
 }
 
+/* ── Sur une place, le pseudo en entier (ADR D58) ──────────────────── */
+/* Le propriétaire veut lire le pseudo entier sur chaque place (28 novembre
+   2026). Avant, « MAXIMILIEN_DUCHATEAU » devenait « MAXI… » dans la colonne,
+   « M… » au téléphone, et sous l'image d'un écran de 1024 px (55 px par
+   place) le nom ne se voyait plus du tout.
+
+   L'étiquette devient la boîte que mesure la police (`nom-place`, sa largeur
+   vient de la place, jamais du nom), et le ruban passe sur le nom lui-même :
+   un nom coupé à la ligne garde un ruban par ligne (`box-decoration-break`),
+   comme une étiquette tapée en deux bandes. La police est la plus grande
+   des trois qui font tenir le nom sur une, deux ou trois lignes, dans la
+   largeur (`100cqi`, moins le filet et les marges du ruban) et dans la
+   hauteur que la place lui laisse (`--nom-haut`). `--lettres`, posé par
+   `Etiquette`, compte les signes du nom ; 0,78 em par signe est le plus
+   large mesuré en capitales Pixelify (« W », 28 novembre 2026). Une, deux
+   ou trois lignes plafonnent à 13, 12 et 11 px : à taille presque égale, la
+   ligne de moins se lit mieux. Le plancher est 9 px ; sous lui, le nom
+   passe à la ligne autant qu'il le faut. Deux classes : `index.css` déclare
+   aussi `.n3-etiquette` (l'étiquette de section), plus loin dans la feuille,
+   et sa police l'emportait sur celle des places. */
+.n3-etiquette.n3-etiquette-entiere {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  border-left: 0;
+  background: none;
+  white-space: normal;
+  letter-spacing: 0.04em;
+  /* Les lignes ont la hauteur du nom, pas celle de l'étiquette : à 1,4 fois
+     13 px, chaque ligne d'un nom de 9 px en prenait 18, et trois lignes
+     poussaient la prise hors du panneau du téléphone. */
+  line-height: 0;
+  /* La marge droite du ruban, recopiée au bout de chaque ligne, déborde de
+     la ligne : Chrome coupe le nom sans la compter. Elle tombe ici. */
+  padding-right: 5px;
+  container: nom-place / inline-size;
+}
+.n3-etiquette-entiere .n3-etiquette-nom {
+  --nom-l: calc(100cqi - 11px);
+  --nom-k: calc(var(--lettres, 1) * 0.78);
+  --nom-h: var(--nom-haut, 120px);
+  padding: 1px 5px;
+  border-left: 3px solid var(--rt-joueur, var(--trait));
+  background: var(--creux);
+  color: var(--encre);
+  font-family: var(--police-titre);
+  font-weight: 400;
+  font-size: clamp(
+    9px,
+    max(
+      min(calc(var(--nom-l) / var(--nom-k)), calc(var(--nom-h) / 1.3), 13px),
+      min(calc(var(--nom-l) * 2 / var(--nom-k)), calc(var(--nom-h) / 2.6), 12px),
+      min(calc(var(--nom-l) * 3 / var(--nom-k)), calc(var(--nom-h) / 3.9), 11px)
+    ),
+    13px
+  );
+  /* 1,3 : sous 1,25, le dessin des capitales Pixelify dépasse sa ligne, et
+     la première ligne d'un nom de quatre lignes sortait de sa place d'un
+     pixel (étape `noms-entiers` de `cadre.mjs`). */
+  line-height: 1.3;
+  text-transform: uppercase;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: break-all;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
 /* ── Les places START ─────────────────────────────────────────────── */
 .n3-places {
   display: flex;
@@ -35,6 +105,7 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.5rem;
+  container: rangee-places / inline-size;
 }
 .n3-place {
   position: relative;
@@ -93,6 +164,9 @@
 
 /* Sous l'image : une rangée, la phrase du rôle à droite des places. */
 .n3-places[data-forme="rangee"] {
+  /* Les places d'abord : sans croître, la rangée prenait la largeur de son
+     contenu, que la boîte mesurée (`rangee-places`) compte pour zéro. */
+  flex: 1 1 auto;
   height: 100%;
   flex-direction: row;
   align-items: center;
@@ -105,6 +179,51 @@
 .n3-places[data-forme="rangee"] .n3-places-role {
   flex: 1 1 10rem;
   min-width: 0;
+}
+
+/* Sous l'image, une place de moins de 112 px n'a pas la largeur d'écrire
+   un nom à côté de sa prise (au téléphone tenu droit : 78 à 86 px). Le nom
+   passe dessous, sur toute la largeur de la place ; la prise ne garde que
+   son boîtier (26 px de haut), son numéro écrit à sa gauche, et la
+   couronne et le micro se posent dans le coin droit. Le nom a la hauteur
+   qui reste dans le panneau : sa hauteur (`--panneau-h`, 72 px tenu en
+   main), moins ses marges, le boîtier et l'écart (ADR D58). */
+@container rangee-places (width < 472px) {
+  .n3-places[data-forme="rangee"] .n3-place {
+    align-self: start;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    justify-items: center;
+    row-gap: 2px;
+    text-align: center;
+    --nom-haut: calc(var(--panneau-h, 76px) - 40px);
+  }
+  .n3-places[data-forme="rangee"] .n3-place-start {
+    grid-row: auto;
+    height: 26px;
+  }
+  .n3-places[data-forme="rangee"] .n3-place-start::before {
+    inset: 0 3%;
+  }
+  .n3-places[data-forme="rangee"] .n3-place-start::after {
+    inset: 20% 18% 16% 18%;
+  }
+  .n3-places[data-forme="rangee"] .n3-place-start > [data-texte] {
+    position: absolute;
+    right: calc(100% + 2px);
+    bottom: 4px;
+    font-size: 10px;
+  }
+  .n3-places[data-forme="rangee"] .n3-place-texte {
+    justify-self: stretch;
+  }
+  .n3-places[data-forme="rangee"] .n3-place-signes {
+    position: absolute;
+    top: 0;
+    right: 0;
+    flex-direction: column;
+    gap: 2px;
+  }
 }
 
 /* Au pied de la colonne : deux rangées de deux. */

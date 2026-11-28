@@ -172,7 +172,7 @@ salon-navigateur-rouge *args:
     trap 'rm -rf "$dossier"' EXIT
     python="$PWD/control/.venv/bin/python"
     site=$("$python" -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")
-    for commit in a32de82 2a98279 84b969f cb0909b 5fae6b0 323aa52; do
+    for commit in a32de82 2a98279 84b969f cb0909b 5fae6b0 323aa52 1dd7413; do
         mkdir -p "$dossier/$commit"
         git archive "$commit" control consoles | tar -x -C "$dossier/$commit"
         (cd "$dossier/$commit/control" && PYTHONPATH="$PWD:$site" "$python" -S -c "import json, sys
@@ -186,6 +186,9 @@ salon-navigateur-rouge *args:
     node salon.mjs --pages "$dossier/cb0909b.json" --rouge-attendu attention,rayon,depot-scene {{args}}
     node salon.mjs --pages "$dossier/5fae6b0.json" --rouge-attendu entete,changer-nom,depot-zone,trousseau,depot-glisse,rangee-entre {{args}}
     node salon.mjs --pages "$dossier/323aa52.json" --rouge-attendu ain-logo,start-focus {{args}}
+    # 1dd7413 : un pseudo long finit en points de suspension sur sa place
+    # de l'accueil (ADR D58).
+    node salon.mjs --pages "$dossier/1dd7413.json" --rouge-attendu noms-entiers {{args}}
 
 # Le contrôle négatif des étapes d'Aïn de cadre-navigateur: la page de la fin
 # du deuxième passage (24cdaa2, avant la relecture du 24 novembre 2026) doit
@@ -1385,8 +1388,14 @@ cadre-navigateur-rouge *args:
     etapes=etiquette-manette,etiquette-travers
     node cadre.mjs --page "$rouges/salle-9038256.html" --flux "$dossier/flux.h264" \
         --etapes "$etapes" --rouge-attendu "$etapes" {{args}}
+    # Dernier bloc (28 novembre 2026, ADR D58) : la page de 1dd7413 coupe un
+    # pseudo long en points de suspension sur sa place, ou le remplace par
+    # trois initiales au niveau « tout », dans l'avant-salle comme dans la
+    # salle.
+    git show 1dd7413:core/crates/worker/src/page/index.html > "$dossier/avant-noms.html"
+    node cadre.mjs --page "$dossier/avant-noms.html" --flux "$dossier/flux.h264" \
+        --etapes noms-entiers --rouge-attendu noms-entiers {{args}}
 # ==== fin salle ====
-
 # ==== manettes ====
 # « Touches et manettes » dans un vrai navigateur (chantier manettes, L7) : le
 # panneau prend la place de la colonne sans toucher l'image (bureau et

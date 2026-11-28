@@ -318,6 +318,29 @@
   margin-left: 0.75rem;
 }
 
+/* Sous l'image d'un panneau de moins de 960 px (un écran de 1024 px de
+   large n'en laisse que 688), les places passent d'abord : le crédit, qui
+   redit ce que disent les places, se tait, et la phrase du rôle se dit au
+   lecteur d'écran seulement, comme tenu en main (`telephone.css`). Avec
+   eux, chaque place avait 55 px, et un pseudo ne s'y écrivait plus (ADR
+   D58). Le temps de jeu et « Toutes les touches » restent. */
+.n3-panneau[data-forme="sous"] .n3-panneau-places {
+  container: panneau-places / inline-size;
+}
+@container panneau-places (width < 960px) {
+  .n3-panneau[data-forme="sous"] #credit {
+    display: none;
+  }
+  .n3-panneau[data-forme="sous"] .n3-places-role {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 /* Le décor de borne (`CoteBorne`) : dans les bandes, jamais dans l'image.
    Le fond tramé vient de `.fx-borne .rt-cote` ; le manche et les quatre
    boutons n'apparaissent qu'avec l'effet. */

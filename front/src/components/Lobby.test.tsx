@@ -181,7 +181,7 @@ const SRC = ici("../");
 const declarees = (css: string) => new Set(css.match(/\.n3-[a-z0-9-]+/g) ?? []);
 
 /** Les classes d'ailleurs que lobby.css vise comme descendantes, sans les déclarer. */
-const ETRANGERES = new Set([".n3-etiquette"]);
+const ETRANGERES = new Set([".n3-etiquette", ".n3-etiquette-entiere"]);
 
 it("aucune classe de lobby.css n'est déclarée par une autre feuille de la page", () => {
   const lues = declarees(fs.readFileSync(`${SRC}components/lobby.css`, "utf-8"));

@@ -105,7 +105,25 @@
   a.start[data-plein] { background: var(--bouton-plein-fond); }
   a.start[data-plein] .start-mot { color: var(--bouton-plein-encre); }
   a.start[data-plein]:hover { background: var(--bouton-plein-survol); }
-  .start .etiquette { font-size: 12px; }
+  /* Le pseudo en entier sur une place (ADR D58, comme `places.css` de la
+     salle): pas de points de suspension; il passe à la ligne, coupé où il
+     faut, un ruban par ligne, et sa police descend jusqu'à 9 px pour qu'un
+     nom long prenne moins de lignes. `--lettres` est posé par `etiquette`;
+     0,78 em par signe est le plus large des capitales Pixelify. La place
+     est la boîte que la police mesure: sa largeur vient de la rangée. */
+  .start { container: start-place / inline-size; }
+  .start .etiquette { display: inline; max-width: none; padding: 1px 5px; white-space: normal;
+                      overflow: visible; text-overflow: clip; word-break: break-all;
+                      line-height: 1.3; text-align: center;
+                      -webkit-box-decoration-break: clone; box-decoration-break: clone;
+                      font-size: clamp(9px, max(
+                        min(calc((100cqi - 11px) / (var(--lettres, 1) * .78)), 12px),
+                        min(calc((100cqi - 11px) * 2 / (var(--lettres, 1) * .78)), 11px),
+                        min(calc((100cqi - 11px) * 3 / (var(--lettres, 1) * .78)), 10px)), 12px); }
+  /* La marge droite du ruban, recopiée au bout de chaque ligne, déborde:
+     Chrome coupe le nom sans la compter. Elle tombe dans celle-ci. */
+  .start .start-nom { display: block; max-width: 100%; padding-right: 5px; text-align: center;
+                      line-height: 0; }
   .regarder { align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px;
               padding: .3rem 1.1rem; font-family: var(--police-titre); text-decoration: none;
               color: var(--bouton-cadre-encre); border: 2px solid var(--bouton-cadre-trait);
@@ -362,6 +380,17 @@
     return el;
   }
 
+  /** L'étiquette d'une place: le pseudo en entier (ADR D58). Une boîte de
+   * la largeur de la place porte le nom; `--lettres` compte ses signes, pas
+   * ses unités UTF-16, pour la police. */
+  function nomEntier(nom, port) {
+    const boite = element("span", "start-nom");
+    const el = etiquette(nom, port);
+    el.style.setProperty("--lettres", String([...nom].length));
+    boite.append(el);
+    return boite;
+  }
+
   /** Les gens d'une borne: qui choisit le jeu, qui regarde, en étiquettes. */
   function remplirGens(ligne, salle) {
     const cle = JSON.stringify([salle.chef ?? null, salle.regardent ?? []]);
@@ -429,8 +458,8 @@
         poser(cible, "data-ancre", plein === port ? "place-libre" : null);
       } else if (place) {
         if (second?.textContent !== place.nom) {
-          if (second) second.replaceWith(etiquette(place.nom, port));
-          else cible.append(etiquette(place.nom, port));
+          if (second) second.replaceWith(nomEntier(place.nom, port));
+          else cible.append(nomEntier(place.nom, port));
         }
         poser(cible, "aria-label", mots("accueil.placeDe", { place: port, nom: place.nom }));
         // Une place qui se remplit SOUS les yeux s'allume une fois (effet

@@ -301,6 +301,60 @@ const ETAPES = {
     await page.close();
   },
 
+  /** Le pseudo en entier sur chaque place de l'accueil (ADR D58) : les
+   * pires que le salon accepte (24 signes, des « W » et des « M »), à six
+   * tailles. Chaque ligne du nom (un `Range` sur son texte) tient dans sa
+   * place et dans toute boîte qui coupe, le nom compris (des points de
+   * suspension coupent le texte dans sa propre boîte), et reçoit le point. */
+  async "noms-entiers"() {
+    const NOMS = ["WWWWWWWWWWWWWWWWWWWWWWWW", "Lou", "MMMMMMMMMMMMMMMMMMMMMMMM", "Maximilien_Duchateau"];
+    const fautes = [];
+    let vus = 0;
+    for (const vue of [{ width: 1920, height: 1080 }, PC, { width: 1024, height: 768 }, { ...TELEPHONE, width: 768, height: 1024 }, TELEPHONE, ETROIT]) {
+      const page = await nouvelle(vue, { reglage: { salles: [ouverte(1, NOMS, { jeu: "Mario Party 4", console: "GameCube", chef: "Lou" }), salle(2), salle(3)] } });
+      await page.waitForFunction((n) => document.querySelectorAll(".start .etiquette").length >= n, { timeout: 8000 }, NOMS.length)
+        .catch(() => { throw new Precondition(`${vue.width}×${vue.height}: les places ne sont pas dessinées`); });
+      await sleep(300);
+      const lu = await page.evaluate((noms) => {
+        const fautes = [];
+        let vus = 0;
+        for (const e of document.querySelectorAll(".start .etiquette")) {
+          const nom = noms.find((n) => n === e.textContent);
+          if (!nom) { fautes.push(`on lit « ${e.textContent} », qui n'est aucun pseudo de la salle`); continue; }
+          vus += 1;
+          e.scrollIntoView({ block: "nearest", inline: "nearest" });
+          const plage = document.createRange();
+          plage.selectNodeContents(e);
+          const lignes = [...plage.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);
+          const place = e.closest(".start");
+          const boites = [place];
+          for (let a = e; a; a = a.parentElement) {
+            const cs = getComputedStyle(a);
+            if (cs.overflowX !== "visible" || cs.overflowY !== "visible") boites.push(a);
+          }
+          for (const b of boites) {
+            const br = b.getBoundingClientRect();
+            const dehors = lignes.find((r) => r.left < br.left - 0.5 || r.right > br.right + 0.5 || r.top < br.top - 0.5 || r.bottom > br.bottom + 0.5);
+            if (dehors) {
+              fautes.push(`« ${nom} » coupé par ${b === place ? "sa place" : b === e ? "sa propre boîte" : String(b.className).split(" ")[0]} (ligne ${Math.round(dehors.left)}→${Math.round(dehors.right)}, boîte ${Math.round(br.left)}→${Math.round(br.right)})`);
+              break;
+            }
+          }
+          for (const r of lignes) {
+            const x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            if (!x || !(e.contains(x) || x.contains(e))) { fautes.push(`une ligne de « ${nom} » est sous ${x ? x.tagName.toLowerCase() : "rien"}`); break; }
+          }
+        }
+        return { fautes, vus };
+      }, NOMS);
+      vus += lu.vus;
+      for (const f of lu.fautes) fautes.push(`${vue.width}×${vue.height}: ${f}`);
+      await page.close();
+    }
+    defaut(fautes.length === 0, fautes.join(" ; "));
+    if (vus < 6 * NOMS.length) throw new Precondition(`seulement ${vus} noms vus`);
+  },
+
   async "liste-figee"() {
     // Le sondage à 400 ms au lieu de 5 s: le même code, deux tours plus tôt.
     const accelere = () => {

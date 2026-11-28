@@ -34,3 +34,35 @@ describe("l'étiquette tapée", () => {
     expect(etiquette.dataset.place).toBeUndefined();
   });
 });
+
+describe("sur une place, le pseudo en entier (ADR D58)", () => {
+  it("n'écrit que le nom entier : ni initiales, ni `rt-nom-plein` que l'effet cache", () => {
+    const { container } = render(
+      <Etiquette nom="Maximilien_Duchateau" place={4} lettres="MAX" entier />,
+    );
+    const etiquette = container.querySelector<HTMLElement>(".n3-etiquette")!;
+    expect(etiquette.classList.contains("n3-etiquette-entiere")).toBe(true);
+    expect(container.querySelector(".rt-initiales")).toBeNull();
+    expect(container.querySelector(".rt-nom-plein")).toBeNull();
+    expect(container.querySelector(".n3-etiquette-nom")?.textContent).toBe("Maximilien_Duchateau");
+    expect(container.querySelector(".sr-only")?.textContent).toBe("Maximilien_Duchateau");
+  });
+
+  it("compte les signes du nom pour sa police, pas les unités UTF-16", () => {
+    // « Zoé » : trois signes. Un emoji en dehors du plan de base en fait un,
+    // et deux unités UTF-16 : `length` dirait 5 pour « Zoé🎮 ».
+    const { container } = render(<Etiquette nom="Zoé🎮" place={2} entier />);
+    const etiquette = container.querySelector<HTMLElement>(".n3-etiquette")!;
+    expect(etiquette.style.getPropertyValue("--lettres")).toBe("4");
+    expect(etiquette.style.getPropertyValue("--etiquette-encre")).toBe("var(--p2-encre)");
+  });
+
+  it("hors d'une place, l'étiquette garde ses initiales et ne pose pas `--lettres`", () => {
+    const { container } = render(<Etiquette nom="Maximilien" place={1} />);
+    const etiquette = container.querySelector<HTMLElement>(".n3-etiquette")!;
+    expect(etiquette.classList.contains("n3-etiquette-entiere")).toBe(false);
+    expect(etiquette.style.getPropertyValue("--lettres")).toBe("");
+    expect(container.querySelector(".rt-initiales")?.textContent).toBe("MAX");
+    expect(container.querySelector(".rt-nom-plein")?.textContent).toBe("Maximilien");
+  });
+});

@@ -86,7 +86,7 @@ describe("les places d'une salle fermée, au passé (plan des états)", () => {
     render(<PlacesAuPasse forme="rangee" entree={entree()} />);
     const mots = (n: number) =>
       [...port(n).querySelectorAll("[data-texte]")].map(
-        (e) => e.querySelector(".rt-nom-plein")?.textContent ?? e.textContent,
+        (e) => e.querySelector(".n3-etiquette-nom")?.textContent ?? e.textContent,
       );
     expect(mots(1)).toEqual(["1P", "libre"]);
     expect(mots(2)).toEqual(["2P", "Bilel"]);

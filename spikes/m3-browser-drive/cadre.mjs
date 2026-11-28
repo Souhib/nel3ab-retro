@@ -1044,6 +1044,133 @@ async function principal() {
         throw new Precondition(`le balayage n'a pas vu les deux cas (avec ${vus.avec}, sans ${vus.sans})`);
     },
 
+    /**
+     * Le pseudo en entier sur chaque place (ADR D58, demande du propriétaire
+     * du 28 novembre 2026) : dans l'avant-salle puis dans la salle, à toutes
+     * les tailles où la rangée se voit, au niveau « tout » (l'effet
+     * « initiales » ne remplace plus le nom d'une place) et à « conseillé ».
+     * Les pseudos sont les pires que le salon accepte : 24 signes, des « W »
+     * et des « M », les capitales les plus larges. Chaque ligne du nom (les
+     * rectangles d'un `Range` sur son texte) doit tenir dans sa place, dans
+     * toute boîte qui coupe ce qui dépasse, le nom lui-même compris (des
+     * points de suspension coupent le texte dans sa propre boîte), et être
+     * sous le doigt : `elementFromPoint` au milieu de chaque ligne rend le
+     * nom. Le texte lu est le pseudo entier. La prise aussi reste entière.
+     */
+    async "noms-entiers"() {
+      const NOMS = { 1: "WWWWWWWWWWWWWWWWWWWWWWWW", 3: "MMMMMMMMMMMMMMMMMMMMMMMM", 4: "Maximilien_Duchateau" };
+      const CAS = [
+        ...BUREAUX.map((vue) => ({ vue, niveau: "tout" })),
+        { vue: { width: 1024, height: 768 }, niveau: "tout" },
+        { vue: { width: 1024, height: 768 }, niveau: "conseille" },
+        { vue: { width: 1280, height: 1024 }, niveau: "conseille" },
+        { vue: { width: 1440, height: 900 }, niveau: "conseille" },
+        { vue: { width: 768, height: 1024, isMobile: true, hasTouch: true }, niveau: "conseille" },
+        { vue: { width: 390, height: 844, isMobile: true, hasTouch: true }, niveau: "conseille" },
+        { vue: { width: 360, height: 740, isMobile: true, hasTouch: true }, niveau: "tout" },
+      ];
+      const fautes = [];
+      const vus = { avant: 0, salle: 0 };
+      const lire = (page, attendus) =>
+        page.evaluate((attendus) => {
+          const fautes = [];
+          let vus = 0;
+          const places = [...document.querySelectorAll(".n3-place, .n3-avant-place")].filter((p) => {
+            const r = p.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && getComputedStyle(p).visibility !== "hidden";
+          });
+          for (const place of places) {
+            const port = Number(place.id?.replace("port", "") || place.dataset.port);
+            const nom = attendus[port];
+            if (!nom) continue;
+            vus += 1;
+            const ici = `place ${port}`;
+            const texte = [...place.querySelectorAll(".n3-etiquette-nom, .rt-nom-plein, .rt-initiales")]
+              .filter((x) => getComputedStyle(x).display !== "none")
+              .map((x) => x.textContent ?? "")
+              .join("");
+            if (texte !== nom) {
+              fautes.push(`${ici}: on lit « ${texte} » au lieu de « ${nom} »`);
+              continue;
+            }
+            const porteur = [...place.querySelectorAll(".n3-etiquette-nom, .rt-nom-plein")].find(
+              (x) => getComputedStyle(x).display !== "none",
+            );
+            porteur.scrollIntoView({ block: "nearest", inline: "nearest" });
+            const plage = document.createRange();
+            plage.selectNodeContents(porteur);
+            const lignes = [...plage.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);
+            if (lignes.length === 0) {
+              fautes.push(`${ici}: le nom ne se dessine pas`);
+              continue;
+            }
+            const boites = [place];
+            for (let a = porteur; a; a = a.parentElement) {
+              const cs = getComputedStyle(a);
+              if (cs.overflowX !== "visible" || cs.overflowY !== "visible") boites.push(a);
+            }
+            for (const b of boites) {
+              const br = b.getBoundingClientRect();
+              const dehors = lignes.find(
+                (r) => r.left < br.left - 0.5 || r.right > br.right + 0.5 || r.top < br.top - 0.5 || r.bottom > br.bottom + 0.5,
+              );
+              if (dehors) {
+                const qui = b === place ? "sa place" : b === porteur ? "sa propre boîte" : `${b.id || String(b.className).split(" ")[0]}`;
+                fautes.push(`${ici}: « ${nom} » coupé par ${qui} (ligne ${Math.round(dehors.left)}→${Math.round(dehors.right)} × ${Math.round(dehors.top)}→${Math.round(dehors.bottom)}, boîte ${Math.round(br.left)}→${Math.round(br.right)} × ${Math.round(br.top)}→${Math.round(br.bottom)})`);
+                break;
+              }
+            }
+            for (const r of lignes) {
+              const x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+              if (!x || !(porteur.contains(x) || x.contains(porteur))) {
+                fautes.push(`${ici}: une ligne du nom est sous ${x ? `${x.tagName.toLowerCase()}.${String(x.className).split(" ")[0]}` : "rien"}`);
+                break;
+              }
+            }
+            // La prise, contre les boîtes qui coupent au-dessus de sa place
+            // (le panneau) : le nom ne doit pas la pousser dehors.
+            const prise = place.querySelector(".rt-bouton-start")?.getBoundingClientRect();
+            for (let a = place.parentElement; a && prise; a = a.parentElement) {
+              const cs = getComputedStyle(a);
+              if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
+              const br = a.getBoundingClientRect();
+              if (prise.top < br.top - 0.5 || prise.bottom > br.bottom + 0.5) {
+                fautes.push(`${ici}: la prise est rognée par ${a.id || String(a.className).split(" ")[0]}`);
+                break;
+              }
+            }
+          }
+          return { fautes, vus };
+        }, attendus);
+      for (const cas of CAS) {
+        const v = cas.vue;
+        const ici = `${v.width}×${v.height} ${cas.niveau}`;
+        const page = await nouvelle(v, { salle: { jeu: 0, occupes: NOMS }, niveau: cas.niveau });
+        await page.goto(banc.url, { waitUntil: "domcontentloaded" });
+        if (!(await jusqua(() => page.$("#enter").then(Boolean), 15000)))
+          throw new Precondition(`${ici}: l'avant-salle ne s'ouvre pas`);
+        await sleep(300);
+        const avant = await lire(page, NOMS);
+        vus.avant += avant.vus;
+        for (const f of avant.fautes) fautes.push(`${ici}, avant-salle, ${f}`);
+        await page.click("#enter");
+        await page.waitForSelector("#screen", { timeout: 15000 }).catch(() => {});
+        if (!(await jusqua(async () => (await peintes(page)) >= 10, 15000)))
+          throw new Precondition(`${ici}: la salle n'a pas peint`);
+        await sleep(400);
+        const salle = await lire(page, NOMS);
+        vus.salle += salle.vus;
+        for (const f of salle.fautes) fautes.push(`${ici}, salle, ${f}`);
+        if (avant.fautes.length + salle.fautes.length > 0) await capture(page, "noms-entiers");
+        await page.close();
+      }
+      // Les fautes d'abord : une page qui cache les noms n'en voit aucun.
+      verdict(fautes);
+      if (vus.avant < CAS.length * 3 || vus.salle < (CAS.length - 1) * 3)
+        throw new Precondition(`trop peu de noms vus (avant-salle ${vus.avant}, salle ${vus.salle})`);
+      console.log(JSON.stringify({ note: `noms-entiers: ${vus.avant} noms vus dans l'avant-salle, ${vus.salle} dans la salle, ${CAS.length} cas` }));
+    },
+
     /** L'effet « credit » (K02) : « places libres N » au bout du panneau, et
      * N baisse d'un en moins d'une seconde quand une autre page prend une
      * place. */

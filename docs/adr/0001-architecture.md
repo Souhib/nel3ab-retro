@@ -4934,3 +4934,103 @@ other cartridges to keep their border; it fails on the page of 45bc020.
 Not decided here: the launch animation per console and the livelier game
 screen are proposals waiting for the owner's choice.
 
+### D59: The page follows the room's sound rate, and only a link hole grows the picture's slack, 2026-11-28
+
+The whole-chain audit of 2026-11-28 (phase 1, read only) found two page
+defects that every console shares. The owner then said « pour l'audit je te
+laisse modifier ce que tu penses être le mieux ».
+
+Sound (SON-5). On the owner's Smash game of 2026-11-28 the page's sound queue
+went from 268 to 499 ms in fifteen minutes, then jumped: a resync, so a gap.
+The worker counted 100.025 chunks of 10 ms a second on its own clock, a
+source 254 ppm fast for the page's sound card. Each chunk is scheduled after
+the previous one, so a fast source grows the queue for ever (one resync at
+500 ms, every 20 to 30 minutes) and a slow one empties it (in the simulated
+bench, 30 gaps in 30 minutes at +300 ppm). The only thing that gave the
+excess back was the SON-1 cut, off by default since it turned recurring link
+stalls into gaps (27 November, see `son-hoquets.test.ts`).
+
+Decision. The page holds the queue's level with a rate correction of at most
+1000 ppm (1.7 cents), proportional (20 ppm per ms) and integral (0.1 ppm per
+ms and second), so it answers in about a hundred seconds: a drift reads over
+minutes, a stall over tenths. The level it holds is the LARGEST queue of each
+two-second window, taken at the first full window after a start, a reopen or a
+resync. After a stall the burst brings the queue back to its level whatever
+the stall's size, so the top does not move with stalls, only with the drift;
+the smallest, which SON-1 read, falls by the whole stall and gave back the
+margin the next, longer stall needed. The correction is applied by placing
+one sample more or less in a chunk now and then, resampled linearly over the
+whole chunk so the wave stays continuous; a sample dropped as such leaves a
+step twice a natural one (measured by a 440 Hz sine in the bench, 0.057
+against 0.029). Under `?son=rendre` the SON-1 arm stays exactly as reviewed,
+without the tracking: both would give the same drift back twice. `?derive=non`
+turns the tracking off for an evening comparison.
+
+What the simulated bench shows (`son-derive.test.ts`, the real
+`SoundStream`). At ±300 ppm for thirty minutes with ±8 ms of jitter, the
+median queue stays within 15 ms of its first minute, without a gap; before,
+it rose to 476 ms and resynced, or made 30 gaps. With the stalls of 26
+November (100 to 160 ms every 0.7 to 1.3 s) for thirty minutes at ±254 ppm,
+three seeds: 1 or 2 gaps with the tracking, 3 or 4 (fast source) and 22 to 24
+(slow source) without. Without drift, nothing changes (2, 2 and 1 gaps either
+way). Three minutes of stalls, five calm, three of stalls: the tracking keeps
+the margin through the calm (2 gaps either way); a mutant reading the
+smallest queue makes 5. Limits: the bench's card clock is continuous, not in
+blocks of 128 samples, and nobody listened to it; whether the owner hears
+anything is for an evening.
+
+Picture (VID-8). The page grows its slack by 8 ms per two-second window with
+two holes or more, a hole being a display tick with nothing to show more than
+1.5 source periods after the last arrival. Between two Smash fights on 28
+November, 11:12 to 11:14, the black box saw the room's own capture stop for
+more than 100 ms in almost every five-second window: the game was loading. The
+page counted those holes, and its schedule went from 6 to 86 ms, coming back
+down over a minute. The same rule fired at the start of every stream on a fast
+screen: before 30 source gaps are measured the page takes the screen's period
+for the source's, and a regular 60 fps stream counted 28 to 30 holes in its
+first half second at 120, 144 and 240 Hz, raising the slack from 3 to 12 ms.
+
+Decision. A hole still counts in `starved` (the readout), but it counts for
+the slack only once the picture that closes it says who made it
+(`trouDeLaLiaison`): captured at the source's pace and arrived late (the link),
+or captured as late as it arrived (the source). The threshold is the one of
+`isStarved`: the link held it more than half a period beyond the pace. Under
+`?marge=ancienne` the old rule stays whole, holes counted at once. Under the
+default rule, the old rule's shadow that decides the automatic half format
+(`slackAvant`) reads the same filtered holes: a long loading screen, which
+could climb it to the ceiling at 8 ms a window, no longer counts toward
+halving the picture. A link too narrow still does, its pictures arriving late
+on their capture.
+
+What the bench shows (`marge-chargement.test.ts`, the real `VideoStream`).
+Twenty seconds of loading holes of 100 to 800 ms: the slack went to 84 ms
+before (the page measured 86), now it stays at its start. The pair: holes of
+100 to 160 ms at the same arrival instants, the pictures captured during the
+holes (a link) grow it above 14 ms, and not captured (a source) leave it at
+its start. A regular stream on a 120, 144 or 240 Hz screen keeps 3 ms at
+start. `retard-montre.test.ts` relied on the 12 ms that start used to leave:
+its late picture is now 6 ms late instead of 15, the same one period, and the
+pre-VID-6 rule still fails it.
+
+The click on a place (`salle-telephone`, clic-court). On 28 November the step
+« le clic sur une place libre reste sous 50 ms, processeur ralenti quatre
+fois » failed three runs in five on the page in service (45bc020) as on the UI
+branch: a 51 to 91 ms task with the click. A CPU profile of an
+unminified build of the same page (CDP `Profiler`, 100 µs) gave each click 40
+to 57 ms of work at CPU x4, three renders of the whole room among it. The
+press gave the focus to the button, `useFocusJeu` set `auJeu` to false and
+rendered the room; the click returned the focus to the game zone (a `[data-
+rend-le-jeu]` button) and set it back to true, another render. The state came
+back to where it was, and what the page shows of it was already held for the
+press (`useApresLeClic`).
+
+Decision. `useFocusJeu` does not follow the focus during a press
+(`pointerdown` to `pointerup` or `pointercancel`, or a window `blur`), and
+reads it once, behind the click, with a zero timer. A press on a button that
+returns the keyboard to the game now renders nothing for it; one that keeps
+the focus renders once instead of twice. With the same profile, the clicks'
+own work went from 8 to 17 ms to 3 to 6 ms, and their busy periods from 40 to
+57 ms to 18 to 27 ms. Alternated five times with the built pages: the new one
+passed 5 of 5 (clicks 2 to 9 ms, no long task), the page of 45bc020 failed 5
+of 5 (8 to 22 ms, one or two long tasks), while another bench ran on the
+machine (the CPU pressure read 2 to 10 % some).

@@ -10,6 +10,7 @@ import {
   SLACK_START,
   Window,
   isStarved,
+  trouDeLaLiaison,
   margeDeLAdresse,
   periodeDesInstants,
   pasDeMarge,
@@ -419,6 +420,9 @@ export class VideoStream {
   private lastWindow: number | null = null;
   private starved = 0;
   private starvedRecent = 0;
+  /** Une famine attend que l'image qui la ferme dise qui l'a faite : la
+   * liaison, ou la source (`trouDeLaLiaison`, VID-8). */
+  private trouOuvert = false;
   /** Depuis combien de fenêtres la marge est collée au plafond. */
   private atCeiling = 0;
   /** La marge que la règle d'AVANT le 27 novembre 2026 aurait posée, d'après
@@ -570,6 +574,7 @@ export class VideoStream {
     this.sourceGaps.clear();
     this.lastArrival = null;
     this.lastCaptured = null;
+    this.trouOuvert = false;
     this.ticsEcran.length = 0;
     this.periodeEcran = null;
     this.deniedHalf = false;
@@ -844,6 +849,7 @@ export class VideoStream {
     // 5 septembre 2026, sur le correctif de la veille.
     if (remember) rememberHalf(half);
     this.lastArrival = null;
+    this.trouOuvert = false;
     this.rebranche();
   }
 
@@ -1083,12 +1089,27 @@ export class VideoStream {
       this.lastOutput = performance.now();
     }
 
-    if (this.lastArrival !== null) this.gaps.push(arrived - this.lastArrival);
-    this.lastArrival = arrived;
     // Bornée, parce qu'un flux qui redémarre fait sauter l'instant de capture en
     // avant ou en arrière, et qu'une seule valeur absurde dans la fenêtre
     // déplacerait la médiane.
     const capturedMs = capturedMicros / 1000;
+    // La famine que cette image ferme ne compte pour la marge que si la
+    // liaison l'a faite (VID-8) : capturée à l'heure, arrivée en retard.
+    if (this.trouOuvert) {
+      this.trouOuvert = false;
+      if (
+        this.lastArrival !== null &&
+        this.lastCaptured !== null &&
+        trouDeLaLiaison(
+          arrived - this.lastArrival,
+          capturedMs - this.lastCaptured,
+          this.sourcePeriodMs(),
+        )
+      )
+        this.starvedRecent += 1;
+    }
+    if (this.lastArrival !== null) this.gaps.push(arrived - this.lastArrival);
+    this.lastArrival = arrived;
     if (this.lastCaptured !== null) {
       const step = capturedMs - this.lastCaptured;
       if (step > 0 && step < 500) this.sourceGaps.push(step);
@@ -1189,7 +1210,11 @@ export class VideoStream {
         return;
       }
       this.starved += 1;
-      this.starvedRecent += 1;
+      // Sous la règle d'avant, la famine compte aussitôt, quelle qu'en soit
+      // la cause. Sinon, l'image qui la ferme dira si c'est la liaison
+      // (`trouDeLaLiaison`) : un chargement ne fait pas grandir la marge.
+      if (this.marge === "ancienne") this.starvedRecent += 1;
+      else this.trouOuvert = true;
       this.repeated += 1;
       this.priming = true;
       // L'horaire est GARDÉ. Il était remis à zéro ici, donc recalculé au

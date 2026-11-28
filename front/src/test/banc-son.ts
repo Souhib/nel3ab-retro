@@ -119,11 +119,25 @@ export function doubluresSon() {
 /** Un morceau de son : huit octets d'instant de capture, puis 10 ms de PCM
  * stéréo à 48 kHz. L'échantillon vaut `niveau` partout : un fondu se lit
  * alors dans les premiers échantillons posés. */
-export function morceau(captureMs: number, niveau = 0.5): ArrayBuffer {
+export function morceau(
+  captureMs: number,
+  niveau: number | ((echantillon: number) => number) = 0.5,
+): ArrayBuffer {
   const frames = RATE * MORCEAU_S;
   const data = new ArrayBuffer(8 + frames * 2 * 2);
   new DataView(data).setBigUint64(0, BigInt(Math.round(captureMs * 1000)), true);
-  new Int16Array(data, 8).fill(Math.round(niveau * 32767));
+  const pcm = new Int16Array(data, 8);
+  if (typeof niveau === "number") pcm.fill(Math.round(niveau * 32767));
+  else {
+    // Un signal qui continue d'un morceau à l'autre : l'échantillon compté
+    // depuis l'instant de capture, comme la salle l'a produit.
+    const premier = Math.round((captureMs / 1000) * RATE);
+    for (let k = 0; k < frames; k++) {
+      const v = Math.round(niveau(premier + k) * 32767);
+      pcm[2 * k] = v;
+      pcm[2 * k + 1] = v;
+    }
+  }
   return data;
 }
 
@@ -147,16 +161,23 @@ export type Releve = { instant: number; fileMs: [number, number, number] | null 
 export async function rejouerSon(
   etat: ReturnType<typeof doubluresSon>,
   arrivees: { capture: number; arrivee: number }[],
-  options: { derive?: number; releveMs?: number; rendre?: boolean } = {},
+  options: {
+    derive?: number;
+    releveMs?: number;
+    rendre?: boolean;
+    /** Le suivi de la cadence de la salle (SON-5) ; absent, la page décide
+     * d'après son adresse. */
+    suivre?: boolean;
+    /** Le signal de chaque échantillon, au lieu d'un niveau fixe. */
+    signal?: (echantillon: number) => number;
+  } = {},
 ) {
   // `rendre` : la coupe de SON-1, qui ne part que sous `?son=rendre`. Absent,
   // la page décide comme dans un vrai navigateur, d'après son adresse.
-  const son = new SoundStream(
-    (p) => p,
-    1,
-    false,
-    options.rendre === undefined ? {} : { rendre: options.rendre },
-  );
+  const son = new SoundStream((p) => p, 1, false, {
+    ...(options.rendre === undefined ? {} : { rendre: options.rendre }),
+    ...(options.suivre === undefined ? {} : { suivre: options.suivre }),
+  });
   await son.start();
   const contexte = etat.contexte;
   const socket = etat.socket;
@@ -183,7 +204,7 @@ export async function rejouerSon(
       prochain += releveMs;
     }
     aller(une.arrivee);
-    socket.onmessage({ data: morceau(une.capture) });
+    socket.onmessage({ data: morceau(une.capture, options.signal) });
   }
   aller(fin + 1);
   return { son, releves, stats: son.stats() };

@@ -35759,6 +35759,100 @@ que son étoile y toucherait le bouton de la cartouche. Dans la vraie salle, à
 1440 × 900, la version complète joue et ne touche aucune cartouche : l'étape
 `ecran-choix` l'exige.
 
+### 28 novembre, la nuit : le son suit la salle, un chargement ne gonfle plus la marge, et un clic ne fait plus rendre la salle deux fois
+
+Après l'audit du soir, le propriétaire a laissé faire : « pour l'audit je te
+laisse modifier ce que tu penses être le mieux ». Trois défauts de la page
+étaient prouvés par les données, et communs à toutes les consoles. Chacun a
+été corrigé avec un essai vu rouge sur l'ancien code (ADR D59).
+
+**Le son prenait du retard sur une salle trop rapide.** La page pose chaque
+morceau de son juste après le précédent. Sur la partie de Smash du matin, la
+salle produisait 254 ppm de trop pour la carte son de la page : la file réelle
+du son grandissait d'un quart de milliseconde par seconde, jusqu'à 500 ms, puis
+la page se réancrait, ce qui fait un trou. Une salle un peu trop lente aurait
+fait l'inverse : la file se vide, et un trou toutes les minutes (30 en
+30 minutes simulées). La seule chose qui rendait cet excédent était la coupe
+de SON-1, éteinte la veille parce qu'elle faisait des trous sur une liaison à
+hoquets.
+
+Ce qui a été fait. La page joue maintenant un tout petit peu plus vite ou plus
+lentement que la salle ne produit, au plus d'un échantillon sur mille (1,7
+centième de demi-ton, inaudible). Pour cela, de temps en temps, un morceau de
+480 échantillons est posé en 479 ou en 481, rééchantillonné sur tout le
+morceau pour que l'onde reste continue. Jeter un échantillon tel quel
+laisserait une marche du double d'un pas naturel ; l'essai le mesure sur un la
+à 440 Hz (0,057 contre 0,029).
+
+Le choix qui compte est ce que la page tient. Elle tient la PLUS GRANDE file
+de chaque fenêtre de deux secondes, pas la plus petite. Après un hoquet, la
+rafale ramène la file à son niveau d'avant, quelle que soit la taille du
+hoquet : le haut de la file ne bouge qu'avec la dérive. La plus petite, que
+lisait la coupe de SON-1, descend de toute la taille du hoquet ; la rendre
+retirait la marge que le hoquet suivant, plus long, allait demander. Un mutant
+qui lit la plus petite file a été essayé : trois minutes de hoquets, cinq de
+calme, trois de hoquets, et il fait 5 trous contre 2.
+
+La correction est proportionnelle et cumulée : elle répond en une centaine de
+secondes. Une dérive se lit sur des minutes, un hoquet sur des dixièmes de
+seconde. Sous `?son=rendre`, le bras de SON-1 reste tel qu'il a été relu, sans
+le suivi ; `?derive=non` éteint le suivi pour une soirée de comparaison.
+
+Les chiffres, en temps simulé sur la vraie classe : à ±300 ppm pendant trente
+minutes, la file médiane reste à 15 ms de sa première minute, sans un trou ;
+avant, elle montait à 476 ms, ou faisait 30 trous. Avec les hoquets du
+26 novembre pendant trente minutes, à ±254 ppm et sur trois tirages : 1 ou 2
+trous avec le suivi, 3 ou 4 sans quand la salle va trop vite, 22 à 24 quand
+elle va trop lentement. Sans dérive, rien ne change. Ce qui n'est pas prouvé :
+l'horloge simulée de la carte avance sans à-coups, et personne n'a écouté le
+résultat. C'est une soirée qui le dira, en lisant `son.file` et `son.trous`.
+
+**Un chargement gonflait la marge de l'image.** La page ajoute une marge
+contre la gigue, et la fait monter de 8 ms par fenêtre de deux secondes où
+elle a connu deux famines. Entre deux combats de Smash, de 11:12 à 11:14, la
+boîte noire montre que c'est la capture de la salle elle-même qui s'arrêtait
+plus de 100 ms dans presque chaque fenêtre de cinq secondes : le jeu chargeait.
+La page prenait ces trous pour une liaison qui cale, et son horaire est monté
+de 6 à 86 ms ; il a fallu une minute pour qu'il redescende, et les manettes
+étaient molles au début du combat suivant.
+
+Chaque image porte l'instant où la salle l'a capturée. Après un arrêt de la
+liaison, l'image suivante a été capturée à l'heure et arrive en retard ; après
+un arrêt de la source, elle a été capturée aussi tard qu'elle arrive. Seul le
+premier cas fait maintenant grandir la marge (`trouDeLaLiaison`). Le compteur
+de famines du relevé ne change pas, et `?marge=ancienne` garde la règle
+d'avant entière. Le passage automatique en demi-format, qui se juge sur
+l'ancienne règle, lit les mêmes trous triés : un long chargement ne peut plus
+y pousser, une liaison trop étroite toujours.
+
+En chemin, le même essai a montré un défaut de départ : sur un écran à 120,
+144 ou 240 Hz, la page prenait pendant sa première demi-seconde la période de
+l'écran pour celle de la source, comptait 28 à 30 famines sur un flux
+parfaitement régulier, et sa marge passait de 3 à 12 ms. La nouvelle règle les
+écarte aussi. Un essai d'avant (`retard-montre.test.ts`) comptait sans le
+savoir sur ces 12 ms : son image en retard l'est maintenant de 6 ms au lieu de
+15, le même retard d'une période, et la règle d'avant le 27 novembre y échoue
+toujours.
+
+**Un clic sur une place faisait rendre la salle deux fois.** La porte
+`salle-telephone` échouait trois fois sur cinq, sur la page en service comme
+sur la branche : le clic sur une place libre, processeur ralenti quatre fois,
+venait avec une tâche longue de 51 à 91 ms. Un profil CPU d'une copie non
+minifiée de la page a montré trois rendus de toute la salle par clic. L'appui
+donnait le focus au bouton : la page notait « le clavier ne joue plus » et
+rendait la salle. Le clic rendait le focus au jeu, et un second rendu
+remettait l'état d'avant. Ce que la page montre de cet état était déjà retenu
+pendant l'appui.
+
+Ce qui a été fait : pendant un appui, la page ne suit plus le focus, et le
+relit une fois, juste après le clic. Le travail du clic est passé de 8 à 17 ms
+à 3 à 6 ms, et ses périodes occupées de 40 à 57 ms à 18 à 27 ms.
+
+La leçon, pour les trois : un état qui revient au même en une fraction de
+seconde n'a pas besoin d'être dit à toute la page, et un signal se lit là où
+il ne dépend pas de l'événement qu'on veut ignorer (le haut de la file pour la
+dérive, l'instant de capture pour la liaison).
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -37997,6 +38091,19 @@ départ.
 
 **ppm** : parties par million. Une carte son 500 ppm plus lente joue 500
 échantillons de moins par million.
+
+**Suivi de cadence (du son)** : la page joue un tout petit peu plus vite ou
+plus lentement que la salle ne produit, d'un échantillon sur mille au plus,
+pour que la file réelle du son garde son niveau (ADR D59).
+
+**Proportionnelle et cumulée (correction)** : une correction qui répond à
+l'écart du moment (la part proportionnelle) et à la somme des écarts passés (la
+part cumulée). La part cumulée retient une dérive qui dure, et l'écart revient
+à zéro sans rester décalé.
+
+**Profil CPU** : la liste des fonctions qu'un programme exécutait, relevée à
+intervalle régulier (ici toutes les 100 µs par le protocole de Chrome) ; leur
+fréquence dit où passe le temps.
 
 **Bande morte** : un écart sous lequel on ne change rien, pour qu'un chiffre qui
 tremble ne fasse pas trembler ce qu'il règle.

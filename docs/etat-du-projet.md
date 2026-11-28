@@ -63,6 +63,14 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   branches et décrites dans le carnet quand elles sont prouvées. Rien de
   tout cela n'est en service avant la fusion, le salon redémarré puis le
   worker reconstruit.
+  La nuit (ADR D59, branche `chantier/audit-page`, accord du propriétaire
+  pour l'audit) : la page suit la cadence de la salle pour son son (la file
+  ne grandit plus de 254 ppm, `?derive=non` l'éteint), un arrêt de la source
+  ne fait plus grandir la marge de l'image (le 86 ms d'après chargement), et
+  un clic sur une place ne fait plus rendre la salle deux fois (la porte
+  `salle-telephone` clic-court, rouge 3 fois sur 5 sur la page en service,
+  passe 5 fois sur 5). Prouvé en temps simulé et au navigateur, pas encore
+  sur une vraie soirée.
 
 **Au 27 novembre, le jour : l'audit de la Switch 1 et ses corrections, sur
 integration/switch1.** Ce bloc décrit du code fusionné sur la branche

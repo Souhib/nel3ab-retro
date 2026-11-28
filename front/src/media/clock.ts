@@ -308,6 +308,33 @@ export function isStarved(sinceLastArrivalMs: number, sourcePeriodMs: number): b
   return sinceLastArrivalMs > sourcePeriodMs * LATE;
 }
 
+/**
+ * Le trou d'arrivées qui vient de finir est-il celui de la LIAISON ?
+ *
+ * Mesuré avec les deux horloges que l'image porte. `ecartArriveeMs` est le
+ * temps entre l'arrivée de l'image qui ferme le trou et celle d'avant, sur
+ * l'horloge d'ici ; `ecartCaptureMs`, le temps entre leurs captures, sur celle
+ * de la salle. Leur différence est le retard que la liaison a ajouté.
+ *
+ * Quand c'est la SOURCE qui s'est arrêtée (un chargement, un écran fixe que
+ * la capture ne renvoie pas), l'image suivante a été capturée aussi tard
+ * qu'elle arrive : la différence ne vaut que la gigue. Le 28 novembre 2026,
+ * entre deux combats de Smash, la page comptait ces trous comme des famines,
+ * et sa marge est montée de 6 à 86 ms (VID-8). Une marge n'achète rien contre
+ * une source qui se tait.
+ *
+ * Le seuil est celui de `isStarved` : un trou compte quand il dépasse une
+ * période et demie, donc quand la liaison a retenu l'image plus d'une demi-
+ * période au-delà de la cadence.
+ */
+export function trouDeLaLiaison(
+  ecartArriveeMs: number,
+  ecartCaptureMs: number,
+  sourcePeriodMs: number,
+): boolean {
+  return ecartArriveeMs - ecartCaptureMs > Math.max(0, sourcePeriodMs) * (LATE - 1);
+}
+
 /** Combien de fenêtres d'affilée la marge doit rester au plafond pour conclure.
  *
  * Cinq, soit dix secondes: la marge monte de huit millisecondes par fenêtre, donc

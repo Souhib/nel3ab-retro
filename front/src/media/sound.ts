@@ -127,6 +127,87 @@ export function rendreDeLAdresse(search: string): boolean {
   }
 }
 
+/**
+ * Le suivi de la cadence de la salle est-il éteint par l'adresse
+ * (`?derive=non`) ? Allumé partout ailleurs : la même page sert les deux bras
+ * d'une comparaison, comme `?marge=ancienne` et `?son=rendre`.
+ */
+export function suivreDeLAdresse(search: string): boolean {
+  try {
+    return new URLSearchParams(search).get("derive") !== "non";
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * La retouche de cadence la plus forte, en parties par million : un
+ * échantillon sur mille, soit 1,7 centième de demi-ton. La salle du
+ * 28 novembre 2026 en demandait 254 (SON-5).
+ */
+export const DERIVE_MAX = 1000;
+/** Ce que vaut une milliseconde d'écart à la file de référence, en ppm. */
+export const DERIVE_GAIN = 20;
+/** Ce que l'écart ajoute à la retouche durable, en ppm par ms et par
+ * seconde. Avec `DERIVE_GAIN`, la boucle est amortie juste ce qu'il faut et
+ * répond en une centaine de secondes : une dérive se lit sur des minutes,
+ * un hoquet sur des dixièmes. */
+export const DERIVE_CUMUL = 0.1;
+
+/** Ce que le suivi porte d'une fenêtre à la suivante. */
+export type Derive = {
+  /** La plus grande file de la première fenêtre entière depuis le départ ou
+   * le dernier réancrage, en ms : le niveau à tenir. Nulle avant. */
+  reference: number | null;
+  /** La part durable de la retouche, en ppm : la dérive elle-même. */
+  cumul: number;
+  /** La retouche en service, en ppm. Positive, la page joue un peu plus vite
+   * que la salle ne produit : la file baisse. */
+  ppm: number;
+};
+
+export const DERIVE_DEPART: Derive = { reference: null, cumul: 0, ppm: 0 };
+
+const borne = (v: number) => Math.max(-DERIVE_MAX, Math.min(DERIVE_MAX, v));
+
+/**
+ * La retouche suivante, d'après la plus GRANDE file de la fenêtre qui vient
+ * de s'écouler, en ms (nulle sans morceau), et sa durée en secondes.
+ *
+ * La plus grande, et c'est tout le choix. Après un hoquet de la liaison, la
+ * rafale ramène la file au niveau d'avant le hoquet, quelle que soit sa
+ * taille : le haut de la file ne bouge pas avec les hoquets, seulement avec
+ * la dérive. La plus petite, que lit la coupe de SON-1, descend de toute la
+ * taille du hoquet ; la rendre faisait du hoquet suivant, plus long, un trou.
+ *
+ * Proportionnelle et cumulée : la part cumulée retient la dérive, et la file
+ * revient à sa référence sans écart durable.
+ */
+export function suivreDerive(d: Derive, fileMaxMs: number | null, dureeS: number): Derive {
+  if (fileMaxMs === null) return d;
+  if (d.reference === null) return { reference: fileMaxMs, cumul: d.cumul, ppm: d.cumul };
+  const ecart = fileMaxMs - d.reference;
+  const cumul = borne(d.cumul + DERIVE_CUMUL * ecart * Math.min(10, Math.max(0, dureeS)));
+  return { reference: d.reference, cumul, ppm: borne(DERIVE_GAIN * ecart + cumul) };
+}
+
+/**
+ * Combien d'échantillons poser pour un morceau de `frames`, sous une retouche
+ * de `ppm`, avec la fraction d'échantillon reportée du morceau d'avant
+ * (`report`). Un échantillon de plus ou de moins, jamais davantage : à mille
+ * ppm, un morceau de 480 en doit 0,48.
+ */
+export function echantillonsPoses(
+  frames: number,
+  ppm: number,
+  report: number,
+): { poses: number; report: number } {
+  const du = report + (frames * ppm) / 1e6;
+  if (du >= 1) return { poses: frames - 1, report: du - 1 };
+  if (du <= -1) return { poses: frames + 1, report: du + 1 };
+  return { poses: frames, report: du };
+}
+
 /** Ce que devient l'ordonnancement quand un morceau arrive. */
 export type Schedule = {
   /** Quand poser le prochain morceau, sur l'horloge du contexte. */
@@ -219,6 +300,20 @@ export class SoundStream {
   private rendu = 0;
   /** La coupe de SON-1 tourne-t-elle ? Voir `rendreDeLAdresse`. */
   private readonly rendre: boolean;
+  /** Le suivi de la cadence de la salle (SON-5) tourne-t-il ? Voir
+   * `suivreDeLAdresse`. */
+  private readonly suivre: boolean;
+  private derive: Derive = DERIVE_DEPART;
+  /** La plus grande file vue depuis le dernier regard de `trim`, en
+   * secondes, ou nulle. C'est elle que le suivi tient. */
+  private fileMax: number | null = null;
+  /** Vrai entre un réancrage et le regard suivant : la fenêtre en cours a
+   * commencé avant, elle ne dit pas le nouveau niveau. */
+  private fenetreEntamee = false;
+  /** L'horloge de la carte au dernier regard de `trim`. */
+  private dernierRegard: number | null = null;
+  /** La fraction d'échantillon que le morceau suivant doit encore. */
+  private report = 0;
   private volume: number;
   private deviceRate: boolean;
   private readonly url: (path: string) => string;
@@ -230,13 +325,18 @@ export class SoundStream {
     deviceRate: boolean,
     /** `rendre` vient de l'adresse par défaut (`?son=rendre`) : la même page
      * sert les deux bras d'une comparaison. */
-    options: { rendre?: boolean } = {},
+    options: { rendre?: boolean; suivre?: boolean } = {},
   ) {
     this.url = url;
     this.volume = volume;
     this.muted = volume <= 0;
     this.deviceRate = deviceRate;
     this.rendre = options.rendre ?? rendreDeLAdresse(globalThis.location?.search ?? "");
+    // Sous `?son=rendre`, le bras de SON-1 reste celui du 27 novembre 2026 :
+    // la coupe vise l'avance, le suivi tiendrait la file au-dessus, et les
+    // deux rendraient la même dérive deux fois.
+    this.suivre =
+      !this.rendre && (options.suivre ?? suivreDeLAdresse(globalThis.location?.search ?? ""));
   }
 
   /** Builds the context, in whichever of the two shapes is asked for.
@@ -263,6 +363,10 @@ export class SoundStream {
     this.lead = LEAD_MIN;
     this.lags.clear();
     this.rendreRien();
+    // Une horloge neuve : sa dérive contre la salle reste à mesurer.
+    this.derive = DERIVE_DEPART;
+    this.report = 0;
+    this.dernierRegard = null;
     void previous?.close();
   }
 
@@ -483,6 +587,11 @@ export class SoundStream {
     this.lags.clear();
     this.scheduledOffset = null;
     this.rendreRien();
+    // Une socket neuve repart d'une file vide : le niveau se relit, la dérive
+    // reste celle de la même salle et de la même carte.
+    this.derive = { reference: null, cumul: this.derive.cumul, ppm: this.derive.cumul };
+    this.fileMax = null;
+    this.fenetreEntamee = true;
     if (this.wanted() && this.context !== null) this.connect();
   }
 
@@ -523,10 +632,18 @@ export class SoundStream {
     const placed = scheduleAt(context.currentTime, this.playAt, this.lead);
     this.playAt = placed.playAt;
     this.lead = placed.lead;
-    if (placed.gap) this.gaps += 1;
+    if (placed.gap) {
+      this.gaps += 1;
+      // Le réancrage pose un nouveau niveau : le suivi le relit sur la
+      // première fenêtre entière qui suit, et garde la dérive mesurée.
+      this.derive = { reference: null, cumul: this.derive.cumul, ppm: this.derive.cumul };
+      this.fileMax = null;
+      this.fenetreEntamee = true;
+    }
     const enFile = this.playAt - context.currentTime;
     this.file.note(enFile * 1000);
     this.fileMin = this.fileMin === null ? enFile : Math.min(this.fileMin, enFile);
+    this.fileMax = this.fileMax === null ? enFile : Math.max(this.fileMax, enFile);
 
     // Rendre le retard pris (SON-1) : garder `FONDU` de ce morceau, qui
     // s'éteint, et allumer le suivant. Seulement quand la file qui RESTE
@@ -540,12 +657,39 @@ export class SoundStream {
       this.depuisCoupe >= RENDU_ESPACE &&
       frames > 2 * fondu &&
       enFile - (frames - fondu) / RATE >= this.lead + FLOOR;
-    const gardees = coupe ? fondu : frames;
+    // Le suivi de la cadence (SON-5) : un échantillon de plus ou de moins,
+    // rééchantillonné sur tout le morceau pour que l'onde reste continue. Un
+    // échantillon jeté tel quel ferait une marche du double d'un pas.
+    // Le suivi et la coupe ne tournent jamais ensemble (voir le constructeur).
+    let poses = frames;
+    if (this.suivre) {
+      const suite = echantillonsPoses(frames, this.derive.ppm, this.report);
+      poses = suite.poses;
+      this.report = suite.report;
+    }
+    const gardees = coupe ? fondu : poses;
     const buffer = context.createBuffer(CHANNELS, gardees, RATE);
     for (let channel = 0; channel < CHANNELS; channel++) {
       const target = buffer.getChannelData(channel);
-      for (let frame = 0; frame < gardees; frame++) {
-        target[frame] = pcm[frame * CHANNELS + channel] / 32768;
+      if (poses === frames)
+        for (let frame = 0; frame < gardees; frame++) {
+          target[frame] = pcm[frame * CHANNELS + channel] / 32768;
+        }
+      else {
+        // L'échantillon posé `j` lit l'onde à `j × frames / gardees` : le
+        // morceau couvre toujours ses `frames` échantillons, et le suivant
+        // commence là où celui-ci aurait fini.
+        const pas = frames / gardees;
+        for (let frame = 0; frame < gardees; frame++) {
+          const ou = frame * pas;
+          const avant = Math.floor(ou);
+          const apres = Math.min(frames - 1, avant + 1);
+          const part = ou - avant;
+          target[frame] =
+            (pcm[avant * CHANNELS + channel] * (1 - part) +
+              pcm[apres * CHANNELS + channel] * part) /
+            32768;
+        }
       }
       if (coupe)
         for (let frame = 0; frame < gardees; frame++) target[frame] *= 1 - (frame + 1) / gardees;
@@ -635,6 +779,20 @@ export class SoundStream {
   private trim(): void {
     this.lead = trimmed(this.lead, this.gaps, this.gapsSeen);
     this.gapsSeen = this.gaps;
+    // Le suivi de la cadence (SON-5), sur la durée que la carte a jouée
+    // depuis le dernier regard : un onglet caché espace les minuteurs.
+    const maintenant = this.context?.currentTime ?? null;
+    const duree =
+      maintenant === null || this.dernierRegard === null ? 0 : maintenant - this.dernierRegard;
+    this.dernierRegard = maintenant;
+    if (this.fenetreEntamee) this.fenetreEntamee = false;
+    else
+      this.derive = suivreDerive(
+        this.derive,
+        this.fileMax === null ? null : this.fileMax * 1000,
+        duree,
+      );
+    this.fileMax = null;
     // Ce que la page peut rendre : ce que la plus petite file des deux
     // dernières secondes avait de trop sur l'avance (SON-1). La plus petite
     // et pas la moyenne : la gigue a besoin de tout ce qu'elle a pris, et

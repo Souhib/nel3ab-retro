@@ -148,14 +148,47 @@ export function useFocusJeu({
   /** Le clavier joue-t-il en ce moment ? Relu quand le focus bouge, jamais à
    * chaque image: le focus change sur un clic ou un Tab, pas à 60 Hz. */
   const [auJeu, setAuJeu] = useState(() => clavierAuJeu(document.activeElement));
+  // Pendant un appui, le focus ne se suit pas : il se relit une fois le geste
+  // fini, derrière le `click` (un minuteur à zéro passe derrière lui, comme
+  // dans `useApresLeClic`). Un clic sur une prise donnait le focus au bouton
+  // à l'appui, puis le rendait à la zone au clic : deux rendus de toute la
+  // salle pour un état qui revenait au même, 51 à 91 ms de tâche à CPU x4
+  // (`salle-telephone`, clic-court, 28 novembre 2026). Ce que la page montre
+  // du clavier est déjà retenu pendant l'appui (`useApresLeClic`).
   useEffect(() => {
-    const suivre = (event: FocusEvent) =>
+    let appui = false;
+    let minuteur = 0;
+    const suivre = (event: FocusEvent) => {
+      if (appui) return;
       setAuJeu(clavierAuJeu(event.type === "focusout" ? event.relatedTarget : event.target));
+    };
+    const descend = () => {
+      window.clearTimeout(minuteur);
+      appui = true;
+    };
+    const remonte = () => {
+      window.clearTimeout(minuteur);
+      minuteur = window.setTimeout(() => {
+        appui = false;
+        setAuJeu(clavierAuJeu(document.activeElement));
+      }, 0);
+    };
     addEventListener("focusin", suivre);
     addEventListener("focusout", suivre);
+    addEventListener("pointerdown", descend, true);
+    addEventListener("pointerup", remonte, true);
+    addEventListener("pointercancel", remonte, true);
+    // Une fenêtre qui perd la main en plein appui ne rendra pas son
+    // `pointerup` : le focus se relit quand même.
+    addEventListener("blur", remonte);
     return () => {
+      window.clearTimeout(minuteur);
       removeEventListener("focusin", suivre);
       removeEventListener("focusout", suivre);
+      removeEventListener("pointerdown", descend, true);
+      removeEventListener("pointerup", remonte, true);
+      removeEventListener("pointercancel", remonte, true);
+      removeEventListener("blur", remonte);
     };
   }, []);
   // À l'entrée, le focus va au jeu: au clavier, on joue sans cliquer l'image.

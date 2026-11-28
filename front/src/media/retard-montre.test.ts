@@ -25,12 +25,19 @@ afterEach(() => {
 });
 
 /** Une source régulière dont les images `k` à `k + n` arrivent ensemble,
- * avec 15 ms de retard sur l'arrivée prévue de la dernière : la dernière est
+ * avec 6 ms de retard sur l'arrivée prévue de la dernière : la dernière est
  * déjà due quand elles arrivent, la marge ne la couvre pas. Dans l'ordre :
- * TCP ne double personne. */
+ * TCP ne double personne.
+ *
+ * C'était 15 ms jusqu'au 28 novembre 2026. La page comptait alors une
+ * famine à chaque tic de sa première demi-seconde sur un écran rapide (la
+ * cadence de la source n'était pas encore mesurée), et sa marge valait 12 ms
+ * à 3 s au lieu de 3. Ces trous-là ne font plus grandir la marge (VID-8) :
+ * l'image est donc due 9 ms plus tôt, et le même retard d'une période
+ * s'écrit 6 ms. */
 function enRetard(secondes: number, k: number, n = 1) {
   const images = reguliere(secondes);
-  const avec = images[k + n].arrivee + 15;
+  const avec = images[k + n].arrivee + 6;
   return images.map((une, i) => (i >= k && i <= k + n ? { ...une, arrivee: avec } : une));
 }
 

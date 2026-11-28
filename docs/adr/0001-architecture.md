@@ -2007,6 +2007,7 @@ plans asked of the base (K14, K27 and K28 of the track partition):
 Eight token mutants each fail the test that names them. Room page weight
 after the amendment: 235 700 bytes in brotli 11, margin 64 300.
 
+Amended by D57 (2026-11-28): the places effect draws GameCube controller ports, not round START buttons.
 
 ### D38: What the lobby publishes of each room, and what « open since » means, 2026-11-23
 
@@ -3687,6 +3688,8 @@ impossible problem"), and **EFB copies require synchronous GPU→CPU readback, w
 WebGPU does not have** (`mapAsync` costs at least a frame). The decompilation route
 works instead — but only per game, and Melee is not among the completed ones.
 
+Amended by D57 (2026-11-28): every scene plays in full, and the eye follows the pointer from the « conseillé » level.
+
 ### Dolphin netplay / Slippi as the multiplayer mechanism
 
 Orthogonal by design: every client runs its **own** instance on its **own** copy,
@@ -4890,3 +4893,44 @@ at the measured rates, about a third to a half as long, not zero: a full
 compacting collection remains a visible pause. The bench scene is the title
 screen and its demos, where no natural full blocking collection happened in
 either arm; the owner's games are the test of how often one comes.
+
+### D57: Places are GameCube ports, Aïn plays in full, the open game is highlighted, 2026-11-28
+
+The owner asked, after living with the retro theme (D37, D46) for five days:
+the four places drawn as GameCube controller ports "like we had", instead of
+the round START buttons 1P to 4P; the mascot's animations visible at the
+default « conseillé » level; the game whose sheet is open highlighted; and no
+« Ouvrir sa fiche » under the shelves.
+
+Places. `.rt-bouton-start` in `effets.css` now draws a port in CSS alone: a
+black plastic housing outlined with `--start-eteint-trait` (3:1 on the panel
+in both themes), a flat-bottomed, domed opening with three pins when the
+place is free, closed by a plug in the player's colour when it is held. The
+number stays written underneath, as text, because Aïn's anchors and the
+browser drivers read it. CSS alone, because the worker's policy refuses
+`data:` images, and because the room, its waiting room and the lobby's home
+page (which receives `effets.css` as a copy) then change together without
+touching their markup. The housing, hole and pins are object colours
+(`--boitier-prise`, `--trou-prise`, `--broche-prise`), the same in both
+themes; `--start-encre` left with the round button. The names avoid `--prise`,
+which `test_page.py` forbids in the import page (the keyring's old plug
+colour).
+
+Aïn. Until now a scene played in full once per browser, then in its short
+version (0.3 to 0.8 s): after a few days the owner saw only short versions,
+and at « conseillé » nothing moved between room events. `version("auto")`
+now plays the full version every time (the phone head still plays the short
+one), and the eye follows the pointer and a click on Aïn makes him react at
+« conseillé » as well as « tout ». The pointer is read once per gesture, at
+most once per frame, never over the game picture, and nothing runs while
+the pointer rests. « sobre » keeps the key pose only.
+
+The open game. The cartridge whose sheet is open had only moved up 4 px. It
+now takes a 4 px frame and its title in `--signal`, on a tinted background,
+with a halo under the « halo » effect. `parcours.mjs` (`fiche-a-cote`) reads
+the computed colours against the page's own `--signal` and requires the
+other cartridges to keep their border; it fails on the page of 45bc020.
+
+Not decided here: the launch animation per console and the livelier game
+screen are proposals waiting for the owner's choice.
+

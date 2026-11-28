@@ -35584,6 +35584,103 @@ vrai jeu, et combien il dure, ce sont les parties du propriétaire qui le diront
 - Une prise Unix a un chemin de 108 octets au plus. Avec un dossier temporaire
   trop profond, le runtime n'a créé aucune prise de diagnostic, sans un mot.
 
+### 28 novembre, le soir : des prises GameCube, Aïn en entier, et le jeu choisi en jaune
+
+Le propriétaire a arrêté là les optimisations de la Switch et est revenu sur
+la refonte du site, cinq jours après sa mise en service. Quatre demandes
+directes, et deux propositions à choisir.
+
+**Les places redeviennent des prises.** Avant le thème rétro, une place était
+dessinée comme une prise de manette de la GameCube (`Socket.tsx`, retiré le
+23 novembre) ; le thème en avait fait un bouton START rond, « 1P » à « 4P ».
+Le propriétaire voulait les prises. Elles sont revenues, en CSS seul : un
+boîtier de plastique noir, une ouverture plate en bas et bombée en haut, trois
+broches quand la place est libre, une fiche à la couleur du joueur quand elle
+est prise. Le numéro reste écrit dessous. Pas d'image : la politique de
+sécurité du worker refuse les images `data:`, et une seule règle de
+`effets.css` change d'un coup la salle, l'avant-salle et l'accueil du salon,
+qui reçoit cette feuille en copie.
+
+Un piège, attrapé par la porte : les trois nouvelles couleurs s'appelaient
+`--prise-boitier`, `--prise-trou` et `--prise-broche`. Un test du salon
+interdit tout nom `--prise` dans la page d'import, pour une ancienne couleur
+de prise du trousseau qui devait disparaître. Le garde avait raison sur son
+sujet et tort sur le mien : on a renommé les jetons (`--boitier-prise`…)
+plutôt que d'affaiblir le garde.
+
+**Aïn se voit.** Le propriétaire trouvait que les animations du logo ne se
+voyaient presque pas au niveau « conseillé ». La cause était dans le code :
+une scène ne jouait en entier qu'une fois par navigateur, puis toujours en
+version courte, de 0,3 à 0,8 s. Après quelques jours, on ne voyait plus que
+celles-là. Et au niveau conseillé, rien ne bougeait entre deux événements de
+la salle : l'œil qui suit le pointeur et la réaction au clic étaient réservés
+au niveau « tout ». Désormais chaque scène joue en entier, et l'œil suit le
+pointeur dès le niveau conseillé. Le niveau « sobre » garde la pose fixe.
+
+**Le jeu choisi est en jaune.** Ouvrir la fiche d'un jeu ne le faisait sortir
+que de 4 px de sa rangée : on ne savait plus quel jeu la fiche montrait. La
+cartouche ouverte prend un cadre et un titre jaunes. L'étape `fiche-a-cote`
+lit ces couleurs dans le navigateur, contre le jaune que la page déclare, et
+elle échoue sur la page d'avant : « la cartouche ouverte n'est pas en
+surbrillance ».
+
+**« Ouvrir sa fiche » disparaît.** La phrase du dernier jeu reste, sans
+bouton : sa cartouche est déjà dans sa rangée.
+
+**À choisir.** Une page de propositions montre, pour chaque console, le jeu
+qui entre dans sa machine au lancement (le couvercle de la GameCube, la fente
+bleue de la Wii, la carte de la Switch, le tiroir de la Xbox 360 dont
+l'anneau s'allume d'un quart par joueur assis), et sept idées pour rendre
+l'écran de choix moins noir. Rien de cela n'entre dans la salle sans le choix
+du propriétaire (ADR D57).
+
+### 28 novembre, le soir : l'audit de toute la chaîne, console par console
+
+Le propriétaire a demandé un audit « comme celui du ramasse-miettes », pour
+chaque console et chaque émulateur. La première phase est faite en lecture
+seule : aucun banc, aucun émulateur lancé, pour ne pas mesurer une machine
+pendant qu'on y teste autre chose. Quatre lectures parallèles (la chaîne
+commune, Dolphin, Ryubing et Eden, Xenia) sont parties des parties réellement
+jouées et du code de la version exacte qui tourne. Les constats annoncés
+comme prouvés ont été revérifiés à la main avant d'être écrits ici.
+
+Ce qui est établi :
+
+- **Le serveur casse rarement en jeu.** Dolphin sort à pleine cadence dans au
+  moins 95 % des tranches de 10 s, sur 9,6 h et 20 parties ; une seule fois
+  plus de 250 ms sans image. Smash en match reste sous 20 ms entre deux
+  images, hors les deux causes .NET ci-dessous.
+- **Le son des salles externes avance trop vite.** Sur la partie Smash du
+  matin, la file de son de la page grandit de 0,254 ms par seconde (254 ppm,
+  recalculé sur les relevés), et le worker compte 100,025 morceaux de 10 ms
+  par seconde sur sa propre horloge. Le son prend un quart puis une
+  demi-seconde de retard, puis saute. La cause (la sortie muette de
+  PulseAudio dans le conteneur) est une hypothèse.
+- **La page garde trop de marge après un chargement.** Sa règle de famine
+  compte comme une liaison qui cale les pauses du jeu lui-même : à la
+  reprise, chaque image attend jusqu'à 86 ms, une minute durant.
+- **Dolphin n'écrit jamais son cache.** La salle 1 n'a aucun dossier
+  `Cache/` après 20 parties : la version sans fenêtre ne crée pas ses
+  dossiers, et la création du cache des nuanceurs n'est pas récursive.
+- **La salle Xbox 360 ne garde pas ses caches.** La règle de D54 n'a été
+  appliquée qu'à la Switch : une nouvelle partie Xbox 360 range ses caches
+  avec l'emplacement (« Loaded 0 shaders », puis 1 008 dessins sautés).
+- **Ryubing compile son code au premier appel.** Le binaire installé coupe la
+  compilation rapide (`QuickJit: false`) et n'a pas de code précompilé : à
+  09:54:30, le fil graphique a passé 500 ms à compiler en plein match.
+- **Le compactage de 837 ms était armé au démarrage.** Ryubing le demande une
+  fois après avoir sauvé ses traductions ; le runtime le garde jusqu'au
+  premier gros nettoyage, qui tombe en match.
+
+Ce qui reste une hypothèse : la lenteur des lectures de disque simulée par
+Xenia aux transitions, le Wi-Fi du Mac (100 ms de retard dans les deux sens,
+absents du PC), des arrêts de 45 à 62 ms de la page pendant certains gestes.
+
+Rien n'est corrigé : les caches touchent à une décision du propriétaire (pas
+de préchauffage, et ceci n'en est pas un, mais il tranche), et chaque autre
+piste demande un banc A B B A, souvent sur des parties qu'il joue lui-même.
+Le rapport complet, avec ce qu'il faut décider, lui a été remis le même soir.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

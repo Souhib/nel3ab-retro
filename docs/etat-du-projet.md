@@ -49,6 +49,14 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   fil ; mesuré A B B A, le premier compactage passe de 597-627 ms à 386-401 ms,
   et aucune pause ne dépasse 28 ms après la première minute, pour 1,2 à 1,6 Go
   de plus. Pas de correctif du moteur (décision du propriétaire, le même jour).
+  Le soir (ADR D57, branche `chantier/ui-retouches`) : les places sont des
+  prises de manette GameCube au lieu des ronds 1P à 4P, Aïn joue chaque scène
+  en entier et suit le pointeur dès le niveau conseillé, la cartouche dont la
+  fiche est ouverte est en jaune, « Ouvrir sa fiche » est retiré. Les
+  animations de lancement par console et l'écran de choix plus vivant
+  attendent le choix du propriétaire. L'audit de la chaîne, phase 1 en
+  lecture seule, est remis (carnet du 28 novembre au soir) : aucune
+  correction sans son accord.
 
 **Au 27 novembre, le jour : l'audit de la Switch 1 et ses corrections, sur
 integration/switch1.** Ce bloc décrit du code fusionné sur la branche

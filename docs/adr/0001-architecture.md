@@ -4932,5 +4932,64 @@ the computed colours against the page's own `--signal` and requires the
 other cartridges to keep their border; it fails on the page of 45bc020.
 
 Not decided here: the launch animation per console and the livelier game
-screen are proposals waiting for the owner's choice.
+screen are proposals waiting for the owner's choice. Amended by D58, which
+records them.
+
+### D58: Full nicknames on places, the game enters its console, the game screen lives, 2026-11-28
+
+The owner chose, the same evening, among the proposals D57 left open: "the
+game enters its console" with better drawn consoles; three ideas for the
+game screen, « Un ciel de pixels », « Une rangée, une console » and « Aïn
+fait les rayons »; the GameCube ports, with one condition: the nickname
+written in full.
+
+Full nicknames. A place's label cut the name with an ellipsis, and under the
+picture of a 1024 px screen (55 px per place) it showed no name at all; at
+« tout » the « initiales » effect replaced it with three letters. On a place
+(the room's row, its waiting room, the places of a closed room, the lobby's
+home page), `Etiquette entier` now writes the whole name and no initials. The
+label is a size container; the name's font is the largest of the three sizes
+that fit it on one, two or three lines (13, 12 and 11 px caps), never under
+9 px, from `--lettres` (the name's code points) and 0.78 em per sign, the
+widest Pixelify capital measured that day; below the floor it wraps
+anywhere. Each wrapped line keeps its own ribbon (`box-decoration-break`).
+Under the picture, a panel narrower than 960 px hides the credit and gives
+the role sentence to screen readers only, as phones already did; a place
+narrower than 112 px puts the name under a 26 px port, its number beside it.
+The label also gets the font and ink `places.css` always meant: `index.css`
+declares a section label with the same class name later in the bundle, and
+its font won. `noms-entiers` in `cadre.mjs` (room and waiting room, 14 sizes
+and levels, 24-sign names of W and M) and in `salon.mjs` (6 sizes) read every
+line of every name against its place and every clipping box, and fail on
+1dd7413.
+
+The game enters its console. `ConsoleLancement` draws the launched game's
+console above the loading screen's title, in pixels (`lib/dessin-consoles`,
+a 128 by 80 box): GameCube, Wii, Switch, Switch 2 and Xbox 360, redrawn with
+outlines, highlights and shadows. The mini disc drops into the raised lid,
+the disc enters the Wii's slot, which lights blue, the card goes down into
+the Switch, the 360's tray comes out and back; then the light, the screen or
+the ring of light, one seated place after another. A new effect,
+« lancement » (« conseillé » and « tout »), plays it once in 3.2 s by steps;
+without it, and under reduced motion, the drawing is its final pose. The
+loading screen covers the game zone only until the first picture: nothing
+passes over the picture. Under 470 px of zone height (a phone held upright),
+the console stays hidden; the text needs the room. `lancement-console` in
+`cadre.mjs` fails on 87cad6f.
+
+The game screen. « ciel » (a new effect, « conseillé » and « tout »)
+scrolls a three-plane pixel sky behind the shelves on its own canvas, 2 px
+per pixel, 12 frames a second, still under reduced motion, absent at
+« sobre »; it reads the `fx-ciel` class the sheet reads, stops when the idle
+screen leaves, and is refused in the game zone like every socle layer. Each
+row takes its console's tint (`--console-gc` and its siblings, 3:1 on the
+black screen, title ink 4.5:1 on the 18 % tinted background, computed by
+`regie.test.ts`), a small console before its title, and a tinted plank. When
+a sheet opens beside the rows, Aïn plays « rayons » on the plateau of the
+black screen 1.2 s later, at most once every 20 s: he walks under the chosen
+cartridge (the `rayon` anchor, placed beside its button, since a button that
+carries an anchor stops being a wall for the planner), looks up, hops with a
+star, and walks back. He never walks over a cartridge; where the plan would
+touch one, the planner falls back to the short version. `ecran-choix` in
+`cadre.mjs` fails on 1dc456f on each of the three ideas.
 

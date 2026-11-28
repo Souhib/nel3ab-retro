@@ -35681,6 +35681,84 @@ de préchauffage, et ceci n'en est pas un, mais il tranche), et chaque autre
 piste demande un banc A B B A, souvent sur des parties qu'il joue lui-même.
 Le rapport complet, avec ce qu'il faut décider, lui a été remis le même soir.
 
+### 28 novembre, plus tard : le pseudo en entier, le jeu qui entre dans sa console, et un écran de choix qui vit
+
+Le propriétaire a fait ses choix dans la page des propositions. Il garde les
+prises GameCube, à une condition : que le pseudo s'écrive en entier. Il
+prend « le jeu entre dans sa console », avec des consoles mieux dessinées,
+et trois idées pour l'écran de choix : un ciel de pixels, une teinte par
+console, et Aïn qui fait les rayons (ADR D58).
+
+**Le pseudo en entier.** Avant de toucher au code, une mesure dans le
+navigateur, sur le banc simulé, à treize tailles : dès cinq ou six lettres,
+le nom finissait en points de suspension (« MAXI… » dans la colonne, « M… »
+au téléphone). Sous l'image d'un écran de 1024 px, chaque place ne faisait
+que 55 px, et le nom ne se voyait plus du tout. Au niveau « tout », l'effet
+« initiales » le remplaçait par trois lettres. Maintenant, sur une place, le
+nom s'écrit en entier. S'il est long, il passe à la ligne, avec un ruban par
+ligne comme une étiquette tapée en deux bandes. Sa police choisit d'elle-même
+la plus grande taille qui le fait tenir sur une, deux ou trois lignes, sans
+descendre sous 9 px. Elle le fait par une requête de conteneur (une règle CSS
+qui dépend de la largeur de la boîte, pas de l'écran). Sous l'image d'un
+écran étroit, le crédit « places libres » se tait, pour laisser la largeur
+aux noms.
+
+Trois pièges en chemin. Le premier : la police ne rapetissait pas. Une autre
+feuille déclare une classe du même nom (`.n3-etiquette`, l'étiquette de
+section de la colonne) plus loin dans la page, et sa taille l'emportait. On
+le savait sans le savoir : les noms des places étaient écrits dans la police
+de cette étiquette-là, pas dans celle prévue. Le deuxième : rendre la boîte
+de la rangée « mesurable » l'a fait tomber à 23 px de large. Une boîte
+mesurée ne compte plus son contenu dans sa largeur, et la rangée prenait
+celle de son contenu. Elle grandit maintenant d'elle-même. Le troisième :
+l'étape de navigateur a vu un nom de quatre lignes déborder d'un pixel
+au-dessus de sa place. Le dessin des capitales dépasse une ligne de 1,2 fois
+leur taille. À 1,3, plus rien ne dépasse.
+
+L'étape `noms-entiers` lit chaque ligne de chaque nom, avec des pseudos de
+24 « W » et 24 « M » (les capitales les plus larges). Elle vérifie que la
+ligne tient dans sa place et dans toute boîte qui coupe ce qui dépasse, et
+qu'elle reçoit le doigt. Elle passe dans la salle, l'avant-salle et à
+l'accueil du salon, et elle échoue sur la page d'avant.
+
+**Le jeu entre dans sa console.** Les cinq consoles ont été redessinées dans
+une page de brouillon, image par image, avant d'entrer dans la salle :
+contours, reflets, ombres, et pour chacune sa façon d'avaler un jeu. Le
+couvercle de la GameCube se lève comme un clapet et le mini-disque y
+descend. Le disque se présente devant la fente de la Wii, qui s'allume en
+bleu. La carte descend dans la tranche de la Switch, dont l'écran s'éclaire,
+puis montre Aïn. Le tiroir de la Xbox 360 sort, reçoit le disque et rentre ;
+son anneau de lumière s'allume d'un quart par joueur assis, comme la vraie
+console le faisait pour ses manettes. La console se dessine au-dessus du
+titre de l'écran de chargement. Cet écran disparaît à la première image du
+jeu : rien ne passe sur l'image. Au niveau « sobre » et en mouvement réduit,
+on voit la pose finale, immobile. Sur un téléphone tenu droit, la console se
+tait : la zone de jeu n'y a que 293 px de haut, et le texte en a besoin.
+
+**L'écran de choix vit.** Un ciel de pixels défile sur trois plans derrière
+les rangées, douze images par seconde, et quelques étoiles proches
+scintillent en jaune une seconde sur sept. Chaque rangée prend la couleur de
+sa console : le violet de la GameCube, le bleu de la fente de la Wii, le
+rouge du Joy-Con de la Switch, le magenta pour la Switch 2, le vert de
+l'anneau de la Xbox 360. Le titre de la rangée garde une encre lisible, et
+le contraste est calculé par les essais. Quand une fiche s'ouvre à côté des
+rangées, Aïn sort sur le sol de l'écran noir, marche jusque sous la
+cartouche choisie, lève les yeux, sautille avec une étoile, puis revient.
+Le planificateur d'Aïn refuse tout trajet qui passerait sur une cartouche,
+qui est un bouton. Aïn marche donc dessous, pas sur l'étagère.
+
+Un test qui ne mesurait pas ce qu'on croyait, attrapé avant d'entrer : le
+ciel devait peindre douze images par seconde, et l'essai n'en comptait que
+dix. Sur un écran à 60 Hz, une image arrive toutes les 16,7 ms ; avec un seuil
+de 83,3 ms tout juste, la cinquième image arrivait un rien trop tôt et
+passait son tour. Le seuil a une marge d'un quart d'image.
+
+Ce qui n'est pas prouvé : sur la planche d'Aïn, dont le plateau est plus
+grand que celui de la salle, « rayons » se replie en version courte, parce
+que son étoile y toucherait le bouton de la cartouche. Dans la vraie salle, à
+1440 × 900, la version complète joue et ne touche aucune cartouche : l'étape
+`ecran-choix` l'exige.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

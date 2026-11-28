@@ -52,11 +52,17 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   Le soir (ADR D57, branche `chantier/ui-retouches`) : les places sont des
   prises de manette GameCube au lieu des ronds 1P à 4P, Aïn joue chaque scène
   en entier et suit le pointeur dès le niveau conseillé, la cartouche dont la
-  fiche est ouverte est en jaune, « Ouvrir sa fiche » est retiré. Les
-  animations de lancement par console et l'écran de choix plus vivant
-  attendent le choix du propriétaire. L'audit de la chaîne, phase 1 en
-  lecture seule, est remis (carnet du 28 novembre au soir) : aucune
-  correction sans son accord.
+  fiche est ouverte est en jaune, « Ouvrir sa fiche » est retiré. L'audit
+  de la chaîne, phase 1 en lecture seule, est remis (carnet du 28 novembre
+  au soir). Plus tard le même soir, le propriétaire a choisi (ADR D58, même
+  branche) : le pseudo s'écrit en entier sur chaque place, le jeu entre dans
+  sa console sur l'écran de chargement (effet « lancement »), l'écran de
+  choix a un ciel de pixels (effet « ciel »), une teinte par console, et Aïn
+  y va voir la cartouche choisie (scène « rayons »). Il a laissé les
+  corrections de l'audit à notre jugement ; elles sont sur leurs propres
+  branches et décrites dans le carnet quand elles sont prouvées. Rien de
+  tout cela n'est en service avant la fusion, le salon redémarré puis le
+  worker reconstruit.
 
 **Au 27 novembre, le jour : l'audit de la Switch 1 et ses corrections, sur
 integration/switch1.** Ce bloc décrit du code fusionné sur la branche

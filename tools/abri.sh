@@ -18,8 +18,10 @@
 #
 # CE QUI EST COPIÉ: les sauvegardes (`~/.local/state/nel3ab`), la configuration
 # (`~/.config/nel3ab`), le gabarit Switch et l'état Switch 2. CE QUI NE L'EST PAS:
-# les caches de shaders, les dossiers d'essai `test-switch2-*`, les binaires des
-# déploiements, et les ROM elles-mêmes (76 Go, qui se récupèrent à leur source).
+# les caches de shaders (dont le `Cache/` de Dolphin dans chaque salle, gardé
+# depuis le 28 novembre 2026, ADR D60), les dossiers d'essai `test-switch2-*`,
+# les binaires des déploiements, et les ROM elles-mêmes (76 Go, qui se
+# récupèrent à leur source).
 #
 # Les tubes nommés (`*.fifo`) sont enregistrés comme des tubes, sans être lus:
 # un lecteur qui en ouvre un reste bloqué tant que personne n'écrit dedans.
@@ -102,6 +104,7 @@ restic --retry-lock 30m backup --one-file-system --tag nel3ab --host lgf \
     --exclude "$HOME/.local/state/nel3ab/switch/*/cache" \
     --exclude "$HOME/.local/state/nel3ab/switch/*/mesa" \
     --exclude "$HOME/.local/state/nel3ab/switch2/*/cache" \
+    --exclude "$HOME/.local/state/nel3ab/salles/*/Cache" \
     --exclude "$HOME/.local/state/nel3ab/deployments/*/nel3ab-worker" \
     "${presents[@]}"
 

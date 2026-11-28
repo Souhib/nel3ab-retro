@@ -38,6 +38,7 @@ code_ecrit() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["
 
 etat_dir="$HOME/.local/state/nel3ab"
 mkdir -p "$etat_dir/personal-saves/jeu-a" "$etat_dir/salles/1/.cache/mesa_shader_cache" \
+    "$etat_dir/salles/1/Cache/Shaders" "$etat_dir/salles/1/GC/EUR/Card A" \
     "$etat_dir/test-switch2-AbCdEf" "$etat_dir/switch/0100aa/cache" \
     "$etat_dir/switch/0100aa/joueur-a/data" "$etat_dir/switch2/0400bb/cache" \
     "$etat_dir/deployments/20260101T000000Z" "$HOME/.config/nel3ab" \
@@ -48,6 +49,11 @@ echo '{"pseudo":"test"}' > "$etat_dir/people.json"
 echo '{}' > "$HOME/.config/nel3ab/switch.json"
 echo gabarit > "$HOME/.local/share/nel3ab/switch/template/system/prod.keys.absent"
 head -c 10000 /dev/urandom > "$etat_dir/salles/1/.cache/mesa_shader_cache/x"
+# Le cache de Dolphin (ADR D60), et son jumeau : une carte mémoire de la même
+# salle, qui doit rester copiée.
+head -c 10000 /dev/urandom > "$etat_dir/salles/1/Cache/Shaders/Vulkan-specialized-ps-GALE01.cache"
+head -c 10000 /dev/urandom > "$etat_dir/salles/1/Cache/GALE01.uidcache"
+head -c 8000 /dev/urandom > "$etat_dir/salles/1/GC/EUR/Card A/01-GALE-SuperSmashBros0110290334.gci"
 head -c 10000 /dev/urandom > "$etat_dir/test-switch2-AbCdEf/gros"
 head -c 10000 /dev/urandom > "$etat_dir/switch/0100aa/cache/x"
 head -c 10000 /dev/urandom > "$etat_dir/switch2/0400bb/cache/x"
@@ -90,12 +96,15 @@ restic restore latest --target "$restaure" >/dev/null
 r="$restaure$HOME"
 for f in .local/state/nel3ab/personal-saves/jeu-a/carte.gci \
          .local/state/nel3ab/switch/0100aa/joueur-a/data/save.bin \
+         ".local/state/nel3ab/salles/1/GC/EUR/Card A/01-GALE-SuperSmashBros0110290334.gci" \
          .local/state/nel3ab/people.json .config/nel3ab/switch.json \
          .local/state/nel3ab/deployments/20260101T000000Z/manifest.json \
          .local/share/nel3ab/switch/template/system/prod.keys.absent; do
     vrai "restauré à l'identique: $f" cmp -s "$HOME/$f" "$r/$f"
 done
 for f in .local/state/nel3ab/salles/1/.cache/mesa_shader_cache/x \
+         .local/state/nel3ab/salles/1/Cache/Shaders/Vulkan-specialized-ps-GALE01.cache \
+         .local/state/nel3ab/salles/1/Cache/GALE01.uidcache \
          .local/state/nel3ab/test-switch2-AbCdEf/gros \
          .local/state/nel3ab/switch/0100aa/cache/x \
          .local/state/nel3ab/switch2/0400bb/cache/x \

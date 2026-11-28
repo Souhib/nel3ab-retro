@@ -29,6 +29,20 @@ pub const PIPES_DIR: &str = "Pipes";
 /// Name of the config directory inside the Dolphin user folder.
 pub const CONFIG_DIR: &str = "Config";
 
+/// Dolphin's cache directory inside the user folder: `File::GetUserPath(D_CACHE_IDX)`,
+/// `CACHE_DIR` in `Common/CommonPaths.h` at the pinned revision (216ffb45).
+///
+/// Dolphin keeps its own caches there: the shaders it translated
+/// (`Shaders/Vulkan-*.cache`) and the list of pipelines each game used
+/// (`<game id>.uidcache`), which it compiles again in the background at the
+/// next start. The headless build never creates the folder: `MainNoGUI.cpp`
+/// calls `UICommon::Init` without `UICommon::CreateDirectories`, which the Qt
+/// build calls, and `GetDiskShaderCacheFileName` creates `Cache/Shaders` with
+/// a non-recursive `create_directory`. Every room therefore lost every cache
+/// at every start, without a word: the error goes to a log that is off. See
+/// `Session::start` and ADR D60.
+pub const CACHE_DIR: &str = "Cache";
+
 /// The named pipe Dolphin's sound output is written to.
 ///
 /// It sits in the user directory because that is what the container mounts, and

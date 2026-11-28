@@ -49,6 +49,17 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   fil ; mesuré A B B A, le premier compactage passe de 597-627 ms à 386-401 ms,
   et aucune pause ne dépasse 28 ms après la première minute, pour 1,2 à 1,6 Go
   de plus. Pas de correctif du moteur (décision du propriétaire, le même jour).
+- **Le 28 novembre, le soir (branche `chantier/audit-moteurs`, ADR D60).**
+  La salle crée le dossier `Cache/` de Dolphin avant de le lancer : la version
+  sans fenêtre ne le créait pas, et chaque partie retraduisait tous ses
+  shaders. Prouvé par `dolphin_keeps_its_cache.rs` (vrai Dolphin, rouge sans la
+  correction) ; environ 3 % de processeur en moins sur Melee, une tendance.
+  Exclu de la copie sur le NAS. Xenia gardait déjà son cache dans chaque
+  emplacement (son journal relit 114 shaders) : rien n'est changé. Ryubing
+  garde ses réglages de compilation : `DOTNET_TC_QuickJit=1`, mesuré A B B A
+  avec `jitmon`, n'a montré aucun gain et coûte trois fois et demie plus de
+  compilations ; `QuickJitForLoops=1` reste à mesurer sur une machine calme.
+  Rien n'est en service avant la fusion et la reconstruction du worker.
 
 **Au 27 novembre, le jour : l'audit de la Switch 1 et ses corrections, sur
 integration/switch1.** Ce bloc décrit du code fusionné sur la branche

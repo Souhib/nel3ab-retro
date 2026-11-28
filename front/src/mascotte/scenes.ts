@@ -10,9 +10,13 @@
  * (ADR D46) en ajoute trois : « spectateur », « attente-chargement » et
  * « hoquet » ; les variantes du salon gardent l'identifiant de leur scène.
  *
- * Chaque scène a une version complète, jouée la première fois dans ce
- * navigateur, et une version courte ensuite (`version`). En mouvement réduit,
- * seule la pose clé se montre: la pose finale, sans mouvement.
+ * Chaque scène a une version complète et une version courte. La complète
+ * joue à chaque fois (`version`), la courte quand un écran la demande (la
+ * tête d'Aïn au téléphone, une scène déjà vue au salon). Jusqu'au
+ * 28 novembre 2026, la complète ne jouait qu'une fois par navigateur, la
+ * courte ensuite : 0,3 à 0,8 s, et le propriétaire ne voyait presque plus
+ * les animations du logo au niveau « conseillé ». En mouvement réduit, seule
+ * la pose clé se montre: la pose finale, sans mouvement.
  */
 
 export const SCENES = [
@@ -77,35 +81,13 @@ export const DUREES: Record<Scene, { complete: number; courte: number; sens: str
   hoquet: { complete: 1100, courte: 420, sens: "l'image arrive par à-coups" },
 };
 
-const VUES = "nel3ab:mascotte-vues";
-
-/** Les scènes déjà vues dans ce navigateur. Illisible ou refusé: aucune. */
-function vues(): Set<Scene> {
-  try {
-    const lu: unknown = JSON.parse(localStorage.getItem(VUES) ?? "[]");
-    return new Set(Array.isArray(lu) ? lu.filter(estScene) : []);
-  } catch {
-    return new Set();
-  }
-}
-
 /**
- * La version à jouer: `complete` ou `courte` telle que demandée, ou `auto`:
- * complète la première fois dans ce navigateur, courte ensuite. `auto` note la
- * scène comme vue. La mémoire vit dans le navigateur; si elle manque, la
- * version complète se joue.
+ * La version à jouer: `complete` ou `courte` telle que demandée, ou `auto`,
+ * la complète. `auto` reste le défaut de `jouer()` : un écran qui veut la
+ * courte la demande.
  */
-export function version(scene: Scene, demandee: Version | "auto" = "auto"): Version {
-  if (demandee !== "auto") return demandee;
-  const deja = vues();
-  if (deja.has(scene)) return "courte";
-  deja.add(scene);
-  try {
-    localStorage.setItem(VUES, JSON.stringify([...deja]));
-  } catch {
-    /* navigation privée: la prochaine fois sera encore la première */
-  }
-  return "complete";
+export function version(_scene: Scene, demandee: Version | "auto" = "auto"): Version {
+  return demandee === "auto" ? "complete" : demandee;
 }
 
 /** Les états d'une salle que les écrans connaissent, et les événements. */

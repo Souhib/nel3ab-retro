@@ -238,18 +238,10 @@ export function Rayonnage({
           </section>
         ))}
         {leDernier && dernier && quand ? (
-          <p className="n3-rayonnage-dernier">
-            <span>{BIBLIO.dernier(dernier.titre, quand)}</span>{" "}
-            <button
-              type="button"
-              id="ouvrirDernier"
-              className="rt-boite rt-bouton"
-              onClick={() => ouvrir(leDernier)}
-            >
-              <i className="rt-ombre" aria-hidden="true" />
-              {BIBLIO.ouvrirFiche}
-            </button>
-          </p>
+          // Le dernier jeu se dit, sans bouton : sa cartouche est dans sa
+          // rangée (« Ouvrir sa fiche » retiré le 28 novembre 2026, à la
+          // demande du propriétaire).
+          <p className="n3-rayonnage-dernier">{BIBLIO.dernier(dernier.titre, quand)}</p>
         ) : null}
       </div>
       {jeu && fiche ? (

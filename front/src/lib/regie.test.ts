@@ -219,45 +219,57 @@ describe("le panneau de commande de la borne", () => {
   });
 });
 
-describe("les boutons START des places", () => {
-  it("allumé: le numéro s'écrit sur l'aplat de chaque joueur, dans les deux thèmes", () => {
+describe("les places, des prises GameCube", () => {
+  it("prise : la fiche de chaque joueur se détache du trou d'une prise libre", () => {
+    // Prise ou libre se lit sans le mot : la fiche à la couleur du joueur
+    // contre le trou noir aux broches. Ni l'une ni l'autre ne porte de texte.
     for (const theme of ["nuit", "jour"] as const) {
       for (let port = 1; port <= 4; port += 1) {
         expect(
-          contrast(couleur(theme, "--start-encre"), couleur(theme, `--p${port}`)),
-          `${theme}: ${port}P`,
-        ).toBeGreaterThanOrEqual(AA_TEXT);
+          contrast(couleur(theme, `--p${port}`), couleur(theme, "--trou-prise")),
+          `${theme}: fiche ${port}`,
+        ).toBeGreaterThanOrEqual(3);
       }
+      expect(
+        contrast(couleur(theme, "--broche-prise"), couleur(theme, "--trou-prise")),
+        `${theme}: broches`,
+      ).toBeGreaterThanOrEqual(3);
     }
   });
 
-  it("le blanc de la mire ne s'écrirait pas sur le rouge du joueur 1", () => {
-    // Le jumeau: une encre claire, celle de la nuit, tombe à 3,47:1.
-    expect(contrast(couleur("nuit", "--encre"), couleur("nuit", "--p1"))).toBeLessThan(AA_TEXT);
-  });
-
   for (const theme of ["nuit", "jour"] as const) {
-    it(`${theme}: éteint, son numéro se lit et ses pointillés le dessinent`, () => {
-      const fond = couleur(theme, "--start-eteint-fond");
-      const trait = couleur(theme, "--start-eteint-trait");
-      expect(contrast(couleur(theme, "--start-eteint-encre"), fond)).toBeGreaterThanOrEqual(
-        AA_TEXT,
-      );
-      expect(contrast(trait, fond), "sur son creux").toBeGreaterThanOrEqual(3);
-      expect(contrast(trait, couleur(theme, "--panneau")), "sur le panneau").toBeGreaterThanOrEqual(
-        3,
-      );
+    it(`${theme}: le numéro se lit sous la prise, et son contour la dessine sur le panneau`, () => {
+      const panneau = couleur(theme, "--panneau");
+      expect(contrast(couleur(theme, "--encre"), panneau), "prise").toBeGreaterThanOrEqual(AA_TEXT);
+      expect(
+        contrast(couleur(theme, "--start-eteint-encre"), panneau),
+        "libre",
+      ).toBeGreaterThanOrEqual(AA_TEXT);
+      expect(
+        contrast(couleur(theme, "--start-eteint-trait"), panneau),
+        "contour",
+      ).toBeGreaterThanOrEqual(3);
     });
   }
 
-  it("le filet ne dessinerait pas le contour d'un START éteint", () => {
-    // Le jumeau: un contour au filet disparaît dans le creux (2,09:1 la nuit,
-    // 1,51:1 le jour), et la place libre n'aurait plus de bord.
+  it("le boîtier seul ne dessinerait pas la prise sur le panneau de nuit", () => {
+    // Le jumeau : sans son contour, le plastique noir disparaît dans la
+    // plaque de nuit (1,15:1), et une place libre n'aurait plus de bord.
+    expect(contrast(couleur("nuit", "--boitier-prise"), couleur("nuit", "--panneau"))).toBeLessThan(
+      3,
+    );
+  });
+
+  it("le filet ne dessinerait pas le contour d'une lampe éteinte", () => {
+    // Les quatre lampes de la rangée en petit gardent le creux d'un START
+    // éteint : un contour au filet y disparaîtrait (2,09:1 la nuit, 1,51:1
+    // le jour), quand le trait le dessine.
     for (const theme of ["nuit", "jour"] as const) {
-      expect(
-        contrast(couleur(theme, "--filet"), couleur(theme, "--start-eteint-fond")),
-        theme,
-      ).toBeLessThan(3);
+      const fond = couleur(theme, "--start-eteint-fond");
+      expect(contrast(couleur(theme, "--filet"), fond), theme).toBeLessThan(3);
+      expect(contrast(couleur(theme, "--start-eteint-trait"), fond), theme).toBeGreaterThanOrEqual(
+        3,
+      );
     }
   });
 });

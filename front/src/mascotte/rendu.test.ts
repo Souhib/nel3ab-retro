@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { changerNiveau, oublierPourEssai } from "../lib/effets";
 import { jouer, poserMascotte } from "./index";
+import { Theatre } from "./lecteur";
 
 let attente = new Map<number, FrameRequestCallback>();
 let suivant = 1;
@@ -202,6 +203,25 @@ describe("les niveaux", () => {
   it("jumeau : au niveau conseillé, la scène joue", () => {
     jouer("arrivee", { hote: hote("coin"), contexte: { joueur: "3" } });
     expect(enAttente()).toBe(1);
+  });
+
+  it("au niveau conseillé, l'œil d'Aïn suit le pointeur (28 novembre 2026)", () => {
+    jouer("attente", { hote: hote("coin") });
+    images(400);
+    const regarde = vi.spyOn(Theatre.prototype, "regarder");
+    document.dispatchEvent(new MouseEvent("pointermove", { clientX: 900, clientY: 4 }));
+    images(1);
+    expect(regarde).toHaveBeenCalled();
+  });
+
+  it("jumeau : au niveau Sobre, l'œil ne suit pas le pointeur", () => {
+    changerNiveau("sobre");
+    jouer("attente", { hote: hote("coin") });
+    images(400);
+    const regarde = vi.spyOn(Theatre.prototype, "regarder");
+    document.dispatchEvent(new MouseEvent("pointermove", { clientX: 900, clientY: 4 }));
+    images(1);
+    expect(regarde).not.toHaveBeenCalled();
   });
 
   it("le logo dit la version vraiment jouée, pas celle demandée", () => {

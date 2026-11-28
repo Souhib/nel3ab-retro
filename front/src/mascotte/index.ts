@@ -5,8 +5,8 @@
  *     await lecture.fini;
  *
  * - une scène à la fois par hôte: une nouvelle scène finit la précédente;
- * - version complète la première fois dans ce navigateur, courte ensuite
- *   (`version: "auto"`, le défaut);
+ * - version complète à chaque fois (`version: "auto"`, le défaut), la
+ *   courte quand on la demande;
  * - jamais sur l'image du jeu: un hôte qui la touche est refusé, et l'hôte
  *   coupe tout ce qui dépasse de sa boîte;
  * - en mouvement réduit, la pose clé seule, et la phrase reste;

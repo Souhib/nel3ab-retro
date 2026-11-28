@@ -372,14 +372,14 @@
   --panneau: var(--plaque);
   --panneau-filet: var(--filet);
 
-  /* LES BOUTONS START des places (effet « places »). Allumé, le bouton prend
-     l'aplat du joueur et son numéro s'écrit en noir: 5,3:1 au plus juste, sur
-     le rouge du joueur 1, où le blanc de la mire ne tiendrait que 3,47:1.
-     Éteint (place libre, salle qui redémarre ou fermée), c'est un creux
-     bordé de pointillés au trait, et son numéro reste écrit en légende:
-     7,98:1 la nuit, 9,21:1 le jour. Aucune couleur de joueur: une place
-     éteinte n'est à personne. */
-  --start-encre: var(--noir);
+  /* LES PLACES (effet « places ») : des prises de manette GameCube depuis le
+     28 novembre 2026 (`effets.css`, `.rt-bouton-start`). Le numéro s'écrit
+     sous la prise, sur le panneau : à l'encre pour une place prise, en
+     légende pour une place libre (`--start-eteint-encre`). Le contour du
+     boîtier est le trait d'un START éteint, 3:1 sur le panneau : le boîtier
+     seul ne s'en détacherait pas la nuit (1,15:1). Le creux d'un START
+     éteint reste celui des quatre lampes de la rangée en petit. Aucune
+     couleur de joueur sur une place libre : elle n'est à personne. */
   --start-eteint-fond: var(--creux);
   --start-eteint-encre: var(--legende);
   --start-eteint-trait: var(--trait);
@@ -508,4 +508,15 @@
   --joueur-2-sombre: #2f5fa8;
   --joueur-3-sombre: #8a6d1f;
   --joueur-4-sombre: #2f7a3f;
+}
+
+/* Les prises de manette GameCube des places (effet « places », 28 novembre
+   2026) : des OBJETS, comme les manettes, du même plastique noir dans les
+   deux thèmes. Le boîtier se détache du panneau par son contour, le
+   `--start-eteint-trait` mesuré à 3:1 ; ces trois-là ne portent aucun texte.
+   `effets.css` les lit, et l'accueil du salon par sa copie. */
+:root {
+  --boitier-prise: #23263a;
+  --trou-prise: #050509;
+  --broche-prise: #8a8fa8;
 }

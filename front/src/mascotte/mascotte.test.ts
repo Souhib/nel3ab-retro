@@ -121,29 +121,26 @@ describe("les scènes", () => {
     }
   });
 
-  it("complète la première fois dans ce navigateur, courte ensuite", () => {
+  it("joue la version complète à chaque fois, la courte quand on la demande", () => {
+    // Jusqu'au 28 novembre 2026, la complète ne jouait qu'une fois par
+    // navigateur : le propriétaire ne voyait plus que des versions courtes.
     expect(version("arrivee")).toBe("complete");
-    expect(version("arrivee")).toBe("courte");
-    // Une autre scène a sa propre première fois.
+    expect(version("arrivee")).toBe("complete");
     expect(version("depart")).toBe("complete");
-    // Une version demandée est jouée telle quelle, et ne compte pas.
+    // Le jumeau : une version demandée est jouée telle quelle.
     expect(version("ouvre", "courte")).toBe("courte");
     expect(version("ouvre")).toBe("complete");
   });
 
-  it("une mémoire illisible ou refusée rejoue la version complète", () => {
-    localStorage.setItem("nel3ab:mascotte-vues", "{cassé");
+  it("une ancienne mémoire des scènes vues ne raccourcit plus rien", () => {
+    localStorage.setItem("nel3ab:mascotte-vues", JSON.stringify(["pret", "arrivee"]));
     expect(version("pret")).toBe("complete");
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("refusé");
-    });
-    expect(version("pret")).toBe("complete");
-    vi.restoreAllMocks();
+    expect(version("arrivee")).toBe("complete");
   });
 });
 
 describe("jouer", () => {
-  it("dessine Aïn dans l'hôte et joue la scène, complète puis courte", async () => {
+  it("dessine Aïn dans l'hôte et joue la scène, complète les deux fois", async () => {
     animations();
     const h = images();
     const premiere = jouer("arrivee", { hote: coin() });
@@ -155,7 +152,7 @@ describe("jouer", () => {
     h.vider();
     await premiere.fini;
     const seconde = jouer("arrivee", { hote: coin() });
-    expect(seconde.version).toBe("courte");
+    expect(seconde.version).toBe("complete");
     h.vider();
     await seconde.fini;
     expect(h.enAttente).toBe(0);

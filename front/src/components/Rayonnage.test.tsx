@@ -194,7 +194,7 @@ describe("Rayonnage", () => {
     expect(document.activeElement).toBe(cartouche(2));
   });
 
-  it("dit le dernier jeu et ouvre sa fiche ; rien sans la donnée ni pour un jeu parti", () => {
+  it("dit le dernier jeu sans bouton ; rien sans la donnée ni pour un jeu parti", () => {
     const dernier = { cle: "mkw.rvz", titre: "Mario Kart Wii", quand: "2026-11-24T19:00:00" };
     const maintenant = () => new Date(2026, 10, 24, 21, 0);
     const { container, unmount } = render(
@@ -209,8 +209,13 @@ describe("Rayonnage", () => {
     expect(container.textContent).toContain(
       "Le dernier jeu de cette salle : Mario Kart Wii, ce soir.",
     );
-    fireEvent.click(document.getElementById("ouvrirDernier")!);
-    expect(document.getElementById("ficheJeuTitre")?.textContent).toBe("Mario Kart Wii");
+    // « Ouvrir sa fiche » est retiré (28 novembre 2026) : la phrase reste,
+    // aucun bouton ne la suit, et aucune fiche ne s'ouvre d'elle-même.
+    const phrase = container.querySelector(".n3-rayonnage-dernier");
+    expect(phrase?.textContent).toBe("Le dernier jeu de cette salle : Mario Kart Wii, ce soir.");
+    expect(phrase?.querySelector("button")).toBeNull();
+    expect(container.textContent).not.toContain("Ouvrir sa fiche");
+    expect(document.getElementById("ficheJeu")).toBeNull();
     unmount();
     const sans = render(<Rayonnage library={BANC} ficheDe={ficheDe()} focusEntree={false} />);
     expect(sans.container.textContent).not.toContain("dernier jeu");

@@ -770,7 +770,7 @@ const auSalon = (poses: [number, Pose][], cle: Pose): DefScene => ({
 
 /* ── Les scènes de la page ────────────────────────────────────────────── */
 
-/** Un clic sur Aïn, au niveau Tout : il se retourne en Ɛ, content. */
+/** Un clic sur Aïn, aux niveaux conseillé et Tout : il se retourne en Ɛ, content. */
 const clic: DefScene = {
   complete(P) {
     P.sortir(90);

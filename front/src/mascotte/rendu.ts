@@ -24,7 +24,7 @@
  *
  * Rien entre deux scènes : le logo est une toile peinte une fois. Seuls
  * des écouteurs attendent un geste (un thème qui change, une fenêtre qui
- * change de taille, le pointeur au niveau Tout, un clic sur Aïn).
+ * change de taille, le pointeur, un clic sur Aïn).
  */
 import { mouvementReduit, niveau } from "../lib/effets";
 import { LOGO_W, TH, TW, type Joueur } from "./dessin";
@@ -334,12 +334,15 @@ function rentrerDe(th: Theatre) {
     th.peindreMaison();
   }
 }
-/** Niveau Tout : l'œil suit le pointeur, sauf sur l'image du jeu. Un calcul
- * par geste, au plus un par image. */
+/** Aux niveaux conseillé et Tout : l'œil suit le pointeur, sauf sur l'image
+ * du jeu. Un calcul par geste, au plus un par image, et rien quand le
+ * pointeur ne bouge pas. Réservé au niveau Tout jusqu'au 28 novembre 2026 :
+ * au niveau conseillé, le défaut, le logo ne bougeait qu'aux événements de
+ * la salle, et le propriétaire ne voyait presque pas ses animations. */
 let regard: [number, number] | null = null;
 let regardPrevu = false;
 function suivre(e: PointerEvent) {
-  if (niveau() !== "tout" || mouvementReduit()) return;
+  if (niveau() === "sobre" || mouvementReduit()) return;
   regard = [e.clientX, e.clientY];
   if (regardPrevu) return;
   regardPrevu = true;
@@ -404,9 +407,11 @@ export const AIN: Rendu = {
     el.setAttribute("aria-hidden", "true");
     hote.append(el);
     const th = creer(hote, el, sorte);
-    // Niveau Tout : un clic sur Aïn chez lui, et il réagit.
+    // Aux niveaux conseillé et Tout : un clic sur Aïn chez lui, et il
+    // réagit (Tout seul jusqu'au 28 novembre 2026).
     el.addEventListener("click", () => {
-      if (niveau() !== "tout" || mouvementReduit() || th.joue || th.dehors || th.air.eteint) return;
+      if (niveau() === "sobre" || mouvementReduit() || th.joue || th.dehors || th.air.eteint)
+        return;
       const r = planifier("clic", "complete", th.relire());
       if (r.plan) th.lancer(r.plan, () => {});
     });

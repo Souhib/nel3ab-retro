@@ -85,6 +85,22 @@
 }
 .n3-cartouche[aria-expanded="true"] {
   transform: translateY(-4px);
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 14%, var(--ecran));
+  box-shadow: 0 0 0 2px var(--signal);
+}
+/* La surbrillance (28 novembre 2026, à la demande du propriétaire) : les
+   4 px seuls ne se voyaient pas, et on ne savait plus quel jeu la fiche
+   montrait. La cartouche ouverte prend un cadre jaune de 4 px, un fond
+   teinté et son titre en jaune ; les autres gardent leur filet. Rien ne
+   bouge de plus : c'est une couleur, pas une animation. */
+.n3-cartouche[aria-expanded="true"] .n3-cartouche-titre {
+  color: var(--signal);
+}
+.fx-halo .n3-cartouche[aria-expanded="true"] {
+  box-shadow:
+    0 0 0 2px var(--signal),
+    0 0 18px color-mix(in srgb, var(--signal) 55%, transparent);
 }
 @media (prefers-reduced-motion: reduce) {
   .n3-cartouche {

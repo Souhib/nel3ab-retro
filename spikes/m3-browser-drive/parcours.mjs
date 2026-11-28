@@ -1055,6 +1055,34 @@ const ETAPES = {
       throw new Defaut(`la cartouche ouverte ne sort pas de 4 px de sa rangée (${ouverte?.sortie} px)`);
     const bougees = tirees.filter((t) => t.jeu !== "0" && t.sortie !== 0);
     if (bougees.length) throw new Defaut(`des cartouches fermées sortent de leur rangée : ${JSON.stringify(bougees)}`);
+    // Et elle est en surbrillance (28 novembre 2026 : « que le jeu sur lequel
+    // on clique soit en surbrillance ») : son cadre et son titre prennent la
+    // couleur du signal de l'écran, lue sur la page et non recopiée ; les
+    // autres gardent leur filet. Rouge sur la page de 45bc020, où seuls les
+    // 4 px la distinguaient.
+    const teintes = await page.evaluate(() => {
+      const ecran = document.querySelector("#idle-room");
+      const sonde = document.createElement("i");
+      sonde.style.color = "var(--signal)";
+      ecran.append(sonde);
+      const signal = getComputedStyle(sonde).color;
+      sonde.remove();
+      return {
+        signal,
+        cartouches: [...document.querySelectorAll("#rayonnage [data-jeu]")].map((b) => ({
+          jeu: b.getAttribute("data-jeu"),
+          cadre: getComputedStyle(b).borderTopColor,
+          titre: getComputedStyle(b.querySelector(".n3-cartouche-titre")).color,
+        })),
+      };
+    });
+    const choisie = teintes.cartouches.find((t) => t.jeu === "0");
+    if (choisie?.cadre !== teintes.signal || choisie?.titre !== teintes.signal)
+      throw new Defaut(
+        `la cartouche ouverte n'est pas en surbrillance (cadre ${choisie?.cadre}, titre ${choisie?.titre}, signal ${teintes.signal})`,
+      );
+    const allumees = teintes.cartouches.filter((t) => t.jeu !== "0" && (t.cadre === teintes.signal || t.titre === teintes.signal));
+    if (allumees.length) throw new Defaut(`des cartouches fermées sont en surbrillance : ${JSON.stringify(allumees)}`);
     // Les rangées se parcourent fiche ouverte, et une autre cartouche la remplace.
     await page.focus('#rayonnage [data-jeu="0"]');
     await page.keyboard.press("ArrowRight");

@@ -1068,6 +1068,11 @@ parcours-navigateur-rouge *args:
     etapes=preparation-gamecube,preparation-wii,preparation-x360
     node parcours.mjs --page "$dossier/main.html" --flux "$dossier/flux.h264" \
         --etapes "$etapes" --rouge-attendu "$etapes" {{args}}
+    # 45bc020, la page d'avant la surbrillance (28 novembre 2026) : la
+    # cartouche ouverte n'y sortait que de 4 px, de la couleur des autres.
+    git show 45bc020:core/crates/worker/src/page/index.html > "$dossier/avant-surbrillance.html"
+    node parcours.mjs --page "$dossier/avant-surbrillance.html" --flux "$dossier/flux.h264" \
+        --etapes fiche-a-cote --rouge-attendu fiche-a-cote {{args}}
     # ae1725a, la page du chantier menus juste avant le bloc de préparation :
     # la bande du téléphone existe, mais elle ne dit rien de la préparation.
     # La page de main n'a pas encore de bande : l'étape y tombe sur sa

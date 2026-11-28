@@ -1260,7 +1260,6 @@ export const BIBLIO = {
   pasJouable: "Cette console n'est pas encore jouable ici.",
   /** Le dernier jeu de la salle (D06), sous les rangées. */
   dernier: (titre: string, quand: string) => `Le dernier jeu de cette salle : ${titre}, ${quand}.`,
-  ouvrirFiche: "Ouvrir sa fiche",
 } as const;
 
 /** La préparation à plusieurs, en bloc dans la colonne (P1 à P9). Le titre

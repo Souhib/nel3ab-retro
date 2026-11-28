@@ -36,7 +36,7 @@ use nel3ab_protocol::InputFrame;
 use nix::sys::signal::{self, Signal};
 use nix::unistd::Pid;
 
-use crate::config::{self, CONFIG_DIR};
+use crate::config::{self, CACHE_DIR, CONFIG_DIR};
 use crate::error::EmulatorError;
 use crate::pipe::{Delivery, PadWriter, PendingPipes, Pipes};
 use crate::slots::SlotSet;
@@ -564,7 +564,46 @@ fn write_config_files(config: &DolphinConfig) -> Result<(), EmulatorError> {
             source,
         })?;
     }
+    // Le cache de Dolphin, que la version sans fenêtre ne crée jamais
+    // (`config::CACHE_DIR`). Sans lui le jeu tourne quand même, en refaisant ses
+    // shaders: un échec se dit et n'empêche pas la partie.
+    if let Err(error) = keep_cache(&config.user_dir) {
+        tracing::warn!(
+            %error,
+            dossier = %config.user_dir.join(CACHE_DIR).display(),
+            "le cache de Dolphin ne sera pas gardé: ses shaders seront refaits à chaque partie"
+        );
+    }
     Ok(())
+}
+
+/// Crée le dossier `Cache` de Dolphin dans la salle, ou vérifie qu'il y est.
+///
+/// Un seul `mkdir`, sur le dernier élément: il ne suit pas un lien posé à sa
+/// place, et rien n'est créé plus bas. `Cache/Shaders`, Dolphin le crée
+/// lui-même, dans son conteneur, dès que son parent existe. Le conteneur écrit
+/// dans ce dossier: un lien ou un fichier trouvé à ce nom n'est ni suivi ni
+/// remplacé (ADR D36), et le cache n'est alors pas gardé.
+///
+/// # Errors
+/// Le nom existe sans être un vrai dossier, ou le `mkdir` a échoué.
+pub(crate) fn keep_cache(user_dir: &std::path::Path) -> std::io::Result<()> {
+    let cache = user_dir.join(CACHE_DIR);
+    match std::fs::create_dir(&cache) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let kind = std::fs::symlink_metadata(&cache)?.file_type();
+            if kind.is_dir() {
+                Ok(())
+            } else {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    "le nom est pris par autre chose qu'un dossier (un lien ou un fichier)",
+                ))
+            }
+        }
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]
@@ -664,5 +703,80 @@ mod tests {
         assert!(pad.contains("Device = Pipe/0/p4"));
         let main = std::fs::read_to_string(dir.path().join("Config/Dolphin.ini")).unwrap();
         assert!(main.contains("SIDevice3 = 6"));
+    }
+
+    fn config_in(dir: &std::path::Path) -> DolphinConfig {
+        DolphinConfig::new(
+            PathBuf::from("/nonexistent/dolphin-emu-nogui"),
+            PathBuf::from("/nonexistent/game.rvz"),
+            dir.to_path_buf(),
+            SlotSet::ALL,
+        )
+    }
+
+    #[test]
+    fn the_room_gives_dolphin_the_cache_folder_its_headless_build_never_makes() {
+        // Sans ce dossier, Dolphin ne garde aucun shader d'une partie à
+        // l'autre (`config::CACHE_DIR`). Il doit exister AVANT le démarrage.
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!dir.path().join("Cache").exists());
+        write_config_files(&config_in(dir.path())).unwrap();
+        let kind = std::fs::symlink_metadata(dir.path().join("Cache"))
+            .unwrap()
+            .file_type();
+        assert!(kind.is_dir() && !kind.is_symlink());
+    }
+
+    #[test]
+    fn a_kept_cache_survives_the_next_start_untouched() {
+        // Jumeau: créer le dossier ne doit pas vider ce que Dolphin y a mis.
+        let dir = tempfile::tempdir().unwrap();
+        let shaders = dir.path().join("Cache/Shaders");
+        std::fs::create_dir_all(&shaders).unwrap();
+        std::fs::write(
+            shaders.join("Vulkan-specialized-ps-GALE01.cache"),
+            b"shaders",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("Cache/GALE01.uidcache"), b"PUID").unwrap();
+        write_config_files(&config_in(dir.path())).unwrap();
+        assert_eq!(
+            std::fs::read(shaders.join("Vulkan-specialized-ps-GALE01.cache")).unwrap(),
+            b"shaders"
+        );
+        assert_eq!(
+            std::fs::read(dir.path().join("Cache/GALE01.uidcache")).unwrap(),
+            b"PUID"
+        );
+    }
+
+    #[test]
+    fn a_link_in_place_of_the_cache_is_neither_followed_nor_replaced() {
+        // Le conteneur écrit dans la salle: un lien qu'il y laisserait ne doit
+        // mener l'hôte nulle part (ADR D36). Le démarrage continue sans cache.
+        let dir = tempfile::tempdir().unwrap();
+        let ailleurs = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(ailleurs.path(), dir.path().join("Cache")).unwrap();
+        assert!(keep_cache(dir.path()).is_err());
+        write_config_files(&config_in(dir.path())).unwrap();
+        assert!(
+            std::fs::symlink_metadata(dir.path().join("Cache"))
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read_dir(ailleurs.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_file_in_place_of_the_cache_is_kept_and_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Cache"), b"pas un dossier").unwrap();
+        assert!(keep_cache(dir.path()).is_err());
+        write_config_files(&config_in(dir.path())).unwrap();
+        assert_eq!(
+            std::fs::read(dir.path().join("Cache")).unwrap(),
+            b"pas un dossier"
+        );
     }
 }

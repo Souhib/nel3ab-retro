@@ -35665,9 +35665,15 @@ Ce qui est établi :
 - **La salle Xbox 360 ne garde pas ses caches.** La règle de D54 n'a été
   appliquée qu'à la Switch : une nouvelle partie Xbox 360 range ses caches
   avec l'emplacement (« Loaded 0 shaders », puis 1 008 dessins sautés).
+  *Corrigé le même soir : faux pour une partie qui continue. Xenia range son
+  cache dans l'emplacement du joueur et la session suivante relit 114
+  shaders ; seule une nouvelle partie repart à froid (entrée « les caches des
+  moteurs et la compilation de Ryubing », ADR D60).*
 - **Ryubing compile son code au premier appel.** Le binaire installé coupe la
   compilation rapide (`QuickJit: false`) et n'a pas de code précompilé : à
   09:54:30, le fil graphique a passé 500 ms à compiler en plein match.
+  *Le même soir, rallumer `QuickJit` a été mesuré A B B A sans gain (ADR
+  D60) : ce réglage n'est pas la réponse.*
 - **Le compactage de 837 ms était armé au démarrage.** Ryubing le demande une
   fois après avoir sauvé ses traductions ; le runtime le garde jusqu'au
   premier gros nettoyage, qui tombe en match.
@@ -35852,6 +35858,152 @@ La leçon, pour les trois : un état qui revient au même en une fraction de
 seconde n'a pas besoin d'être dit à toute la page, et un signal se lit là où
 il ne dépend pas de l'événement qu'on veut ignorer (le haut de la file pour la
 dérive, l'instant de capture pour la liaison).
+
+### 28 novembre, le soir : les caches des moteurs et la compilation de Ryubing
+
+Le propriétaire a laissé le soir le choix de ce qu'il fallait corriger dans l'audit de la chaîne. Trois pistes côté moteurs, dans l'ordre : le cache de Dolphin, celui de Xenia, puis la compilation .NET de Ryubing (ADR D60).
+
+**Dolphin perdait tous ses shaders à chaque partie.** L'audit avait vu
+qu'aucune salle n'avait de dossier `Cache/`. La raison est dans le code de
+Dolphin : la version sans fenêtre, celle des salles, ne crée pas les dossiers
+de son répertoire au démarrage (la version avec fenêtre le fait), et la
+fonction qui ouvre le fichier des shaders crée `Cache/Shaders` sans créer son
+parent. Le journal de Dolphin, ouvert pour un essai, le disait à chaque
+démarrage : « CreateDir: failed on .../Cache/Shaders/: No such file or
+directory », puis « Loaded 0 cached shaders ». Personne ne le voyait : les
+salles gardent ce journal fermé. Un shader est le petit programme que la carte
+graphique exécute pour dessiner un matériau ; Dolphin le traduit depuis la
+console, et cette traduction se garde d'une partie à l'autre sur une
+installation normale.
+
+La correction tient en un dossier : avant de lancer Dolphin, la salle crée
+`Cache` dans son répertoire, et Dolphin fait le reste. Un seul `mkdir`, qui ne
+suit pas un lien posé à sa place : le conteneur écrit dans ce répertoire, et
+l'hôte ne suit jamais un lien qu'il y trouve (ADR D36). Le dossier n'entre pas
+dans la copie chiffrée sur le NAS, comme les autres caches. Ce n'est pas un
+préchauffage (refusé le 28 novembre) : rien n'est compilé à l'avance, Dolphin
+garde ce qu'il a déjà vu, comme chez n'importe qui.
+
+La preuve est un essai avec le vrai Dolphin (`dolphin_keeps_its_cache.rs`) :
+deux parties de 40 s de Melee sur le même dossier. La première écrit six
+fichiers de cache ; la seconde relit 5 pixel shaders, 7 vertex shaders, 27
+ubershaders (les shaders généraux qui dessinent tout en attendant les
+spécialisés) et 7 pipelines. Sans la ligne de la salle, le même essai échoue
+sur le message de Dolphin lui-même.
+
+Ce que ça rapporte, mesuré : peu, en temps de calcul. Quatre phases A B B A de
+75 s sur Melee, chacune sur une copie neuve d'une même graine, le cache de Mesa
+(celui du pilote, déjà gardé dans `salles/N/.cache`) chaud dans les deux bras :
+11,20 et 10,97 secondes de processeur sans le cache de Dolphin, 10,96 et 10,55
+avec, 66 shaders relus. Environ 3 % de moins, une tendance et pas une
+comparaison : le reste de la machine a consommé de 64 à 172 secondes de
+processeur pendant ces phases (une autre porte de navigateur tournait), et la
+boîte noire profilait chaque partie. Le cache du pilote faisait déjà le gros
+du travail : la graine, partie avec les deux caches vides, a pris 23,85 s. Ce
+que le cache de Dolphin change en jeu, c'est que les shaders spécialisés
+qu'un jeu a déjà utilisés sont prêts tout de suite, au lieu d'être dessinés
+d'abord par les ubershaders, plus lourds pour la carte graphique. Ce gain-là
+n'est pas mesuré.
+
+**Xenia gardait déjà le sien.** L'audit disait le contraire, et il se trompait.
+La salle Xbox 360 ne monte aucun dossier de cache, c'est vrai, mais Xenia range
+le sien dans son dossier de stockage, qui est l'emplacement de sauvegarde
+monté par la salle (`xenia/cache_host/shaders/shareable/534507D6.xsh` pour
+Sonic). Son propre journal le montre : la toute première partie du 21 novembre
+a écrit « Loaded 0 shaders from storage », et la partie suivante du même
+emplacement, le 22 au matin, « Loaded 114 shaders from storage » et « 158 of
+158 stored pipelines queued ». Ce qui ne se partage pas, c'est le cache entre
+deux emplacements d'un même jeu : un nouvel emplacement repart de zéro, comme
+la Switch avant le 11 septembre. Rien n'est changé : il n'y a qu'un
+emplacement Xbox 360 aujourd'hui, donc rien à gagner de mesurable, et deux
+salles peuvent jouer au même jeu Xbox 360 en même temps (la Switch a un verrou
+qui l'interdit, pas la Xbox 360) : un cache partagé serait écrit par deux
+Xenia à la fois.
+
+**La compilation .NET de Ryubing, mesurée fil par fil.** L'audit attribuait
+le gel de 506 ms de Smash en plein match (28 novembre, 09:54:30) à la
+compilation .NET : quand une méthode de Ryubing sert pour la première fois, le
+runtime la compile en code machine sur le fil qui l'appelle, et ce fil attend.
+Ryubing embarque `QuickJit=false` : chaque méthode est compilée optimisée tout
+de suite, ce qui prend plus de temps qu'une compilation rapide. La piste était
+`DOTNET_TC_QuickJit=1`. Avant de mesurer, la ligne qui lit ce réglage, dans le
+runtime exact de Ryubing 1.3.3 (.NET 10.0.12, dépôt dotnet/dotnet au commit
+95017c711e) : `eeconfig.cpp:640-643` lit `QuickJit` par
+`Configuration::GetKnobBooleanValue`, et `configuration.cpp:108-124` donne la
+priorité à la variable d'environnement quand elle est posée. Le réglage
+embarqué est donc battu par la variable. Un détail du même fichier compte pour
+la suite : `QuickJitForLoops`, lui aussi à `false` dans Ryubing, garde
+compilées optimisées d'emblée toutes les méthodes qui contiennent une boucle.
+
+L'outil s'appelle `jitmon` (`spikes/switch-room/jitmon/`). Comme `gcmon`, il
+tourne dans le conteneur et lit les événements du runtime par EventPipe :
+chaque compilation avec son fil, sa durée et son niveau, et chaque arrêt du
+runtime avec sa raison. Il a été éprouvé sur un programme témoin qui
+chronomètre le premier appel de six méthodes : les durées collent à 0,1 ms près
+(75,657 ms contre 75,691), le second appel ne donne rien, et les méthodes du
+témoin passent de `Optimized` à `QuickJitted` avec la variable. L'heure des
+événements est celle de `CLOCK_MONOTONIC`, comme la trace des images : chaque
+événement arrive après son heure (de 6 ms à une minute, le runtime envoie par
+paquets), jamais avant.
+
+Un premier essai à blanc a montré une faute de l'outil : lancé à côté de
+`gcmon`, chacun voyait l'autre comme un second programme .NET et refusait de
+choisir. `jitmon` écarte maintenant les outils de mesure, et note lui-même les
+arrêts du runtime : il remplace `gcmon` dans la campagne.
+
+La campagne : A B B A de 7 minutes sur Smash, avec le banc de stabilité et le
+vrai cache copié. A est la salle d'aujourd'hui (ramasse-miettes serveur), B
+ajoute `DOTNET_TC_QuickJit=1`. Ce soir-là, une autre porte de navigateur
+tournait par moments sur la machine (jusqu'à 21 processus Chrome, le processeur
+inactif à 0 %) : l'analyse écarte les fenêtres de 10 s où il était inactif à
+moins de 50 %, et compte à partir de 120 s après le début de chaque phase.
+
+Ce qu'elle a donné, dans les fenêtres calmes :
+
+| | A1 | B2 | B3 | A4 |
+|---|---|---|---|---|
+| secondes calmes comptées | 253 | 301 | 229 | 301 |
+| compilations qui font attendre un fil | 904 ms | 365 ms | 706 ms | 821 ms |
+| la plus longue | 16,6 ms | 10,1 ms | 28,2 ms | 12,1 ms |
+| dont le traducteur de shaders, sur GPU.MainThread | 320 ms | 193 ms | 344 ms | 293 ms |
+| trous d'image de plus de 50 ms | 145 | 68 | 235 | 120 |
+| recompilation de fond pendant le jeu | 0,16 s | 2,6 s | 4,6 s | 0,03 s |
+| compilations sur toute la phase | 11 255 | 38 518 | 39 467 | 11 742 |
+
+Aucun ordre entre les bras : B2 fait mieux que les deux A, B3 fait moins bien.
+Ce qui ne bouge pas, c'est le traducteur de shaders : ses méthodes contiennent
+des boucles, et `QuickJitForLoops=false` les garde compilées optimisées
+d'emblée, variable ou pas. Ce qui bouge, c'est le coût : trois fois et demie
+plus de compilations, et le fil de fond du runtime qui recompile pendant le
+jeu, jusqu'à 494 ms pour une seule méthode, au milieu d'un trou d'image de
+587 ms. La variable n'est pas posée : rien n'a montré de gain, et le coût est
+mesuré.
+
+Un fait est sorti de la campagne, qui vaut pour la suite. Avec un cache de
+shaders chaud, le premier shader neuf d'une session fait compiler au fil du GPU
+tout le traducteur de shaders de Ryubing, une centaine de méthodes .NET : 328 ms
+de compilation dans un trou de 845 ms à 290 s dans A1, 203 ms dans un trou de
+395 ms dans B2. Dans la partie du propriétaire, la boîte noire a vu GPU.MainThread
+500 ms dans la compilation à 09:54:25 ; quelles méthodes, un profil ne le dit
+pas.
+
+La seconde campagne, avec `QuickJitForLoops=1` en plus (le réglage par défaut
+de .NET, celui qui toucherait le traducteur), a été lancée puis arrêtée pendant
+sa première phase : des preuves de navigateur chargeaient la machine (inactive
+à 1 %, charge moyenne 12). Elle n'est pas mesurée. Elle se relance telle
+quelle quand la machine est calme : `JSON_B` dans `campagne-jit.sh`.
+
+**Ce qui a coûté du temps.**
+
+- Un `pkill -f` sur le nom du script de la campagne a tué le shell qui le
+  lançait, dont la ligne contenait ce nom : rien ne s'était arrêté. Arrêter
+  par numéro de processus.
+- La vérification d'horloge de l'analyse refusait un événement reçu 61 s après
+  son heure. Le runtime envoie bien par paquets ; la borne juste est la fin de
+  la session, pas un nombre choisi au jugé.
+- Le temps processeur par fil se calculait par différence de sommes entre
+  deux échantillons : le fil de fond du runtime, qui meurt après 4 s sans
+  travail et renaît sous un autre numéro, comptait en négatif.
 
 ## 12. Glossaire complet
 
@@ -36662,6 +36814,23 @@ note seulement les trous comme libres.
 **EventPipe** : le canal par lequel le runtime .NET envoie ses événements
 (nettoyages, pauses) à un outil qui se branche sur sa prise de diagnostic, sans
 redémarrer le programme.
+
+**Compilation .NET (le JIT du runtime)** : à ne pas confondre avec le JIT de
+Ryubing, qui traduit le code de la console. Ryubing est lui-même écrit en C# :
+la première fois qu'une de ses méthodes sert, le runtime .NET la compile en
+code machine, sur le fil qui l'appelle, et ce fil attend.
+
+**QuickJit, Tier0, Tier1** : les niveaux de compilation de .NET. Avec QuickJit,
+une méthode est d'abord compilée vite et sans optimisation (Tier0), puis
+recompilée optimisée (Tier1) sur un fil de fond quand elle sert souvent. Sans
+QuickJit, elle est compilée optimisée tout de suite, plus lentement.
+`QuickJitForLoops` étend la compilation rapide aux méthodes qui contiennent une
+boucle.
+
+**Ubershader** : un shader général que Dolphin sait dessiner pour n'importe
+quel matériau, plus lourd pour la carte graphique. Il dessine pendant que le
+shader spécialisé de ce matériau se compile en arrière-plan, ce qui évite à
+l'image de s'arrêter.
 
 ### Les mots du thème rétro (novembre 2026), dans l'ordre alphabétique
 

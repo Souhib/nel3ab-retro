@@ -71,6 +71,17 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   `salle-telephone` clic-court, rouge 3 fois sur 5 sur la page en service,
   passe 5 fois sur 5). Prouvé en temps simulé et au navigateur, pas encore
   sur une vraie soirée.
+- **Le 28 novembre, le soir (branche `chantier/audit-moteurs`, ADR D60).**
+  La salle crée le dossier `Cache/` de Dolphin avant de le lancer : la version
+  sans fenêtre ne le créait pas, et chaque partie retraduisait tous ses
+  shaders. Prouvé par `dolphin_keeps_its_cache.rs` (vrai Dolphin, rouge sans la
+  correction) ; environ 3 % de processeur en moins sur Melee, une tendance.
+  Exclu de la copie sur le NAS. Xenia gardait déjà son cache dans chaque
+  emplacement (son journal relit 114 shaders) : rien n'est changé. Ryubing
+  garde ses réglages de compilation : `DOTNET_TC_QuickJit=1`, mesuré A B B A
+  avec `jitmon`, n'a montré aucun gain et coûte trois fois et demie plus de
+  compilations ; `QuickJitForLoops=1` reste à mesurer sur une machine calme.
+  Rien n'est en service avant la fusion et la reconstruction du worker.
 
 **Au 27 novembre, le jour : l'audit de la Switch 1 et ses corrections, sur
 integration/switch1.** Ce bloc décrit du code fusionné sur la branche

@@ -5093,3 +5093,77 @@ own work went from 8 to 17 ms to 3 to 6 ms, and their busy periods from 40 to
 passed 5 of 5 (clicks 2 to 9 ms, no long task), the page of 45bc020 failed 5
 of 5 (8 to 22 ms, one or two long tasks), while another bench ran on the
 machine (the CPU pressure read 2 to 10 % some).
+
+### D60: Dolphin keeps its own shader cache in the room, and Ryubing keeps its JIT settings, 2026-11-28
+
+The audit of 28 November found no `Cache/` folder in any room. The headless
+Dolphin the rooms run never creates it: `MainNoGUI.cpp` calls
+`UICommon::Init` without `UICommon::CreateDirectories`, which the Qt build
+calls, and `GetDiskShaderCacheFileName` creates `Cache/Shaders` with a
+non-recursive `create_directory` (Dolphin 216ffb45). Dolphin's own log, opened
+for a test, said it at every start: « CreateDir: failed on .../Cache/Shaders/:
+No such file or directory », then « Loaded 0 cached shaders » and « Read 0
+pipeline UIDs ». Every game translated every shader again, and the list of
+pipelines a game had used, which Dolphin compiles again in the background at
+the next start, was never kept. The error goes to a log the rooms keep off.
+
+Decision. Before Dolphin starts, the room creates `Cache` in its session
+folder (`config::CACHE_DIR`, `process::keep_cache`), with one `mkdir` on the
+last name: a link or a file found there is neither followed nor replaced
+(D36), and the game then plays without a cache, as before, with a warning.
+Dolphin creates `Cache/Shaders` itself. The cache belongs to the room, like
+its Mesa cache (`salles/N/.cache`, already kept), and only one Dolphin runs
+per room. The NAS copy excludes it (`tools/abri.sh`). This keeps the cache an
+installed Dolphin keeps; nothing compiles ahead of the players (D54).
+
+Proof. `tests/dolphin_keeps_its_cache.rs` (feature `dolphin-integration`): two
+40-second runs of Melee on one folder, with the room's graphics settings. The
+first writes six cache files and a pipeline list; the second reads back 5
+pixel, 7 vertex and 27 ubershaders and 7 pipelines. With the room's line
+removed, the same test fails on Dolphin's own « CreateDir: failed ».
+
+Measured cost. Four phases A B B A of 75 s on Melee, each on a fresh copy of
+one seed, with the Mesa cache warm in both arms and only `Cache/` removed in
+A: the container used 11.20 and 10.97 CPU-seconds without the cache, 10.96 and
+10.55 with it (66 shaders read back). About 3 % less, a trend: the rest of the
+machine used between 64 and 172 CPU-seconds during those phases, and the
+black box profiled each run. With Mesa's cache already kept, translating a
+shader costs Dolphin a few milliseconds of CPU, on a background thread when
+ubershaders are on. What the cache changes in play is that the specialised
+shaders a game used before are ready at once instead of drawn by ubershaders
+first; that was not measured.
+
+Xenia is left as it is. The audit also said the Xbox 360 room kept no shader
+cache. It does: Xenia keeps its own under its storage root, which is the
+mounted save slot (`xenia/cache_host/shaders/shareable/<title>.xsh`). Its own
+log shows it: the first game of 21 November wrote « Loaded 0 shaders from
+storage », and the next game of the same slot, on 22 November, « Loaded 114
+shaders from storage » and « 158 of 158 stored pipelines queued ». What it
+does not do is share the cache between two slots of one game, as D54 does for
+the Switch. That is not done: there is one Xbox 360 slot today, and the Xbox
+360 has no lock group, so two rooms may play the same game at once and would
+write one shared cache together.
+
+Ryubing keeps the JIT settings it ships. The audit attributed the 506 ms
+freeze of Smash in play (09:54:25 UTC) to .NET compilation: the black box's
+profile put GPU.MainThread 500 ms inside the JIT. Ryubing embeds
+`QuickJit=false` and `QuickJitForLoops=false`, so every method is compiled
+optimised at its first call. `DOTNET_TC_QuickJit=1` overrides the embedded
+value in this runtime (.NET 10.0.12, dotnet/dotnet 95017c711e:
+`eeconfig.cpp:640-643`, `configuration.cpp:108-124`), and the witness program
+of `spikes/switch-room/jitmon` sees its methods move from `Optimized` to
+`QuickJitted`. Measured A B B A, 7 minutes on Smash, counted from 120 s and
+only in 10-second windows where the processor was at least half idle (a
+browser gate loaded the machine at times): the compilations that make a
+thread of the emulator wait took 904 and 821 ms without the variable, 365 and
+706 ms with it, with no order between arms; those of the shader translator on
+GPU.MainThread, 320 and 293 ms against 193 and 344 ms, and they stay
+`Optimized` with the variable, because they contain loops. The variable made
+3.4 times as many compilations (38,518 and 39,467 per phase against 11,255 and
+11,742), and 2.6 to 4.6 s of tier-1 recompilation on the runtime's background
+thread during play against 0.03 to 0.16 s; one phase with it had 235 picture
+gaps of more than 50 ms against 68 to 145 elsewhere. No gain was shown, and the
+cost was: the variable is not set. `QuickJitForLoops=1`, the one that would
+reach the shader translator, was started in a second campaign and stopped
+during its first phase, when the machine became loaded: it is not measured.
+

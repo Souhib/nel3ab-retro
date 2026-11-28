@@ -6,12 +6,13 @@
  *
  * Les 46 effets de la page des effets du 23 novembre 2026 (ADR D37), avec
  * leur famille, leur niveau (`d` discret, `m` moyen, `M` marqué) et l'avis
- * donné sur la page (`oui`, `doser`, `non`). Le propriétaire les a tous
- * retenus, derrière un réglage à trois niveaux:
+ * donné sur la page (`oui`, `doser`, `non`), et les deux que le propriétaire
+ * a choisis le 28 novembre 2026 (ADR D58) : « ciel » et « lancement ». Le
+ * propriétaire les a tous retenus, derrière un réglage à trois niveaux:
  *
  * - « sobre »: les effets discrets (`niv: "d"`);
  * - « conseillé », le défaut: ceux que la page conseillait (`avis: "oui"`);
- * - « tout »: les 46, sauf les sons.
+ * - « tout »: les 48, sauf les sons.
  *
  * Les niveaux s'emboîtent (`effets.test.ts` le vérifie): tout effet sobre est
  * conseillé, tout effet conseillé est dans « tout ». Les sons de menu sont un
@@ -46,7 +47,8 @@ export type Famille = "mire" | "pixels" | "menu" | "transitions" | "tube" | "arc
 export type Force = "d" | "m" | "M";
 export type Avis = "oui" | "doser" | "non";
 
-/** Les 46 effets, dans l'ordre de la page des effets. */
+/** Les 48 effets, dans l'ordre de la page des effets, les deux du 28 novembre
+ * à leur famille. */
 export const EFFETS = [
   // La mire et les couleurs
   { id: "mire-vide", fam: "mire", niv: "d", avis: "oui" },
@@ -54,6 +56,9 @@ export const EFFETS = [
   { id: "palette", fam: "mire", niv: "d", avis: "oui" },
   { id: "cycle", fam: "mire", niv: "m", avis: "doser" },
   { id: "tramage", fam: "mire", niv: "d", avis: "oui" },
+  // L'écran de choix : un ciel de pixels qui défile derrière les rangées
+  // (choisi par le propriétaire le 28 novembre 2026, ADR D58).
+  { id: "ciel", fam: "mire", niv: "m", avis: "oui" },
   // Les pixels
   { id: "titres", fam: "pixels", niv: "d", avis: "oui" },
   { id: "texte-pixel", fam: "pixels", niv: "M", avis: "non" },
@@ -81,6 +86,8 @@ export const EFFETS = [
   { id: "defile", fam: "transitions", niv: "M", avis: "non" },
   { id: "extinction", fam: "transitions", niv: "m", avis: "oui" },
   { id: "paliers", fam: "transitions", niv: "m", avis: "doser" },
+  // Le jeu entre dans sa console sur l'écran de chargement (ADR D58).
+  { id: "lancement", fam: "transitions", niv: "m", avis: "oui" },
   // Le tube
   { id: "balayage", fam: "tube", niv: "m", avis: "oui" },
   { id: "balayage-tout", fam: "tube", niv: "M", avis: "non" },

@@ -1171,6 +1171,93 @@ async function principal() {
       console.log(JSON.stringify({ note: `noms-entiers: ${vus.avant} noms vus dans l'avant-salle, ${vus.salle} dans la salle, ${CAS.length} cas` }));
     },
 
+    /**
+     * Le jeu entre dans sa console (ADR D58) : sur l'écran de chargement,
+     * la console du jeu lancé se dessine au-dessus du titre, sans couvrir
+     * un mot de la plaque. Au niveau « conseillé », elle s'anime : le
+     * couvercle de la GameCube est levé à 0,6 s, puis refermé, la diode et
+     * la prise de la place 3 allumées à 4 s. Au niveau « sobre », la pose
+     * finale tout de suite, sans aucune animation. Sur un téléphone tenu
+     * droit (293 px de zone), elle se tait : la plaque n'a pas la place.
+     */
+    async "lancement-console"() {
+      const fautes = [];
+      const ouvrir = async (vue, niveau) => {
+        const page = await nouvelle(vue, { salle: { jeu: null, occupes: { 3: "Lina" } }, niveau });
+        await entrerAuRepos(page);
+        await sleep(400);
+        banc.annoncer({ game: "Mario Party 4", save: "nouvelle partie", saveSlot: 0 });
+        if (!(await jusqua(() => page.$("#booting").then(Boolean), 5000)))
+          throw new Precondition(`${vue.width}×${vue.height} : l'écran de chargement ne vient pas`);
+        return page;
+      };
+      const lire = (page) =>
+        page.evaluate(() => {
+          const svg = document.querySelector("#booting svg.rt-lancement");
+          if (!svg) return null;
+          const r = svg.getBoundingClientRect();
+          const zone = document.querySelector("#booting").getBoundingClientRect();
+          const opacite = (sel) => {
+            const el = svg.querySelector(sel);
+            return el ? Number(getComputedStyle(el).opacity) : null;
+          };
+          // Les mots de la plaque que la console ne doit pas couvrir.
+          const couverts = [...document.querySelectorAll("#booting .n3-charge-plaque :is(h2, p, li, button)")]
+            .filter((m) => {
+              const b = m.getBoundingClientRect();
+              return b.width > 0 && Math.min(b.right, r.right) - Math.max(b.left, r.left) > 0.5 && Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top) > 0.5;
+            })
+            .map((m) => (m.textContent ?? "").trim().slice(0, 30));
+          return {
+            console: svg.dataset.console,
+            vue: getComputedStyle(svg).display !== "none" && r.width > 0,
+            l: Math.round(r.width),
+            dedans: r.left >= zone.left - 0.5 && r.right <= zone.right + 0.5 && r.top >= zone.top - 0.5 && r.bottom <= zone.bottom + 0.5,
+            couverts,
+            ouvert: opacite(".lancement-gc-ouvert"),
+            diode: opacite(".lancement-gc-diode"),
+            prise3: opacite(".lancement-gc-prise-3"),
+            prises: [...svg.querySelectorAll(".lancement-gc-prise")].length,
+            animations: document.getAnimations().filter((a) => String(a.animationName ?? "").startsWith("rt-lancement")).length,
+          };
+        });
+      // Conseillé, au bureau : elle s'anime, puis pose.
+      let page = await ouvrir({ width: 1440, height: 900 }, "conseille");
+      await sleep(600);
+      const tot = await lire(page);
+      if (tot === null) throw new Defaut("1440×900 conseillé : aucune console sur l'écran de chargement");
+      if (tot.console !== "gc") fautes.push(`la console dessinée est ${tot.console}, pas la GameCube de Mario Party 4`);
+      if (!tot.vue || tot.l < 192) fautes.push(`la console ne se voit pas (${tot.l} px de large)`);
+      if (!tot.dedans) fautes.push("la console sort de l'écran de chargement");
+      if (tot.couverts.length) fautes.push(`la console couvre ${tot.couverts.join(", ")}`);
+      if (tot.animations === 0) fautes.push("conseillé : aucune animation de la console");
+      if (tot.ouvert !== 1) fautes.push(`conseillé, 0,6 s : le couvercle n'est pas levé (opacité ${tot.ouvert})`);
+      await sleep(3600);
+      const fin = await lire(page);
+      if (fin.ouvert !== 0 || fin.diode !== 1) fautes.push(`conseillé, 4 s : pas la pose finale (couvercle ${fin.ouvert}, diode ${fin.diode})`);
+      if (fin.prises !== 2 || fin.prise3 !== 1) fautes.push(`conseillé, 4 s : ${fin.prises} prises allumées, la 3 à ${fin.prise3}`);
+      await capture(page, "lancement-console");
+      await page.close();
+      // Sobre : la pose finale tout de suite, immobile.
+      page = await ouvrir({ width: 1280, height: 720 }, "sobre");
+      await sleep(300);
+      const sobre = await lire(page);
+      if (sobre === null || !sobre.vue) fautes.push("sobre : aucune console");
+      else {
+        if (sobre.animations > 0) fautes.push(`sobre : ${sobre.animations} animations de la console`);
+        if (sobre.ouvert !== 0 || sobre.diode !== 1 || sobre.prise3 !== 1)
+          fautes.push(`sobre : pas la pose finale (couvercle ${sobre.ouvert}, diode ${sobre.diode}, prise 3 ${sobre.prise3})`);
+      }
+      await page.close();
+      // Le jumeau : au téléphone tenu droit, la plaque n'a pas la place.
+      page = await ouvrir({ width: 390, height: 844, isMobile: true, hasTouch: true }, "conseille");
+      await sleep(300);
+      const tel = await lire(page);
+      if (tel?.vue) fautes.push(`390×844 : la console se montre (${tel.l} px) dans une zone de 293 px`);
+      await page.close();
+      verdict(fautes);
+    },
+
     /** L'effet « credit » (K02) : « places libres N » au bout du panneau, et
      * N baisse d'un en moins d'une seconde quand une autre page prend une
      * place. */

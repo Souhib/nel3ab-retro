@@ -1013,6 +1013,15 @@ function Room({
   const indexDemande = booting
     ? (booting.index ?? room?.library.find((one) => one.name === booting.game)?.index)
     : undefined;
+  /** La console du jeu qui démarre, pour la dessiner sur l'écran de
+   * chargement (« lancement », ADR D58), et les places tenues, que la
+   * console éclaire. */
+  const consoleDuChargement = booting
+    ? room?.library.find((one) => one.index === indexDemande)?.console
+    : undefined;
+  const placesTenues = (room?.seats ?? [])
+    .filter((seat) => seat.held === true || Boolean(seat.player))
+    .map((seat) => seat.port);
   /** Où en est l'attente du chargement montré, comme l'écran et la ligne
    * parlée la lisent : normale, longue ou perdue. */
   const attenteDuChargement = booting
@@ -2900,6 +2909,8 @@ function Room({
           {booting ? (
             <Booting
               game={booting.game}
+              console={consoleDuChargement}
+              places={placesTenues}
               habitude={habitudeDuChargement}
               sauvegarde={sauvegardeDuLancement(
                 booting.annonce,

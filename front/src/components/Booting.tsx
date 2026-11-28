@@ -29,6 +29,7 @@ import type { SauvegardeDuLancement } from "../lib/lancement";
 import { CHARGEMENT } from "../lib/mots";
 import { ecrireChiffres, poserAfficheur, poserCalquesAttente } from "../retro";
 import { useArbitre } from "./Cadre";
+import { ConsoleLancement } from "./ConsoleLancement";
 import { Etiquette } from "./Etiquette";
 import "./chargement.css";
 
@@ -55,6 +56,8 @@ const secondes = (s: number) => `${String(s).padStart(2, "\u2007")} s`;
 
 export function Booting({
   game,
+  console: laConsole,
+  places = [],
   sauvegarde = null,
   step,
   stalled = false,
@@ -66,6 +69,11 @@ export function Booting({
   signaler,
 }: {
   game: string;
+  /** La console du jeu, dessinée pendant qu'il y entre (« lancement », ADR
+   * D58) ; rien quand la page ne la connaît pas. */
+  console?: string;
+  /** Les places tenues, que la console éclaire. */
+  places?: readonly number[];
   /** Combien de temps ce jeu met d'habitude (D05), ou rien avant cinq
    * démarrages réussis. */
   habitude?: Habitude | null;
@@ -182,6 +190,9 @@ export function Booting({
     >
       {/* La plaque du texte : fond plein, au-dessus du tube. */}
       <div className="n3-charge-plaque">
+        {/* Le jeu entre dans sa console (ADR D58) : au-dessus du titre, et
+            pas sur l'image, qui n'existe pas encore. */}
+        <ConsoleLancement console={laConsole} places={places} />
         {/* Le titre dit le fait, en casse de phrase (C12) : plus de
             sur-titre « chargement » en capitales espacées. */}
         <h2 className="n3-ecran-titre max-w-[70vw] truncate text-center">

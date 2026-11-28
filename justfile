@@ -1395,6 +1395,11 @@ cadre-navigateur-rouge *args:
     git show 1dd7413:core/crates/worker/src/page/index.html > "$dossier/avant-noms.html"
     node cadre.mjs --page "$dossier/avant-noms.html" --flux "$dossier/flux.h264" \
         --etapes noms-entiers --rouge-attendu noms-entiers {{args}}
+    # La page de 87cad6f n'a pas de console sur l'écran de chargement : le
+    # jeu n'y entre dans rien (ADR D58).
+    git show 87cad6f:core/crates/worker/src/page/index.html > "$dossier/avant-lancement.html"
+    node cadre.mjs --page "$dossier/avant-lancement.html" --flux "$dossier/flux.h264" \
+        --etapes lancement-console --rouge-attendu lancement-console {{args}}
 # ==== fin salle ====
 # ==== manettes ====
 # « Touches et manettes » dans un vrai navigateur (chantier manettes, L7) : le

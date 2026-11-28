@@ -143,3 +143,29 @@
     opacity: 1;
   }
 }
+
+/* La console du lancement (`ConsoleLancement`, ADR D58) : 2 px par pixel du
+   dessin quand l'écran a la place, 1,5 au-dessous, et rien quand la zone de
+   jeu est trop basse pour elle et le texte (un téléphone tenu droit : 293 px
+   de haut à 390 de large). Mesuré dans `#booting`, qui couvre la zone. */
+#booting {
+  container: chargement / size;
+}
+.n3-console-lancement {
+  display: block;
+  width: 256px;
+  height: 160px;
+  flex: none;
+  image-rendering: pixelated;
+}
+@container chargement (height < 620px) {
+  .n3-console-lancement {
+    width: 192px;
+    height: 120px;
+  }
+}
+@container chargement (height < 470px) {
+  .n3-console-lancement {
+    display: none;
+  }
+}

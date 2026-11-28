@@ -199,3 +199,23 @@ describe("le chargement réécrit (C5, C11, C12, D05)", () => {
     expect(demander.mock.calls.map((c) => c[0].scene)).toEqual(["chercher"]);
   });
 });
+
+describe("le jeu entre dans sa console (ADR D58)", () => {
+  it("dessine la console du jeu au-dessus du titre, places assises comprises", () => {
+    const { container } = render(
+      <Booting game="Mario Party 4" console="gc" places={[2]} step="waiting" />,
+    );
+    const svg = container.querySelector<SVGElement>("#booting .n3-console-lancement");
+    expect(svg?.dataset.console).toBe("gc");
+    // Dans la plaque, avant le titre : la console, puis ce qui se charge.
+    const plaque = container.querySelector(".n3-charge-plaque")!;
+    expect(plaque.firstElementChild).toBe(svg);
+    expect(svg?.querySelectorAll(".lancement-gc-prise")).toHaveLength(1);
+  });
+
+  it("sans console connue, l'écran reste celui d'avant", () => {
+    const { container } = render(<Booting game="Mario Party 4" step="waiting" />);
+    expect(container.querySelector(".n3-console-lancement")).toBeNull();
+    expect(container.querySelector(".n3-charge-plaque")?.firstElementChild?.tagName).toBe("H2");
+  });
+});

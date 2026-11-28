@@ -46,9 +46,11 @@ afterEach(() => {
 });
 
 describe("le catalogue", () => {
-  it("compte les 46 effets de la page, sans doublon, par famille", () => {
-    expect(EFFETS).toHaveLength(46);
-    expect(new Set(EFFETS.map((e) => e.id)).size).toBe(46);
+  it("compte les 48 effets, sans doublon, par famille", () => {
+    // Les 46 de la page des effets, et « ciel » et « lancement », choisis le
+    // 28 novembre 2026 (ADR D58).
+    expect(EFFETS).toHaveLength(48);
+    expect(new Set(EFFETS.map((e) => e.id)).size).toBe(48);
     const parFamille = Object.fromEntries(
       ["mire", "pixels", "menu", "transitions", "tube", "arcade"].map((f) => [
         f,
@@ -56,10 +58,10 @@ describe("le catalogue", () => {
       ]),
     );
     expect(parFamille).toEqual({
-      mire: 5,
+      mire: 6,
       pixels: 8,
       menu: 8,
-      transitions: 8,
+      transitions: 9,
       tube: 10,
       arcade: 7,
     });
@@ -93,13 +95,22 @@ describe("le catalogue", () => {
 
   it("« conseillé » est exactement ce que la page conseillait", () => {
     expect([...effetsDuNiveau("conseille")].sort()).toEqual(
-      [...effetsDuNiveau("sobre"), "start", "mosaique", "extinction", "balayage", "neige"].sort(),
+      [
+        ...effetsDuNiveau("sobre"),
+        "start",
+        "mosaique",
+        "extinction",
+        "balayage",
+        "neige",
+        "ciel",
+        "lancement",
+      ].sort(),
     );
   });
 
-  it("« tout » allume les 45 effets visibles, jamais les sons", () => {
+  it("« tout » allume les 47 effets visibles, jamais les sons", () => {
     const tout = effetsDuNiveau("tout");
-    expect(tout.size).toBe(45);
+    expect(tout.size).toBe(47);
     expect(tout.has("sons")).toBe(false);
     // Le jumeau: les effets marqués et refusés par la page y sont bien.
     for (const id of [

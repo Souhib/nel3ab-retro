@@ -1453,10 +1453,11 @@ cadre-navigateur-rouge *args:
     # La page mise en service le 29 novembre 2026 (76e17a9) dessine ses prises
     # GameCube dans un boîtier aplati, la fiche du joueur bouchant toute
     # l'ouverture : « mal faits », le propriétaire. 44 px de haut sous l'image
-    # d'un grand écran.
+    # d'un grand écran. Elle coupe aussi un pseudo n'importe où, même quand
+    # un mot aurait pu passer entier à la ligne (« c / hampionne »).
     git show 76e17a9:core/crates/worker/src/page/index.html > "$dossier/avant-prises.html"
     node cadre.mjs --page "$dossier/avant-prises.html" --flux "$dossier/flux.h264" \
-        --etapes prises-gamecube --rouge-attendu prises-gamecube {{args}}
+        --etapes prises-gamecube,noms-entiers --rouge-attendu prises-gamecube,noms-entiers {{args}}
 # ==== fin salle ====
 # ==== manettes ====
 # « Touches et manettes » dans un vrai navigateur (chantier manettes, L7) : le

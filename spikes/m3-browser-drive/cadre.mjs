@@ -1058,7 +1058,7 @@ async function principal() {
      * nom. Le texte lu est le pseudo entier. La prise aussi reste entière.
      */
     async "noms-entiers"() {
-      const NOMS = { 1: "WWWWWWWWWWWWWWWWWWWWWWWW", 3: "MMMMMMMMMMMMMMMMMMMMMMMM", 4: "Maximilien_Duchateau" };
+      const NOMS = { 1: "WWWWWWWWWWWWWWWWWWWWWWWW", 3: "Jo-Maximilien_Duchateau", 4: "Yasmine-la-championne" };
       const CAS = [
         ...BUREAUX.map((vue) => ({ vue, niveau: "tout" })),
         { vue: { width: 1024, height: 768 }, niveau: "tout" },
@@ -1105,6 +1105,32 @@ async function principal() {
             const permises = Math.max(1, Math.ceil([...nom].length / 6));
             if (lignes > permises)
               fautes.push(`place ${place.id || place.dataset.port}: « ${nom} » tient sur ${lignes} lignes (${permises} au plus), ${Math.round(porteur.getBoundingClientRect().width)} px de large`);
+            // Coupé au trait d'union, pas dans un mot (29 novembre 2026 :
+            // « YASMINE-LA-C / HAMPIONNE » sous l'image de 2544 px). Un mot
+            // ne se coupe en son milieu que s'il ne tient pas seul sur une
+            // ligne : il commence alors une ligne. Lu signe par signe, la
+            // ligne de chaque signe étant le haut de sa boîte.
+            const texte = porteur.firstChild;
+            if (lignes > 1 && texte?.nodeType === Node.TEXT_NODE) {
+              const hauts = [];
+              for (let i = 0; i < texte.length; i += 1) {
+                const r = document.createRange();
+                r.setStart(texte, i);
+                r.setEnd(texte, i + 1);
+                const b = [...r.getClientRects()].find((x) => x.width > 0.5);
+                hauts.push(b ? Math.round(b.top) : null);
+              }
+              const coupure = (c) => /[\s-]/.test(c);
+              let debutDuMot = 0;
+              for (let i = 1; i < texte.length; i += 1) {
+                if (coupure(texte.data[i - 1])) debutDuMot = i;
+                const nouvelle = hauts[i] !== null && hauts[i - 1] !== null && hauts[i] > hauts[i - 1] + 1;
+                if (!nouvelle || coupure(texte.data[i - 1])) continue;
+                const motEnDebut = debutDuMot === 0 || (hauts[debutDuMot] ?? 0) > (hauts[debutDuMot - 1] ?? 0) + 1;
+                if (!motEnDebut)
+                  fautes.push(`place ${place.id || place.dataset.port}: « ${nom} » coupé dans un mot (« ${texte.data.slice(debutDuMot, i)} / ${texte.data.slice(i)} ») alors qu'il aurait pu passer entier à la ligne`);
+              }
+            }
           }
           for (const place of places) {
             const port = Number(place.id?.replace("port", "") || place.dataset.port);

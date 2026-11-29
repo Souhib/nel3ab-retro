@@ -5380,6 +5380,14 @@ margins, 44 to 60 px, and 52 px of width; the row grows from 36 to 40 rem to
 give the name its width back. Below 600 px it keeps 44 px: at 1024 px wide,
 the 8 more pixels cut « AMI » into « AM / I » beside « toi ».
 
+A name on a place now breaks at a hyphen or a space first, and anywhere
+only when a word does not fit a line by itself (`word-break: normal`,
+`overflow-wrap: anywhere`). With `break-all`, the wider row of places cut
+« Yasmine-la-championne » into « YASMINE-LA-C / HAMPIONNE » at 2544 px. The
+`noms-entiers` step now seats two hyphenated names and refuses a break
+inside a word that does not start its line; it is red on 76e17a9 and on a
+`break-all` mutant of the new page, and green on the new page.
+
 Proofs: `fiche-grand-ecran` (parcours.mjs): the fiche beside the rows, at
 least 30 rem, rows and fiche over 70 % of the dark screen, the cover at least
 384 px, the console named, « Lancer » at least 52 px tall; its twin at

@@ -36300,6 +36300,16 @@ Un second piège, vu sur une capture à 1024 px : la prise élargie de 8 px
 prenait sa place au nom, et « AMI » s'écrivait « AM / I » à côté de « toi ».
 La prise ne grandit plus que dans une rangée de places d'au moins 600 px.
 
+La capture avant-après a montré un défaut de plus : avec 8 px de nom en
+plus, « Yasmine-la-championne » se coupait en « YASMINE-LA-C / HAMPIONNE ».
+La règle coupait n'importe où (`break-all`), et l'endroit dépendait de la
+largeur au pixel près. Un nom se coupe maintenant d'abord à son trait
+d'union ou à son espace, et n'importe où seulement quand un mot ne tient pas
+seul sur une ligne. L'étape `noms-entiers` assoit deux noms à traits
+d'union et refuse une coupure dans un mot qui aurait pu passer entier ;
+elle est rouge sur la page de midi et sur la nouvelle page remise en
+`break-all`.
+
 Un troisième, que seule la porte complète a vu : les deux variables de mise
 en page de la prise s'appelaient `--prise-haut` et `--prise-boitier`. La
 page d'import du salon reçoit la feuille des effets, et un essai du salon y

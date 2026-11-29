@@ -18,6 +18,7 @@
 use std::fs::File;
 use std::io;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 /// Le nom du fichier verrou, à côté des autres marqueurs de la session.
 const LOCK: &str = "room.lock";
@@ -78,15 +79,51 @@ pub fn take_switch(path: &Path) -> io::Result<Option<Held>> {
     hold(path)
 }
 
+/// Combien de temps un verrou déjà tenu est redemandé avant de répondre
+/// « occupé ».
+///
+/// Le noyau attache un `flock` au fichier ouvert, pas au programme. Un enfant
+/// lancé par un AUTRE fil du même programme reçoit une copie de chaque fichier
+/// ouvert, et ne la ferme qu'à son `exec` (`O_CLOEXEC`). Pendant ce temps, un
+/// verrou que son propriétaire vient de rendre reste pris. Le 29 novembre 2026,
+/// la CI de `main` est tombée ainsi sur « new save busy ». Mesuré le même
+/// jour, en passes alternées : le binaire d'essai de ce crate échouait 10 fois
+/// sur 300 (4 sur 300 à 45bc020), les essais de verrou avec le seul essai qui
+/// lance Python 15 fois sur 3 000, et jamais sur un seul fil (0 sur 300) ni
+/// sans enfant lancé (0 sur 3 000). Le worker lance lui aussi des enfants
+/// depuis plusieurs fils (Docker, capture, manettes).
+///
+/// Avec une patience de 2 s, 3 300 passes ont vu 50 verrous rendus mais encore
+/// tenus : tous repris au second essai, après 14 ms au plus. 250 ms en laisse
+/// dix-huit fois plus.
+///
+/// Ce que ça coûte : une salle VRAIMENT refusée (la Switch prise par une autre
+/// salle, une sauvegarde déjà ouverte ailleurs) l'apprend 250 ms plus tard, au
+/// lancement d'un jeu qui en prend des dizaines. Pourquoi c'est sûr : un
+/// verrou tenu par quelqu'un d'autre reste refusé, le délai est borné, et un
+/// verrou libre se prend au premier essai.
+const PATIENCE: Duration = Duration::from_millis(250);
+
+/// L'écart entre deux demandes pendant la patience.
+const PAS: Duration = Duration::from_millis(5);
+
 /// Le geste commun aux deux verrous: tenir un fichier tant que la valeur vit.
 fn hold(path: &Path) -> io::Result<Option<Held>> {
     let file = File::create(path)?;
-    match file.try_lock() {
-        Ok(()) => Ok(Some(Held(file))),
-        // Déjà tenu: quelqu'un d'autre est là. Ce n'est pas une panne du disque,
-        // et l'appelant doit pouvoir le dire avec ses mots.
-        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-        Err(std::fs::TryLockError::Error(error)) => Err(error),
+    let limite = Instant::now() + PATIENCE;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(Held(file))),
+            // Peut-être une copie qu'un enfant n'a pas encore fermée : on
+            // redemande, dans la limite de la patience.
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < limite => {
+                std::thread::sleep(PAS);
+            }
+            // Déjà tenu: quelqu'un d'autre est là. Ce n'est pas une panne du
+            // disque, et l'appelant doit pouvoir le dire avec ses mots.
+            Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(std::fs::TryLockError::Error(error)) => return Err(error),
+        }
     }
 }
 
@@ -138,6 +175,61 @@ mod tests {
             take(dossier.path())?.is_some(),
             "le verrou n'a pas été rendu à la fermeture du worker"
         );
+        Ok(())
+    }
+
+    /// Un enfant garde le fichier ouvert du verrou un moment après que son
+    /// propriétaire l'a rendu : tout enfant lancé par un autre fil le fait,
+    /// entre son `fork` et son `exec`. Ici l'enfant le reçoit comme entrée
+    /// standard et le garde 50 ms, pour que ce cas soit sûr au lieu de rare.
+    /// Le verrou doit être repris dès que l'enfant le lâche.
+    #[test]
+    fn un_verrou_que_garde_encore_un_enfant_est_repris_quand_il_le_lache() -> io::Result<()> {
+        let dossier = tempfile::tempdir()?;
+        let chemin = dossier.path().join(LOCK);
+        let proprietaire = File::create(&chemin)?;
+        proprietaire.try_lock()?;
+        let mut enfant = std::process::Command::new("sleep")
+            .arg("0.05")
+            .stdin(proprietaire.try_clone()?)
+            .spawn()?;
+        drop(proprietaire);
+        // La condition de l'essai, affirmée : sans elle, il passerait sur
+        // n'importe quel code.
+        let sonde = File::open(&chemin)?;
+        assert!(
+            matches!(sonde.try_lock(), Err(std::fs::TryLockError::WouldBlock)),
+            "l'enfant ne tenait plus le verrou : l'essai ne prouverait rien"
+        );
+        drop(sonde);
+        let suivant = take(dossier.path())?;
+        assert!(enfant.wait()?.success(), "l'enfant a échoué");
+        assert!(
+            suivant.is_some(),
+            "un verrou rendu, que seul un enfant tenait encore, a été refusé"
+        );
+        Ok(())
+    }
+
+    /// Le jumeau négatif: un verrou tenu par une autre salle pendant toute la
+    /// patience reste refusé, et la réponse arrive dans un temps borné.
+    #[test]
+    fn un_verrou_tenu_tout_du_long_reste_refuse_apres_la_patience() -> io::Result<()> {
+        let dossier = tempfile::tempdir()?;
+        let premier = take(dossier.path())?.expect("le premier worker entre");
+        let avant = Instant::now();
+        let second = take(dossier.path())?;
+        let attente = avant.elapsed();
+        assert!(second.is_none(), "une seconde salle a pris un verrou tenu");
+        assert!(
+            attente >= PATIENCE,
+            "refusé sans avoir redemandé : {attente:?}"
+        );
+        assert!(
+            attente < PATIENCE + Duration::from_secs(2),
+            "la patience n'a pas de fin : {attente:?}"
+        );
+        drop(premier);
         Ok(())
     }
 

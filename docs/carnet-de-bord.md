@@ -36201,6 +36201,64 @@ jaquettes de la bibliothèque : le banc sert des bannières rayées. Une
 console ouverte en bas de liste peut laisser ses jeux sous le bord à la
 souris, et rien ne les fait défiler dans la vue.
 
+### 29 novembre, l'après-midi : un verrou rendu, mais encore tenu par un enfant
+
+Après la mise en service de 76e17a9, la vérification de GitHub est tombée
+sur un essai des sauvegardes personnelles : « new save busy ». L'essai rend
+le verrou d'une sauvegarde, puis le reprend, et la reprise était refusée. Le
+code de la sauvegarde n'avait pas changé.
+
+Un `flock`, le verrou de fichier du noyau, est attaché au fichier ouvert,
+pas au programme. Quand un programme lance un autre programme, l'enfant
+naît avec une copie de chaque fichier ouvert (le `fork`), et ne les ferme
+qu'au moment où il devient le nouveau programme (l'`exec`). Les essais
+tournent sur plusieurs fils à la fois, et certains lancent des programmes :
+Python, `true`, `sleep`. Si l'un d'eux naît pendant qu'un autre essai tient
+un verrou, l'enfant garde ce verrou quelques millisecondes après que
+l'essai l'a rendu.
+
+L'hypothèse a été mesurée avant d'être crue, en passes alternées :
+
+- le binaire d'essai entier, à 76e17a9 : 10 échecs sur 300 ;
+- le même à 45bc020, avant les changements de la veille : 4 sur 300, donc
+  le défaut était déjà là ;
+- le binaire entier sur un seul fil : 0 sur 300 ;
+- les seuls essais de verrou, sans rien lancer : 0 sur 3 000 ;
+- les mêmes avec le seul essai qui lance Python : 15 sur 3 000.
+
+Chaque échec était un essai qui rend un verrou puis le reprend. Avec une
+patience de 2 s ajoutée pour la mesure, 3 300 passes ont vu 50 verrous
+encore tenus après leur rendu, tous repris au second essai, en 14 ms au
+plus.
+
+La correction est dans `lock::hold`, pas dans les essais : le worker lance
+lui aussi des enfants depuis plusieurs fils (Docker, la capture, les
+manettes). Un verrou pris est redemandé toutes les 5 ms pendant 250 ms
+avant de répondre « occupé ». Ce que ça coûte : une salle vraiment refusée
+(la Switch prise par une autre salle, une sauvegarde ouverte ailleurs)
+l'apprend 250 ms plus tard, au lancement d'un jeu qui en prend des dizaines
+de secondes.
+
+Deux essais le tiennent. Le premier donne le fichier du verrou à un enfant,
+comme entrée standard, et le lui fait garder 50 ms : le cas devient sûr au
+lieu de rare. Il vérifie d'abord que l'enfant tient vraiment le verrou, puis
+exige que la reprise réussisse. Le second, son jumeau, tient le verrou d'une
+autre salle pendant toute la patience, et exige un refus, ni trop tôt ni
+jamais. Sur l'ancien `hold`, les deux échouent sur leur affirmation
+principale. Avec la correction, 300 passes du binaire entier et 1 200 passes
+des essais de verrou n'ont plus rien donné.
+
+**La leçon.** Un verrou du noyau vit avec le fichier ouvert, et un enfant
+lancé par un autre fil en partage la copie jusqu'à son `exec`. Un code qui
+rend un verrou puis le reprend, dans un programme qui lance des enfants, doit
+s'attendre à le trouver encore pris un instant.
+
+**Ce qui n'est pas prouvé.** Que le worker ait déjà buté sur ce cas : il
+reprend ses verrous à son démarrage, et rien dans ses journaux ne le montre.
+Les scripts Python des salles prennent leurs verrous de la même façon
+(`fcntl.flock` sans attente) ; ils lancent peu d'enfants depuis d'autres
+fils, et n'ont pas été mesurés.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -37034,6 +37092,15 @@ volume de la salle y passe depuis le 29 novembre 2026.
 
 **Spécificité** : le poids d'un sélecteur CSS. À poids égal, la règle écrite
 le plus loin dans la page gagne.
+
+**flock** : le verrou de fichier du noyau Linux. Il est attaché au fichier
+ouvert : il dure tant qu'une copie de ce fichier ouvert existe, chez le
+programme ou chez un de ses enfants.
+
+**fork, exec** : les deux temps du lancement d'un programme sous Linux. Le
+`fork` copie le programme qui lance, fichiers ouverts compris ; l'`exec`
+remplace cette copie par le nouveau programme, et ferme alors les fichiers
+marqués `O_CLOEXEC`.
 
 **`:where()`** : un sélecteur CSS qui ne compte pour rien dans ce poids ; une
 règle écrite dessous cède à toute autre.

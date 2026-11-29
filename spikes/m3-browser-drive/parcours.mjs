@@ -170,10 +170,15 @@ async function cliquer(page, sel) {
   const lu = await page.evaluate(async (s) => {
     const el = document.querySelector(s);
     if (!el) return { absent: true };
-    el.scrollIntoView({ block: "center" });
     let avant = "";
     let stables = 0;
     for (let i = 0; i < 120 && stables < 3; i += 1) {
+      // Défilé à chaque image, pas une fois : la colonne s'allonge encore
+      // après l'arrivée (la place prise, la première image), et un élément
+      // amené au milieu avant restait immobile sous le pied collé
+      // (« Autres réglages » 28 px sous lui, 3 passages sur 6 sur la page
+      // de 45bc020, 28 novembre 2026).
+      el.scrollIntoView({ block: "center" });
       await new Promise((r) => requestAnimationFrame(r));
       const r = el.getBoundingClientRect();
       const ici = `${r.left},${r.top},${r.width},${r.height}`;

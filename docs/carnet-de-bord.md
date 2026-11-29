@@ -35759,6 +35759,16 @@ dix. Sur un écran à 60 Hz, une image arrive toutes les 16,7 ms ; avec un seuil
 de 83,3 ms tout juste, la cinquième image arrivait un rien trop tôt et
 passait son tour. Le seuil a une marge d'un quart d'image.
 
+Un pilote fragile, attrapé par la porte après la fusion des trois branches :
+l'étape `place-suit-adresse` tombait sur sa précondition une fois sur deux ou
+trois, « le centre d'Autres réglages tombe sur un div ». Le même défaut
+existait sur la page en service (trois passages sur six). Le pilote amenait
+le bouton au milieu de la colonne une seule fois ; la colonne s'allongeait
+juste après (la place prise, la première image), et le bouton restait
+immobile 28 px sous le pied collé de la colonne. Le pilote fait maintenant
+défiler à chaque image jusqu'à ce que le bouton ne bouge plus, comme une
+personne : seize passages sur seize, sur les deux pages.
+
 Ce qui n'est pas prouvé : sur la planche d'Aïn, dont le plateau est plus
 grand que celui de la salle, « rayons » se replie en version courte, parce
 que son étoile y toucherait le bouton de la cartouche. Dans la vraie salle, à

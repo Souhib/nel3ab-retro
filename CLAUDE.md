@@ -501,7 +501,10 @@ machine".
   as soon as a seat read, and the first picture moved it under the column's
   sticky foot 450 ms later. Wait for the state that changes the layout (the
   frame's `data-etat`), bring the target into view and hit-test its centre
-  before a real click.
+  before a real click. Scroll it into view on every frame until it stops
+  moving, not once: on 2026-11-28 the same step still fell on its
+  precondition three runs in six on the live page, because the column grew
+  after the one scroll and left « Autres réglages » 28 px under the foot.
 - **Start a clock before the gesture it times.** On 2026-11-24,
   `focus-navigateur-rouge` fell on a precondition one run in three. The
   bench logs a frame only when its buttons change, and the old page sent its

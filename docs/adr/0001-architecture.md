@@ -5336,3 +5336,64 @@ another console); the library's real covers (the bench serves striped
 banners); a real screen reader; a console opened at the bottom of the list may
 leave its games under the edge with a mouse, and nothing scrolls them into
 view.
+
+### D64: The game fiche grows with a large screen, and the places are the old GameCube port again, 2026-11-29
+
+The owner, the afternoon after D57 to D63 went into service: « I have a big
+screen, and it is a pity that when you click a game the recap shows in a
+small column », and « the GameCube controller slots are badly made; we had
+well-made ones before the overhaul, take inspiration from them ».
+
+At 2544 × 1394 (the owner's window), the dark screen is 2,240 px wide. The
+rayonnage kept its 60 rem in the middle of it, and the open game's fiche its
+22 rem: the rows and the fiche together used 960 px. The dark screen is now a
+size container (`ecran-eteint`, it is absolutely positioned over the game
+zone, so its width never depends on its content). From 64 rem the rayonnage
+may reach 76 rem and the side fiche 26 rem; from 90 rem, 120 rem and
+`clamp(30rem, 40%, 46rem)`, with 11 rem cartridges. The fiche is its own
+container (`fiche-jeu`): from 30 rem it reads like a page, a 24 px title,
+the game's guide in two columns, each save choice a card with a yellow frame
+when checked, 56 px buttons. Below 30 rem it stays the column. Every rule of
+that block goes through `.n3-rayonnage`, because `menu.css`, loaded later,
+sets the same classes for the menu. The fiche of the dark screen now starts
+with a header (`Fiche.entete`, the menu has none): the cover at the fiche's
+width up to 480 px, keeping its 3:1 (`Art`, `fluide`), then the console with
+its small icon, tinted like its row. Measured on the bench with the real
+banners of room 1 and the lobby's guide for Mario Kart Wii: at 2544 × 1394 the
+fiche is 736 px wide and the rows 1,144; at 1920 × 1080, 634 and 910; at
+1440 × 900, 416 and 664.
+
+The places were drawn in CSS by D57 with an opening filled to its edges by
+the player's colour, a groove across the middle, in a box flattened to 1.5:1:
+it read as a hamburger. They are redrawn on the geometry of `Socket.tsx`
+(removed on 2026-11-23, viewBox 72 × 84): a 68 × 60 grey box, a 48 × 38
+opening with a half-circle top and its own edge (`--bord-trou-prise`,
+`#4a4a58`), three pins when free, and when taken a plug smaller than the
+hole, with a black border around it (the opening's padding, the plug being
+its content box) and its groove at the bottom. The box and the opening keep
+their proportions in any element box: a relative height and an
+`aspect-ratio`, centred, so the same drawing holds in 44, 26 (box only under
+the picture on a phone) and 60 px. Still CSS only, so the lobby's home page
+changes with the room. Under the picture of a wide desk, when the row of
+places is at least 600 px, the port takes the panel's height minus its
+margins, 44 to 60 px, and 52 px of width; the row grows from 36 to 40 rem to
+give the name its width back. Below 600 px it keeps 44 px: at 1024 px wide,
+the 8 more pixels cut « AMI » into « AM / I » beside « toi ».
+
+Proofs: `fiche-grand-ecran` (parcours.mjs): the fiche beside the rows, at
+least 30 rem, rows and fiche over 70 % of the dark screen, the cover at least
+384 px, the console named, « Lancer » at least 52 px tall; its twin at
+1280 × 720 keeps the column (at most 26 rem, narrower than the rows). Red on
+76e17a9 on five faults (352 px, 960 of 2,240 px, no cover, no console,
+44 px). `prises-gamecube` (cadre.mjs), read on the pseudo-elements at
+2544 × 1394, 1440 × 900 and 390 × 844: the box at 1.13:1, the opening at
+1.26:1 and 71 % of the box, a black border of at least 1.5 px around a plug,
+three pins on a free port, the port at least 52 px tall on the wide desk.
+Red on 76e17a9 (box 1.52:1, opening filled, 44 px). `lib/regie.test.ts`
+measures the opening's edge against the box and the hole in both themes,
+with the twin that the hole alone does not stand out from the box.
+
+Not proven: the owner's eye on a real evening, in Firefox on macOS; the
+covers of games whose banner is a 16:9 picture (Switch, Xbox 360), which
+the 3:1 frame letterboxes; the « toi » of the wide row, which still sits
+between two places (unchanged here).

@@ -36201,6 +36201,58 @@ jaquettes de la bibliothèque : le banc sert des bannières rayées. Une
 console ouverte en bas de liste peut laisser ses jeux sous le bord à la
 souris, et rien ne les fait défiler dans la vue.
 
+### 29 novembre, l'après-midi : la fiche d'un jeu à la taille d'un grand écran, et les prises GameCube redessinées sur l'ancienne
+
+Le propriétaire a regardé la page en service à midi, sur son grand écran.
+Deux remarques : quand on clique sur un jeu, le récapitulatif s'affiche
+« dans une petite colonne », et les prises de manette GameCube des places
+sont « mal faites ». Il en avait connu de bien faites avant la refonte du
+site (ADR D64).
+
+La colonne avait une largeur fixe. À 2544 px de fenêtre, l'écran noir où
+l'on choisit un jeu fait 2 240 px de large ; les rangées de jeux et la fiche
+ouverte tenaient ensemble dans 960 px au milieu. L'écran noir devient une
+boîte que la feuille de style mesure (une requête de conteneur) : au-delà de
+90 rem, soit 1 440 px, les rangées s'élargissent et la fiche prend 40 % de la
+place, entre 30 et 46 rem. La fiche se mesure elle-même : dès 30 rem, elle se
+lit comme une page, avec un grand titre, le guide du jeu sur deux colonnes,
+une carte par sauvegarde et des boutons de 56 px. Elle commence maintenant
+par la jaquette du jeu, à sa largeur, jusqu'à 480 px, et par sa console. Sur
+le banc, avec les vraies bannières de la salle 1 et le guide de Mario Kart
+Wii, la fiche passe de 352 à 736 px.
+
+Un piège en route : les règles de la grande fiche ne s'appliquaient pas au
+titre ni aux boutons. `menu.css`, chargé après `rayonnage.css`, pose les mêmes
+classes pour le menu, avec le même poids : la dernière feuille gagne. Les
+règles de la fiche passent donc par `.n3-rayonnage`, qui leur donne une
+classe de plus.
+
+Les prises dessinées la veille (ADR D57) remplissaient toute l'ouverture de
+la couleur du joueur, avec une rainure au milieu, dans un boîtier aplati :
+on y voyait un hamburger. L'ancienne prise vivait dans `Socket.tsx`, retiré
+le 23 novembre ; git l'a gardée. Elle est reprise point par point en CSS :
+un boîtier gris de 68 sur 60, une ouverture de 48 sur 38 bombée en haut avec
+son bord, trois broches quand la place est libre, et une fiche plus petite
+que le trou, entourée de noir, quand elle est prise. Les proportions tiennent
+quelle que soit la taille de la prise, parce que le boîtier et l'ouverture
+prennent une hauteur relative et calculent leur largeur (`aspect-ratio`).
+Sous l'image d'un grand écran, la prise grandit jusqu'à 60 px de haut.
+
+Un second piège, vu sur une capture à 1024 px : la prise élargie de 8 px
+prenait sa place au nom, et « AMI » s'écrivait « AM / I » à côté de « toi ».
+La prise ne grandit plus que dans une rangée de places d'au moins 600 px.
+
+Les deux preuves se lisent dans le navigateur. `fiche-grand-ecran` mesure la
+fiche à 2544 px et garde son jumeau à 1280 px, où la fiche reste une colonne.
+`prises-gamecube` lit le dessin de la prise sur ses pseudo-éléments, à trois
+tailles. Toutes deux sont rouges sur la page mise en service à midi
+(76e17a9), pour les défauts qu'elles nomment.
+
+Pas prouvé : l'avis du propriétaire sur une vraie soirée, dans Firefox sous
+macOS, et les jaquettes Switch et Xbox 360, des images en 16:9 que le cadre
+en trois pour un borde de noir. Le mot « toi » de la rangée large reste
+posé entre deux places ; il n'a pas changé ici.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

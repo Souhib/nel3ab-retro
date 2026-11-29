@@ -71,6 +71,22 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   `salle-telephone` clic-court, rouge 3 fois sur 5 sur la page en service,
   passe 5 fois sur 5). Prouvé en temps simulé et au navigateur, pas encore
   sur une vraie soirée.
+- **Le 29 novembre, midi : D57 à D63 en service.** `main` avancé à
+  76e17a9 par `git merge --ff-only`, sans émulateur ni conteneur de salle ;
+  le salon redémarré par `deploy/mettre-en-service.sh` (contrôle final
+  vert), puis le worker reconstruit (`cargo build --release`) et la salle 1
+  redémarrée à 12 h 58 UTC, avec la page de `main` octet pour octet dans son
+  binaire. Le CI de ce `main` est rouge sur un test de verrou qui échoue une
+  fois sur cinquante environ, sans lien avec la livraison ; il est traité sur
+  sa propre branche.
+- **Le 29 novembre, l'après-midi (branche `chantier/grand-ecran`, ADR D64).**
+  À la demande du propriétaire : sur un grand écran, la fiche d'un jeu
+  s'élargit (de 352 à 736 px à 2544 px de fenêtre) et commence par la
+  jaquette et la console ; les prises GameCube des places sont redessinées
+  sur l'ancienne (`Socket.tsx`), une fiche plus petite que le trou, et
+  grandissent sous l'image d'un grand écran. Pas en service avant la fusion,
+  le salon redémarré (sa page d'accueil reçoit la feuille des prises) puis le
+  worker reconstruit.
 - **Le 29 novembre, la nuit (branche `chantier/ui-retouches`, ADR D61).**
   À la demande du propriétaire : « Inviter quelqu'un » quitte la salle ; la
   colonne range le clip sous le volume et « Signaler un problème » à la fin ;

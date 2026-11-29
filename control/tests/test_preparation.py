@@ -174,8 +174,17 @@ def test_sans_attendre_compte_depuis_l_arrivee_du_dernier_absent() -> None:
     Il partait de l'ouverture: quelqu'un qui s'assoit à 19 s pouvait être lancé
     sans lui à 20 s, alors que la raison du délai est « un joueur se prépare
     peut-être » (relecture du 22 novembre 2026).
+
+    L'horloge est celle d'une machine qui vient de démarrer, comme celles de
+    la CI : à 236,47 s, (236,47 + 19 + 20) - (236,47 + 19) vaut
+    19,99999999999997 en flottants. L'essai lançait à 20 s pile et tombait
+    sur « Attends encore 1 s » une fois sur trente-cinq sur une machine
+    neuve (29 novembre 2026). Il lance 1 ms après les 20 s. L'ouverture est
+    posée à cet instant : l'horloge par défaut est prise à la définition de
+    la classe (`default_factory`), qu'un remplacement du module n'atteint pas.
     """
     p = waiting()
+    p._ouverte = 236.47023921376856
     debut = p.ouverte_a
     p.choose("one", 0, True)
     p.choose("two", 1, True)
@@ -185,7 +194,8 @@ def test_sans_attendre_compte_depuis_l_arrivee_du_dernier_absent() -> None:
     with pytest.raises(ValueError, match="Attends encore 19 s"):
         p.launch("one", sans_attendre=True, maintenant=debut + ATTENTE_SANS + 0.5)
     # Le jumeau: vingt secondes après SON arrivée, le chef lance sans elle.
-    assert p.launch("one", sans_attendre=True, maintenant=debut + 19 + ATTENTE_SANS) == [0, 1, 1, 1]
+    apres = debut + 19 + ATTENTE_SANS + 0.001
+    assert p.launch("one", sans_attendre=True, maintenant=apres) == [0, 1, 1, 1]
 
 
 def test_une_place_deja_assise_garde_son_heure_d_arrivee() -> None:

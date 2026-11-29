@@ -36329,7 +36329,7 @@ macOS, et les jaquettes Switch et Xbox 360, des images en 16:9 que le cadre
 en trois pour un borde de noir. Le mot « toi » de la rangée large reste
 posé entre deux places ; il n'a pas changé ici.
 
-### 29 novembre, le soir : un essai des manettes qui comptait sur un rythme
+### 29 novembre, le soir : un essai des manettes qui comptait sur un rythme, et un autre sur une soustraction
 
 Après la mise en service de a0230fc, la vérification de GitHub a passé les
 essais des verrous, puis est tombée sur un autre : « only 11 states were
@@ -36347,6 +36347,25 @@ prouve, le compte du rapport, ne dépend plus du rythme de la machine.
 
 La leçon est celle de la règle 4 : avant de compter ce qu'un autre fil a
 fait, l'amener à son état. Une pause de 5 ms n'est pas une attente.
+
+La vérification suivante est tombée sur un troisième essai, celui du
+lancement « sans attendre » du salon, au bout des 20 s. La cause, cette
+fois, était l'arithmétique : l'essai part de l'horloge de la machine, et sur
+une machine qui vient de démarrer, comme celles de GitHub, elle vaut une
+centaine de secondes. À 236,47 s, (236,47 + 19 + 20) − (236,47 + 19) donne
+19,99999999999997 en nombres à virgule, et le salon répond « Attends encore
+1 s ». Compté sur des horloges tirées au hasard, l'essai échouait près de
+3 fois sur 100 entre 100 et 300 s, et 4 fois sur 100 000 sur notre machine,
+allumée depuis des jours. L'essai pose maintenant cette horloge-là, et lance
+1 ms après les 20 s : rouge à la borne exacte, vert 1 ms plus tard. Le salon
+ne change pas : une page compte ses 20 s après le salon, jamais pile dessus.
+
+Un piège en route : remplacer `monotonic` dans le module n'a rien changé.
+L'heure d'ouverture d'une préparation est prise par une valeur par défaut
+(`default_factory=monotonic`), qui garde la fonction d'origine depuis la
+définition de la classe. L'essai a passé sur l'ancienne borne avec ce
+remplacement, sans rien prouver ; c'est en posant l'heure d'ouverture
+elle-même qu'il est devenu rouge.
 
 ## 12. Glossaire complet
 

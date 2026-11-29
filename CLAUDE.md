@@ -726,6 +726,15 @@ machine".
   adapters call too. Their golden files went red at once. An engine's own
   setting goes in its own launch (`ryubing_launch`), with a twin proving the
   other engines do not get it.
+- **A kernel lock lives with the open file, and a child shares it until its
+  exec.** On 2026-11-29 `main`'s CI fell on « new save busy »: a test released
+  a `flock` and took it back while another test thread spawned a process, and
+  the child's copy of the file kept the lock a few milliseconds. The emulator's
+  test binary failed 10 times in 300 (4 in 300 before that day's changes), 0 on
+  one thread, 0 in 3,000 runs of the lock tests alone. `lock::hold` now asks
+  again for 250 ms; a test hands the lock's file to a child to make the case
+  certain rather than rare. Code that releases a lock and takes it back, in a
+  process that spawns from other threads, must expect it held for a moment.
 - A test that cannot fail is worse than no test: it advertises coverage that does
   not exist.
 

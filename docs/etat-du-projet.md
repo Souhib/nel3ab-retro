@@ -76,9 +76,11 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   le salon redémarré par `deploy/mettre-en-service.sh` (contrôle final
   vert), puis le worker reconstruit (`cargo build --release`) et la salle 1
   redémarrée à 12 h 58 UTC, avec la page de `main` octet pour octet dans son
-  binaire. Le CI de ce `main` est rouge sur un test de verrou qui échoue une
-  fois sur cinquante environ, sans lien avec la livraison ; il est traité sur
-  sa propre branche.
+  binaire. Le CI de ce `main` est rouge sur un essai de verrou qui échoue une
+  fois sur cinquante environ, d'avant la livraison : un enfant lancé par un
+  autre fil garde le fichier du verrou jusqu'à son `exec`. `lock::hold`
+  redemande un verrou pris pendant 250 ms (`chantier/verrou-fourche`,
+  intégré à `chantier/grand-ecran`).
 - **Le 29 novembre, l'après-midi (branche `chantier/grand-ecran`, ADR D64).**
   À la demande du propriétaire : sur un grand écran, la fiche d'un jeu
   s'élargit (de 352 à 736 px à 2544 px de fenêtre) et commence par la

@@ -24,14 +24,62 @@ import { SANS_REPONSE } from "./mots";
  * précèdent. */
 export const COMPLAIN_EVERY = 20_000;
 
+/** Combien de temps un signalement demandé attend avant de partir, et
+ * s'annule d'un second geste sur le même bouton (29 novembre 2026, à la
+ * demande du propriétaire : « on sait jamais en cas de miss clic »). Quatre
+ * secondes, comme « Donner ma place » (`DON_ANNULABLE_MS`) : le seul autre
+ * geste de la salle qui s'annule. Les deux minutes que le repère emporte
+ * finissent à son départ, et contiennent donc l'instant du clic. */
+export const SIGNALER_ANNULABLE_MS = 4000;
+
 export class GardeSignalement {
   private jusqua: number | null = null;
   private minuteur: number | null = null;
+  /** Le signalement demandé qui n'est pas encore parti. Tenu ici et pas dans
+   * un bouton, comme le garde : un bouton démonté pendant l'attente (une
+   * fiche d'état qui prend la place de la colonne) ne perd pas la demande,
+   * et le bouton qui le remplace dit qu'elle attend et l'annule. */
+  private attente: { part: number; minuteur: number } | null = null;
   private readonly abonnes = new Set<() => void>();
   private readonly maintenant: () => number;
 
   constructor(maintenant: () => number = () => performance.now()) {
     this.maintenant = maintenant;
+  }
+
+  /** Un signalement attend-il son départ ? */
+  enAttente = (): boolean => this.attente !== null;
+
+  /** Dans combien de secondes il part, arrondi vers le haut ; 0 sans attente. */
+  resteAvantDepart = (): number =>
+    this.attente === null
+      ? 0
+      : Math.max(1, Math.ceil((this.attente.part - this.maintenant()) / 1000));
+
+  /** Demande un signalement : `partir` est appelé dans
+   * `SIGNALER_ANNULABLE_MS`, sauf annulation. Rien si un repère est déjà tenu
+   * ou attend : une seule demande à la fois. Rend vrai si la demande est
+   * posée. */
+  demander(partir: () => void): boolean {
+    if (this.attente !== null || this.tenu()) return false;
+    const minuteur = window.setTimeout(() => {
+      this.attente = null;
+      this.prevenir();
+      partir();
+    }, SIGNALER_ANNULABLE_MS);
+    this.attente = { part: this.maintenant() + SIGNALER_ANNULABLE_MS, minuteur };
+    this.prevenir();
+    return true;
+  }
+
+  /** Annule la demande en attente. Rend vrai si une demande l'était : rien
+   * n'est parti. */
+  annuler(): boolean {
+    if (this.attente === null) return false;
+    window.clearTimeout(this.attente.minuteur);
+    this.attente = null;
+    this.prevenir();
+    return true;
   }
 
   /** Un repère est-il parti il y a moins de `COMPLAIN_EVERY` ? */

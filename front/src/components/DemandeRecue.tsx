@@ -104,7 +104,7 @@ export function DemandeRecue({
       data-chemin={demande.chemin}
     >
       <i className="rt-ombre" aria-hidden="true" />
-      <Etiquette nom={demande.from} place={demande.sa ?? null} />
+      <Etiquette nom={demande.from} place={demande.sa ?? null} aLaLigne />
       <h2 id="demandeTitre" className="n3-carte-titre">
         {donne
           ? DEMANDE.donne(demande.port, demande.from)

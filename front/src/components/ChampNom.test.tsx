@@ -88,9 +88,12 @@ describe("l'aperçu de l'étiquette", () => {
     taper("Lina");
     expect(screen.getByText(NOM.apercu)).toBeVisible();
     expect(document.querySelector(".n3-apercu .n3-etiquette-nom")).toHaveTextContent("Lina");
-    // jsdom n'a pas de mise en page : rien n'y est jamais coupé. La mesure se
-    // prouve dans le navigateur (parcours.mjs, nom-apercu).
-    expect(screen.queryByText(NOM.coupe)).toBeNull();
+    // Le pseudo s'y écrit en entier, comme sur une place (ADR D58) : ni
+    // initiales ni avis de coupe. La mise en page se prouve dans le
+    // navigateur (parcours.mjs, noms-entiers-ailleurs).
+    expect(document.querySelector(".n3-apercu .n3-etiquette-entiere")).not.toBeNull();
+    expect(document.querySelector(".n3-apercu .rt-initiales")).toBeNull();
+    expect(screen.queryByText(/sera coupé/)).toBeNull();
   });
 
   it("jumeau : sans aperçu demandé, aucune étiquette", () => {

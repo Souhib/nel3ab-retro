@@ -321,10 +321,12 @@ const ETAPES = {
     ]);
   },
 
-  /** Le rang « Touches et manettes » en tête de la colonne, juste sous
-   * Signaler : un vrai clic ouvre le panneau sur l'onglet Manette, le focus
-   * entre, et Échap le ferme en rendant le focus au rang. Le jumeau : le
-   * rang n'est pas en double, et Signaler reste premier (K25). */
+  /** Le rang « Touches et manettes » en tête de la colonne : un vrai clic
+   * ouvre le panneau sur l'onglet Manette, le focus entre, et Échap le ferme
+   * en rendant le focus au rang. Le jumeau : le rang n'est pas en double.
+   * Signaler était premier (K25) et ce rang juste sous lui ; depuis le 29
+   * novembre 2026, Signaler est à la fin, à la demande du propriétaire
+   * (`colonne-ordre`, parcours.mjs). */
   async rang() {
     const fautes = [];
     const page = await nouvelle({ width: 1280, height: 720 });
@@ -334,9 +336,8 @@ const ETAPES = {
     );
     if (!ordre.includes("signaler")) throw new Precondition(`la colonne n'a pas Signaler (${ordre.join(", ")})`);
     if (!(await page.$("#touchesEtManettes"))) throw new Defaut(`pas de rang « Touches et manettes » (${ordre.join(", ")})`);
-    if (ordre.indexOf("reglage") !== ordre.indexOf("signaler") + 1)
-      fautes.push(`le rang n'est pas juste sous Signaler : ${ordre.join(", ")}`);
-    if (ordre[0] !== "signaler") fautes.push(`Signaler n'est plus premier : ${ordre.join(", ")}`);
+    if (ordre[0] !== "reglage") fautes.push(`le rang n'est pas en tête : ${ordre.join(", ")}`);
+    if (ordre.at(-1) !== "signaler") fautes.push(`Signaler n'est pas à la fin : ${ordre.join(", ")}`);
     if ((await page.$$("#touchesEtManettes")).length !== 1) fautes.push("deux rangs « Touches et manettes »");
     // Un vrai clic au centre de ce qui le reçoit (`toucher`) : sous le pied
     // collé de la colonne, il tomberait sur « Plus bas ».

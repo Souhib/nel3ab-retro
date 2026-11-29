@@ -1018,7 +1018,7 @@ etats-navigateur-rouge *args:
 # aucune salle vivante, aucun émulateur. Hors de `check`: Chrome et ffmpeg.
 #
 #   just parcours-navigateur                          toutes les étapes
-#   just parcours-navigateur --etapes invitation      une seule
+#   just parcours-navigateur --etapes sans-invitation une seule
 #   just parcours-navigateur --captures /tmp/p        avec les captures
 parcours-navigateur *args:
     #!/usr/bin/env bash
@@ -1048,19 +1048,17 @@ parcours-navigateur-rouge *args:
     git show 528e870:core/crates/worker/src/page/index.html > "$dossier/avant.html"
     git show e851a64:core/crates/worker/src/page/index.html > "$dossier/refusee.html"
     cd spikes/m3-browser-drive
-    etapes=entree-adresse,rechargement,invitation,quitter,fermer-salle,menu-chef,preparation-gamecube,preparation-x360,lanceur-ma-sauvegarde,cibles-tactiles,avant-salle-places
+    etapes=entree-adresse,rechargement,quitter,fermer-salle,menu-chef,preparation-gamecube,preparation-x360,lanceur-ma-sauvegarde,cibles-tactiles,avant-salle-places
     node parcours.mjs --page "$dossier/avant.html" --flux "$dossier/flux.h264" \
         --etapes "$etapes" --rouge-attendu "$etapes" {{args}}
     etapes=place-suit-adresse,menu-chef,cibles-tactiles,avant-salle-places
     node parcours.mjs --page "$dossier/refusee.html" --flux "$dossier/flux.h264" \
         --etapes "$etapes" --rouge-attendu "$etapes" {{args}}
-    # 03b21c0, la page de main avant le thème rétro : « Inviter » y copie
-    # d'un coup, sans panneau ni code, et l'étape réécrite le 23 novembre
-    # 2026 doit y tomber sur ce défaut. Une salle pleine n'y avait aucun
-    # bouton plein (salle-pleine-avant-salle, 24 novembre 2026).
+    # 03b21c0, la page de main avant le thème rétro. Une salle pleine n'y
+    # avait aucun bouton plein (salle-pleine-avant-salle, 24 novembre 2026).
+    # L'étape `invitation`, rouge ici jusqu'au 28 novembre, est partie avec
+    # « Inviter quelqu'un » le 29 novembre 2026 (voir 5f10250 plus bas).
     git show 03b21c0:core/crates/worker/src/page/index.html > "$dossier/main.html"
-    node parcours.mjs --page "$dossier/main.html" --flux "$dossier/flux.h264" \
-        --etapes invitation --rouge-attendu invitation {{args}}
     # Et la place précise (`?place=N`, 24 novembre 2026) : cette page ne lit
     # pas le paramètre, le worker lui donne la première libre.
     node parcours.mjs --page "$dossier/main.html" --flux "$dossier/flux.h264" \
@@ -1099,9 +1097,17 @@ parcours-navigateur-rouge *args:
     node parcours.mjs --page "$dossier/menus-2f2ea39.html" --flux "$dossier/flux.h264" \
         --etapes lanceur-ma-sauvegarde,menu-salle --rouge-attendu lanceur-ma-sauvegarde,menu-salle {{args}}
     # Sur la même page, la demande de place se pose sur l'image (le panneau
-    # fixe de `Recovery`), et « Signaler » est sous le pli de la colonne.
-    etapes=demande-place,signaler-visible
+    # fixe de `Recovery`). `signaler-visible` (« Signaler » sous le pli) est
+    # parti le 29 novembre 2026 : Signaler va à la fin de la colonne.
     node parcours.mjs --page "$dossier/main.html" --flux "$dossier/flux.h264" \
+        --etapes demande-place --rouge-attendu demande-place {{args}}
+    # 5f10250, la page du 28 novembre 2026 : la colonne propose encore
+    # « Inviter quelqu'un », Signaler y est premier et le clip sous la
+    # manette, et un clic sur Signaler envoie le repère aussitôt, sans
+    # pouvoir l'annuler (29 novembre 2026, à la demande du propriétaire).
+    git show 5f10250:core/crates/worker/src/page/index.html > "$dossier/colonne-5f10250.html"
+    etapes=sans-invitation,colonne-ordre,signaler-annulable
+    node parcours.mjs --page "$dossier/colonne-5f10250.html" --flux "$dossier/flux.h264" \
         --etapes "$etapes" --rouge-attendu "$etapes" {{args}}
     # 742b011, la page du chantier menus avant B1 : au bureau, la fiche d'un
     # jeu prenait la place des rangées au lieu de se poser à côté.

@@ -94,6 +94,20 @@
   box-decoration-break: clone;
 }
 
+/* ── Ailleurs, le nom à la ligne plutôt que coupé (29 novembre 2026) ── */
+/* La police et le ruban de l'étiquette, mais un nom trop long pour sa boîte
+   passe à la ligne, coupé n'importe où (un pseudo n'a pas de syllabes), au
+   lieu de finir en points de suspension. Le ruban couvre les deux lignes. */
+.n3-etiquette.n3-etiquette-a-la-ligne {
+  white-space: normal;
+}
+.n3-etiquette-a-la-ligne .n3-etiquette-nom {
+  min-width: 0;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
 /* ── Les places START ─────────────────────────────────────────────── */
 .n3-places {
   display: flex;
@@ -229,6 +243,36 @@
 /* Au pied de la colonne : deux rangées de deux. */
 .n3-places[data-forme="deux-rangees"] .n3-places-rangee {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* Une place y fait 100 à 220 px de large (colonne de 256 à 480 px). À côté
+   de sa prise, le nom n'avait que 22 à 43 px : « AMI » s'écrivait une lettre
+   par ligne à côté de « TOI », et un pseudo de 24 signes sur six lignes
+   (cadre.mjs, noms-entiers, 29 novembre 2026). Le nom passe sous la prise,
+   sur toute la largeur de la place, comme sous l'image d'un téléphone ;
+   « toi » sous le nom ; la couronne et le micro dans le coin droit. */
+.n3-places[data-forme="deux-rangees"] .n3-place {
+  align-self: start;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto;
+  justify-items: center;
+  row-gap: 2px;
+  text-align: center;
+}
+.n3-places[data-forme="deux-rangees"] .n3-place-start {
+  grid-row: auto;
+}
+.n3-places[data-forme="deux-rangees"] .n3-place-texte {
+  justify-self: stretch;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+.n3-places[data-forme="deux-rangees"] .n3-place-signes {
+  position: absolute;
+  top: 0;
+  right: 0;
+  flex-direction: column;
+  gap: 2px;
 }
 
 /* Debout dans la bande d'un téléphone couché : une place sous l'autre. */
@@ -414,51 +458,6 @@
 }
 .n3-carte-bouton.rt-bouton-plein {
   color: var(--bouton-plein-encre);
-}
-
-/* ── Inviter quelqu'un ─────────────────────────────────────────────── */
-.n3-invitation-choix {
-  display: flex;
-  min-height: 44px;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: var(--text-corps);
-}
-.n3-invitation-choix:has(input:disabled) {
-  color: var(--legende);
-}
-.n3-invitation-start {
-  width: 36px;
-  height: 36px;
-  flex: none;
-  font-size: var(--text-note);
-}
-/* Le lien entier, qui passe à la ligne, et se sélectionne d'un geste. */
-.n3-invitation-lien {
-  display: block;
-  overflow-wrap: anywhere;
-  user-select: all;
-  font-family: var(--police-machine);
-  font-size: var(--text-note);
-  color: var(--encre);
-}
-/* Le cadre du code : sa taille est fixée avant le dessin, pour que le code
-   qui arrive ne pousse rien. Noir sur blanc dans les deux thèmes. */
-.n3-qr-cadre {
-  display: grid;
-  width: 148px;
-  height: 148px;
-  place-items: center;
-}
-.n3-qr {
-  width: 100%;
-  height: 100%;
-}
-.n3-qr-fond {
-  fill: var(--blanc);
-}
-.n3-qr-modules {
-  fill: var(--noir);
 }
 
 /* ── Signaler ─────────────────────────────────────────────────────── */

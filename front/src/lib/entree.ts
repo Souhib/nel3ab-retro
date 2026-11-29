@@ -1,5 +1,5 @@
 /**
- * Entrer, inviter, sortir: ce que l'adresse dit de la salle.
+ * Entrer et sortir: ce que l'adresse dit de la salle.
  *
  * # L'état « entré » dans l'adresse (audit P9, 22 novembre 2026)
  *
@@ -14,8 +14,10 @@
  * une place la perdait au rechargement (relecture du 22 novembre 2026). Elle
  * ne garantit pas la MÊME place: le worker donne la première libre.
  *
- * Les mêmes adresses servent l'accueil du salon (« Rejoindre », « Regarder »)
- * et l'invitation: un lien copié entre directement.
+ * Les mêmes adresses servent l'accueil du salon (« Rejoindre », « Regarder »):
+ * un lien copié entre directement. « Inviter quelqu'un », qui les copiait
+ * depuis la colonne, est parti le 29 novembre 2026, à la demande du
+ * propriétaire.
  *
  * # Une seule sortie (audit P8)
  *
@@ -120,17 +122,6 @@ export const salonAuDessus = (chemin: string): boolean => /^\/r\/[1-9]\d*\//.tes
  * l'avant-salle quand il n'y a pas de liste au-dessus. */
 export function sortieVers(chemin: string): string | null {
   return salonAuDessus(chemin) ? "/" : null;
-}
-
-/** Le lien d'invitation: cette salle, pour jouer ou pour regarder.
- *
- * `chemin` est le préfixe de la salle (`lib/base`), `origine` celle de la page.
- * Le lien ne marche que pour qui est déjà sur le réseau privé: l'invitation le
- * dit en une ligne, elle n'ouvre rien d'elle-même. Regarder existe depuis le
- * 23 novembre 2026: une salle pleine peut encore inviter quelqu'un à voir. */
-export function lienDInvitation(origine: string, chemin: string, entree: Entree = "play"): string {
-  const prefixe = chemin.endsWith("/") ? chemin : `${chemin}/`;
-  return `${origine}${prefixe}?${PARAM}=${MOTS[entree]}`;
 }
 
 /** L'entrée qui correspond à ce que fait la session: regarder, ou jouer.

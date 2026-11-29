@@ -379,7 +379,7 @@ function NameTag({
 
   return (
     <p className="n3-avant-nom">
-      <span className="text-muted">{AVANT_SALLE.bonjour}</span> <Etiquette nom={name} />{" "}
+      <span className="text-muted">{AVANT_SALLE.bonjour}</span> <Etiquette nom={name} aLaLigne />{" "}
       <button type="button" id="rename" onClick={() => setTyping(name)} className="n3-avant-lien">
         {AVANT_SALLE.changer}
       </button>

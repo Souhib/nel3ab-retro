@@ -379,49 +379,97 @@ const ETAPES = {
     await page.close();
   },
 
-  /** P11: « Inviter quelqu'un » déplie un panneau (23 novembre 2026) : le code
-   * QR n'est dessiné qu'à l'ouverture, « Copier le lien » copie le lien qui
-   * entre dans CETTE salle pour jouer, et la ligne parlée le dit. Le jumeau :
-   * « pour regarder » copie le lien qui entre pour regarder. Sans feuille de
-   * partage (un ordinateur), c'est le presse-papiers. */
-  async invitation() {
-    const page = await nouvelle(PC, {
-      avant: () => {
-        Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
-        Object.defineProperty(navigator, "clipboard", {
-          configurable: true,
-          value: { writeText: async (t) => void (window.__copie = t) },
-        });
-      },
-    });
-    await entrer(page);
-    if (!(await page.$("#inviter"))) throw new Defaut("aucun bouton pour inviter");
-    if (await page.$(".n3-qr")) throw new Defaut("le code QR est dessiné avant l'ouverture");
-    await page.click("#inviter");
-    if (!(await jusqua(() => page.$("#copierLien").then(Boolean), 2000)))
-      throw new Defaut("« Inviter » ne déplie aucun panneau avec « Copier le lien »");
-    const deplie = await page.$eval("#inviter", (b) => b.getAttribute("aria-expanded"));
-    if (deplie !== "true") throw new Defaut(`#inviter dit aria-expanded=${deplie}`);
-    if (!(await jusqua(() => page.$(".n3-qr path").then(Boolean), 3000)))
-      throw new Defaut("le code QR n'est pas dessiné à l'ouverture");
-    await page.click("#copierLien");
-    if (!(await jusqua(() => page.evaluate(() => typeof window.__copie === "string"), 3000)))
-      throw new Defaut("« Copier le lien » n'a rien copié");
-    const copie = await page.evaluate(() => window.__copie);
-    if (copie !== `${banc.base}/r/1/?entrer=jouer`) throw new Defaut(`lien copié: ${copie}`);
-    if (!(await jusqua(async () => /Lien copié/.test(await texte(page, "#ligneParlee")), 2000)))
-      throw new Defaut("la copie n'est pas dite par la ligne parlée");
-    // Le jumeau : regarder.
-    await page.evaluate(() => (window.__copie = undefined));
-    await page.click("input[type=radio][value=watch]");
-    await page.click("#copierLien");
-    if (!(await jusqua(() => page.evaluate(() => typeof window.__copie === "string"), 3000)))
-      throw new Defaut("« Copier le lien » n'a rien copié pour regarder");
-    const regarder = await page.evaluate(() => window.__copie);
-    if (regarder !== `${banc.base}/r/1/?entrer=regarder`)
-      throw new Defaut(`lien pour regarder copié: ${regarder}`);
-    await capture(page, "invitation");
-    await page.close();
+  /** « Inviter quelqu'un » est retiré, à la demande du propriétaire (29
+   * novembre 2026) : ni bouton ni panneau ni code dans la salle, pour qui
+   * joue comme pour qui regarde. Le jumeau : « Ils regardent », son voisin
+   * dans la colonne, est toujours là, donc la colonne est bien lue. */
+  async "sans-invitation"() {
+    for (const entree of ["jouer", "regarder"]) {
+      const page = await nouvelle(PC);
+      await page.goto(`${banc.url}?entrer=${entree}`, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector("#screen", { timeout: 15000 }).catch(() => null);
+      if (await page.$("#enter")) await page.click("#enter");
+      await imageEnPlace(page);
+      const lu = await page.evaluate(() => ({
+        regardent: document.getElementById("ilsRegardent") !== null,
+        bouton: document.getElementById("inviter") !== null,
+        mots: [...document.querySelectorAll("button, a, summary, h2, h3")]
+          .map((e) => (e.textContent ?? "").trim())
+          .filter((t) => /invit/i.test(t)),
+        code: document.querySelector(".n3-qr, #copierLien") !== null,
+      }));
+      if (!lu.regardent) throw new Precondition(`pour ${entree}, la colonne n'a pas « Ils regardent »`);
+      if (lu.bouton || lu.code || lu.mots.length > 0)
+        throw new Defaut(
+          `pour ${entree}, la salle propose encore d'inviter : ${JSON.stringify({ bouton: lu.bouton, code: lu.code, mots: lu.mots })}`,
+        );
+      await capture(page, `sans-invitation-${entree}`);
+      await page.close();
+    }
+  },
+
+  /** Le pseudo en entier hors des places (29 novembre 2026, « j'aimerais
+   * qu'on puisse voir le nom en entier de la personne ») : un spectateur au
+   * pseudo de 24 signes larges, dans « Ils regardent », dans une colonne à
+   * sa largeur la plus petite (256 px). Son nom s'écrit en entier, à la ligne
+   * s'il le faut : ni points de suspension (largeur de défilement contre
+   * largeur visible), ni ligne hors de la colonne, ni initiales au niveau
+   * « tout ». Le jumeau : un nom court tient sur une ligne. */
+  async "noms-entiers-ailleurs"() {
+    const long = "W".repeat(24);
+    for (const niveau of ["conseille", "tout"]) {
+      const page = await nouvelle({ width: 1280, height: 720 }, {
+        stockage: { "nel3ab:colonne": "256", "nel3ab:effets": JSON.stringify({ niveau }) },
+      });
+      await entrer(page);
+      await imageEnPlace(page);
+      banc.regler({
+        autres: [
+          { name: long, id: "w", moi: false, seat: null, seat_pending: false },
+          { name: "Bo", id: "b", moi: false, seat: null, seat_pending: false },
+        ],
+      });
+      const lire = () =>
+        page.evaluate((long) => {
+          const liste = document.querySelector("[aria-labelledby=ilsRegardent]");
+          const noms = [...(liste?.querySelectorAll(".n3-etiquette") ?? [])];
+          const lu = (e) => {
+            const nom = e.querySelector(".n3-etiquette-nom");
+            const side = document.getElementById("side").getBoundingClientRect();
+            const lignes = [...nom.getClientRects()];
+            const boite = nom.getBoundingClientRect();
+            return {
+              texte: nom.textContent,
+              coupe: nom.scrollWidth > nom.clientWidth + 1,
+              initiales: [...e.querySelectorAll(".rt-initiales")].some((i) => i.getClientRects().length > 0),
+              montre: nom.getClientRects().length > 0 && getComputedStyle(nom).display !== "none",
+              hors: boite.left < side.left - 0.5 || boite.right > side.right + 0.5,
+              hauteur: boite.height,
+              lignes: lignes.length,
+            };
+          };
+          const w = noms.find((e) => e.querySelector(".n3-etiquette-nom")?.textContent === long);
+          const bo = noms.find((e) => e.querySelector(".n3-etiquette-nom")?.textContent === "Bo");
+          return { w: w ? lu(w) : null, bo: bo ? lu(bo) : null, colonne: Math.round(document.getElementById("side").getBoundingClientRect().width) };
+        }, long);
+      const ok = await jusqua(async () => {
+        const v = await lire();
+        return v.w !== null && v.bo !== null;
+      }, 4000);
+      if (!ok) throw new Precondition(`niveau ${niveau}, « Ils regardent » ne montre pas les deux spectateurs`);
+      const vu = await lire();
+      if (vu.colonne > 260) throw new Precondition(`la colonne fait ${vu.colonne} px, pas 256`);
+      const ici = `niveau ${niveau}, colonne ${vu.colonne} px`;
+      if (!vu.w.montre || vu.w.initiales) throw new Defaut(`${ici}, le pseudo long est remplacé par ses initiales`);
+      if (vu.w.coupe) throw new Defaut(`${ici}, le pseudo long est coupé (points de suspension)`);
+      if (vu.w.hors) throw new Defaut(`${ici}, le pseudo long sort de la colonne`);
+      if (!vu.bo.montre || vu.bo.coupe) throw new Precondition(`${ici}, « Bo » ne se lit pas`);
+      // Le jumeau : un nom court tient sur une ligne, moins haut que le long.
+      if (!(vu.bo.hauteur < vu.w.hauteur))
+        throw new Precondition(`${ici}, le pseudo long n'est pas passé à la ligne (${vu.w.hauteur} px contre ${vu.bo.hauteur})`);
+      await capture(page, `noms-entiers-ailleurs-${niveau}`);
+      await page.close();
+    }
   },
 
   /** A11Y-09 (plan personnes, places-demande 1) : les places au vrai
@@ -877,10 +925,14 @@ const ETAPES = {
     await page.close();
   },
 
-  /** P7 (plan personnes, signaler 0) : « Signaler un problème » se voit sans
-   * défiler dans la colonne, à trois tailles de bureau. Sur 03b21c0, à
-   * 1280 × 720, il était sous le pli. */
-  async "signaler-visible"() {
+  /** L'ordre de la colonne choisi par le propriétaire le 29 novembre 2026 :
+   * le clip des 45 secondes juste sous le volume, « Signaler un problème »
+   * à la fin. Signaler était premier depuis K25 (P7, visible sans défiler à
+   * 1280 × 720) ; à la fin, il passe sous le pied collé quand la colonne
+   * déborde. Il reste atteignable : « Plus bas » le dit tant qu'il est
+   * caché, et défilé jusqu'à lui, son centre le reçoit (`elementFromPoint`),
+   * hors du coin d'Aïn. À trois tailles de bureau. */
+  async "colonne-ordre"() {
     for (const vue of [
       { width: 1440, height: 900 },
       { width: 1366, height: 768 },
@@ -888,32 +940,76 @@ const ETAPES = {
     ]) {
       const page = await nouvelle(vue);
       await entrer(page);
-      if (!(await page.$("#complain"))) throw new Precondition(`aucun #complain à ${vue.width} × ${vue.height}`);
-      const vu = await page.evaluate(() => {
-        const b = document.querySelector("#complain");
-        const r = b.getBoundingClientRect();
-        let haut = 0;
-        let bas = innerHeight;
-        for (let p = b.parentElement; p; p = p.parentElement) {
-          const s = getComputedStyle(p);
-          if (/(auto|scroll|hidden)/.test(s.overflowY)) {
-            const q = p.getBoundingClientRect();
-            haut = Math.max(haut, q.top);
-            bas = Math.min(bas, q.bottom);
-          }
-        }
-        const centre = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return { haut: r.top, bas: r.bottom, visibleDe: haut, visibleA: bas, touche: b.contains(centre) };
+      await imageEnPlace(page);
+      const ici = `à ${vue.width} × ${vue.height}`;
+      const ordre = await page.evaluate(() =>
+        [...document.querySelectorAll("#side nav [data-rang]")].map((un) => un.dataset.rang),
+      );
+      for (const rang of ["son", "garder", "autres", "signaler"])
+        if (!ordre.includes(rang)) throw new Precondition(`${ici}, la colonne n'a pas « ${rang} » (${ordre.join(", ")})`);
+      if (ordre.indexOf("garder") !== ordre.indexOf("son") + 1)
+        throw new Defaut(`${ici}, le clip n'est pas juste sous le volume : ${ordre.join(", ")}`);
+      if (ordre.at(-1) !== "signaler") throw new Defaut(`${ici}, Signaler n'est pas à la fin : ${ordre.join(", ")}`);
+      const lire = () =>
+        page.evaluate(() => {
+          const b = document.querySelector("#complain");
+          const r = b.getBoundingClientRect();
+          const recoit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          const plusBas = document.getElementById("plusBas");
+          return {
+            touche: recoit !== null && b.contains(recoit),
+            sous: recoit ? `${recoit.tagName.toLowerCase()}${recoit.id ? `#${recoit.id}` : ""}` : "rien",
+            plusBas: plusBas !== null && plusBas.getClientRects().length > 0,
+          };
+        });
+      const haut = await lire();
+      // Caché, il est annoncé : « Plus bas » se voit.
+      if (!haut.touche && !haut.plusBas)
+        throw new Defaut(`${ici}, Signaler est caché sous ${haut.sous} et « Plus bas » ne le dit pas`);
+      // Défilé jusqu'au bas de la colonne, comme à la molette.
+      await page.evaluate(() => {
+        const side = document.getElementById("side");
+        side.scrollTop = side.scrollHeight;
       });
-      if (vu.haut < vu.visibleDe || vu.bas > vu.visibleA + 0.5 || !vu.touche)
-        throw new Defaut(
-          `à ${vue.width} × ${vue.height}, #complain va de ${Math.round(vu.haut)} à ${Math.round(vu.bas)} px, ` +
-            `la colonne montre ${Math.round(vu.visibleDe)} à ${Math.round(vu.visibleA)} px` +
-            (vu.touche ? "" : ", et son centre ne le touche pas"),
-        );
-      await capture(page, "signaler-visible");
+      await sleep(200);
+      const bas = await lire();
+      if (!bas.touche) throw new Defaut(`${ici}, au bas de la colonne, le centre de Signaler tombe sur ${bas.sous}`);
+      await capture(page, "colonne-ordre");
       await page.close();
     }
+  },
+
+  /** « Signaler un problème » s'annule (29 novembre 2026, « on sait jamais
+   * en cas de miss clic ») : un vrai clic demande, le même bouton dit
+   * « Annuler le signalement », un second clic l'annule, et le salon ne
+   * reçoit rien. Le jumeau : un clic seul, et le salon reçoit le repère
+   * après l'attente, et la page dit « C'est noté ». Les repères sont ceux
+   * que le banc du salon a reçus. */
+  async "signaler-annulable"() {
+    const page = await nouvelle(PC);
+    await entrer(page);
+    await imageEnPlace(page);
+    const plaintes = (depuis) =>
+      banc.journal.evenements.filter((e) => e.a >= depuis && Array.isArray(e.quoi) && e.quoi[0] === "plainte").length;
+    const mot = () => page.$eval("#complain", (b) => (b.textContent ?? "").trim());
+    const t0 = Date.now();
+    await cliquer(page, "#complain");
+    await sleep(700);
+    if (plaintes(t0) > 0) throw new Defaut(`le premier clic envoie le repère aussitôt (le bouton dit « ${await mot()} »)`);
+    if (!/^Annuler le signalement/.test(await mot()))
+      throw new Defaut(`pendant l'attente, le bouton dit « ${await mot()} »`);
+    await cliquer(page, "#complain");
+    await sleep(6000);
+    if (plaintes(t0) > 0) throw new Defaut("le repère part malgré l'annulation");
+    if ((await mot()) !== "Signaler un problème") throw new Defaut(`annulé, le bouton dit « ${await mot()} »`);
+    // Le jumeau : un clic seul part après l'attente.
+    const t1 = Date.now();
+    await cliquer(page, "#complain");
+    const parti = await jusqua(async () => plaintes(t1) === 1, 8000);
+    if (!parti) throw new Defaut("un clic seul n'envoie aucun repère en 8 s");
+    if (!(await jusqua(async () => /C'est noté/.test(await texte(page, "#side")), 3000)))
+      throw new Defaut("le repère parti, la page ne dit pas « C'est noté »");
+    await page.close();
   },
 
   /** P8: une seule sortie, « Quitter la salle », vers les autres salles. */

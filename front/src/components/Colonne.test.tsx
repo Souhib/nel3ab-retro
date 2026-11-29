@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { rangsDeLaColonne, type Rang } from "../lib/colonne";
 import { COLONNE, MASCOTTE } from "../lib/mots";
 import { Coin, SCENE_DU_COIN } from "./Coin";
-import { BlocRole, Colonne, HAUTEUR_DU_COIN, IlsRegardent, MARGE_BAS } from "./Colonne";
+import { BlocRole, Colonne, HAUTEUR_DU_COIN, MARGE_BAS } from "./Colonne";
+import { IlsRegardent } from "./IlsRegardent";
 import { PanneauCommande } from "./PanneauCommande";
 
 const contenus: Partial<Record<Rang, React.ReactNode>> = {
@@ -46,14 +47,16 @@ describe("la colonne", () => {
       partie: true,
     });
     const { container } = colonne(rangs);
+    // « reglage » n'a pas de contenu ici : la colonne ne rend que les rangs
+    // remplis.
     expect(ordre(container)).toEqual([
-      "signaler",
       "son",
+      "garder",
       "menu",
       "touches",
-      "garder",
       "agrandir",
       "autres",
+      "signaler",
     ]);
   });
 
@@ -400,7 +403,8 @@ describe("les trois formes de la colonne", () => {
 
   // « Inviter » dépliait son panneau sous le pied collé, et le clic sur
   // « Copier le lien » tombait sur le coin (parcours.mjs, invitation,
-  // 24 novembre 2026).
+  // 24 novembre 2026). Inviter est parti le 29 novembre 2026 ; la règle sert
+  // toujours à tout bouton qui déplie (la carte d'une place).
   it("à côté de l'image, un bouton qui déplie son panneau le fait défiler dans la vue", async () => {
     const vu: Element[] = [];
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
@@ -420,9 +424,9 @@ describe("les trois formes de la colonne", () => {
             aria-controls={`${id}-panneau`}
             onClick={() => setOuvert(!ouvert)}
           >
-            Inviter
+            Déplier
           </button>
-          {ouvert ? <div id={`${id}-panneau`}>Copier le lien</div> : null}
+          {ouvert ? <div id={`${id}-panneau`}>Le panneau déplié</div> : null}
         </div>
       );
     }

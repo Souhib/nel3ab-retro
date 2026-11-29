@@ -218,7 +218,7 @@ export function Booting({
           <p className="n3-charge-sauvegarde" data-qui={sauvegarde.qui}>
             {sauvegarde.qui === "autre" ? (
               <>
-                <Etiquette nom={sauvegarde.nom} place={sauvegarde.place} />{" "}
+                <Etiquette nom={sauvegarde.nom} place={sauvegarde.place} aLaLigne />{" "}
               </>
             ) : null}
             {sauvegarde.texte}

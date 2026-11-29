@@ -93,7 +93,9 @@ await other.close();
 // Plus d'une fenêtre encore, pour que celle qui contient le retour soit écrite.
 await wait(12_000);
 await page.click("#complain");
-await wait(1000);
+// Le repère part quatre secondes après le clic, qui s'annule jusque-là
+// (`SIGNALER_ANNULABLE_MS`, 29 novembre 2026).
+await wait(5500);
 // Le bouton et la ligne qui le suit : « C'est noté, à 21 h 42. » depuis le
 // 23 novembre 2026 (« signalement enregistré » avant).
 const said = await page.$eval("#complain", (button) => button.parentElement?.textContent ?? "");

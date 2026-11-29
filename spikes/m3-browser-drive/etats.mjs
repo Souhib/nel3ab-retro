@@ -959,12 +959,16 @@ const ETAPES = {
     await sleep(2000);
     // La colonne d'une salle fermée gardait « Inviter quelqu'un », qui copiait
     // le lien de la salle fermée, et « Prendre une place », qui ne faisait rien
-    // (vérification finale du 22 novembre 2026). Le jumeau d'abord: salle
-    // ouverte, l'invitation et la place sont là.
+    // (vérification finale du 22 novembre 2026). « Inviter » est parti de la
+    // salle le 29 novembre 2026 ; reste la place. Le jumeau d'abord: salle
+    // ouverte, la place est là.
     const gestes = () =>
       page.evaluate(() => ["#inviter", "#takePad, #watchOnly"].filter((s) => document.querySelector(s) !== null));
     const ouverte = await gestes();
-    if (ouverte.length !== 2) throw new Precondition(`salle ouverte sans ses deux gestes: ${ouverte}`);
+    // Les pages d'avant le 29 novembre (contrôles rouges) ont encore
+    // « Inviter » : le jumeau ne demande que la place, et `sans-invitation`
+    // (parcours.mjs) dit qu'il n'est plus là.
+    if (!ouverte.includes("#takePad, #watchOnly")) throw new Precondition(`salle ouverte sans sa place: ${ouverte}`);
     // Les places du panneau : au présent tant que la salle est ouverte (le
     // jumeau), au passé une fois fermée (plan des états, salle fermée 1).
     const lesPlaces = () =>

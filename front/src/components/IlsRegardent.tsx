@@ -34,7 +34,7 @@ export function IlsRegardent({ people, owner }: { people: Person[]; owner?: Pers
             <li key={p.id ?? p.name} className="flex min-w-0 items-center gap-1">
               {/* Qui se met à regarder : un mot de l'événement « spectateur »,
                   un mur pour Aïn (`data-texte`). */}
-              <Etiquette nom={p.name} mot />
+              <Etiquette nom={p.name} mot aLaLigne />
               {couronne(p)}
             </li>
           ))}
@@ -45,7 +45,7 @@ export function IlsRegardent({ people, owner }: { people: Person[]; owner?: Pers
       {arrivent.map((p) => (
         <p key={p.id ?? p.name} className="flex flex-col items-start gap-1 text-corps text-muted">
           <span className="flex items-center gap-1">
-            <Etiquette nom={p.name} />
+            <Etiquette nom={p.name} aLaLigne />
             {couronne(p)}
           </span>
           {REGARDENT.arrive(p.name)}

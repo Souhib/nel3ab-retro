@@ -5,7 +5,6 @@ import {
   adresseAvec,
   entreeDeLAdresse,
   entreeDeLaSession,
-  lienDInvitation,
   lienDeLaPlace,
   oublierPlace,
   placeDeLAdresse,
@@ -53,33 +52,6 @@ describe("la sortie", () => {
     expect(sortieVers("/")).toBeNull();
     expect(sortieVers("/r/0/")).toBeNull();
     expect(salonAuDessus("/roms")).toBe(false);
-  });
-});
-
-describe("l'invitation", () => {
-  it("entre dans cette salle pour jouer", () => {
-    expect(lienDInvitation("https://nel3ab.app", "/r/2/")).toBe(
-      "https://nel3ab.app/r/2/?entrer=jouer",
-    );
-    expect(lienDInvitation("https://nel3ab.app", "/r/2")).toBe(
-      "https://nel3ab.app/r/2/?entrer=jouer",
-    );
-    expect(entreeDeLAdresse(new URL(lienDInvitation("https://n.invalid", "/r/3/")).search)).toBe(
-      "play",
-    );
-  });
-
-  it("entre pour regarder quand l'invitation le demande", () => {
-    expect(lienDInvitation("https://nel3ab.app", "/r/1/", "watch")).toBe(
-      "https://nel3ab.app/r/1/?entrer=regarder",
-    );
-    expect(
-      entreeDeLAdresse(new URL(lienDInvitation("https://n.invalid", "/r/1", "watch")).search),
-    ).toBe("watch");
-    // Jumeau : demander « jouer » ne donne pas « regarder ».
-    expect(lienDInvitation("https://nel3ab.app", "/r/1/", "play")).toBe(
-      "https://nel3ab.app/r/1/?entrer=jouer",
-    );
   });
 });
 

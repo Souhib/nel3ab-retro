@@ -1068,17 +1068,44 @@ async function principal() {
         { vue: { width: 768, height: 1024, isMobile: true, hasTouch: true }, niveau: "conseille" },
         { vue: { width: 390, height: 844, isMobile: true, hasTouch: true }, niveau: "conseille" },
         { vue: { width: 360, height: 740, isMobile: true, hasTouch: true }, niveau: "tout" },
+        // La colonne à sa largeur la plus petite : au 29 novembre 2026, son
+        // panneau de deux rangées écrivait « AMI » une lettre par ligne, à
+        // côté de « TOI ».
+        { vue: { width: 1280, height: 720 }, niveau: "conseille", stockage: { "nel3ab:colonne": "256" } },
+        { vue: { width: 1280, height: 720 }, niveau: "tout", stockage: { "nel3ab:colonne": "256" } },
       ];
       const fautes = [];
-      const vus = { avant: 0, salle: 0 };
+      const vus = { avant: 0, salle: 0, lisibles: 0 };
       const lire = (page, attendus) =>
         page.evaluate((attendus) => {
           const fautes = [];
           let vus = 0;
+          let lisibles = 0;
           const places = [...document.querySelectorAll(".n3-place, .n3-avant-place")].filter((p) => {
             const r = p.getBoundingClientRect();
             return r.width > 0 && r.height > 0 && getComputedStyle(p).visibility !== "hidden";
           });
+          // Lisible, et pas seulement entier (29 novembre 2026) : un nom
+          // écrit lettre par lettre est entier et illisible. Chaque place
+          // nommée, la sienne comprise, tient au moins six signes par ligne
+          // en moyenne, et un nom de six signes ou moins tient sur une ligne.
+          for (const place of places) {
+            const porteur = [...place.querySelectorAll(".n3-etiquette-nom")].find(
+              (x) => getComputedStyle(x).display !== "none" && (x.textContent ?? "").length > 0,
+            );
+            if (!porteur) continue;
+            const nom = porteur.textContent;
+            const plage = document.createRange();
+            plage.selectNodeContents(porteur);
+            const lignes = new Set(
+              [...plage.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5).map((r) => Math.round(r.top)),
+            ).size;
+            if (lignes === 0) continue;
+            lisibles += 1;
+            const permises = Math.max(1, Math.ceil([...nom].length / 6));
+            if (lignes > permises)
+              fautes.push(`place ${place.id || place.dataset.port}: « ${nom} » tient sur ${lignes} lignes (${permises} au plus), ${Math.round(porteur.getBoundingClientRect().width)} px de large`);
+          }
           for (const place of places) {
             const port = Number(place.id?.replace("port", "") || place.dataset.port);
             const nom = attendus[port];
@@ -1140,12 +1167,12 @@ async function principal() {
               }
             }
           }
-          return { fautes, vus };
+          return { fautes, vus, lisibles };
         }, attendus);
       for (const cas of CAS) {
         const v = cas.vue;
         const ici = `${v.width}×${v.height} ${cas.niveau}`;
-        const page = await nouvelle(v, { salle: { jeu: 0, occupes: NOMS }, niveau: cas.niveau });
+        const page = await nouvelle(v, { salle: { jeu: 0, occupes: NOMS }, niveau: cas.niveau, stockage: cas.stockage ?? {} });
         await page.goto(banc.url, { waitUntil: "domcontentloaded" });
         if (!(await jusqua(() => page.$("#enter").then(Boolean), 15000)))
           throw new Precondition(`${ici}: l'avant-salle ne s'ouvre pas`);
@@ -1160,6 +1187,7 @@ async function principal() {
         await sleep(400);
         const salle = await lire(page, NOMS);
         vus.salle += salle.vus;
+        vus.lisibles += salle.lisibles;
         for (const f of salle.fautes) fautes.push(`${ici}, salle, ${f}`);
         if (avant.fautes.length + salle.fautes.length > 0) await capture(page, "noms-entiers");
         await page.close();

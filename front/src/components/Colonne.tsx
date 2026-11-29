@@ -3,7 +3,7 @@
  *
  * De haut en bas : l'en-tête (Salle N et Quitter), le bloc d'état (le chantier
  * etats), le bloc de rôle (`#seat`), ce que le chantier personnes pose (qui
- * choisit le jeu, Ils regardent, Inviter), le panneau de commande quand il
+ * choisit le jeu, Ils regardent), le panneau de commande quand il
  * n'a pas de place sous l'image, les rangs de `lib/colonne`, et le coin.
  *
  * Avant, la colonne avait deux onglets, « essentiel » et « mesures », et
@@ -17,14 +17,12 @@
  * cachée tant que le bas n'est pas visible (focus.mjs, colonne-deborde).
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { Person } from "../client";
 import type { Appareil } from "../lib/appareil";
 import { cn } from "../lib/cn";
 import type { Rang } from "../lib/colonne";
 import { COLONNE, SORTIES, TOUCHES, placeN, prendreLaPlace } from "../lib/mots";
 import { activerCurseur, type Curseur } from "../retro/curseur";
 import { iconePixelSVG, type IconePixel } from "../retro/icones";
-import { Crown } from "./Crown";
 import { Touche } from "./Reperes";
 import { Volume } from "./Settings";
 
@@ -109,7 +107,7 @@ export function Colonne({
   etat?: ReactNode;
   /** Le bloc de rôle (`BlocRole`). */
   role: ReactNode;
-  /** Qui choisit le jeu, Ils regardent, Inviter : le chantier personnes. */
+  /** Qui choisit le jeu, Ils regardent : le chantier personnes. */
   personnes?: ReactNode;
   /** Le panneau de commande, quand l'image n'a pas de place pour lui. */
   panneau?: ReactNode;
@@ -161,8 +159,10 @@ export function Colonne({
   // Un bouton qui déplie son panneau (`aria-expanded`, `aria-controls`) fait
   // de même : « Inviter » dépliait le sien sous le pied, et le clic sur
   // « Copier le lien » tombait sur le coin (parcours.mjs, invitation, après
-  // la fusion de la vague B1 du 24 novembre 2026). Un <details> n'est pas
-  // un bouton : les deux règles se complètent.
+  // la fusion de la vague B1 du 24 novembre 2026). Inviter est parti le 29
+  // novembre 2026 ; la règle sert à tout bouton qui déplie, la carte d'une
+  // place comprise. Un <details> n'est pas un bouton : les deux règles se
+  // complètent.
   useEffect(() => {
     if (!boite || !collePied) return;
     const ouvert = (e: Event) => {
@@ -338,41 +338,6 @@ export function BlocRole({
           <IconeRang nom="manette" />
           {prendreLaPlace(libre)}
         </button>
-      ) : null}
-    </section>
-  );
-}
-
-/** « Ils regardent » : les spectateurs, et les places à confirmer. */
-export function IlsRegardent({ people, owner }: { people: Person[]; owner?: Person | null }) {
-  const regardent = people.filter((p) => p.seat == null && p.seat_pending === false);
-  const attente = people.filter((p) => p.seat == null && p.seat_pending !== false);
-  const chef = (p: Person) => (owner?.id && owner.id === p.id ? <Crown /> : null);
-  return (
-    <section aria-labelledby="ilsRegardent" className="flex flex-col gap-1.5">
-      <TitreColonne id="ilsRegardent">
-        {COLONNE.regardent} · {regardent.length}
-      </TitreColonne>
-      {regardent.length ? (
-        regardent.map((p) => (
-          <p key={p.id ?? p.name} className="flex items-center gap-2 text-corps text-muted">
-            <span className="truncate">{p.name}</span>
-            {chef(p)}
-          </p>
-        ))
-      ) : (
-        <p className="text-corps text-faint">{COLONNE.personne}</p>
-      )}
-      {attente.length ? (
-        <div aria-label="attributions en attente" className="text-corps text-muted">
-          {attente.map((p) => (
-            <p key={p.id ?? p.name}>
-              {p.name} {chef(p)}
-              {" · place à confirmer"}
-            </p>
-          ))}
-          <p>Si tu joues déjà, recharge la page pour retrouver ton nom.</p>
-        </div>
       ) : null}
     </section>
   );

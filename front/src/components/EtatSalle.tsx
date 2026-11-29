@@ -430,7 +430,7 @@ export function CeSoir({
             {/* Deux personnes peuvent porter le même surnom. */}
             {regardaient.map((nom, i) => (
               <li key={`${i}-${nom}`} className="flex min-w-0">
-                <Etiquette nom={nom} />
+                <Etiquette nom={nom} aLaLigne />
               </li>
             ))}
           </ul>

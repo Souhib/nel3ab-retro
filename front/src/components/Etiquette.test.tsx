@@ -66,3 +66,29 @@ describe("sur une place, le pseudo en entier (ADR D58)", () => {
     expect(container.querySelector(".rt-nom-plein")?.textContent).toBe("Maximilien");
   });
 });
+
+describe("ailleurs, le nom à la ligne plutôt que coupé (29 novembre 2026)", () => {
+  it("n'écrit que le nom entier, sans initiales ni `rt-nom-plein`, sans `--lettres`", () => {
+    const { container } = render(<Etiquette nom="Maximilien_Duchateau" aLaLigne />);
+    const etiquette = container.querySelector(".n3-etiquette") as HTMLElement;
+    expect(etiquette.classList.contains("n3-etiquette-a-la-ligne")).toBe(true);
+    expect(etiquette.classList.contains("n3-etiquette-entiere")).toBe(false);
+    expect(container.querySelector(".rt-initiales")).toBeNull();
+    expect(container.querySelector(".rt-nom-plein")).toBeNull();
+    expect(container.querySelector(".n3-etiquette-nom")?.textContent).toBe("Maximilien_Duchateau");
+    expect(etiquette.style.getPropertyValue("--lettres")).toBe("");
+  });
+
+  it("jumeau : sans le mode, l'étiquette garde ses initiales et sa ligne", () => {
+    const { container } = render(<Etiquette nom="Maximilien_Duchateau" />);
+    expect(container.querySelector(".n3-etiquette-a-la-ligne")).toBeNull();
+    expect(container.querySelector(".rt-initiales")).not.toBeNull();
+    expect(container.querySelector(".rt-nom-plein")).not.toBeNull();
+  });
+
+  it("sur une place, `entier` l'emporte : une seule des deux classes", () => {
+    const { container } = render(<Etiquette nom="Lina" place={2} entier aLaLigne />);
+    expect(container.querySelector(".n3-etiquette-entiere")).not.toBeNull();
+    expect(container.querySelector(".n3-etiquette-a-la-ligne")).toBeNull();
+  });
+});

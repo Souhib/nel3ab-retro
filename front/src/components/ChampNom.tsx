@@ -10,13 +10,13 @@
  * - un refus dit sa raison sous le champ (`useNom`).
  *
  * Sous le champ, l'aperçu de l'étiquette telle que les autres la verront, sur
- * une place START. Quand le nom y est coupé, la page le dit (« Ton nom sera
- * coupé sur ta place. ») : la coupe se MESURE dans le navigateur (largeur de
- * défilement contre largeur visible), jsdom n'ayant pas de mise en page. La
- * case de l'aperçu a la largeur d'une case de la rangée sous une image de
- * 768 px (`--apercu-place`) ; une rangée plus étroite coupe plus tôt.
+ * une place START. La case de l'aperçu a la largeur d'une case de la rangée
+ * sous une image de 768 px (`--apercu-place`). Depuis le 28 novembre 2026
+ * (ADR D58), le pseudo s'écrit en entier sur une place, à la ligne et en plus
+ * petit s'il le faut : l'aperçu l'écrit de même (`entier`). Il disait
+ * jusqu'au 29 novembre « Ton nom sera coupé sur ta place. », ce qui n'était
+ * plus vrai.
  */
-import { useLayoutEffect, useRef, useState } from "react";
 import { NAME_MAX } from "../lib/name";
 import { NOM } from "../lib/mots";
 import type { ChampDuNom } from "../lib/useNom";
@@ -73,22 +73,15 @@ export function ChampNom({
   );
 }
 
-/** L'étiquette sur une place START, et l'avis quand le nom y est coupé. */
+/** L'étiquette sur une place START, en entier comme sur la rangée. */
 function Apercu({ nom }: { nom: string }) {
-  const boite = useRef<HTMLDivElement>(null);
-  const [coupe, setCoupe] = useState(false);
-  useLayoutEffect(() => {
-    const texte = boite.current?.querySelector(".n3-etiquette-nom");
-    setCoupe(texte !== null && texte !== undefined && texte.scrollWidth > texte.clientWidth);
-  }, [nom]);
   return (
     <div className="n3-apercu flex flex-col gap-1">
       <p className="text-note text-faint">{NOM.apercu}</p>
-      <div ref={boite} className="n3-apercu-place" aria-hidden="true">
+      <div className="n3-apercu-place" aria-hidden="true">
         <span className="rt-bouton-start n3-apercu-start" data-libre="" />
-        <Etiquette nom={nom} />
+        <Etiquette nom={nom} entier />
       </div>
-      {coupe ? <p className="text-corps text-muted">{NOM.coupe}</p> : null}
     </div>
   );
 }

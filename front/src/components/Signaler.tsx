@@ -1,8 +1,14 @@
 /**
  * Le bouton qui pose un repère dans le journal : un seul composant, au
- * premier rang de la colonne, dans la feuille d'un téléphone, ou dans la fiche
- * d'un état (K25). Jamais deux à l'écran : la colonne cache son rang pendant
- * une fiche.
+ * dernier rang de la colonne (au premier avant le 29 novembre 2026), dans la
+ * feuille d'un téléphone, ou dans la fiche d'un état (K25). Jamais deux à
+ * l'écran : la colonne cache son rang pendant une fiche.
+ *
+ * Depuis le 29 novembre 2026, un clic DEMANDE le signalement, qui part quatre
+ * secondes plus tard (`SIGNALER_ANNULABLE_MS`) : pendant ce temps, le même
+ * bouton dit « Annuler le signalement · 3 s », et un second geste l'annule
+ * sans rien envoyer. La demande vit dans le garde de la page, comme le garde
+ * lui-même : un bouton démonté pendant l'attente ne la perd pas.
  *
  * Il DIT qu'il a compris, et c'est la moitié de son intérêt : un bouton de
  * signalement sans retour se presse cinq fois de suite par quelqu'un qui n'est
@@ -36,6 +42,9 @@ export type VarianteSignaler = "colonne" | "fiche" | "bandeau" | "feuille";
 
 const maintenant = () => new Date();
 
+/** Le temps que « Signalement annulé » reste écrit sous le bouton. */
+const ANNULE_RESTE_MS = 6000;
+
 export function Signaler({
   onComplain,
   garde,
@@ -66,17 +75,28 @@ export function Signaler({
   /** Vrai depuis un repère accepté, d'ici ou d'un autre bouton, et jusqu'à ce
    * que le salon en accepte un autre. */
   const tenu = useSyncExternalStore(garde.abonner, garde.tenu);
+  /** Vrai pendant les quatre secondes où la demande attend et s'annule. */
+  const attend = useSyncExternalStore(garde.abonner, garde.enAttente);
   const [, battre] = useState(0);
   const [note, setNote] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const [echec, setEchec] = useState<Rate | null>(null);
+  const [annule, setAnnule] = useState(false);
 
-  // « il y a 12 s » avance une fois par seconde, tant que le garde tient.
+  // « il y a 12 s » et « Annuler · 3 s » avancent une fois par seconde,
+  // tant que le garde tient ou qu'une demande attend.
   useEffect(() => {
-    if (!tenu) return;
+    if (!tenu && !attend) return;
     const minuteur = window.setInterval(() => battre((n) => n + 1), 1000);
     return () => window.clearInterval(minuteur);
-  }, [tenu]);
+  }, [tenu, attend]);
+  // « Signalement annulé » se lit, puis s'en va : le bouton redit déjà
+  // « Signaler un problème ».
+  useEffect(() => {
+    if (!annule) return;
+    const minuteur = window.setTimeout(() => setAnnule(false), ANNULE_RESTE_MS);
+    return () => window.clearTimeout(minuteur);
+  }, [annule]);
 
   const envoyer = async () => {
     if (tenu || envoi) return;
@@ -97,22 +117,51 @@ export function Signaler({
     }
   };
 
+  /** Le premier geste demande, le second annule : un clic de travers se
+   * reprend sur le même bouton, au même endroit, à la souris, au doigt, au
+   * clavier ou à la manette (le menu pilote le premier bouton d'une ligne). */
+  const cliquer = () => {
+    if (garde.annuler()) {
+      setAnnule(true);
+      annoncer?.(SIGNALER.annule, "ordinaire");
+      return;
+    }
+    if (tenu || envoi) return;
+    setAnnule(false);
+    setEchec(null);
+    if (garde.demander(() => void envoyer()))
+      annoncer?.(SIGNALER.partDans(garde.resteAvantDepart()), "ordinaire");
+  };
+
   const depuis = garde.depuis();
+  const resteAvant = garde.resteAvantDepart();
+  const courtIci = court || variante === "bandeau";
   const titre = envoi
     ? SIGNALER.envoi
-    : tenu && depuis !== null
-      ? SIGNALER.tenu(depuis)
-      : court || variante === "bandeau"
-        ? SIGNALER.court
-        : SIGNALER.pret;
-  const reste = tenu ? SIGNALER.reste(garde.reste()) : null;
+    : attend
+      ? courtIci
+        ? SIGNALER.annulerCourt(resteAvant)
+        : SIGNALER.annuler(resteAvant)
+      : tenu && depuis !== null
+        ? SIGNALER.tenu(depuis)
+        : courtIci
+          ? SIGNALER.court
+          : SIGNALER.pret;
+  const reste = attend
+    ? SIGNALER.partDans(resteAvant)
+    : tenu
+      ? SIGNALER.reste(garde.reste())
+      : annule
+        ? SIGNALER.annule
+        : null;
 
   const bouton = (
     <button
       type="button"
       id={id}
-      onClick={() => void envoyer()}
-      aria-disabled={tenu || envoi}
+      onClick={cliquer}
+      data-attend={attend ? "" : undefined}
+      aria-disabled={(tenu || envoi) && !attend}
       data-entree={variante === "feuille" ? "signaler" : undefined}
       className={
         variante === "feuille"

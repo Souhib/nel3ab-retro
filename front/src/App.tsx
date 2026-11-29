@@ -10,7 +10,7 @@
 import { MUTE_SETTLES_MS, muteNews, type MuteNews } from "./lib/sourdine";
 import { ouvrirCanalDuVolume, type CanalDuVolume } from "./lib/volume-partage";
 import { typingIn } from "./lib/typing";
-import { base, salle } from "./lib/base";
+import { salle } from "./lib/base";
 import { Crown } from "./components/Crown";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { closeSalle, type Game, type Room as RoomState } from "./client";
@@ -241,7 +241,6 @@ import {
   entreeDeLaSession,
   retenirEntree,
   retenirPlace,
-  lienDInvitation,
   oublierPlace,
   placeDeLAdresse,
   sortieVers,
@@ -249,7 +248,6 @@ import {
 } from "./lib/entree";
 import { estLibre } from "./components/Lobby";
 import { Aide } from "./components/Aide";
-import { Inviter } from "./components/Inviter";
 import { useSession, useSnapshot } from "./lib/useSession";
 
 /* La forme du menu (XMB, chaînes Wii, accueil Switch) est partie avec les
@@ -1672,7 +1670,7 @@ function Room({
           <p id="menuQuiChoisit">
             {dit.nom !== null ? (
               <>
-                <Etiquette nom={dit.nom} place={dit.place} />{" "}
+                <Etiquette nom={dit.nom} place={dit.place} aLaLigne />{" "}
               </>
             ) : null}
             {dit.texte}
@@ -2605,13 +2603,6 @@ function Room({
               </div>
             ) : null}
             {salleFermee ? null : <IlsRegardent people={people} owner={boss} />}
-            {salleFermee ? null : (
-              <Inviter
-                lien={(entree) => lienDInvitation(location.origin, base(), entree)}
-                libre={premiereLibre}
-                annoncer={annoncer}
-              />
-            )}
           </>
         )
       }

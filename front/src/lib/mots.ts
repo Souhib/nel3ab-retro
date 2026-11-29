@@ -543,37 +543,13 @@ export const DEMANDE = {
   libelle: (nom: string) => `${nom} · ta place`,
 } as const;
 
-/** Inviter quelqu'un (`components/Inviter`) : un panneau déplié dans la
- * colonne, le lien pour jouer ou pour regarder, son code, et la condition du
- * réseau privé, toujours dite. Une seule région parle : la ligne de la salle. */
-export const INVITER = {
-  bouton: "Inviter quelqu'un",
-  legende: "Le lien ouvre la salle",
-  pourJouer: "pour jouer",
-  pourRegarder: "pour regarder",
-  attend: (n: number) => `La place ${n} attend ton invité.`,
-  pleine: "Aucune place libre : ton invité pourra regarder.",
-  lien: "Le lien",
-  copier: "Copier le lien",
-  copierCourt: "Copier",
-  envoyer: "Envoyer le lien",
-  replier: "Replier l'invitation",
-  copie: "Lien copié.",
-  envoye: "Lien envoyé.",
-  nonCopie: "Le lien n'a pas pu être copié. Il est sélectionné.",
-  aLaMain: "Ton navigateur n'a pas pu copier : le lien est sélectionné, copie-le à la main.",
-  reseau: "Le lien ne marche que pour qui est déjà sur le réseau privé de nel3ab.",
-  code: (pour: string) => `Code QR du lien ${pour}`,
-  tropLong: "Ce lien est trop long pour un code : copie-le.",
-} as const;
-
 /** L'heure d'un accusé, à la française : « 21 h 42 », « 9 h 05 ». */
 export const heureDite = (d: Date): string =>
   `${d.getHours()} h ${String(d.getMinutes()).padStart(2, "0")}`;
 
 /** Signaler un problème (`components/Signaler`) : un seul composant, posé au
- * premier rang de la colonne, dans la feuille, ou dans la fiche d'un état
- * (K25). En casse de phrase, comme ses voisins. */
+ * dernier rang de la colonne (29 novembre 2026), dans la feuille, ou dans la
+ * fiche d'un état (K25). En casse de phrase, comme ses voisins. */
 export const SIGNALER = {
   pret: "Signaler un problème",
   court: "Signaler",
@@ -585,6 +561,12 @@ export const SIGNALER = {
   sansReponse:
     "Le signalement n'est pas parti : le site ne répond pas. Il passe par le site, pas par la salle. Réessaie dès que la page le rejoint.",
   reessayer: "Réessayer",
+  /** Le même bouton pendant les quatre secondes où la demande s'annule
+   * (`SIGNALER_ANNULABLE_MS`, 29 novembre 2026). */
+  annuler: (s: number) => `Annuler le signalement · ${s} s`,
+  annulerCourt: (s: number) => `Annuler · ${s} s`,
+  partDans: (s: number) => `Il part dans ${s} s, sauf si tu l'annules.`,
+  annule: "Signalement annulé : rien n'est parti.",
 } as const;
 
 /** « Ils regardent » (`components/IlsRegardent`) : les spectateurs en
@@ -632,7 +614,6 @@ export const NOM = {
   aide: "Il s'affiche sur ta place.",
   vide: "Tape ton nom pour entrer.",
   apercu: "Ton étiquette, telle que les autres la verront",
-  coupe: "Ton nom sera coupé sur ta place.",
 } as const;
 
 // ==== fin personnes ====

@@ -36367,6 +36367,46 @@ définition de la classe. L'essai a passé sur l'ancienne borne avec ce
 remplacement, sans rien prouver ; c'est en posant l'heure d'ouverture
 elle-même qu'il est devenu rouge.
 
+### 29 novembre, la fin d'après-midi : spectateur d'une salle vide, et une salle fermée sous les yeux
+
+Le propriétaire est arrivé spectateur dans une salle où il n'y avait
+personne, et un spectateur ne choisit pas « tout débloqué ». Les journaux du
+salon, de la salle et des sessions de la page racontent la scène à la
+seconde (ADR D66).
+
+À 16 h 31 min 47 s (heure UTC), il entre dans la salle 1, ouverte depuis
+16 h 02 sans jeu : la page l'assoit en 1P en 30 ms. Dix-huit secondes plus
+tard, la salle se ferme. La règle d'inactivité ne compte comme geste qu'un
+appui sur une touche ou « je reste », et une salle ouverte depuis presque
+trente minutes sans jeu ferme à la trentième. Il n'avait encore rien touché.
+
+Il la rouvre depuis l'accueil, et entre trois secondes plus tard, sans
+place. Juste après une ouverture, l'accueil ne connaît pas encore les places
+de la salle : il dessinait les quatre prises sans lien, et le seul bouton
+de la borne était « Regarder ».
+
+Trois corrections. Prendre une place compte maintenant comme un geste, sauf
+une reconnexion à sa place d'avant : un onglet resté ouvert qui se
+reconnecte ne doit pas garder la salle ouverte. L'accueil ne propose plus
+« Regarder » sur une salle sans jeu où personne n'est ; un jeu qui tourne se
+regarde toujours, même quand le salon ne suit pas ses places. Une première
+version cachait le bouton dès que personne n'était connu, et un essai du
+salon l'a refusée : il garde « Regarder » sur une salle qui joue à Zelda
+sans places suivies. Après une ouverture, il se
+relit chaque seconde jusqu'à connaître les places, au lieu de toutes les
+cinq secondes, et « Prendre la place 1 » devient le bouton plein tout de
+suite.
+
+Une idée écartée : asseoir la page qui arrive en spectateur dans une salle
+vide. Un rechargement après « Rendre ma place » arrive exactement de la même
+façon, et une étape des parcours exige qu'il reste spectateur. La page ne
+peut pas distinguer les deux arrivées ; l'accueil, lui, peut ne plus
+envoyer personne regarder une salle vide.
+
+Sur la même page, « 1P » à « 4P » montaient sur le boîtier des prises : le
+numéro prenait la taille du texte de la page, 18 px, sous un boîtier de
+44 px. La prise de l'accueil fait maintenant 52 sur 60, et son numéro 13 px.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

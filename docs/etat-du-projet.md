@@ -81,6 +81,13 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   autre fil garde le fichier du verrou jusqu'à son `exec`. `lock::hold`
   redemande un verrou pris pendant 250 ms (`chantier/verrou-fourche`,
   intégré à `chantier/grand-ecran`).
+- **Le 29 novembre, la fin d'après-midi (branche `chantier/arrivee`, ADR D66).**
+  Prendre une place compte comme un geste pour la règle d'inactivité (une
+  salle s'était fermée 18 s après l'arrivée du propriétaire) ; l'accueil ne
+  propose plus « Regarder » sur une salle vide, se relit chaque seconde
+  après une ouverture jusqu'à connaître les places, et ses prises gardent
+  leur numéro sous le boîtier. Pas en service avant la fusion, le salon
+  redémarré puis le worker reconstruit.
 - **Le 29 novembre, l'après-midi (branche `chantier/grand-ecran`, ADR D64).**
   À la demande du propriétaire : sur un grand écran, la fiche d'un jeu
   s'élargit (de 352 à 736 px à 2544 px de fenêtre) et commence par la

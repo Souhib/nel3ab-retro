@@ -5405,3 +5405,55 @@ Not proven: the owner's eye on a real evening, in Firefox on macOS; the
 covers of games whose banner is a 16:9 picture (Switch, Xbox 360), which
 the 3:1 frame letterboxes; the « toi » of the wide row, which still sits
 between two places (unchanged here).
+
+### D66: A room never offers only « Regarder » when nobody is in it, and taking a seat counts as a gesture, 2026-11-29
+
+The owner, the same afternoon: « I am a spectator as soon as I arrive in a
+room where nobody is; I should be 1P straight away », and as a spectator
+they could not pick « tout débloqué ». Also: on the home page, « 1P » to
+« 4P » overlapped the GameCube ports.
+
+The journals told the evening. At 16:31:47 UTC the owner entered room 1,
+open since 16:02 without a game, and was seated at 1P in 30 ms. The idle rule
+closed the room at 16:32:05: it counts only a non-neutral pad frame or
+« je reste » as a gesture (`BrowserServer::last_action`), and the owner had
+not touched anything yet. They reopened it from the home page at 16:34:14
+and arrived at 16:34:17 without a seat; the page session journal has no
+automatic seat, and they took 1P by hand at 16:34:20. Right after an
+opening, the home page does not yet know the room's seats, so it drew the
+four ports as plain text and offered one link: « Regarder ».
+
+Three changes. Taking a seat is a gesture (`claim_a_port`, transport): a
+fresh arrival or a click on a port stamps the seat's `acted`, as a pad frame
+does; a reconnection to its former seat (`prefer`) does not, so a tab left
+open that reconnects does not keep a room alive. The home page hides
+« Regarder » on a room without a game where nobody is (no seat held, nobody
+listed); a running game can still be watched when the lobby does not follow
+its seats, which `test_sans_places_connues_aucun_bouton_prendre` pins. After
+an opening, it rereads the list every second until the room tells its
+seats, for at most 20 s, instead of every five; « Prendre la place 1 » then
+becomes the filled button at once. Its ports are 52 × 60 with a 13 px number,
+in the 15 px under the box; the page's 18 px text had climbed onto a 44 px
+port.
+
+Weighed and dropped: seating a spectator who arrives in an empty room, in
+the room page. A reload after « Rendre ma place » arrives the same way
+(`?entrer=regarder`), and `place-suit-adresse` pins that such a reload stays
+a spectator; the page cannot tell the two arrivals apart.
+
+Proofs: `test_une_salle_vide_sans_jeu_ne_propose_pas_de_la_regarder`
+(jsdom, seats known or not, with the twin of a held seat), red on bb984ca;
+`arriving_at_a_seat_counts_as_a_gesture` (plain arrival and
+`take=2`), red on the old `pad.rs`; its twin
+`a_reconnection_to_its_seat_is_not_a_gesture` (`prefer=3`), red on a mutant
+that stamps every reconnection. In salon.mjs, `accueil-prises` reads each
+port's number against the bottom of its box at 1440 × 900, 2544 × 1394 and a
+phone, in both themes, with the twin that « Regarder » shows on a room where
+Bo plays and not on an empty one; `places-apres-ouverture` requires no
+« Regarder » while the seats are unknown, at least two rereads in the 3.2 s
+after an opening, and the filled « Prendre la place 1 » within 2.5 s of the
+seats. Both red on bb984ca, the rereads also red on a mutant without them.
+
+Not proven: a real opening on the owner's machine; whether the owner also
+reached the room once through the antechamber (`/r/1/` without `entrer`),
+which the journals cannot tell.

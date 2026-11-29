@@ -5406,6 +5406,41 @@ covers of games whose banner is a 16:9 picture (Switch, Xbox 360), which
 the 3:1 frame letterboxes; the « toi » of the wide row, which still sits
 between two places (unchanged here).
 
+### D65: Aïn plays every plan 1.75 times slower than it is written, 2026-11-29
+
+The owner, the evening of D64: « Aïn's animations are generally much too
+fast ». Measured on the plans that day (every scene, full and short, on the
+unit tests' 1440 × 900 layout): full scenes last 1.1 to 2.7 s, but their
+steps are short. A crouch or a landing takes 60 to 90 ms, a pose 100 ms
+(10 frames a second), and a jump `borne(dist × 1.3 + 170, 220, 460)`: at most
+460 ms whatever the distance, more than 1,000 px on the owner's 2,544 px
+screen.
+
+A plan is still written in plan milliseconds, and the player reads it
+`TEMPO` = 1.75 times slower (`mascotte/lecteur.ts`, `Theatre.tick` and
+`terminer`): every track, jump, pose frame and event, in the room and in the
+lobby, which receives the same player in `retro/ain.js`. One constant rather
+than every scene: the scenes keep their proportions and their tests, and
+the value can be changed in one place. The planner checks positions, not
+speeds, so its refusals are unchanged. Two things stay in page time: the
+key pose of reduced motion and of the « sobre » level (`tient`), and the
+50 ms gap that makes a late scene give up (`CEDE_MS`).
+
+What it costs: a jump of 460 ms takes 805, a walking pose 175 ms instead of
+100, and a full scene up to 4.8 s instead of 2.75; it holds its host that
+much longer. A higher-ranked scene still interrupts it
+(`lib/scenes-salle.ts`). The authored limit (2.75 s of plan,
+`scenes-ain.test.ts`) is unchanged.
+
+Proofs: `lecteur.test.ts` pins that a scene still plays at its plan's
+duration and ends at `TEMPO` times it, that Aïn moves `TEMPO` times slower
+than his plan (60 / 1.75 px in 200 ms of screen on a 0.3 px/ms walk), and
+that a late page still gives up after 50 ms of screen. The first two are
+red with `TEMPO = 1`, the current behaviour, on their measured assertions.
+
+Not proven: the owner's eye. 1.75 was chosen from the measurements;
+another value is one line.
+
 ### D66: A room never offers only « Regarder » when nobody is in it, and taking a seat counts as a gesture, 2026-11-29
 
 The owner, the same afternoon: « I am a spectator as soon as I arrive in a

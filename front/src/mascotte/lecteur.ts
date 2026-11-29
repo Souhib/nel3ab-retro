@@ -16,6 +16,19 @@
  * retard (la boucle vidéo peint sur le même fil). La scène saute à son état
  * final au lieu de prendre du temps au jeu.
  *
+ * # La cadence (ADR D65)
+ *
+ * Un plan s'écrit en millisecondes de plan, et se joue `TEMPO` fois plus
+ * lentement : chaque piste, chaque bond, chaque image de pose et chaque
+ * événement. Le propriétaire, le 29 novembre 2026 : « les animations d'Aïn
+ * sont beaucoup trop rapides ». Mesuré sur les plans ce jour-là : des
+ * scènes complètes de 1,1 à 2,7 s, mais des appuis de 60 à 90 ms, des poses
+ * à 10 images par seconde, et un bond de 460 ms au plus quelle que soit la
+ * distance (plus de 1 000 px à 2 544 de large). Le planificateur ne voit
+ * pas la cadence : il vérifie des positions, pas des vitesses. La pose clé
+ * (mouvement réduit, niveau « sobre ») garde sa durée, en temps de la page,
+ * et le retard qui fait céder une scène se compte en temps de la page aussi.
+ *
  * # Trois façons de finir
  *
  * - « fin » : la scène est allée au bout, ou elle cède ;
@@ -62,6 +75,15 @@ import {
 
 /** Le retard qui fait céder une scène, en millisecondes entre deux images. */
 export const CEDE_MS = 50;
+
+/** Combien de fois plus lentement qu'il n'est écrit un plan se joue (voir
+ * l'en-tête). 1,75 : un bond de 460 ms en prend 805, un appui de 70 ms en
+ * prend 123, une pose de marche dure 175 ms au lieu de 100. Ce que ça coûte :
+ * une scène complète dure jusqu'à 4,8 s au lieu de 2,75, et tient son hôte
+ * d'autant ; une scène plus haute l'interrompt toujours (`lib/scenes-salle`).
+ * Choisi sur les mesures du 29 novembre 2026, à revoir à l'œil du
+ * propriétaire : c'est la seule valeur à changer. */
+export const TEMPO = 1.75;
 
 /* ── Les toiles, peintes une fois par échelle ─────────────────────────── */
 
@@ -477,7 +499,7 @@ export class Theatre {
       return;
     }
     const d0 = performance.now();
-    const t = now - c.t0;
+    const t = (now - c.t0) / TEMPO;
     this.appliquer(c.plan, t);
     const ms = performance.now() - d0;
     this.mesure.images++;
@@ -494,7 +516,7 @@ export class Theatre {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
     const plan = c.plan;
-    const t = performance.now() - c.t0;
+    const t = (performance.now() - c.t0) / TEMPO;
     delete this.maison.dataset.scene;
     if (mode === "interrompre" && t < plan.duree) {
       while (c.fait < plan.evts.length) plan.evts[c.fait++].fn();

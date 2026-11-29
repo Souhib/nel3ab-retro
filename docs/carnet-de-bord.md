@@ -36407,6 +36407,30 @@ Sur la même page, « 1P » à « 4P » montaient sur le boîtier des prises : l
 numéro prenait la taille du texte de la page, 18 px, sous un boîtier de
 44 px. La prise de l'accueil fait maintenant 52 sur 60, et son numéro 13 px.
 
+### 29 novembre, le soir : Aïn joue plus lentement
+
+Le propriétaire trouve les animations d'Aïn « beaucoup trop rapides ».
+Avant de toucher à quoi que ce soit, chaque scène a été planifiée et
+mesurée, en version complète et courte (ADR D65). Les scènes elles-mêmes
+ne sont pas si courtes : 1,1 à 2,7 s. Ce sont leurs gestes qui le sont. Aïn
+se ramasse en 60 à 90 ms, change de pose dix fois par seconde, et un bond
+dure au plus 460 ms quelle que soit la distance : sur l'écran de 2 544 px du
+propriétaire, il traverse plus de 1 000 px en moins d'une demi-seconde.
+
+Plutôt que de réécrire vingt-huit scènes, le lecteur les joue toutes 1,75
+fois plus lentement qu'elles ne sont écrites : une seule valeur, `TEMPO`,
+dans `mascotte/lecteur.ts`. Un bond prend 805 ms, une pose de marche 175, et
+une scène complète jusqu'à 4,8 s. Le salon reçoit le même lecteur dans son
+paquet `retro/ain.js`. Deux choses gardent leur durée : la pose fixe du
+mouvement réduit et du niveau « sobre », et le retard de 50 ms qui fait
+céder une scène quand la page peine, qui se compte en temps de la page.
+
+L'essai vérifie la durée d'une scène et la vitesse d'Aïn à l'écran ; avec
+`TEMPO = 1`, c'est-à-dire la page d'avant, il est rouge sur ces deux
+mesures. Un essai existant avançait 960 ms d'écran en comptant sur un Aïn
+arrivé : il compte maintenant en temps du plan. 1,75 vient des mesures ;
+l'œil du propriétaire peut demander autre chose, c'est une ligne.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

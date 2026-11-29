@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CEDE_MS, Theatre } from "./lecteur";
+import { CEDE_MS, TEMPO, Theatre } from "./lecteur";
 import { Plan, type Decor } from "./moteur";
 
 /** Une horloge d'images à la main : chaque `image(ms)` avance le temps et
@@ -126,6 +126,67 @@ describe("rien ne tourne entre deux scènes", () => {
   });
 });
 
+describe("la cadence d'Aïn (ADR D65)", () => {
+  /* Le propriétaire, le 29 novembre 2026 : « les animations d'Aïn sont
+     beaucoup trop rapides ». Mesuré sur les plans : un bond de 460 ms au
+     plus quelle que soit la distance, des appuis de 60 à 90 ms, des poses
+     à 10 images par seconde. Un plan s'écrit en millisecondes de plan, et
+     se joue TEMPO fois plus lentement. */
+  it("une scène dure TEMPO fois son plan, et ralentit d'au moins une fois et demie", () => {
+    const h = horloge();
+    const th = new Theatre(logo, "logo", decor);
+    const P = new Plan(th.relire(), "essai").sortir(60).aller([400, 500]).rentre();
+    let finie = 0;
+    th.lancer(P, () => finie++);
+    // À la durée du plan, la scène joue encore : elle n'est qu'à 1/TEMPO.
+    let ecoule = 0;
+    while (ecoule < P.duree + 32) ecoule += 16 * h.image(16) || 16;
+    expect(finie).toBe(0);
+    expect(logo.dataset.scene).toBe("essai");
+    // Et elle finit à TEMPO fois sa durée, à une image près.
+    while (ecoule < P.duree * TEMPO - 16) ecoule += 16 * h.image(16) || 16;
+    expect(finie).toBe(0);
+    h.image(16);
+    h.image(16);
+    expect(finie).toBe(1);
+    expect(logo.dataset.scene).toBeUndefined();
+    expect(TEMPO).toBeGreaterThanOrEqual(1.5);
+  });
+
+  it("jumeau : Aïn avance TEMPO fois moins vite que son plan", () => {
+    const h = horloge();
+    const th = new Theatre(logo, "logo", decor);
+    // Sortir 60 ms, puis marcher 300 px en 1 000 ms de plan : 0,3 px par ms.
+    const P = new Plan(th.relire(), "essai").sortir(60).marche([300, 500], 1000).rentre();
+    th.lancer(P, () => {});
+    const ain = document.querySelector<HTMLCanvasElement>('[data-acteur="ain"]');
+    const x = () =>
+      Number.parseFloat(ain?.style.transform.match(/translate\(([-\d.]+)px/)?.[1] ?? "NaN");
+    // De 300 à 500 ms d'écran : dans la marche avec ou sans cadence.
+    for (let i = 0; i < 15; i++) h.image(20);
+    const a = x();
+    for (let i = 0; i < 10; i++) h.image(20);
+    const b = x();
+    expect(Number.isFinite(a) && Number.isFinite(b)).toBe(true);
+    const parcouru = Math.abs(b - a);
+    // 200 ms d'écran : 60 px sans cadence, 60 / TEMPO avec.
+    expect(Math.abs(parcouru - 60 / TEMPO)).toBeLessThan(2);
+    expect(60 - parcouru).toBeGreaterThan(10);
+  });
+
+  it("jumeau : une page en retard cède toujours au bout de 50 ms d'écran, pas de plan", () => {
+    const h = horloge();
+    const th = new Theatre(logo, "logo", decor);
+    const P = new Plan(th.relire(), "essai").sortir(60).aller([400, 500]).rentre();
+    let finie = 0;
+    th.lancer(P, () => finie++);
+    h.image(16);
+    h.image(CEDE_MS + 10);
+    h.image(CEDE_MS + 10);
+    expect(finie).toBe(1);
+  });
+});
+
 describe("la bulle chez lui", () => {
   it("ne se pose pas sur une zone : il garde son air sans bulle", () => {
     vi.useFakeTimers();
@@ -185,8 +246,9 @@ describe("les trois façons de finir", () => {
     const th = new Theatre(logo, "logo", decor);
     const P = new Plan(th.relire(), "essai").sortir(60).aller([300, 500]).tient(1000).rentre();
     th.lancer(P, () => {});
-    // Avancer jusqu'à ce qu'il soit arrivé et attende.
-    for (let i = 0; i < 60; i++) h.image(16);
+    // Avancer jusqu'à ce qu'il soit arrivé et attende : 960 ms de plan,
+    // TEMPO fois plus d'écran (ADR D65).
+    for (let i = 0; i < Math.ceil(60 * TEMPO); i++) h.image(16);
     th.terminer("interrompre");
     expect(th.dehors?.pied[0]).toBeCloseTo(300, 0);
     expect(th.present).toBe(false);

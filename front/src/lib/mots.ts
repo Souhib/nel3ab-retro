@@ -1218,6 +1218,19 @@ export const MENU = {
   wiiSansRelance: "Entre Nunchuk et guitare, rien ne relance.",
   wiiProchain: "Appareil du prochain jeu Wii.",
   aideTactile: "Pour jouer au téléphone, avec ou sans clavier et manettes.",
+  /** La rubrique Jeux, une console par en-tête qui s'ouvre et se replie
+   * (29 novembre 2026). */
+  jeux: {
+    compte: (n: number) => (n < 2 ? `${n} jeu` : `${n} jeux`),
+    enCours: "en cours",
+    confirmer: "confirmer ?",
+    tourne: "c'est ce qui tourne",
+    relancer: "le relancer sur une autre sauvegarde",
+    sauvegardeEtLancer: "choisir la sauvegarde, puis lancer",
+    armer: "encore une fois pour lancer, ailleurs pour annuler",
+    deuxFois: "lancer, deux fois",
+    inconnue: "console inconnue",
+  },
 } as const;
 
 /** La fiche d'une décision, dans le menu (M10, M15) : elle dit ce que le

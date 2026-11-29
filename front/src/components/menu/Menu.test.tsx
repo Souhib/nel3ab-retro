@@ -4,6 +4,7 @@
  * un menu qui se ferme sans couvrir l'image. Chaque assertion a son jumeau.
  */
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { MenuAction } from "../../media/menupad";
 import type { Rubrique } from "../../lib/menu";
@@ -29,25 +30,46 @@ const rubriques = (plus: Partial<Record<Rubrique["id"], Rubrique["lignes"]>> = {
   },
 ];
 
+/** Le menu ouvert sur Jeux, comme le fait « Choisir un jeu » : la plupart
+ * des essais lisent ses lignes. Le menu nu (Réglages) a ses propres essais. */
 const menu = (props: Partial<React.ComponentProps<typeof Menu>> = {}) =>
   render(
-    <Menu rubriques={rubriques()} partie joue appareil="clavier" onClose={() => {}} {...props} />,
+    <Menu
+      rubriques={rubriques()}
+      initiale="jeux"
+      partie
+      joue
+      appareil="clavier"
+      onClose={() => {}}
+      {...props}
+    />,
   );
 
 describe("le menu unique", () => {
-  it("rend quatre onglets nommés, un seul choisi (M1, M5)", () => {
-    menu();
+  it("rend quatre onglets nommés, Réglages d'abord, un seul choisi (M1, M5)", () => {
+    // Les rubriques données dans l'ordre d'avant : le menu les range.
+    render(<Menu rubriques={rubriques()} partie joue appareil="clavier" onClose={() => {}} />);
     const onglets = screen.getAllByRole("tab");
-    expect(onglets.map((o) => o.textContent)).toEqual(["Jeux", "Manettes", "Salle", "Réglages"]);
+    expect(onglets.map((o) => o.textContent)).toEqual(["Réglages", "Manettes", "Jeux", "Salle"]);
+    // Le menu nu s'ouvre sur Réglages (29 novembre 2026), sa première ligne
+    // a le focus.
     expect(onglets.map((o) => o.getAttribute("aria-selected"))).toEqual([
       "true",
       "false",
       "false",
       "false",
     ]);
+    expect(document.activeElement?.id).toBe("item-sound");
     // Le jumeau : un onglet non choisi est hors de la tabulation.
     expect(onglets.map((o) => o.tabIndex)).toEqual([0, -1, -1, -1]);
     expect(document.querySelectorAll("#menu [class*=uppercase]")).toHaveLength(0);
+  });
+
+  it("le jumeau : un geste qui veut un jeu l'ouvre sur Jeux", () => {
+    menu();
+    expect(document.getElementById("ray-jeux")?.getAttribute("aria-selected")).toBe("true");
+    expect(document.getElementById("ray-reglages")?.getAttribute("aria-selected")).toBe("false");
+    expect(document.activeElement?.id).toBe("item-game0");
   });
 
   it("pose l'icône de chaque rubrique dans son onglet, et garde le mot (M14)", () => {
@@ -119,16 +141,21 @@ describe("le menu unique", () => {
   });
 
   it("change de rubrique par ← →, depuis une ligne", () => {
-    menu();
+    // Le menu nu, sur Réglages : → mène à Manettes, la suivante.
+    menu({ initiale: undefined });
+    expect(document.activeElement?.id).toBe("item-sound");
     fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
     expect(document.getElementById("ray-manettes")?.getAttribute("aria-selected")).toBe("true");
     // Une rubrique vide garde le focus sur son onglet.
     expect(document.activeElement?.id).toBe("ray-manettes");
     fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
-    expect(document.getElementById("ray-jeux")?.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement?.id).toBe("ray-jeux");
+    expect(document.getElementById("ray-reglages")?.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement?.id).toBe("ray-reglages");
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-    expect(document.activeElement?.id).toBe("item-game0");
+    expect(document.activeElement?.id).toBe("item-sound");
+    // ← sur la première rubrique ne fait pas le tour jusqu'à Salle.
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+    expect(document.getElementById("ray-reglages")?.getAttribute("aria-selected")).toBe("true");
   });
 
   it("garde ← → sur une pastille : elles changent le choix, pas la rubrique", () => {
@@ -592,7 +619,8 @@ describe("la fermeture", () => {
     const { rerender } = render(<Page ouvert={false} />);
     act(() => document.getElementById("openMenu")!.focus());
     rerender(<Page ouvert />);
-    expect(document.activeElement?.id).toBe("item-game0");
+    // Le menu nu s'ouvre sur Réglages.
+    expect(document.activeElement?.id).toBe("item-sound");
     rerender(<Page ouvert={false} />);
     expect(document.activeElement?.id).toBe("openMenu");
   });
@@ -613,7 +641,7 @@ describe("la fermeture", () => {
     const { rerender } = render(<Page ouvert={false} />);
     act(() => document.getElementById("laSalle")!.focus());
     rerender(<Page ouvert />);
-    expect(document.activeElement?.id).toBe("item-game0");
+    expect(document.activeElement?.id).toBe("item-sound");
     rerender(<Page ouvert={false} />);
     expect(document.activeElement?.id).toBe("laSalle");
   });
@@ -748,5 +776,100 @@ describe("la rubrique Salle tient la colonne (M10, K25)", () => {
     act(() => quitter.focus());
     fireEvent.keyDown(quitter, { key: "ArrowUp" });
     expect(document.activeElement?.id).toBe("signalerMenu");
+  });
+});
+
+describe("la rubrique Jeux, une console par en-tête (29 novembre 2026)", () => {
+  /** Une page qui tient la console ouverte, comme `useConsoleOuverte`. */
+  function Jeux({ aide }: { aide?: string }) {
+    const [ouverte, setOuverte] = useState<string | null>("gc");
+    const basculer = (code: string) => setOuverte((avant) => (avant === code ? null : code));
+    const entete = (code: string, label: string, n: number) => ({
+      id: `console-${code}`,
+      label,
+      console: code,
+      value: MENU.jeux.compte(n),
+      deplie: ouverte === code,
+      vignette: <svg className="n3-icone-console" />,
+      onEnter: () => basculer(code),
+    });
+    const jeu = (index: number, console: string, label: string) => ({
+      id: `game${index}`,
+      label,
+      console,
+      vignette: <span className="n3-art" />,
+      onEnter: () => {},
+    });
+    const lignes = [
+      entete("gc", "GameCube", 2),
+      ...(ouverte === "gc" ? [jeu(0, "gc", "Zelda"), jeu(1, "gc", "Mario")] : []),
+      entete("wii", "Wii", 1),
+      ...(ouverte === "wii" ? [jeu(2, "wii", "Wii Sports")] : []),
+    ];
+    return (
+      <Menu
+        rubriques={rubriques().map((r) => (r.id === "jeux" ? { ...r, lignes, aide } : r))}
+        initiale="jeux"
+        partie
+        joue
+        appareil="clavier"
+        onClose={() => {}}
+      />
+    );
+  }
+
+  it("pose chaque console dans un bloc à sa teinte, et la vignette hors du nom", () => {
+    render(<Jeux />);
+    const blocs = [...document.querySelectorAll<HTMLElement>("#menuPanneau .n3-menu-groupe")];
+    expect(blocs.map((b) => b.dataset.console)).toEqual(["gc", "wii"]);
+    expect(blocs[0]!.querySelectorAll("[data-ligne]")).toHaveLength(3);
+    const zelda = document.getElementById("item-game0")!;
+    const vignette = zelda.querySelector(".n3-menu-vignette");
+    expect(vignette?.getAttribute("aria-hidden")).toBe("true");
+    expect(vignette?.querySelector(".n3-art")).not.toBeNull();
+    // Le nom reste ce qui nomme la ligne.
+    expect(document.getElementById(zelda.getAttribute("aria-labelledby")!)?.textContent).toBe(
+      "Zelda",
+    );
+    // L'en-tête se lit avec son nombre de jeux, et dit s'il est ouvert.
+    const gc = document.getElementById("item-console-gc")!;
+    expect(gc.getAttribute("aria-expanded")).toBe("true");
+    expect(gc.getAttribute("aria-labelledby")).toBe("libelle-console-gc valeur-console-gc");
+  });
+
+  it("écrit l'aide commune une fois, et en décrit chaque jeu sans aide à lui", () => {
+    render(<Jeux aide="Entrée pour choisir la sauvegarde, puis lancer" />);
+    const aide = document.getElementById("aide-rubrique-jeux");
+    expect(aide?.textContent).toBe("Entrée pour choisir la sauvegarde, puis lancer");
+    expect(document.querySelectorAll("#menuPanneau .n3-menu-ligne-aide")).toHaveLength(1);
+    expect(document.getElementById("item-game0")?.getAttribute("aria-describedby")).toBe(
+      "aide-rubrique-jeux",
+    );
+    // Le jumeau : un en-tête ne se décrit pas par l'aide d'un jeu.
+    expect(document.getElementById("item-console-gc")?.getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("le jumeau : sans aide commune, rien n'est écrit et aucune ligne n'est décrite", () => {
+    render(<Jeux />);
+    expect(document.getElementById("aide-rubrique-jeux")).toBeNull();
+    expect(document.getElementById("item-game0")?.getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("une console qui s'ouvre sous le focus : ↓ part de son en-tête", () => {
+    render(<Jeux />);
+    const wii = document.getElementById("item-console-wii")!;
+    act(() => wii.focus());
+    // Entrée active le bouton : les jeux de la GameCube se replient au-dessus.
+    act(() => wii.click());
+    expect(document.getElementById("item-game0")).toBeNull();
+    expect(document.activeElement?.id).toBe("item-console-wii");
+    expect(wii.getAttribute("aria-expanded")).toBe("true");
+    // Seul l'en-tête qui a le focus est dans la tabulation.
+    const tabulables = [
+      ...document.querySelectorAll<HTMLElement>("#menuPanneau [id^=item-]"),
+    ].filter((el) => el.tabIndex === 0);
+    expect(tabulables.map((el) => el.id)).toEqual(["item-console-wii"]);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement?.id).toBe("item-game2");
   });
 });

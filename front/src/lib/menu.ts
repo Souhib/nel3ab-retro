@@ -16,9 +16,27 @@ import type { ReactNode } from "react";
 import type { IconePixel } from "../retro/icones";
 import type { Geometrie, Rect, ZonesSures } from "./cadre";
 
-/** Les quatre rubriques, dans l'ordre des onglets. */
-export const RUBRIQUES = ["jeux", "manettes", "salle", "reglages"] as const;
+/** Les quatre rubriques, dans l'ordre des onglets.
+ *
+ * Réglages d'abord depuis le 29 novembre 2026, à la demande du propriétaire :
+ * « souvent quand on appuie sur Échap c'est pour arriver dans les réglages,
+ * pas pour changer de jeu ». Jeux venait en tête depuis le menu unique du
+ * 24 novembre 2026. Le composant range les rubriques qu'on lui donne dans
+ * cet ordre (`ordonnerRubriques`) : la page ne le répète pas. */
+export const RUBRIQUES = ["reglages", "manettes", "jeux", "salle"] as const;
 export type IdRubrique = (typeof RUBRIQUES)[number];
+
+/** La rubrique où s'ouvre le menu « nu » : Échap, le rang « Menu du jeu » de
+ * la colonne, l'entrée « Menu du jeu » de la feuille d'un téléphone. Un
+ * geste qui veut un jeu (« Choisir un jeu » de l'écran éteint, « Choisir un
+ * autre jeu » d'un chargement) ouvre Jeux. */
+export const RUBRIQUE_DU_MENU: IdRubrique = "reglages";
+
+/** Les rubriques dans l'ordre des onglets (`RUBRIQUES`), quel que soit
+ * l'ordre où la page les construit. */
+export function ordonnerRubriques<R extends { id: IdRubrique }>(liste: readonly R[]): R[] {
+  return [...liste].sort((a, b) => RUBRIQUES.indexOf(a.id) - RUBRIQUES.indexOf(b.id));
+}
 
 /** L'icône en pixels de chaque rubrique (M14), une par sens, du jeu
  * d'icônes du socle. Elle ne se montre qu'avec l'effet « icones », et
@@ -98,11 +116,26 @@ export type Ligne = {
   /** Un composant d'un autre chantier, posé tel quel comme une ligne :
    * Signaler, quand le menu prend la place de la colonne (K25). */
   element?: ReactNode;
+  /** La console de la ligne (son code, `gc`, `wii`…) : les lignes voisines
+   * d'une même console forment un bloc à sa teinte, comme une rangée de
+   * l'écran de choix (« Une rangée, une console », ADR D58). */
+  console?: string;
+  /** Une image posée devant le libellé : la jaquette d'un jeu, la petite
+   * console de son en-tête. Décorative : le libellé dit tout. */
+  vignette?: ReactNode;
 };
 
 /** `tete` : ce que la rubrique dit avant ses lignes (« [Nour] choisit le
- * jeu. », M10). */
-export type Rubrique = { id: IdRubrique; label: string; lignes: Ligne[]; tete?: ReactNode };
+ * jeu. », M10). `aide` : l'aide commune à ses lignes, écrite une fois sous
+ * la tête au lieu de se répéter sous chaque ligne ; elle décrit chaque ligne
+ * qui n'a pas d'aide à elle (M8 : toujours visible). */
+export type Rubrique = {
+  id: IdRubrique;
+  label: string;
+  lignes: Ligne[];
+  tete?: ReactNode;
+  aide?: string;
+};
 
 /** Ce qu'une ligne dessine. Une décision l'emporte sur tout le reste : une
  * ligne qui ouvre une fiche n'agit jamais d'un seul geste. */
@@ -118,24 +151,32 @@ export function formeDe(ligne: Ligne): Forme {
   return "action";
 }
 
-/** Les lignes par groupe, dans leur ordre. Un groupe qui revient après un
- * autre forme un second bloc plutôt que de déplacer ses lignes. */
-export function enGroupes(lignes: readonly Ligne[]): { group: string | null; lignes: Ligne[] }[] {
-  const blocs: { group: string | null; lignes: Ligne[] }[] = [];
+/** Un bloc de lignes voisines : un même groupe et une même console. */
+export type Bloc = { group: string | null; console: string | null; lignes: Ligne[] };
+
+/** Les lignes par groupe et par console, dans leur ordre. Un groupe qui
+ * revient après un autre forme un second bloc plutôt que de déplacer ses
+ * lignes ; une console qui change aussi, même sans titre de groupe. */
+export function enGroupes(lignes: readonly Ligne[]): Bloc[] {
+  const blocs: Bloc[] = [];
   for (const ligne of lignes) {
     const group = ligne.group ?? null;
+    const console = ligne.console ?? null;
     const dernier = blocs.at(-1);
-    if (dernier && dernier.group === group) dernier.lignes.push(ligne);
-    else blocs.push({ group, lignes: [ligne] });
+    if (dernier && dernier.group === group && dernier.console === console)
+      dernier.lignes.push(ligne);
+    else blocs.push({ group, console, lignes: [ligne] });
   }
   return blocs;
 }
 
-/** Les aides trop longues pour se lire d'un coup d'œil (M8). */
+/** Les aides trop longues pour se lire d'un coup d'œil (M8), celle d'une
+ * rubrique comprise. */
 export function aidesTropLongues(rubriques: readonly Rubrique[], max = AIDE_MAX): string[] {
-  return rubriques.flatMap((r) =>
-    r.lignes.filter((l) => (l.hint ?? "").length >= max).map((l) => `${r.id}/${l.id}`),
-  );
+  return rubriques.flatMap((r) => [
+    ...((r.aide ?? "").length >= max ? [`${r.id}/aide`] : []),
+    ...r.lignes.filter((l) => (l.hint ?? "").length >= max).map((l) => `${r.id}/${l.id}`),
+  ]);
 }
 
 /** Une action du clavier ou de la manette dans le menu. */

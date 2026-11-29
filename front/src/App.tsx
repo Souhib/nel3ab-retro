@@ -85,9 +85,21 @@ import { ColumnHandle } from "./components/ColumnHandle";
 import { Menu } from "./components/menu/Menu";
 import { useColonneDuMenu, useLectureDesSauvegardes } from "./components/menu/crochets";
 import { fermerLaSalle, fermerLeJeu } from "./components/menu/gestes";
-import { ficheDuJeu, lignesJeux, type EntreeJeux } from "./components/menu/RubriqueJeux";
+import {
+  aideDesJeux,
+  ficheDuJeu,
+  lignesJeux,
+  useConsoleOuverte,
+  type EntreeJeux,
+} from "./components/menu/RubriqueJeux";
 import { lignesReglages } from "./components/menu/RubriqueReglages";
-import { placeDuMenu, type FicheDeLigne, type Rubrique } from "./lib/menu";
+import {
+  placeDuMenu,
+  RUBRIQUE_DU_MENU,
+  type FicheDeLigne,
+  type IdRubrique,
+  type Rubrique,
+} from "./lib/menu";
 import type { MenuAction } from "./media/menupad";
 import { ScreenIcon, WaveIcon } from "./components/XmbIcons";
 import { Screen } from "./components/Screen";
@@ -673,6 +685,23 @@ function Room({
      dit maintenant qu'il n'y a pas de jeu, et « Choisir un jeu » l'ouvre
      (`EcranEteint`, 23 novembre 2026). */
   const [menu, setMenu] = useState(false);
+  /** Où le menu s'ouvre : Réglages pour le menu nu (Échap, « Menu du jeu »),
+   * Jeux pour un geste qui veut un jeu (`ouvrirLesJeux`), à la demande du
+   * propriétaire le 29 novembre 2026. `fois` remonte le menu quand un geste
+   * qui veut un jeu arrive menu ouvert ; chaque fermeture revient au menu
+   * nu. */
+  const [menuSur, setMenuSur] = useState<{ rubrique: IdRubrique; fois: number }>({
+    rubrique: RUBRIQUE_DU_MENU,
+    fois: 0,
+  });
+  useEffect(() => {
+    if (!menu) setMenuSur((avant) => ({ rubrique: RUBRIQUE_DU_MENU, fois: avant.fois }));
+  }, [menu]);
+  /** « Choisir un jeu », « Choisir un autre jeu » : le menu sur Jeux. */
+  const ouvrirLesJeux = () => {
+    setMenuSur((avant) => ({ rubrique: "jeux", fois: avant.fois + 1 }));
+    setMenu(true);
+  };
   /** Ouvre « Touches et manettes » sur `onglet`. Le menu modal se ferme : il
    * rendrait la colonne inerte. Tenue en main, la feuille se ferme aussi : le
    * panneau a sa place sous l'image ou à droite d'elle (`Geometrie.reglage`),
@@ -1521,6 +1550,12 @@ function Room({
     const games = (room?.library ?? []).filter((game) => (game.console ?? "?") === one.code);
     return games.length > 0 ? [{ ...one, games }] : [];
   });
+  /** La console ouverte de la rubrique Jeux, une seule à la fois. */
+  const [consoleOuverte, basculerConsole] = useConsoleOuverte(
+    shelves,
+    room?.game ?? null,
+    room?.dernier_jeu ?? null,
+  );
   /** Les joueurs que fermer le jeu arrête, dit dans sa fiche (M10). */
   const tenues = occupied.filter(Boolean).length;
 
@@ -1615,7 +1650,18 @@ function Room({
       // Le choix de la sauvegarde vit SUR le jeu, et se fait au lancement,
       // dans la fiche du jeu : un réglage posé loin de ce qu'il décide est un
       // réglage qu'on oublie d'avoir mis.
-      lignes: lignesJeux({ ...entreeJeux, shelves, appareil, armed, setArmed }),
+      // Une console par en-tête, une seule ouverte, et l'aide commune écrite
+      // une fois (29 novembre 2026).
+      aide: aideDesJeux({ shelves, appareil, mine, whyNotChoose }),
+      lignes: lignesJeux({
+        ...entreeJeux,
+        shelves,
+        appareil,
+        armed,
+        setArmed,
+        ouverte: consoleOuverte,
+        basculer: basculerConsole,
+      }),
     },
     {
       id: "manettes",
@@ -2465,7 +2511,9 @@ function Room({
   const menuEnColonne = menu && placeMenu.lieu === "colonne";
   const menuMonte = menu ? (
     <Menu
+      key={menuSur.fois}
       rubriques={rubriques}
+      initiale={menuSur.rubrique}
       partie={!idle}
       joue={port !== null}
       appareil={appareil}
@@ -2939,7 +2987,7 @@ function Room({
               }
               onAutre={() => {
                 setBooting(null);
-                setMenu(true);
+                ouvrirLesJeux();
               }}
               signaler={
                 chargementParle ? (
@@ -2968,7 +3016,7 @@ function Room({
           {idle && !menu && !configuring ? (
             <EcranEteint
               phrase={phraseDuRepos(role, whyNotChoose)}
-              onChoisir={() => setMenu(true)}
+              onChoisir={ouvrirLesJeux}
               // Les jeux debout sur l'écran éteint (B1, chantier menus) : le
               // menu ne s'ouvre plus d'office, et une salle vide se choisit
               // ici, à la souris, au clavier ou à la manette.

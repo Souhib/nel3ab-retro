@@ -7,13 +7,31 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import type { Game } from "../../client";
-import { BIBLIO } from "../../lib/mots";
-import { ficheDuJeu, lignesJeux, type EntreeJeux } from "./RubriqueJeux";
+import { act, renderHook } from "@testing-library/react";
+import { BIBLIO, MENU } from "../../lib/mots";
+import {
+  aideDesJeux,
+  consoleParDefaut,
+  ficheDuJeu,
+  lignesJeux,
+  useConsoleOuverte,
+  type EntreeJeux,
+  type EntreeRubriqueJeux,
+  type Etagere,
+} from "./RubriqueJeux";
 import { lignesReglages, type EntreeReglages } from "./RubriqueReglages";
 
 const ZELDA: Game = { index: 0, key: "z.iso", name: "Zelda", console: "gc" };
 /** Un disque dont la console n'est pas décrite (ADR D22). */
 const INCONNU: Game = { index: 1, key: "x.iso", name: "Inconnu", console: "?" };
+const MARIO: Game = { index: 2, key: "m.iso", name: "Mario", console: "gc", art: true };
+const WIISPORTS: Game = { index: 3, key: "w.wbfs", name: "Wii Sports", console: "wii" };
+const SMASH: Game = { index: 4, key: "s.nsp", name: "Smash", console: "switch" };
+const ETAGERES: Etagere[] = [
+  { code: "gc", label: "GameCube", games: [ZELDA, MARIO] },
+  { code: "wii", label: "Wii", games: [WIISPORTS] },
+  { code: "switch", label: "Switch", games: [SMASH] },
+];
 
 const entree = (plus: Partial<EntreeJeux> = {}): EntreeJeux => ({
   enCours: null,
@@ -56,37 +74,165 @@ describe("la fiche d'un jeu", () => {
 });
 
 describe("la rubrique Jeux", () => {
-  it("range les jeux sous leur console quand il y en a plusieurs", () => {
+  const rubrique = (plus: Partial<EntreeRubriqueJeux> = {}) =>
+    lignesJeux({
+      ...entree({ unlockedSaves: [true, true, true, true, true] }),
+      shelves: ETAGERES,
+      appareil: "clavier",
+      armed: null,
+      setArmed: vi.fn(),
+      ouverte: "gc",
+      basculer: vi.fn(),
+      ...plus,
+    });
+
+  it("pose un en-tête par console, et les jeux de la seule console ouverte (29 novembre 2026)", () => {
+    const lignes = rubrique();
+    expect(lignes.map((l) => [l.id, l.console])).toEqual([
+      ["console-gc", "gc"],
+      ["game0", "gc"],
+      ["game2", "gc"],
+      ["console-wii", "wii"],
+      ["console-switch", "switch"],
+    ]);
+    // L'en-tête dit le nombre de jeux, s'ouvre et se replie, et porte la
+    // petite console ; aucun titre de groupe ne double son nom.
+    const gc = lignes[0]!;
+    expect([gc.label, gc.value, gc.deplie]).toEqual(["GameCube", MENU.jeux.compte(2), true]);
+    expect(gc.vignette).toBeDefined();
+    expect(lignes[3]!.deplie).toBe(false);
+    expect(lignes.every((l) => l.group === undefined)).toBe(true);
+  });
+
+  it("le jumeau : une autre console ouverte montre ses jeux, aucune n'en montre aucun", () => {
+    expect(rubrique({ ouverte: "wii" }).map((l) => l.id)).toEqual([
+      "console-gc",
+      "console-wii",
+      "game3",
+      "console-switch",
+    ]);
+    expect(rubrique({ ouverte: null }).map((l) => l.id)).toEqual([
+      "console-gc",
+      "console-wii",
+      "console-switch",
+    ]);
+  });
+
+  it("un en-tête bascule sa console", () => {
+    const basculer = vi.fn();
+    rubrique({ basculer }).find((l) => l.id === "console-wii")!.onEnter!();
+    expect(basculer).toHaveBeenCalledWith("wii");
+  });
+
+  it("chaque jeu porte sa jaquette, et n'écrit que l'aide qui lui est propre", () => {
+    const lignes = rubrique({ enCours: MARIO });
+    const zelda = lignes.find((l) => l.id === "game0")!;
+    const mario = lignes.find((l) => l.id === "game2")!;
+    expect(zelda.vignette).toBeDefined();
+    // Un jeu à sauvegardes : l'aide commune de la rubrique le dit.
+    expect(zelda.hint).toBeUndefined();
+    expect(zelda.fiche).toBeDefined();
+    // Le jumeau : le jeu qui tourne garde la sienne.
+    expect(mario.value).toBe(MENU.jeux.enCours);
+    expect(mario.hint).toContain(MENU.jeux.relancer);
+  });
+
+  it("un disque de console inconnue garde son aide et s'arme d'une première pression", () => {
     const lignes = lignesJeux({
       ...entree(),
       shelves: [
-        { label: "GameCube", games: [ZELDA] },
-        { label: "À classer", games: [INCONNU] },
+        { code: "gc", label: "GameCube", games: [ZELDA] },
+        { code: "?", label: "À classer", games: [INCONNU] },
       ],
       appareil: "clavier",
       armed: null,
       setArmed: vi.fn(),
+      ouverte: "?",
+      basculer: vi.fn(),
     });
-    expect(lignes.map((l) => [l.id, l.group])).toEqual([
-      ["game0", "GameCube"],
-      ["game1", "À classer"],
-    ]);
-    // Une console du manifeste ouvre une fiche ; un disque de console
-    // inconnue s'arme d'une première pression, sans fiche.
-    expect(lignes[0]!.fiche).toBeDefined();
-    expect(lignes[1]!.fiche).toBeUndefined();
+    expect(lignes.map((l) => l.id)).toEqual(["console-gc", "console-inconnue", "game1"]);
+    const inconnu = lignes[2]!;
+    expect(inconnu.fiche).toBeUndefined();
+    expect(inconnu.hint).toContain(MENU.jeux.inconnue);
+    // Sans petite console dessinée, l'en-tête n'a pas de vignette.
+    expect(lignes[1]!.vignette).toBeUndefined();
   });
 
-  it("le jumeau : une seule console ne porte pas de titre, et rien ne se choisit sans décider", () => {
+  it("une seule console : ses jeux, sans en-tête, et rien ne se choisit sans décider", () => {
     const lignes = lignesJeux({
       ...entree({ mine: false }),
-      shelves: [{ label: "GameCube", games: [ZELDA] }],
+      shelves: [{ code: "gc", label: "GameCube", games: [ZELDA] }],
       appareil: "clavier",
       armed: null,
       setArmed: vi.fn(),
+      ouverte: null,
+      basculer: vi.fn(),
     });
+    expect(lignes.map((l) => l.id)).toEqual(["game0"]);
     expect(lignes[0]!.group).toBeUndefined();
+    expect(lignes[0]!.console).toBe("gc");
     expect(lignes[0]!.disabled).toBe(true);
+  });
+});
+
+describe("l'aide commune des jeux", () => {
+  it("dit le geste d'un jeu à sauvegardes, une fois, à qui choisit", () => {
+    expect(
+      aideDesJeux({ shelves: ETAGERES, appareil: "clavier", mine: true, whyNotChoose: null }),
+    ).toBe(`Entrée pour ${MENU.jeux.sauvegardeEtLancer}`);
+  });
+
+  it("le jumeau : à qui ne choisit pas, pourquoi ; sans jeu à sauvegardes, rien", () => {
+    expect(
+      aideDesJeux({
+        shelves: ETAGERES,
+        appareil: "clavier",
+        mine: false,
+        whyNotChoose: "Bo choisit.",
+      }),
+    ).toBe("Bo choisit.");
+    expect(
+      aideDesJeux({
+        shelves: [{ code: "?", label: "À classer", games: [INCONNU] }],
+        appareil: "clavier",
+        mine: true,
+        whyNotChoose: null,
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe("la console ouverte d'abord", () => {
+  it("est celle du jeu qui tourne", () => {
+    expect(consoleParDefaut(ETAGERES, SMASH, null)).toBe("switch");
+  });
+
+  it("puis celle du dernier jeu lancé, puis la première", () => {
+    const dernier = { cle: "w.wbfs", titre: "Wii Sports", quand: "2026-11-28T20:00:00Z" };
+    expect(consoleParDefaut(ETAGERES, null, dernier)).toBe("wii");
+    expect(consoleParDefaut(ETAGERES, null, null)).toBe("gc");
+    // Le jumeau : un jeu en cours d'une console sans jeu ici ne compte pas.
+    const ailleurs: Game = { index: 9, name: "Ailleurs", console: "x360" };
+    expect(consoleParDefaut(ETAGERES, ailleurs, dernier)).toBe("wii");
+    expect(consoleParDefaut([], null, null)).toBeNull();
+  });
+
+  it("suit le défaut tant qu'on n'a rien choisi, puis garde le choix, et se replie", () => {
+    const { result, rerender } = renderHook(
+      ({ enCours }: { enCours: Game | null }) => useConsoleOuverte(ETAGERES, enCours, null),
+      { initialProps: { enCours: null as Game | null } },
+    );
+    expect(result.current[0]).toBe("gc");
+    rerender({ enCours: SMASH });
+    expect(result.current[0]).toBe("switch");
+    act(() => result.current[1]("wii"));
+    expect(result.current[0]).toBe("wii");
+    // Le jeu change : le choix fait reste.
+    rerender({ enCours: MARIO });
+    expect(result.current[0]).toBe("wii");
+    // La même console se replie : aucune n'est ouverte.
+    act(() => result.current[1]("wii"));
+    expect(result.current[0]).toBeNull();
   });
 });
 

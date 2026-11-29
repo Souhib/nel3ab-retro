@@ -16,7 +16,9 @@ import {
   formeDe,
   ICONE_DE_RUBRIQUE,
   pas,
+  ordonnerRubriques,
   placeDuMenu,
+  RUBRIQUE_DU_MENU,
   RUBRIQUES,
   voisin,
   type Ligne,
@@ -30,8 +32,23 @@ const ligne = (plus: Partial<Ligne> = {}): Ligne => ({
 });
 
 describe("les rubriques", () => {
-  it("sont quatre, dans l'ordre des onglets", () => {
-    expect(RUBRIQUES).toEqual(["jeux", "manettes", "salle", "reglages"]);
+  it("sont quatre, Réglages d'abord, dans l'ordre des onglets (29 novembre 2026)", () => {
+    expect(RUBRIQUES).toEqual(["reglages", "manettes", "jeux", "salle"]);
+  });
+
+  it("le menu nu s'ouvre sur Réglages", () => {
+    expect(RUBRIQUE_DU_MENU).toBe("reglages");
+    expect(RUBRIQUES[0]).toBe(RUBRIQUE_DU_MENU);
+  });
+
+  it("se rangent dans l'ordre des onglets, quel que soit l'ordre donné", () => {
+    const donnees = ["jeux", "manettes", "salle", "reglages"].map((id) => ({
+      id: id as Rubrique["id"],
+    }));
+    expect(ordonnerRubriques(donnees).map((r) => r.id)).toEqual([...RUBRIQUES]);
+    // Le jumeau : l'ordre donné n'est pas touché, et un ordre déjà bon reste.
+    expect(donnees.map((r) => r.id)).toEqual(["jeux", "manettes", "salle", "reglages"]);
+    expect(ordonnerRubriques(ordonnerRubriques(donnees)).map((r) => r.id)).toEqual([...RUBRIQUES]);
   });
 
   it("ont chacune une icône du jeu du socle, et jamais la même (M14)", () => {
@@ -94,7 +111,21 @@ describe("les groupes", () => {
 
   it("le jumeau : des lignes sans groupe forment un bloc sans titre", () => {
     expect(enGroupes([ligne({ id: "a" }), ligne({ id: "b" })])).toEqual([
-      { group: null, lignes: [ligne({ id: "a" }), ligne({ id: "b" })] },
+      { group: null, console: null, lignes: [ligne({ id: "a" }), ligne({ id: "b" })] },
+    ]);
+  });
+
+  it("une console qui change ouvre un bloc à sa teinte, même sans titre", () => {
+    const blocs = enGroupes([
+      ligne({ id: "gc", console: "gc" }),
+      ligne({ id: "game1", console: "gc" }),
+      ligne({ id: "wii", console: "wii" }),
+      ligne({ id: "switch", console: "switch" }),
+    ]);
+    expect(blocs.map((b) => [b.console, b.group, b.lignes.map((l) => l.id)])).toEqual([
+      ["gc", null, ["gc", "game1"]],
+      ["wii", null, ["wii"]],
+      ["switch", null, ["switch"]],
     ]);
   });
 });
@@ -112,6 +143,12 @@ describe("les aides (M8)", () => {
 
   it("le jumeau : acceptent une aide de 69 caractères", () => {
     expect(aidesTropLongues([rubrique("a".repeat(AIDE_MAX - 1))])).toEqual([]);
+  });
+
+  it("lisent aussi l'aide commune d'une rubrique", () => {
+    const avec = (aide: string): Rubrique => ({ ...rubrique(""), aide });
+    expect(aidesTropLongues([avec("a".repeat(AIDE_MAX))])).toEqual(["salle/aide"]);
+    expect(aidesTropLongues([avec("a".repeat(AIDE_MAX - 1))])).toEqual([]);
   });
 });
 

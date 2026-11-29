@@ -36,7 +36,9 @@ import {
   enGroupes,
   formeDe,
   ICONE_DE_RUBRIQUE,
+  ordonnerRubriques,
   pas,
+  RUBRIQUE_DU_MENU,
   RUBRIQUES,
   voisin,
   type Geste,
@@ -101,8 +103,8 @@ export const IMAGE_SOUS_MENU = "data-image-sous-menu";
 const DANS_LA_COLONNE: PlaceDuMenu = { lieu: "colonne" };
 
 export function Menu({
-  rubriques,
-  initiale = "jeux",
+  rubriques: donnees,
+  initiale = RUBRIQUE_DU_MENU,
   partie,
   joue,
   appareil,
@@ -111,8 +113,10 @@ export function Menu({
   avis,
   place = DANS_LA_COLONNE,
 }: {
+  /** Les rubriques, rangées ici dans l'ordre des onglets (`RUBRIQUES`). */
   rubriques: readonly Rubrique[];
-  /** La rubrique ouverte d'abord. */
+  /** La rubrique ouverte d'abord : Réglages pour le menu nu
+   * (`RUBRIQUE_DU_MENU`), Jeux pour un geste qui veut un jeu. */
   initiale?: IdRubrique;
   /** Un jeu tourne : la sortie dit « Reprendre la partie ». */
   partie: boolean;
@@ -131,6 +135,7 @@ export function Menu({
   const [ouvreur] = useState(() =>
     typeof document === "undefined" ? null : document.activeElement,
   );
+  const rubriques = ordonnerRubriques(donnees);
   const boite = useRef<HTMLElement | null>(null);
   const panneau = useRef<HTMLDivElement | null>(null);
   const [rubrique, setRubrique] = useState(() =>
@@ -249,6 +254,18 @@ export function Menu({
     else
       boite.current?.querySelector<HTMLElement>(`#ray-${rubriques[rubrique]?.id ?? ""}`)?.focus();
   });
+
+  /* Les lignes ont changé sous le focus (une console des Jeux s'ouvre et
+     en replie une autre) : la ligne choisie suit l'élément qui a le focus,
+     sinon ↓ partait de l'ancien rang et la tabulation tombait ailleurs. */
+  const cleDesLignes = lignes.map((l) => l.id).join(" ");
+  useLayoutEffect(() => {
+    const ici = document.activeElement;
+    if (!(ici instanceof HTMLElement) || !panneau.current?.contains(ici)) return;
+    const id = ici.closest("[data-ligne]")?.getAttribute("data-ligne") ?? null;
+    const i = id === null ? -1 : cleDesLignes.split(" ").indexOf(id);
+    if (i >= 0 && i !== courante) setCourante(i);
+  }, [cleDesLignes, courante]);
 
   /* La ligne de la fiche a quitté sa rubrique (le jeu fermé emporte
      « Fermer le jeu ») : la fiche s'est démontée sous le focus, qui revient
@@ -408,6 +425,11 @@ export function Menu({
   }, [pied]);
 
   const reperes = pied === null ? [] : piedDuMenu(pied, partie);
+  const ouverte = rubriques[rubrique];
+  /** L'aide commune de la rubrique, écrite une fois sous sa tête. */
+  const aideCommune = ouverte?.aide
+    ? { id: `aide-rubrique-${ouverte.id}`, texte: ouverte.aide }
+    : null;
   const suite = useSuiteCachee(boite);
 
   return (
@@ -512,10 +534,20 @@ export function Menu({
             {rubriques[rubrique]?.tete ? (
               <div className="n3-menu-tete-rubrique">{rubriques[rubrique]?.tete}</div>
             ) : null}
+            {aideCommune ? (
+              <p id={aideCommune.id} className="n3-menu-ligne-aide n3-menu-aide-rubrique">
+                {aideCommune.texte}
+              </p>
+            ) : null}
             {enGroupes(lignes).map((bloc) => (
               // Un bloc se nomme par sa première ligne : un groupe peut revenir
-              // après un autre, et son titre seul ne suffirait pas.
-              <div key={bloc.lignes[0]?.id} className="n3-menu-groupe">
+              // après un autre, et son titre seul ne suffirait pas. Un bloc
+              // d'une console prend sa teinte (`menu.css`, D58).
+              <div
+                key={bloc.lignes[0]?.id}
+                className="n3-menu-groupe"
+                data-console={bloc.console ?? undefined}
+              >
                 {bloc.group ? <h3 className="n3-menu-titre">{bloc.group}</h3> : null}
                 {bloc.lignes.map((ligne) => (
                   <LigneDuMenu
@@ -523,6 +555,7 @@ export function Menu({
                     ligne={ligne}
                     actif={lignes[courante]?.id === ligne.id}
                     onFiche={ouvrirFiche}
+                    aideCommune={aideCommune?.id}
                   />
                 ))}
               </div>
@@ -620,13 +653,18 @@ function LigneDuMenu({
   ligne,
   actif,
   onFiche,
+  aideCommune,
 }: {
   ligne: Ligne;
   actif: boolean;
   onFiche: (ligne: Ligne) => void;
+  /** L'aide commune de la rubrique, pour la ligne qui n'en a pas. */
+  aideCommune?: string;
 }) {
   const forme = formeDe(ligne);
-  const aide = ligne.hint ? `aide-${ligne.id}` : undefined;
+  // Une ligne qui déplie (l'en-tête d'une console) se dit par `aria-expanded` :
+  // l'aide commune parle de ce que fait un jeu, pas elle.
+  const aide = ligne.hint ? `aide-${ligne.id}` : forme === "depli" ? undefined : aideCommune;
   const nom = ligne.value ? `libelle-${ligne.id} valeur-${ligne.id}` : `libelle-${ligne.id}`;
 
   if (forme === "choix") {
@@ -728,10 +766,27 @@ function LigneDuMenu({
       aria-describedby={aide}
       tabIndex={actif ? 0 : -1}
       onClick={activer}
-      className="n3-menu-ligne n3-menu-ligne-bouton"
+      className={cn(
+        "n3-menu-ligne n3-menu-ligne-bouton",
+        ligne.vignette !== undefined && "n3-menu-ligne-vignette",
+      )}
     >
-      <Tete ligne={ligne} />
-      <Aide ligne={ligne} />
+      {ligne.vignette !== undefined ? (
+        <>
+          <span className="n3-menu-vignette" aria-hidden="true">
+            {ligne.vignette}
+          </span>
+          <span className="n3-menu-ligne-corps">
+            <Tete ligne={ligne} />
+            <Aide ligne={ligne} />
+          </span>
+        </>
+      ) : (
+        <>
+          <Tete ligne={ligne} />
+          <Aide ligne={ligne} />
+        </>
+      )}
     </button>
   );
 }

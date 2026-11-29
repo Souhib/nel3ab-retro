@@ -988,6 +988,13 @@ etats-navigateur-rouge *args:
     git show b5f21f8:core/crates/worker/src/page/index.html > "$dossier/marge-collee.html"
     node etats.mjs --page "$dossier/marge-collee.html" --flux "$dossier/flux.h264" \
         --etapes rafales-marge --rouge-attendu rafales-marge {{args}}
+    # 5f10250, la page du 28 novembre 2026 : le volume ne réglait que son
+    # onglet. À 0 % dans l'un, l'autre onglet du même navigateur gardait sa
+    # socket de son et sa glissière à 20 %, comme l'onglet caché que le
+    # propriétaire entendait dans la nuit du 28 au 29 (sourdine-deux-onglets).
+    git show 5f10250:core/crates/worker/src/page/index.html > "$dossier/volume-par-onglet.html"
+    node etats.mjs --page "$dossier/volume-par-onglet.html" --flux "$dossier/flux.h264" \
+        --etapes sourdine-deux-onglets --rouge-attendu sourdine-deux-onglets {{args}}
 
 # Les parcours de la salle, dans un vrai navigateur.
 #

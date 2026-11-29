@@ -553,6 +553,79 @@ const ETAPES = {
     await page.close();
   },
 
+  /** Dans la nuit du 28 au 29 novembre 2026, le propriétaire a mis le son à
+   * 0 et l'entendait encore : un second onglet de la salle, ouvert la veille
+   * et caché, jouait à 20 %. Le journal de la salle comptait une socket de
+   * son encore ouverte après la sourdine de l'onglet visible. Deux onglets du
+   * même navigateur ici, chacun avec son son : la sourdine de l'un ferme le
+   * son des deux, image gardée, et la glissière de l'autre lit 0. Le jumeau :
+   * remonté dans le premier, le son des deux rouvre. Les sockets sont celles
+   * du banc, côté salle. */
+  async "sourdine-deux-onglets"() {
+    const a = await nouvelle(PC);
+    await entrer(a);
+    // Le second onglet du même navigateur, sans remettre le banc à zéro.
+    const b = await browser.newPage();
+    await b.setViewport(taille(PC));
+    await b.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem("nel3ab:name", "banc");
+        localStorage.setItem("nel3ab:banc", "1");
+        localStorage.setItem("nel3ab:aide-clavier", "vue");
+      } catch {}
+    });
+    b.on("pageerror", (e) => console.error(`[pageerror] ${e.message}`));
+    await b.goto(banc.url, { waitUntil: "domcontentloaded" });
+    await b.waitForSelector("#enter", { timeout: 15000 });
+    await entrer(b);
+    // Le son de chacun par un vrai clic, comme une personne, s'il le demande.
+    for (const page of [a, b]) {
+      await page.bringToFront();
+      if (await page.$("#sound")) await page.click("#sound");
+      if ((await page.waitForSelector("#volume", { timeout: 5000 }).catch(() => null)) === null)
+        throw new Precondition("le son ne joue pas après « activer le son »: pas de glissière");
+    }
+    const ouvertes = async (n) => {
+      const debut = Date.now();
+      while (banc.ouvertes().son !== n && Date.now() - debut < 5000) await sleep(100);
+      return banc.ouvertes();
+    };
+    const deux = await ouvertes(2);
+    if (deux.son !== 2 || deux.video !== 2)
+      throw new Precondition(`deux onglets tiennent ${deux.video} sockets d'image et ${deux.son} de son, pas 2 et 2`);
+    await a.bringToFront();
+    const glisser = async (dx) => {
+      const r = await a.evaluate(() => {
+        const g = document.querySelector("#volume");
+        g?.scrollIntoView({ block: "center" });
+        const boite = g?.getBoundingClientRect();
+        return boite ? { x: boite.left + boite.width / 2, y: boite.top + boite.height / 2 } : null;
+      });
+      if (r === null) throw new Precondition("pas de glissière #volume dans la colonne du premier onglet");
+      await a.mouse.move(r.x, r.y);
+      await a.mouse.down();
+      await a.mouse.move(r.x + dx, r.y, { steps: 10 });
+      await a.mouse.up();
+      return a.evaluate(() => document.querySelector("#volume").value);
+    };
+    const ici = await glisser(-400);
+    if (ici !== "0") throw new Precondition(`la glissière tirée à gauche lit ${ici}, pas 0`);
+    // Le premier onglet ferme le sien : la mesure voit la sourdine.
+    const zero = await ouvertes(0);
+    const labas = await b.evaluate(() => document.querySelector("#volume")?.value ?? null);
+    if (zero.son === 2) throw new Precondition(`la sourdine du premier onglet ne ferme aucun son: ${JSON.stringify(zero)}`);
+    if (zero.son !== 0)
+      throw new Defaut(`à 0 % dans un onglet, ${zero.son} socket de son reste ouverte dans l'autre (sa glissière lit ${labas})`);
+    if (labas !== "0") throw new Defaut(`l'autre onglet a fermé son son mais sa glissière lit ${labas}`);
+    if (zero.video !== 2) throw new Defaut(`la sourdine a changé l'image: ${zero.video} sockets pour deux onglets`);
+    // Le jumeau : remonté dans le premier, le son des deux rouvre.
+    const haut = await glisser(400);
+    const remonte = await ouvertes(2);
+    if (remonte.son !== 2) throw new Defaut(`le volume remonté à ${haut} dans un onglet rouvre ${remonte.son} son sur 2`);
+    await b.close();
+    await a.close();
+  },
+
   /** La colonne se tire entre ses bornes, l'image suit, la largeur est
    * retenue. Repris de `colonne.mjs` (`just browser-colonne`) le 27 novembre
    * 2026 : ce pilote jouait un faux jeu sans image et passait la page en

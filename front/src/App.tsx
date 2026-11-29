@@ -8,6 +8,7 @@
  * bounds (`lib/column`), and the picture takes whatever is left.
  */
 import { MUTE_SETTLES_MS, muteNews, type MuteNews } from "./lib/sourdine";
+import { ouvrirCanalDuVolume, type CanalDuVolume } from "./lib/volume-partage";
 import { typingIn } from "./lib/typing";
 import { base, salle } from "./lib/base";
 import { Crown } from "./components/Crown";
@@ -509,7 +510,9 @@ const TICKS_PER_VITALS = VITALS_EVERY / TRAIL_EVERY;
  *
  * Il n'est pas retenu d'une visite à l'autre, contrairement au thème ou à la
  * manette: chaque chargement repart d'ici. C'est donc aussi le volume qu'on
- * retrouve en revenant, pas seulement celui du tout premier son.
+ * retrouve en revenant, pas seulement celui du tout premier son. Il est en
+ * revanche partagé entre les onglets ouverts du même navigateur, au geste
+ * (`lib/volume-partage`, 29 novembre 2026).
  */
 const START_VOLUME = 0.2;
 
@@ -646,7 +649,26 @@ function Room({
   const plein = useRef(pleinEcranPossible(lireAppareil())).current;
   /** La largeur de la colonne, choisie entre deux bornes: voir `lib/column`. */
   const [column, setColumn] = useState(storedColumn);
-  const [volume, setVolume] = useState(START_VOLUME);
+  const [volume, setVolumeIci] = useState(START_VOLUME);
+  /** Le volume est celui de l'appareil : un geste ici le dit aux autres
+   * onglets de nel3ab du même navigateur, et un geste là-bas arrive ici
+   * (`lib/volume-partage`). Le 29 novembre 2026, un onglet caché depuis la
+   * veille jouait encore le son après la sourdine de l'onglet visible. */
+  const canalDuVolume = useRef<CanalDuVolume | null>(null);
+  useEffect(() => {
+    const canal = ouvrirCanalDuVolume(setVolumeIci);
+    canalDuVolume.current = canal;
+    return () => {
+      canal.fermer();
+      canalDuVolume.current = null;
+    };
+  }, []);
+  /** Un geste sur une glissière, et lui seul : un volume reçu ne se répète
+   * pas, sans quoi deux onglets se le renverraient. */
+  const setVolume = useCallback((choisi: number) => {
+    setVolumeIci(choisi);
+    canalDuVolume.current?.dire(choisi);
+  }, []);
   const [deviceRate, setDeviceRate] = useState(false);
   const [lipsync, setLipsync] = useState(false);
   /** Le panneau « Touches et manettes », ouvert par `ouvrirReglage` (K05) :

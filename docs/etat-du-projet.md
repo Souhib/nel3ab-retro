@@ -84,6 +84,10 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   Même nuit (ADR D62) : à l'arrivée d'un joueur, la classe qu'Aïn pose sur
   le bord du panneau sous l'image le faisait entrer dans le flux, et les
   places sortaient du panneau pour de bon ; la règle passe sous `:where()`.
+  Même nuit (ADR D63) : le menu Échap a ses onglets dans l'ordre Réglages,
+  Manettes, Jeux, Salle et s'ouvre sur Réglages ; un geste qui veut un jeu
+  ouvre Jeux, rangés par console (un en-tête teinté, une console ouverte à
+  la fois, une jaquette par jeu).
 - **Le 28 novembre, le soir (branche `chantier/audit-moteurs`, ADR D60).**
   La salle crée le dossier `Cache/` de Dolphin avant de le lancer : la version
   sans fenêtre ne le créait pas, et chaque partie retraduisait tous ses

@@ -5288,3 +5288,51 @@ panel had been emptied.
 Not proven: the owner's Firefox 160 on macOS (only Firefox 153 on Linux saw
 the defect; the fix was replayed in Chrome); a real room with a real second
 player.
+
+### D63: The room menu opens on Réglages, and its games are grouped by console, 2026-11-29
+
+The owner, the same night: « often when you press Escape it is to reach the
+settings, not to change games », « why not Réglages, Manettes, Jeux, Salle ».
+The Jeux tab showed every game at once, two lines each: « too big », « each
+section by console with colours », « why not the game's cover ».
+
+The tabs are Réglages, Manettes, Jeux, Salle (`RUBRIQUES`, `lib/menu.ts`); the
+menu orders the tabs it is given itself (`ordonnerRubriques`). The bare menu
+opens on Réglages (`RUBRIQUE_DU_MENU`): Escape, the column's « Menu du jeu »
+row, the phone sheet's « Menu du jeu » entry. A gesture that wants a game opens
+Jeux: « Choisir un jeu » on the dark screen, « Choisir un autre jeu » on a
+loading screen without a picture (`ouvrirLesJeux`, App.tsx). Every close comes
+back to the bare menu. The rayonnage does not open the menu, and no pad button
+opens it.
+
+With several consoles, Jeux puts a header per console: its small console
+(D58), its name, its number of games. A console's block takes its
+`--console-*` tint: a 4 px rule mixed with 45 % of the theme's ink, and a 14 %
+background. In the day theme the tint alone stayed under 3:1 on the light
+plate for the Wii, the Switch 2 and the Xbox 360 (`lib/regie.test.ts` computes
+both themes and pins that twin). One console is open at a time: the running
+game's, then the last launched game's, then the first; after that, the page's
+choice holds. Each game fits one line, its cover (`/art/N.png`) before its
+name, 96 × 32, or 48 × 16 when the menu is narrower than 15 rem; a game
+without a cover shows the cartridge's dotted outline. The common help is
+written once under the tab's head (`Rubrique.aide`) and describes every game
+that has no help of its own (`aria-describedby`). With a single console, the
+games keep no header. Measured on a 20-game bench (8 GameCube, 5 Wii, 6
+Switch, 1 Xbox 360), the Jeux panel went from 1,799 to 877 px at 1440 × 900,
+and from 1,368 to 739 px at 390 × 844 (5f10250 against the new page).
+
+Proofs: `menu-nu-reglages` and `jeux-par-console` (focus.mjs), red on 5f10250
+in `focus-navigateur-rouge`; `autre-jeu-ouvre-jeux` (etats.mjs), green on both
+pages and red on two mutants (« autre jeu » opening the bare menu; a menu that
+reopens on Jeux after closing). Two traps on the way: on a phone held
+sideways the menu lives in a 164 px band, and the cover and « en cours » left
+the name zero pixels (one letter per line, 440 px tall): the name goes under
+the cover below 4.5 rem. And the twin of « Plus bas » looked for a tab « that
+fits » from its rows only; the sorted games fit their rows but not the menu's
+foot: it now reads the whole content at 1920 × 1080.
+
+Not proven: the owner's opinion of the fold (one more gesture for a game of
+another console); the library's real covers (the bench serves striped
+banners); a real screen reader; a console opened at the bottom of the list may
+leave its games under the edge with a mouse, and nothing scrolls them into
+view.

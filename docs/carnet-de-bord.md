@@ -36155,6 +36155,52 @@ que parce que le panneau avait été vidé.
 défaut a été vu dans Firefox 153 sous Linux, la correction rejouée dans
 Chrome. Une vraie salle avec un vrai second joueur.
 
+### 29 novembre, la nuit : le menu ouvre sur les réglages, et les jeux se rangent par console
+
+Le propriétaire appuie sur Échap pour régler, pas pour changer de jeu. Le
+menu s'ouvrait pourtant sur la liste des jeux, son premier onglet. L'ordre
+des onglets devient Réglages, Manettes, Jeux, Salle, comme il l'a proposé, et
+Échap ouvre sur Réglages (ADR D63).
+
+Un geste qui veut un jeu ouvre toujours Jeux : « Choisir un jeu » sur
+l'écran éteint, et « Choisir un autre jeu » quand un chargement n'a rien
+donné. L'étape `autre-jeu-ouvre-jeux` passe sur l'ancienne page comme sur la
+nouvelle, puisque les deux le font ; elle a été vue rouge sur deux mutants :
+un « Choisir un autre jeu » qui ouvre le menu nu, et un menu qui, une fois
+fermé, se rouvrait sur Jeux au lieu de Réglages.
+
+Dans la rubrique Jeux, la liste était « trop big » : vingt jeux de quatre
+consoles, deux lignes chacun, presque 1 800 px de haut au bureau. Chaque
+console devient un en-tête à sa couleur, celle des rangées de l'écran de
+choix, avec sa petite console et son nombre de jeux. Une seule console
+s'ouvre à la fois, celle du jeu qui tourne d'abord. Chaque jeu tient sur une
+ligne, sa jaquette devant son nom. La même liste fait maintenant 877 px. Le
+prix : un geste de plus pour un jeu d'une autre console. L'aide qui se
+répétait sous chaque jeu (« Entrée pour choisir la sauvegarde, puis
+lancer ») s'écrit une fois en tête.
+
+Deux pièges en route :
+
+- À 844 × 390, un téléphone couché, le menu vit dans une bande de 164 px. La
+  jaquette et « en cours » laissaient au nom zéro pixel : une lettre par
+  ligne, sur 440 px de haut. Le pilote du téléphone l'a vu. Le nom passe
+  maintenant sous la jaquette quand il lui reste moins de 4,5 rem.
+- Le jumeau de « Plus bas » cherchait une rubrique « qui tient » en ne
+  regardant que ses lignes. Les jeux rangés tenaient leurs lignes, mais pas
+  le pied du menu, et « Plus bas » avait raison de s'afficher. Le jumeau lit
+  maintenant tout le contenu. Une mesure de « ça tient » doit lire ce que le
+  repère lit, pas une partie.
+
+Sur la plaque claire du thème de jour, la teinte d'une console ne se voyait
+pas assez pour la Wii, la Switch 2 et la Xbox 360 (moins de 3:1 de
+contraste). Le filet est donc mêlé à 45 % de l'encre du thème ; l'essai de la
+régie le calcule dans les deux thèmes.
+
+**Ce qui n'est pas prouvé.** L'avis du propriétaire sur le pli. Les vraies
+jaquettes de la bibliothèque : le banc sert des bannières rayées. Une
+console ouverte en bas de liste peut laisser ses jeux sous le bord à la
+souris, et rien ne les fait défiler dans la vue.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

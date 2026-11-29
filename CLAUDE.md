@@ -636,6 +636,10 @@ machine".
   after 5,000 puts was red 4 times in 10 with no defect, because the writer
   took its first line before or after the queue filled: bring the other
   thread to its state first, then count exactly.
+  On 2026-11-29 the same mistake came back in a new test: it read a seat's
+  arrival stamp after the room's announcement, which the room sends before
+  stamping, and failed 16 times in 100 on a loaded core. A test waits for a
+  message sent after the state it reads.
 - **A timing test must not share its period with the wait it guards.** On
   2026-11-27, a fake writer slept 20 ms, four times the 5 ms sleep under
   test, and woke with the reader: the old capture loop passed 8 runs out of 8.

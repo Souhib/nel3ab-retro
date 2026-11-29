@@ -93,7 +93,10 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   s'était fermée seule à 19 h 01, personne n'y ayant joué pendant 30 min, et
   un redémarrage l'aurait rouverte sans que personne le demande. Sa
   prochaine ouverture depuis l'accueil (`systemctl start`) lance le nouveau
-  binaire.
+  binaire. Le CI de 06f2a5c est rouge sur un essai du jour, qui lisait
+  le geste d'arrivée avant que la salle l'ait posé (16 fois sur 100 sur un
+  cœur chargé) ; corrigé dans l'essai seul, le binaire en service ne change
+  pas.
 - **Le 29 novembre, la fin d'après-midi (branche `chantier/arrivee`, ADR D66).**
   Prendre une place compte comme un geste pour la règle d'inactivité (une
   salle s'était fermée 18 s après l'arrivée du propriétaire) ; l'accueil ne

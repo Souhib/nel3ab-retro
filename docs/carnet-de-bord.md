@@ -36431,7 +36431,7 @@ mesures. Un essai existant avançait 960 ms d'écran en comptant sur un Aïn
 arrivé : il compte maintenant en temps du plan. 1,75 vient des mesures ;
 l'œil du propriétaire peut demander autre chose, c'est une ligne.
 
-### 29 novembre, la nuit : une salle fermée reste fermée
+### 29 novembre, la nuit : une salle fermée reste fermée, et un essai qui lisait trop tôt
 
 Au moment de mettre D65 et D66 en service, vers 21 h 25 UTC, `systemctl`
 montrait la salle 1 « failed ». Son journal disait pourquoi : à 19 h 01,
@@ -36452,6 +36452,22 @@ de bb984ca.
 La leçon est courte : avant de redémarrer un service, lire son état et la
 dernière ligne de son journal. « failed » peut être un arrêt voulu, et un
 redémarrage peut alors faire plus que le plan ne demandait.
+
+La vérification de GitHub sur 06f2a5c est revenue rouge, sur un essai écrit
+le jour même : « arriver à une place compte comme un geste ». Il ouvrait
+une manette, lisait l'annonce de la salle, puis demandait la date du
+dernier geste. Or la salle envoie son annonce avant d'horodater la place :
+sur une machine lente, l'essai demandait trop tôt. Sur un seul cœur chargé
+de deux boucles, il échouait 16 fois sur 100. Le jumeau, « une reconnexion
+n'est pas un geste », avait le défaut inverse : un horodatage posé à tort,
+mais un peu tard, l'aurait laissé vert.
+
+Le code en service n'a pas changé : quelques millisecondes ne comptent pas
+pour une règle de 30 minutes. Les deux essais lisent maintenant jusqu'à
+l'attribution de la place (`seat …`), que la salle envoie après avoir
+horodaté. Sous la même charge, chacun passe 200 fois sur 200 ; sans
+horodatage, le premier échoue 50 fois sur 50, et avec un horodatage à la
+reconnexion, le second aussi.
 
 ## 12. Glossaire complet
 

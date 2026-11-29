@@ -34,6 +34,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import type { DernierJeu, Game } from "../client";
 import type { MenuAction } from "../media/menupad";
 import { cartoucheVoisine, moment, rangees, type Place } from "../lib/bibliotheque";
+import { CONSOLES } from "../lib/consoles";
 import { ZONE_JEU } from "../lib/focus-jeu";
 import type { FicheDeLigne } from "../lib/menu";
 import { BIBLIO } from "../lib/mots";
@@ -67,6 +68,9 @@ const MAINTENANT = () => new Date();
 
 /** La largeur d'une étiquette : trois pour un, 48 px de haut. */
 const ETIQUETTE = 144;
+/** La jaquette en tête de la fiche, au plus : quatre fois la bannière
+ * GameCube (96 par 32), sans déborder de la fiche (`Art`, `fluide`). */
+export const JAQUETTE_FICHE = 480;
 /** Aïn fait les rayons : ce délai après l'ouverture d'une fiche, au plus une
  * fois par intervalle. */
 export const RAYONS_APRES_MS = 1200;
@@ -287,6 +291,7 @@ export function Rayonnage({
       {jeu && fiche ? (
         <Fiche
           base="ficheJeu"
+          entete={<EnteteDuJeu jeu={jeu} />}
           titre={jeu.name}
           fiche={fiche}
           coche={coche}
@@ -295,5 +300,29 @@ export function Rayonnage({
         />
       ) : null}
     </section>
+  );
+}
+
+/** L'en-tête de la fiche d'un jeu : sa jaquette en grand, et sa console, à
+ * la teinte de sa rangée (29 novembre 2026, « le récap s'affiche dans une
+ * petite colonne » sur un grand écran). La jaquette suit la largeur de la
+ * fiche, qui suit celle de l'écran (`rayonnage.css`). */
+function EnteteDuJeu({ jeu }: { jeu: Game }) {
+  const code = jeu.console ?? "?";
+  const console = CONSOLES.find((one) => one.code === code) ?? CONSOLES[CONSOLES.length - 1];
+  return (
+    <div className="n3-fiche-jeu-tete" data-console={code}>
+      <Art
+        index={jeu.index}
+        has={jeu.art === true}
+        width={JAQUETTE_FICHE}
+        console={jeu.console}
+        fluide
+      />
+      <p className="n3-fiche-jeu-console">
+        <IconeConsole console={jeu.console} />
+        {console?.label}
+      </p>
+    </div>
   );
 }

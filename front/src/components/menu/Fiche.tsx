@@ -9,6 +9,7 @@
  * chacun une fiche ouverte en même temps, au bureau, et deux `#fiche` dans
  * une page en feraient une seule pour un lecteur d'écran et pour un pilote.
  */
+import type { ReactNode } from "react";
 import type { FicheDeLigne } from "../../lib/menu";
 import { FICHE } from "../../lib/mots";
 import { sonMenu } from "../../retro";
@@ -20,6 +21,7 @@ export function Fiche({
   onCocher,
   onRevenir,
   base = "fiche",
+  entete,
 }: {
   titre: string;
   fiche: FicheDeLigne;
@@ -27,9 +29,13 @@ export function Fiche({
   onCocher: (id: string) => void;
   onRevenir: () => void;
   base?: string;
+  /** Ce qui précède le titre : la jaquette et la console d'un jeu, sur
+   * l'écran éteint seulement (29 novembre 2026). Le menu n'en a pas. */
+  entete?: ReactNode;
 }) {
   return (
     <div id={base} role="group" aria-labelledby={`${base}Titre`} className="n3-menu-fiche">
+      {entete}
       {/* Le titre prend le focus quand la fiche attend ses sauvegardes : ses
           choix sont alors grisés, et un élément grisé ne le prend pas. */}
       <h3 id={`${base}Titre`} className="n3-menu-titre" tabIndex={-1}>

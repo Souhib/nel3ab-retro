@@ -4,6 +4,11 @@
    les jetons de regie.css seulement. */
 .n3-ecran-eteint:has(.n3-rayonnage) {
   justify-content: flex-start;
+  /* Le rayonnage et sa fiche suivent la largeur de l'écran noir, pas celle
+     de la fenêtre : la colonne de droite se tire de 256 à 480 px. L'écran
+     est posé en absolu sur la zone de jeu, sa largeur ne dépend pas de ce
+     qu'il contient. */
+  container: ecran-eteint / inline-size;
 }
 .n3-rayonnage {
   display: flex;
@@ -38,6 +43,120 @@
   flex: 0 0 22rem;
   max-height: 100%;
   overflow-y: auto;
+}
+/* La fiche se lit à sa propre largeur : en colonne de 22 rem à côté des
+   rangées, en grand sur un grand écran, à la place des rangées au
+   téléphone. */
+.n3-rayonnage > .n3-menu-fiche {
+  container: fiche-jeu / inline-size;
+}
+
+/* Sur un grand écran (29 novembre 2026, à la demande du propriétaire : « le
+   récap s'affiche mais dans une petite colonne »). À 2544 px de large, le
+   rayonnage gardait ses 60 rem au milieu de 2 230 px d'écran noir, et la
+   fiche ses 22 rem : un tiers de la largeur pour les rangées et la fiche
+   ensemble. Le rayonnage prend la largeur de l'écran par paliers, et la
+   fiche 40 % de ce qu'il occupe, entre 30 et 46 rem. */
+@container ecran-eteint (width >= 64rem) {
+  .n3-rayonnage {
+    max-width: 76rem;
+  }
+  .n3-rayonnage[data-fiche="cote"] > .n3-menu-fiche {
+    flex-basis: 26rem;
+  }
+}
+@container ecran-eteint (width >= 90rem) {
+  .n3-rayonnage {
+    max-width: 120rem;
+  }
+  .n3-rayonnage[data-fiche="cote"] {
+    gap: 2.5rem;
+  }
+  .n3-rayonnage[data-fiche="cote"] > .n3-menu-fiche {
+    flex-basis: clamp(30rem, 40%, 46rem);
+  }
+  .n3-cartouche {
+    width: 11rem;
+  }
+}
+
+/* L'en-tête de la fiche : la jaquette, puis la console à la teinte de sa
+   rangée. La jaquette garde son trois pour un (`Art`, `fluide`). */
+.n3-fiche-jeu-tete {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.n3-fiche-jeu-tete .n3-art {
+  border: 2px solid var(--filet);
+}
+.n3-fiche-jeu-console {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-left: 4px solid var(--teinte, var(--filet));
+  padding-left: 0.5rem;
+  font-family: var(--police-pixel);
+  font-size: var(--text-note);
+}
+
+/* Une fiche large se lit comme une page : un titre à sa taille, le texte du
+   jeu en deux colonnes, chaque sauvegarde une carte qu'on vise de loin, et
+   des boutons à la taille de la fiche. En dessous de 30 rem, la fiche
+   reste celle de la colonne. */
+@container fiche-jeu (width >= 30rem) {
+  .n3-rayonnage .n3-menu-fiche {
+    gap: 1rem;
+  }
+  .n3-rayonnage .n3-menu-fiche > h3.n3-menu-titre {
+    font-family: var(--police-pixel);
+    font-size: 1.5rem;
+    line-height: 1.2;
+    color: var(--encre-ecran);
+  }
+  .n3-rayonnage .n3-fiche-jeu-console {
+    font-size: 1rem;
+  }
+  .n3-rayonnage .n3-menu-fiche .n3-game-card {
+    font-size: 1rem;
+  }
+  .n3-rayonnage .n3-menu-fiche .n3-game-essentials dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.5rem;
+  }
+  .n3-rayonnage .n3-menu-fiche-choix {
+    gap: 0.5rem;
+  }
+  .n3-rayonnage .n3-menu-fiche-choix > legend {
+    margin-bottom: 0.5rem;
+  }
+  .n3-rayonnage .n3-menu-fiche-pastille {
+    align-items: flex-start;
+    border: 2px solid var(--filet);
+    padding: 0.75rem;
+    font-size: 1rem;
+  }
+  .n3-rayonnage .n3-menu-fiche-pastille .n3-menu-point {
+    margin-top: 0.25rem;
+  }
+  .n3-rayonnage .n3-menu-fiche-pastille:has(input:checked) {
+    border-color: var(--signal);
+    background: color-mix(in srgb, var(--signal) 12%, transparent);
+  }
+  .n3-rayonnage .n3-menu-fiche-pastille .n3-menu-ligne-aide {
+    font-size: 0.875rem;
+  }
+  .n3-rayonnage .n3-menu-fiche-consequence {
+    font-size: 1.125rem;
+  }
+  .n3-rayonnage .n3-menu-fiche-agir,
+  .n3-rayonnage .n3-menu-fiche-revenir {
+    min-height: 3.5rem;
+    font-size: 1.125rem;
+  }
+  .n3-rayonnage .n3-menu-fiche-agir {
+    flex-grow: 2;
+  }
 }
 .n3-rangee-titre {
   font-family: var(--police-pixel);
@@ -155,19 +274,19 @@
    gauche de la rangée, en fond à 18 % qui s'efface vers la droite, et sur
    sa planche ; sa petite console devant le titre. Le titre garde l'encre de
    l'écran : aucun texte n'est écrit dans la teinte (`lib/regie.test.ts`). */
-.n3-rangee[data-console="gc"] {
+:is(.n3-rangee, .n3-fiche-jeu-tete)[data-console="gc"] {
   --teinte: var(--console-gc);
 }
-.n3-rangee[data-console="wii"] {
+:is(.n3-rangee, .n3-fiche-jeu-tete)[data-console="wii"] {
   --teinte: var(--console-wii);
 }
-.n3-rangee[data-console="switch"] {
+:is(.n3-rangee, .n3-fiche-jeu-tete)[data-console="switch"] {
   --teinte: var(--console-switch);
 }
-.n3-rangee[data-console="switch2"] {
+:is(.n3-rangee, .n3-fiche-jeu-tete)[data-console="switch2"] {
   --teinte: var(--console-switch2);
 }
-.n3-rangee[data-console="x360"] {
+:is(.n3-rangee, .n3-fiche-jeu-tete)[data-console="x360"] {
   --teinte: var(--console-x360);
 }
 .n3-rangee {

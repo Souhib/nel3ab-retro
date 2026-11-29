@@ -187,12 +187,29 @@
   gap: 1rem;
 }
 .n3-places[data-forme="rangee"] .n3-places-rangee {
-  flex: 0 1 36rem;
+  /* 40 rem depuis le 29 novembre 2026 : la prise a pris 8 px de large, et
+     le nom les récupère (96 px à côté de sa prise au lieu de 80). */
+  flex: 0 1 40rem;
   min-width: 0;
 }
 .n3-places[data-forme="rangee"] .n3-places-role {
   flex: 1 1 10rem;
   min-width: 0;
+}
+/* Sous l'image, quand la rangée a la place (600 px, quatre places de 144
+   px) : la prise prend la hauteur du panneau, moins ses marges, de 44 à
+   60 px (le panneau fait 64 à 88 px, `PANNEAU` de `lib/cadre.ts`), et
+   52 px de large au plus (29 novembre 2026). En dessous, elle garde ses
+   44 px : à 1024 px de large, les 8 px de plus coupaient « AMI » en
+   « AM / I » à côté de « toi ». */
+.n3-places[data-forme="rangee"] .n3-place {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+@container rangee-places (width >= 600px) {
+  .n3-places[data-forme="rangee"] .n3-place-start {
+    width: 52px;
+    height: clamp(44px, calc(var(--panneau-h, 76px) - 16px), 60px);
+  }
 }
 
 /* Sous l'image, une place de moins de 112 px n'a pas la largeur d'écrire
@@ -214,13 +231,11 @@
   }
   .n3-places[data-forme="rangee"] .n3-place-start {
     grid-row: auto;
+    width: 44px;
     height: 26px;
-  }
-  .n3-places[data-forme="rangee"] .n3-place-start::before {
-    inset: 0 3%;
-  }
-  .n3-places[data-forme="rangee"] .n3-place-start::after {
-    inset: 20% 18% 16% 18%;
+    /* Le boîtier seul, sur toute la hauteur : le numéro est à sa gauche. */
+    --boitier-haut: 0%;
+    --boitier-hauteur: 100%;
   }
   .n3-places[data-forme="rangee"] .n3-place-start > [data-texte] {
     position: absolute;

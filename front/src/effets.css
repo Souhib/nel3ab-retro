@@ -701,21 +701,33 @@ h3,
 
 /* « places »: une place est une PRISE DE MANETTE GameCube (28 novembre
    2026, à la demande du propriétaire, « comme un peu on avait » avant le
-   thème rétro, `Socket.tsx` retiré le 23 novembre). Un boîtier de plastique
-   noir, une ouverture plate en bas et bombée en haut ; libre, elle montre
-   ses trois broches ; prise, une fiche la bouche, à la couleur du joueur
-   (`--rt-joueur`, `var(--p1)` à `var(--p4)`, posé par le composant). Le
-   numéro reste écrit dessous, en texte : celui de l'élément, que lisent
-   Aïn (`data-texte`) et les pilotes. Le dessin est en CSS seul, sans image
-   ni `data:` (la politique du worker les refuse) : la salle, l'avant-salle
-   et l'accueil du salon (qui reçoit cette feuille) changent d'un coup, sans
-   toucher à leurs balises. Les tailles sont en pourcentages : la même prise
-   tient dans 44 px (une place) et dans 36 px (l'invitation).
+   thème rétro). Redessinée le 29 novembre 2026 sur l'ancienne
+   (`Socket.tsx`, retiré le 23 novembre, viewBox 72 par 84) : la première
+   version remplissait toute l'ouverture de la couleur du joueur, rainure
+   au milieu, et se lisait comme un hamburger (« mal faits », le
+   propriétaire).
+
+   Un boîtier de plastique gris (68 par 60), une ouverture plate en bas et
+   bombée en haut (48 par 38, un demi-cercle de 24) avec son bord ; libre,
+   elle montre ses trois broches ; prise, une fiche plus petite que le trou
+   la bouche (4 px de bord noir sur les côtés, 5 en haut), à la couleur du
+   joueur (`--rt-joueur`, `var(--p1)` à `var(--p4)`, posé par le
+   composant), avec sa rainure en bas. Le numéro reste écrit dessous, en
+   texte : celui de l'élément, que lisent Aïn (`data-texte`) et les pilotes.
+
+   Le dessin est en CSS seul, sans image ni `data:` (la politique du worker
+   les refuse) : la salle, l'avant-salle et l'accueil du salon (qui reçoit
+   cette feuille) changent d'un coup, sans toucher à leurs balises. Le
+   boîtier et l'ouverture gardent leurs proportions quelle que soit la
+   boîte de l'élément : une hauteur relative, une largeur par
+   `aspect-ratio`, centrés. La même prise tient dans 44 px (une place),
+   dans 26 (sous l'image au téléphone, boîtier seul) et dans 60.
 
    Le contour du boîtier est celui d'un START éteint (`--start-eteint-trait`,
    3:1 sur le panneau dans les deux thèmes, `regie.test.ts`) : une place
-   libre garde un bord qui se voit. Le boîtier, le trou et les broches sont
-   des objets, du même plastique dans les deux thèmes (`--*-prise`). */
+   libre garde un bord qui se voit. Le boîtier, le trou, son bord et les
+   broches sont des objets, du même plastique dans les deux thèmes
+   (`--*-prise`). */
 .rt-bouton-start {
   position: relative;
   display: grid;
@@ -725,52 +737,81 @@ h3,
   line-height: 1;
   color: var(--encre);
   font-family: var(--police-titre);
+  /* Le boîtier occupe le haut (60 des 84 de l'ancien dessin), le numéro le
+     bas. Une forme qui n'a que le boîtier pose ces deux-là à 0 et 100 %. */
+  --boitier-haut: 2.4%;
+  --boitier-hauteur: 71.4%;
 }
 .rt-bouton-start::before {
   content: "";
   position: absolute;
-  inset: 0 3% 38% 3%;
-  border: 1px solid var(--start-eteint-trait);
-  border-radius: 18% / 26%;
+  top: var(--boitier-haut);
+  left: 50%;
+  height: var(--boitier-hauteur);
+  aspect-ratio: 68 / 60;
+  translate: -50% 0;
+  box-sizing: border-box;
+  border: 1.5px solid var(--start-eteint-trait);
+  border-radius: 15% / 17%;
   background: var(--boitier-prise);
 }
+/* L'ouverture, dans le boîtier : 8 des 60 au-dessus, 14 dessous. Ses
+   broches sont trois points à 68 % de sa hauteur, des couches dont la
+   taille suit la sienne. */
 .rt-bouton-start::after {
   content: "";
   position: absolute;
-  inset: 12% 18% 46% 18%;
-  border-radius: 50% 50% 10% 10% / 72% 72% 10% 10%;
+  top: calc(var(--boitier-haut) + var(--boitier-hauteur) * 8 / 60);
+  left: 50%;
+  height: calc(var(--boitier-hauteur) * 38 / 60);
+  aspect-ratio: 48 / 38;
+  translate: -50% 0;
+  box-sizing: border-box;
+  border: 1.5px solid var(--bord-trou-prise);
+  border-radius: 50% 50% 0 0 / 63% 63% 0 0;
   background:
-    radial-gradient(circle at 28% 64%, var(--broche-prise) 0 1.5px, transparent 2px),
-    radial-gradient(circle at 50% 64%, var(--broche-prise) 0 1.5px, transparent 2px),
-    radial-gradient(circle at 72% 64%, var(--broche-prise) 0 1.5px, transparent 2px),
-    var(--trou-prise);
+    radial-gradient(closest-side, var(--broche-prise) 85%, transparent) 29% 71% / 11% 14% no-repeat,
+    radial-gradient(closest-side, var(--broche-prise) 85%, transparent) 50% 71% / 11% 14% no-repeat,
+    radial-gradient(closest-side, var(--broche-prise) 85%, transparent) 71% 71% / 11% 14% no-repeat,
+    linear-gradient(var(--trou-prise), var(--trou-prise));
 }
 .rt-bouton-start[data-libre] {
   color: var(--start-eteint-encre);
 }
-/* Prise : la fiche du joueur, et la rainure de sa fiche. */
+/* Prise : la fiche du joueur, plus petite que le trou. Elle est la boîte de
+   contenu de l'ouverture (`padding`), dont les coins suivent ceux du trou ;
+   le noir dessous reste visible autour, couche du fond peinte sur toute la
+   boîte (une couleur de fond seule serait coupée comme la dernière couche,
+   à la fiche). La rainure, en bas de la fiche, à 45 % de noir. */
 .rt-bouton-start:not([data-libre])::after {
+  padding: 10.4% 8.3% 0;
   background:
     linear-gradient(
-      transparent 58%,
-      color-mix(in srgb, var(--rt-joueur, var(--trait)) 45%, var(--noir)) 58% 70%,
-      transparent 70%
-    ),
-    var(--rt-joueur, var(--trait));
+        color-mix(in srgb, var(--rt-joueur, var(--trait)) 45%, var(--noir)),
+        color-mix(in srgb, var(--rt-joueur, var(--trait)) 45%, var(--noir))
+      )
+      50% 86% / 50% 8% no-repeat padding-box,
+    linear-gradient(var(--rt-joueur, var(--trait)), var(--rt-joueur, var(--trait))) content-box,
+    linear-gradient(var(--trou-prise), var(--trou-prise)) border-box;
 }
-/* L'effet allumé : un reflet sur la fiche, et son halo avec l'effet « halo ». */
+/* L'effet allumé : un reflet en haut de la fiche, et le halo du boîtier à
+   la couleur du joueur avec l'effet « halo ». */
 .fx-places .rt-bouton-start:not([data-libre])::after {
   background:
     linear-gradient(
-      color-mix(in srgb, var(--rt-joueur, var(--trait)) 45%, var(--blanc)) 0 16%,
-      transparent 16% 58%,
-      color-mix(in srgb, var(--rt-joueur, var(--trait)) 45%, var(--noir)) 58% 70%,
-      transparent 70%
-    ),
-    var(--rt-joueur, var(--trait));
+        color-mix(in srgb, var(--rt-joueur, var(--trait)) 45%, var(--noir)),
+        color-mix(in srgb, var(--rt-joueur, var(--trait)) 45%, var(--noir))
+      )
+      50% 86% / 50% 8% no-repeat padding-box,
+    linear-gradient(
+        color-mix(in srgb, var(--rt-joueur, var(--trait)) 60%, var(--blanc)) 0 14%,
+        var(--rt-joueur, var(--trait)) 14%
+      )
+      content-box,
+    linear-gradient(var(--trou-prise), var(--trou-prise)) border-box;
 }
-.fx-places.fx-halo .rt-bouton-start:not([data-libre])::after {
-  box-shadow: 0 0 10px var(--rt-joueur, var(--trait));
+.fx-places.fx-halo .rt-bouton-start:not([data-libre])::before {
+  box-shadow: 0 0 10px color-mix(in srgb, var(--rt-joueur, var(--trait)) 60%, transparent);
 }
 
 /* « initiales »: trois lettres à la place du nom, comme au tableau des

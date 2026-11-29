@@ -1271,6 +1271,67 @@ const ETAPES = {
     await tel.close();
   },
 
+  // Sur un grand écran, la fiche d'un jeu prend la place qu'il a (29 novembre
+  // 2026, le propriétaire : « le récap s'affiche mais dans une petite
+  // colonne »). À 2544 × 1394, la page de 76e17a9 gardait le rayonnage dans
+  // 60 rem au milieu de l'écran noir et la fiche dans 22 rem, sans jaquette.
+  // Elle reste à côté des rangées, fait au moins 30 rem, montre la jaquette
+  // en grand et la console du jeu, et ses boutons se visent de loin. Le
+  // jumeau : à 1280 × 720, elle reste la colonne de 22 à 26 rem, et les
+  // rangées gardent plus de place qu'elle.
+  async "fiche-grand-ecran"() {
+    const ouvrir = async (vue) => {
+      const page = await nouvelle(vue, { salle: { jeu: null } });
+      await entrer(page);
+      if (!(await jusqua(() => page.$("#rayonnage [data-jeu]").then(Boolean), 5000)))
+        throw new Precondition(`${vue.width} px : la salle sans jeu ne montre pas ses jeux`);
+      await page.click('#rayonnage [data-jeu="2"]');
+      if (!(await jusqua(() => page.$("#ficheJeu").then(Boolean), 3000)))
+        throw new Precondition(`${vue.width} px : la cartouche n'ouvre pas la fiche du jeu`);
+      await sleep(400);
+      const vu = await page.evaluate(() => {
+        const boite = (s) => {
+          const b = document.querySelector(s)?.getBoundingClientRect();
+          return b && b.width > 0 ? { gauche: b.left, droite: b.right, largeur: b.width, hauteur: b.height } : null;
+        };
+        return {
+          ecran: boite("#idle-room"),
+          rangees: boite(".n3-rayonnage-rangees"),
+          fiche: boite("#ficheJeu"),
+          jaquette: boite("#ficheJeu .n3-art"),
+          console: document.querySelector("#ficheJeu .n3-fiche-jeu-console")?.textContent?.trim() ?? null,
+          lancer: boite("#ficheJeuAgir"),
+        };
+      });
+      await capture(page, `fiche-grand-ecran-${vue.width}`);
+      await page.close();
+      return vu;
+    };
+    const grand = await ouvrir({ width: 2544, height: 1394 });
+    if (!grand.ecran || !grand.rangees || !grand.fiche)
+      throw new Precondition("à 2544 px, la fiche ou les rangées ne se mesurent pas");
+    const fautes = [];
+    if (grand.fiche.gauche < grand.rangees.droite - 1) fautes.push("à 2544 px, la fiche n'est pas à côté des rangées");
+    if (grand.fiche.largeur < 480)
+      fautes.push(`à 2544 px, la fiche ne fait que ${Math.round(grand.fiche.largeur)} px de large (30 rem au moins)`);
+    const occupe = grand.fiche.droite - grand.rangees.gauche;
+    if (occupe < 0.7 * grand.ecran.largeur)
+      fautes.push(`à 2544 px, les rangées et la fiche n'occupent que ${Math.round(occupe)} px des ${Math.round(grand.ecran.largeur)} de l'écran`);
+    if (!grand.jaquette || grand.jaquette.largeur < 384)
+      fautes.push(`à 2544 px, la fiche ne montre pas la jaquette en grand (${grand.jaquette ? Math.round(grand.jaquette.largeur) : "absente"})`);
+    if (grand.console !== "Wii") fautes.push(`à 2544 px, la fiche ne dit pas la console du jeu (« ${grand.console} »)`);
+    if (!grand.lancer || grand.lancer.hauteur < 52)
+      fautes.push(`à 2544 px, « Lancer » fait ${grand.lancer ? Math.round(grand.lancer.hauteur) : "?"} px de haut (52 au moins)`);
+    if (fautes.length > 0) throw new Defaut(fautes.join(" ; "));
+    const petit = await ouvrir({ width: 1280, height: 720 });
+    if (!petit.rangees || !petit.fiche) throw new Precondition("à 1280 px, la fiche ou les rangées ne se mesurent pas");
+    if (petit.fiche.gauche < petit.rangees.droite - 1) throw new Defaut("à 1280 px, la fiche n'est plus à côté des rangées");
+    if (petit.fiche.largeur > 26 * 16 + 1 || petit.rangees.largeur < petit.fiche.largeur)
+      throw new Defaut(
+        `à 1280 px, la fiche (${Math.round(petit.fiche.largeur)} px) prend la place des rangées (${Math.round(petit.rangees.largeur)} px)`,
+      );
+  },
+
   /** P2 et M4 (chantier menus) : à 1280x720, chaque arrêt de Tab du bloc de
    * préparation et chaque ligne du menu (↓) reste visible, hors des barres
    * collées (la rangée de gestes, « Plus bas », le coin d'Aïn), et la rangée

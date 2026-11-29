@@ -518,6 +518,9 @@
 :root {
   --boitier-prise: #23263a;
   --trou-prise: #050509;
+  /* Le bord de l'ouverture, celui de l'ancienne prise (`Socket.tsx`) : il
+     détache le trou du boîtier, et la fiche du trou (29 novembre 2026). */
+  --bord-trou-prise: #4a4a58;
   --broche-prise: #8a8fa8;
 }
 

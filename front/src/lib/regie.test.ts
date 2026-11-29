@@ -252,6 +252,28 @@ describe("les places, des prises GameCube", () => {
     });
   }
 
+  it("le bord de l'ouverture la détache du boîtier et du trou, comme sur l'ancienne prise", () => {
+    // 29 novembre 2026 : la fiche est plus petite que l'ouverture, et le noir
+    // du trou l'entoure. Sans son bord, le trou se fondait dans le boîtier
+    // gris foncé (1,2:1). Le bord est plus clair que les deux, de 1,4:1 au
+    // moins : un trait d'objet, pas du texte.
+    for (const theme of ["nuit", "jour"] as const) {
+      const bord = couleur(theme, "--bord-trou-prise");
+      expect(
+        contrast(bord, couleur(theme, "--boitier-prise")),
+        `${theme}: boîtier`,
+      ).toBeGreaterThanOrEqual(1.4);
+      expect(
+        contrast(bord, couleur(theme, "--trou-prise")),
+        `${theme}: trou`,
+      ).toBeGreaterThanOrEqual(2);
+    }
+    // Le jumeau : le trou contre le boîtier, sans bord, ne se détache pas.
+    expect(
+      contrast(couleur("nuit", "--trou-prise"), couleur("nuit", "--boitier-prise")),
+    ).toBeLessThan(1.4);
+  });
+
   it("le boîtier seul ne dessinerait pas la prise sur le panneau de nuit", () => {
     // Le jumeau : sans son contour, le plastique noir disparaît dans la
     // plaque de nuit (1,15:1), et une place libre n'aurait plus de bord.

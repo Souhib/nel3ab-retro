@@ -33,6 +33,7 @@ export function Art({
   has,
   width,
   console,
+  fluide = false,
 }: {
   /** Sa place dans la bibliothèque, qui est la seule façon de la demander. */
   index: number;
@@ -42,10 +43,22 @@ export function Art({
   width: number;
   /** Une illustration lissée garde le lissage du navigateur. */
   console?: string;
+  /** Prendre la largeur de son parent, jusqu'à `width`, en gardant le trois
+   * pour un : l'en-tête de la fiche d'un jeu, dont la largeur suit l'écran
+   * (29 novembre 2026). */
+  fluide?: boolean;
 }) {
   const height = (width * NATIVE.height) / NATIVE.width;
+  const taille = fluide
+    ? { width: "100%", maxWidth: width, aspectRatio: `${NATIVE.width} / ${NATIVE.height}` }
+    : { width, height };
   return (
-    <span className="n3-art" data-vide={has ? undefined : ""} style={{ width, height }}>
+    <span
+      className="n3-art"
+      data-vide={has ? undefined : ""}
+      data-fluide={fluide ? "" : undefined}
+      style={taille}
+    >
       {has ? (
         <img
           src={under(`/art/${index}.png`).toString()}

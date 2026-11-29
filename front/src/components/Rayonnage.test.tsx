@@ -7,7 +7,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { Game } from "../client";
 import type { MenuAction } from "../media/menupad";
 import type { FicheDeLigne } from "../lib/menu";
-import { Rayonnage } from "./Rayonnage";
+import { Fiche } from "./menu/Fiche";
+import { JAQUETTE_FICHE, Rayonnage } from "./Rayonnage";
 
 type Fs = { readFileSync: (chemin: string, codage: "utf-8") => string };
 const fs = (await import(/* @vite-ignore */ `node:${"fs"}`)) as Fs;
@@ -50,6 +51,51 @@ describe("Rayonnage", () => {
     expect(cartouche(3).querySelector("img")).toBeNull();
     // B2b : rien du cordon ni de la prise de l'ancienne mascotte.
     expect(container.innerHTML).not.toMatch(/cordon|prise/);
+  });
+
+  it("la fiche d'un jeu commence par sa jaquette, à la largeur de la fiche, et sa console", () => {
+    // 29 novembre 2026 : sur un grand écran, la fiche s'élargit ; sa
+    // jaquette la suit jusqu'à cinq fois la bannière, en gardant son trois
+    // pour un, et la console se lit à la teinte de sa rangée.
+    const { container } = render(<Rayonnage library={BANC} ficheDe={ficheDe()} focusEntree cote />);
+    fireEvent.click(cartouche(0));
+    const tete = container.querySelector<HTMLElement>("#ficheJeu .n3-fiche-jeu-tete");
+    expect(tete?.dataset.console).toBe("gc");
+    expect(tete?.querySelector(".n3-fiche-jeu-console")?.textContent).toBe("GameCube");
+    const art = tete?.querySelector<HTMLElement>(".n3-art");
+    expect(art?.hasAttribute("data-fluide")).toBe(true);
+    expect(art?.style.width).toBe("100%");
+    expect(art?.style.maxWidth).toBe(`${JAQUETTE_FICHE}px`);
+    expect(art?.style.aspectRatio).toBe("96 / 32");
+    expect(art?.querySelector("img")).not.toBeNull();
+    // L'en-tête précède le titre, que le lecteur d'écran garde pour nom.
+    const titre = container.querySelector("#ficheJeuTitre");
+    expect(
+      tete && titre && tete.compareDocumentPosition(titre) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Un jeu sans jaquette garde la cartouche vide, et sa propre console.
+    fireEvent.click(cartouche(2));
+    const autre = container.querySelector<HTMLElement>("#ficheJeu .n3-fiche-jeu-tete");
+    expect(autre?.dataset.console).toBe("wii");
+    expect(autre?.querySelector(".n3-fiche-jeu-console")?.textContent).toBe("Wii");
+    expect(autre?.querySelector(".n3-art")?.hasAttribute("data-vide")).toBe(true);
+    // La cartouche des rangées garde sa taille fixe.
+    expect(cartouche(0).querySelector<HTMLElement>(".n3-art")?.style.width).toBe("144px");
+  });
+
+  it("la fiche du menu, sans en-tête, n'a ni jaquette ni console", () => {
+    const fiche = ficheDe()(BANC[0]);
+    const { container } = render(
+      <Fiche
+        titre="Mario Party 4"
+        fiche={fiche}
+        coche="neuve"
+        onCocher={vi.fn()}
+        onRevenir={vi.fn()}
+      />,
+    );
+    expect(container.querySelector(".n3-fiche-jeu-tete, .n3-art")).toBeNull();
+    expect(container.querySelector("#fiche")?.firstElementChild?.id).toBe("ficheTitre");
   });
 
   it("prend le focus à l'arrivée sur la première cartouche, et pas quand on ne le lui demande pas", () => {
@@ -289,11 +335,12 @@ describe("une rangée, une console ; Aïn fait les rayons (ADR D58)", () => {
       expect(icone?.getAttribute("aria-hidden")).toBe("true");
     }
     // Chaque console du rayonnage a sa teinte dans la feuille, et la teinte
-    // vient d'un jeton de la régie.
+    // vient d'un jeton de la régie. La même règle teinte l'en-tête de la
+    // fiche du jeu (29 novembre 2026).
     for (const code of ["gc", "wii", "switch", "switch2", "x360"])
       expect(css, code).toMatch(
         new RegExp(
-          `\\.n3-rangee\\[data-console="${code}"\\]\\s*\\{\\s*--teinte: var\\(--console-${code}\\);`,
+          `:is\\(\\.n3-rangee, \\.n3-fiche-jeu-tete\\)\\[data-console="${code}"\\]\\s*\\{\\s*--teinte: var\\(--console-${code}\\);`,
         ),
       );
   });

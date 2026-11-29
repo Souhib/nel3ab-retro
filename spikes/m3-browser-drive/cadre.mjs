@@ -1511,6 +1511,79 @@ async function principal() {
         throw new Precondition(`l'arrivée n'a demandé Aïn au bord du panneau que dans ${vus} cas sur ${CAS.length}`);
     },
 
+    /** Les places sont des prises GameCube dessinées comme l'ancienne
+     * (`Socket.tsx`, retiré le 23 novembre 2026 ; redessinées le 29 à la
+     * demande du propriétaire : « les slots de manette de gamecube sont mal
+     * faits »). La page de 76e17a9 remplissait toute l'ouverture de la
+     * couleur du joueur, dans un boîtier aplati (1,5 pour 1) : on y voyait un
+     * hamburger. Lu sur les pseudo-éléments qui dessinent la prise : le
+     * boîtier a les proportions de l'ancien (68 sur 60), l'ouverture les
+     * siennes (48 sur 38) et sa place dans le boîtier ; une fiche laisse un
+     * bord noir autour d'elle ; une prise libre montre ses trois broches ;
+     * sous l'image d'un grand écran, la prise prend la hauteur du panneau.
+     * Le jumeau : au téléphone, sous l'image, le boîtier seul garde les
+     * mêmes proportions dans ses 26 px. */
+    async "prises-gamecube"() {
+      const CAS = [
+        { vue: { width: 2544, height: 1394 }, niveau: "conseille", haute: 52 },
+        { vue: { width: 1440, height: 900 }, niveau: "sobre", haute: 44 },
+        { vue: { width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, niveau: "conseille", haute: 26 },
+      ];
+      const fautes = [];
+      let lues = 0;
+      for (const cas of CAS) {
+        const ici = `${cas.vue.width}×${cas.vue.height} ${cas.niveau}`;
+        const page = await nouvelle(cas.vue, { salle: { jeu: 1, bo: true }, niveau: cas.niveau });
+        await entrer(page);
+        if (!(await jusqua(() => page.$('#port2[data-state="busy"]').then(Boolean), 5000)))
+          throw new Precondition(`${ici}: Bo n'est pas assis à la place 2`);
+        await sleep(600);
+        const prises = await page.evaluate(() =>
+          [...document.querySelectorAll("#ports .n3-place .rt-bouton-start")].map((el) => {
+            const px = (v) => Number.parseFloat(v);
+            const b = getComputedStyle(el, "::before");
+            const a = getComputedStyle(el, "::after");
+            const r = el.getBoundingClientRect();
+            return {
+              place: el.closest(".n3-place")?.id ?? "?",
+              libre: el.hasAttribute("data-libre"),
+              haut: Math.round(r.height),
+              boitier: [px(b.width), px(b.height)],
+              trou: [px(a.width), px(a.height)],
+              bord: [px(a.paddingLeft), px(a.paddingTop), px(a.paddingRight)],
+              broches: (a.backgroundImage.match(/radial-gradient/g) ?? []).length,
+            };
+          }),
+        );
+        if (prises.length !== 4) throw new Precondition(`${ici}: ${prises.length} prises sous l'image au lieu de 4`);
+        for (const p of prises) {
+          lues += 1;
+          const [bl, bh] = p.boitier;
+          const [tl, th] = p.trou;
+          if (!(bl > 0 && bh > 0 && tl > 0 && th > 0)) {
+            fautes.push(`${ici}, ${p.place}: la prise n'a pas de boîtier ou d'ouverture dessinés (${bl}×${bh}, ${tl}×${th})`);
+            continue;
+          }
+          if (Math.abs(bl / bh - 68 / 60) > 0.06)
+            fautes.push(`${ici}, ${p.place}: boîtier de ${bl.toFixed(1)}×${bh.toFixed(1)}, ${(bl / bh).toFixed(2)} pour 1 au lieu de 1,13`);
+          if (Math.abs(tl / th - 48 / 38) > 0.07)
+            fautes.push(`${ici}, ${p.place}: ouverture de ${tl.toFixed(1)}×${th.toFixed(1)}, ${(tl / th).toFixed(2)} pour 1 au lieu de 1,26`);
+          if (Math.abs(tl / bl - 48 / 68) > 0.05)
+            fautes.push(`${ici}, ${p.place}: l'ouverture fait ${((100 * tl) / bl).toFixed(0)} % du boîtier au lieu de 71 %`);
+          if (p.libre && p.broches < 3) fautes.push(`${ici}, ${p.place}: libre, sans ses trois broches (${p.broches})`);
+          if (!p.libre && (p.bord[0] < 1.5 || p.bord[1] < 1.5 || p.bord[2] < 1.5))
+            fautes.push(`${ici}, ${p.place}: la fiche bouche toute l'ouverture, sans bord noir (${p.bord.map((x) => x.toFixed(1)).join(", ")} px)`);
+          if (p.haut < cas.haute) fautes.push(`${ici}, ${p.place}: prise de ${p.haut} px de haut, au moins ${cas.haute} attendus`);
+        }
+        const libres = prises.filter((p) => p.libre).length;
+        if (libres === 0 || libres === 4) throw new Precondition(`${ici}: ${libres} places libres, il en faut des deux sortes`);
+        if (fautes.length > 0) await capture(page, `prises-gamecube-${cas.vue.width}`);
+        await page.close();
+      }
+      verdict(fautes);
+      console.log(JSON.stringify({ note: `prises-gamecube: ${lues} prises lues dans ${CAS.length} cas` }));
+    },
+
     /** L'effet « credit » (K02) : « places libres N » au bout du panneau, et
      * N baisse d'un en moins d'une seconde quand une autre page prend une
      * place. */

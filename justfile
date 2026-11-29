@@ -1116,6 +1116,12 @@ parcours-navigateur-rouge *args:
     git show 3914e70:core/crates/worker/src/page/index.html > "$dossier/annuler-cache.html"
     node parcours.mjs --page "$dossier/annuler-cache.html" --flux "$dossier/flux.h264" \
         --etapes signaler-annulable --rouge-attendu signaler-annulable {{args}}
+    # 76e17a9, la page mise en service le 29 novembre 2026 : sur un écran de
+    # 2544 px, la fiche d'un jeu reste une colonne de 22 rem sans jaquette,
+    # au milieu d'un rayonnage de 60 rem.
+    git show 76e17a9:core/crates/worker/src/page/index.html > "$dossier/fiche-76e17a9.html"
+    node parcours.mjs --page "$dossier/fiche-76e17a9.html" --flux "$dossier/flux.h264" \
+        --etapes fiche-grand-ecran --rouge-attendu fiche-grand-ecran {{args}}
     # 742b011, la page du chantier menus avant B1 : au bureau, la fiche d'un
     # jeu prenait la place des rangées au lieu de se poser à côté.
     git show 742b011:core/crates/worker/src/page/index.html > "$dossier/menus-742b011.html"
@@ -1444,6 +1450,13 @@ cadre-navigateur-rouge *args:
     git show 45bc020:core/crates/worker/src/page/index.html > "$dossier/avant-places.html"
     node cadre.mjs --page "$dossier/avant-places.html" --flux "$dossier/flux.h264" \
         --etapes places-apres-arrivee --rouge-attendu places-apres-arrivee {{args}}
+    # La page mise en service le 29 novembre 2026 (76e17a9) dessine ses prises
+    # GameCube dans un boîtier aplati, la fiche du joueur bouchant toute
+    # l'ouverture : « mal faits », le propriétaire. 44 px de haut sous l'image
+    # d'un grand écran.
+    git show 76e17a9:core/crates/worker/src/page/index.html > "$dossier/avant-prises.html"
+    node cadre.mjs --page "$dossier/avant-prises.html" --flux "$dossier/flux.h264" \
+        --etapes prises-gamecube --rouge-attendu prises-gamecube {{args}}
 # ==== fin salle ====
 # ==== manettes ====
 # « Touches et manettes » dans un vrai navigateur (chantier manettes, L7) : le

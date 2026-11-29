@@ -994,9 +994,21 @@ const ETAPES = {
     await sleep(800);
     if (await partie.$("#rayonnage")) throw new Defaut("un jeu en cours garde le rayonnage");
     await menu(partie, "jeux");
-    const lignes = await partie.$$eval('[id^="item-game"]', (l) => l.length);
-    if (lignes !== BIBLIOTHEQUE.length)
-      throw new Defaut(`la rubrique Jeux liste ${lignes} jeux pour ${BIBLIOTHEQUE.length}`);
+    // Depuis le 29 novembre 2026, les jeux se rangent sous l'en-tête de leur
+    // console, une seule ouverte à la fois : chaque console s'ouvre tour à
+    // tour, et la rubrique doit avoir montré chaque jeu une fois. Une page
+    // sans en-têtes les montre tous d'un coup.
+    const vus = new Set(await partie.$$eval('[id^="item-game"]', (l) => l.map((e) => e.id)));
+    const entetes = await partie.$$eval('[id^="item-console-"]', (l) => l.map((e) => e.id));
+    for (const id of entetes) {
+      if ((await partie.$eval(`#${id}`, (e) => e.getAttribute("aria-expanded"))) !== "true") {
+        await partie.click(`#${id}`);
+        await jusqua(() => partie.$eval(`#${id}`, (e) => e.getAttribute("aria-expanded") === "true"), 2000);
+      }
+      for (const jeu of await partie.$$eval('[id^="item-game"]', (l) => l.map((e) => e.id))) vus.add(jeu);
+    }
+    if (vus.size !== BIBLIOTHEQUE.length)
+      throw new Defaut(`la rubrique Jeux montre ${vus.size} jeux pour ${BIBLIOTHEQUE.length}`);
     await partie.close();
   },
 
@@ -1311,13 +1323,28 @@ const ETAPES = {
     // Un AUTRE jeu que celui qui tourne: celui-là se relance, il n'est pas
     // grisé. Plus de dossier par console depuis le menu unique : les jeux sont
     // rangés sous le nom de leur console. Les pages d'avant des contrôles
-    // rouges ont encore le dossier Wii : on l'ouvre s'il existe.
-    await page.evaluate(() => document.querySelector("#item-shelf-wii")?.click());
+    // rouges ont encore le dossier Wii : on l'ouvre s'il existe. Depuis le
+    // 29 novembre 2026, la Wii est un en-tête qui s'ouvre, comme lui.
+    await page.evaluate(() => {
+      const wii = document.querySelector("#item-shelf-wii, #item-console-wii");
+      if (wii && wii.getAttribute("aria-expanded") !== "true") wii.click();
+    });
     if (!(await jusqua(() => page.$("#item-game2").then(Boolean), 3000)))
       throw new Precondition("la rubrique Jeux ne montre pas le jeu Wii");
     await page.evaluate(() => document.querySelector("#item-game2")?.click());
     await sleep(500);
-    const aide = await page.evaluate(() => document.querySelector("#item-game2")?.innerText ?? "");
+    // Ce que la ligne dit, et ce qui la décrit : depuis le 29 novembre 2026,
+    // la raison commune à tous les jeux s'écrit une fois sous la tête de la
+    // rubrique, et chaque ligne grisée y renvoie (`aria-describedby`).
+    const aide = await page.evaluate(() => {
+      const ligne = document.querySelector("#item-game2");
+      if (!ligne) return "";
+      const decrite = (ligne.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .filter(Boolean)
+        .map((id) => document.getElementById(id)?.innerText ?? "");
+      return [ligne.innerText, ...decrite].join(" ");
+    });
     if (/décide/.test(aide) || !/Bo choisit le jeu\./.test(aide))
       throw new Defaut(`l'aide d'un jeu grisé dit « ${aide.replace(/\s+/g, " ")} »`);
     await capture(page, "menu-chef");

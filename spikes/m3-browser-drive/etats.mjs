@@ -1449,6 +1449,55 @@ const ETAPES = {
     if (fautes.length) throw new Defaut(fautes.join(" ; "));
   },
 
+  /** Un geste qui veut un jeu ouvre le menu sur Jeux : « Choisir un autre
+   * jeu », offert à qui choisit quand un chargement n'a donné aucune
+   * image. Le jumeau de `menu-nu-reglages` (focus.mjs) : depuis le 29
+   * novembre 2026, le menu nu s'ouvre sur Réglages, et ce geste-ci ne doit
+   * pas le suivre. Passe sur la page d'avant aussi, qui s'ouvrait toujours
+   * sur Jeux. Le plafond de 60 s est franchi en avançant `performance.now`,
+   * comme `echec-qui-relance`. */
+  async "autre-jeu-ouvre-jeux"() {
+    const page = await nouvelle(PC, {}, { chef: "moi" }, () => {
+      const vrai = performance.now.bind(performance);
+      window.__avance = 0;
+      performance.now = () => vrai() + window.__avance;
+    });
+    await entrer(page);
+    banc.regler({ video: "freeze" });
+    banc.annoncerDemarrage();
+    if (!(await page.waitForSelector("#booting", { timeout: 5000 }).then(() => true).catch(() => false)))
+      throw new Precondition("l'écran de chargement ne vient pas après l'annonce du salon");
+    await page.evaluate(() => {
+      window.__avance = 61_000;
+    });
+    if (!(await page.waitForSelector("#bootingAutre", { timeout: 5000 }).then(() => true).catch(() => false)))
+      throw new Precondition("« Choisir un autre jeu » ne vient pas après un chargement sans image");
+    await page.click("#bootingAutre");
+    const rubrique = () =>
+      page
+        .waitForSelector("#menu [role=tab][aria-selected=true]", { timeout: 3000 })
+        .then(() => page.$eval("#menu [role=tab][aria-selected=true]", (el) => el.id))
+        .catch(() => null);
+    const ouvert = await rubrique();
+    // Fermé, le menu revient au menu nu : Échap le rouvre sur Réglages, pas
+    // sur la rubrique du dernier geste. La page d'avant, sans rubrique
+    // d'ouverture, rouvre sur sa première rubrique, Jeux.
+    let rouvert = null;
+    if (ouvert !== null) {
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => document.querySelector("#menu") === null, { timeout: 3000 }).catch(() => {});
+      await page.keyboard.press("Escape");
+      rouvert = await rubrique();
+    }
+    const premiere = await page.$eval("#menu [role=tab]", (el) => el.id).catch(() => null);
+    banc.regler({ video: "live" });
+    await page.close();
+    if (ouvert === null) throw new Defaut("« Choisir un autre jeu » n'ouvre pas le menu");
+    if (ouvert !== "ray-jeux") throw new Defaut(`« Choisir un autre jeu » ouvre le menu sur ${ouvert}, pas sur Jeux`);
+    if (rouvert === null) throw new Precondition("Échap ne rouvre pas le menu après sa fermeture");
+    if (rouvert !== premiere) throw new Defaut(`refermé puis rouvert par Échap, le menu reste sur ${rouvert}, pas sur ${premiere}`);
+  },
+
   /** La pastille d'une image figée ne touche pas l'image peinte, à + 4 px
    * (ADR D40), au bureau, au téléphone et en paysage. La page d'avant la
    * posait en bas de l'image : son « #liaison » de pastille est lu aussi.

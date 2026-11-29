@@ -15,7 +15,7 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { brotliCompressSync } from "node:zlib";
+import { brotliCompressSync, crc32, deflateSync } from "node:zlib";
 import { WebSocketServer } from "ws";
 import { ecouter, verifierPort } from "./port.mjs";
 
@@ -78,7 +78,81 @@ const DEPART = {
   // son `error`), ou nul : tout est accepté. Ajouté pour voir un refus
   // s'écrire dans le bloc du menu (focus.mjs, refus-dans-le-bloc).
   refus: null,
+  // La bibliothèque : « banc », trois jeux de trois consoles, ou « soiree »,
+  // vingt jeux, autant par console que de disques dans les dossiers de la
+  // salle le 29 novembre 2026 (huit GameCube, cinq Wii, six Switch, une
+  // Xbox 360), dont trois sans jaquette. Ajoutée pour la rubrique Jeux rangée
+  // par console (focus.mjs, jeux-par-console).
+  bibliotheque: "banc",
 };
+
+/** Les jeux d'une soirée : autant par console que de disques dans les
+ * dossiers de la salle le 29 novembre 2026, des noms de longueurs réelles, et
+ * une jaquette servie pour tous sauf trois. Les index suivent ceux du banc :
+ * 0 Xbox 360, 1 GameCube, 2 Wii. */
+const SOIREE = [
+  { index: 0, name: "Sonic the Hedgehog", console: "x360", art: true },
+  { index: 1, name: "Super Smash Bros. Melee", console: "gc", art: true },
+  { index: 2, name: "Wii Sports", console: "wii", art: true },
+  ...[
+    "Mario Kart: Double Dash!!",
+    "Mario Party 7",
+    "The Legend of Zelda: The Wind Waker",
+    "Super Mario Sunshine",
+    "Kirby Air Ride",
+    "Mario Power Tennis",
+    "Mario Smash Football",
+  ].map((name, i) => ({ index: 3 + i, name, console: "gc", art: i !== 5 })),
+  ...["Mario Kart Wii", "Super Smash Bros. Brawl", "Wii Party", "New Super Mario Bros. Wii"].map(
+    (name, i) => ({ index: 10 + i, name, console: "wii", art: i !== 2 }),
+  ),
+  ...[
+    "Super Smash Bros. Ultimate",
+    "Mario Kart 8 Deluxe",
+    "Super Mario Party Jamboree",
+    "Overcooked! 2",
+    "Mario Strikers: Battle League",
+    "Looney Tunes: Wacky World of Sports",
+  ].map((name, i) => ({ index: 14 + i, name, console: "switch", art: i !== 4 })),
+];
+
+/** Une jaquette du banc : une bannière de 96 sur 32 en PNG, d'une couleur
+ * par jeu et rayée, pour qu'une image servie se distingue d'un repli. */
+function jaquette(index) {
+  const w = 96;
+  const h = 32;
+  const lignes = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y += 1) {
+    lignes[y * (w * 4 + 1)] = 0;
+    for (let x = 0; x < w; x += 1) {
+      const o = y * (w * 4 + 1) + 1 + x * 4;
+      const raie = (x >> 3) % 2 === 0;
+      lignes[o] = (index * 53) % 256;
+      lignes[o + 1] = raie ? 200 : 90;
+      lignes[o + 2] = (index * 97) % 256;
+      lignes[o + 3] = 255;
+    }
+  }
+  const morceau = (type, donnees) => {
+    const longueur = Buffer.alloc(4);
+    longueur.writeUInt32BE(donnees.length);
+    const corps = Buffer.concat([Buffer.from(type, "ascii"), donnees]);
+    const somme = Buffer.alloc(4);
+    somme.writeUInt32BE(crc32(corps));
+    return Buffer.concat([longueur, corps, somme]);
+  };
+  const entete = Buffer.alloc(13);
+  entete.writeUInt32BE(w, 0);
+  entete.writeUInt32BE(h, 4);
+  entete[8] = 8;
+  entete[9] = 6;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    morceau("IHDR", entete),
+    morceau("IDAT", deflateSync(lignes)),
+    morceau("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 export async function demarrerBanc({ port: demande, page, flux }) {
   // 0 : le système choisit ; le vrai port est lu après l'écoute.
@@ -113,10 +187,13 @@ export async function demarrerBanc({ port: demande, page, flux }) {
     { index: 1, name: "Autre jeu du banc", console: "gc", art: false },
     { index: 2, name: "Jeu Wii du banc", console: "wii", art: false },
   ];
+  const bibliotheque = () => (state.bibliotheque === "soiree" ? SOIREE : LIBRARY);
   const room = () => ({
     name: "Salle 1",
-    game: state.game ? (LIBRARY.find((one) => one.console === state.console) ?? LIBRARY[0]) : null,
-    library: LIBRARY,
+    game: state.game
+      ? (bibliotheque().find((one) => one.console === state.console) ?? bibliotheque()[0])
+      : null,
+    library: bibliotheque(),
     seats: [
       state.sieges === "vides" ? { port: 1, player: null, held: false } : { port: 1, player: "banc", held: true },
       state.chef === "moi" ? { port: 2, player: null, held: false } : { port: 2, player: "Sami", held: true },
@@ -175,6 +252,14 @@ export async function demarrerBanc({ port: demande, page, flux }) {
       return json(res, { detail: "inconnu" }, 404);
     }
     if (path === "/r/1/formats") return json(res, { half: true });
+    const art = /^\/r\/1\/art\/(\d+)\.png$/.exec(path);
+    if (art) {
+      const jeu = bibliotheque().find((one) => one.index === Number(art[1]));
+      if (!jeu?.art) return json(res, { detail: "pas de jaquette" }, 404);
+      const png = jaquette(jeu.index);
+      res.writeHead(200, { "content-type": "image/png", "content-length": png.length });
+      return res.end(png);
+    }
     if (path === "/r/1/saves") return json(res, [true, true, true, true]);
     if (path === "/r/1") {
       res.writeHead(301, { location: "/r/1/" });

@@ -129,10 +129,11 @@ async function nouvelle(
     stockage = {},
     appareil = null,
     premiere = false,
+    etat = {},
   } = {},
 ) {
   banc.reinitialiser();
-  banc.regler({ console: jeu, format, appareil });
+  banc.regler({ console: jeu, format, appareil, ...etat });
   const page = await browser.newPage();
   await page.setViewport(vue);
   await page.evaluateOnNewDocument(
@@ -233,6 +234,19 @@ async function ouvrirMenu(page) {
   await page.keyboard.press("Escape");
   if (!(await attendre(page, () => document.querySelector("#menu") !== null)))
     throw new Precondition("Échap n'a pas ouvert le menu");
+  await sleep(300);
+}
+
+/** Va à la rubrique Jeux du menu ouvert. Le menu nu s'ouvre sur Réglages
+ * depuis le 29 novembre 2026 ; une page d'avant, qui s'ouvrait sur Jeux, y
+ * est déjà. */
+async function allerAuxJeux(page) {
+  if ((await page.$("#ray-jeux")) === null) throw new Precondition("pas de rubrique « jeux »");
+  if ((await page.$eval("#ray-jeux", (el) => el.getAttribute("aria-selected"))) !== "true") {
+    await page.click("#ray-jeux");
+    if (!(await attendre(page, () => document.querySelector("#ray-jeux")?.getAttribute("aria-selected") === "true")))
+      throw new Precondition("la rubrique Jeux ne s'ouvre pas");
+  }
   await sleep(300);
 }
 
@@ -473,6 +487,144 @@ const ETAPES = {
     await page.close();
   },
 
+  /** Le menu nu s'ouvre sur Réglages, en tête des onglets : Réglages,
+   * Manettes, Jeux, Salle (demande du propriétaire, 29 novembre 2026 :
+   * « souvent quand on appuie sur Échap c'est pour arriver dans les
+   * réglages »). Par Échap pendant une partie, puis par le rang « Menu du
+   * jeu » de la colonne. Le jumeau, un geste qui veut un jeu, vit dans
+   * etats.mjs (`autre-jeu-ouvre-jeux`). */
+  async "menu-nu-reglages"() {
+    const page = await nouvelle(PC);
+    await entrer(page);
+    const lire = () =>
+      page.evaluate(() => ({
+        onglets: [...document.querySelectorAll("#menu [role=tab]")].map((el) => el.id),
+        choisi: document.querySelector("#menu [role=tab][aria-selected=true]")?.id ?? null,
+        panneau: document.querySelector("#menuPanneau")?.getAttribute("aria-labelledby") ?? null,
+        focus: document.activeElement?.closest("#menuPanneau [data-ligne]")?.id ?? null,
+      }));
+    await ouvrirMenu(page);
+    const echap = await lire();
+    const ORDRE = ["ray-reglages", "ray-manettes", "ray-jeux", "ray-salle"];
+    if (echap.onglets.join() !== ORDRE.join())
+      throw new Defaut(`les onglets sont ${echap.onglets.join(", ")}, pas Réglages, Manettes, Jeux, Salle`);
+    if (echap.choisi !== "ray-reglages" || echap.panneau !== "ray-reglages")
+      throw new Defaut(`Échap ouvre le menu sur ${echap.choisi}, pas sur Réglages`);
+    if (echap.focus === null) throw new Defaut("Échap ne pose le focus sur aucune ligne de Réglages");
+    await page.keyboard.press("Escape");
+    if (!(await attendre(page, () => document.querySelector("#menu") === null)))
+      throw new Precondition("un second Échap ne ferme pas le menu");
+    if ((await page.$("#openMenu")) === null) throw new Precondition("pas de rang « Menu du jeu » dans la colonne");
+    await page.click("#openMenu");
+    if (!(await attendre(page, () => document.querySelector("#menu") !== null)))
+      throw new Precondition("le rang « Menu du jeu » n'ouvre pas le menu");
+    await sleep(300);
+    const rang = await lire();
+    if (rang.choisi !== "ray-reglages") throw new Defaut(`le rang « Menu du jeu » ouvre le menu sur ${rang.choisi}`);
+    await capture(page, "menu-nu-reglages");
+    await page.close();
+  },
+
+  /** La rubrique Jeux rangée par console (demande du propriétaire, 29
+   * novembre 2026 : « trop big », « chaque section par console avec des
+   * couleurs », « la jaquette du jeu ») : sur une bibliothèque de soirée,
+   * un en-tête par console avec sa petite console, un bloc à sa teinte, une
+   * seule console ouverte (celle du jeu qui tourne), chaque jeu avec sa
+   * jaquette chargée ou le repli en pointillé, et au bureau la jaquette à
+   * côté du nom. Puis une autre console s'ouvre au clavier : la première se
+   * replie, et ↓ mène à son premier jeu. */
+  async "jeux-par-console"() {
+    const fautes = [];
+    for (const vue of [PC, TELEPHONE, TRAVERS]) {
+      const nom = `${vue.width}x${vue.height}`;
+      const page = await nouvelle(vue, { etat: { bibliotheque: "soiree" } });
+      await entrer(page);
+      await ouvrirMenu(page);
+      await allerAuxJeux(page);
+      const lire = () =>
+        page.evaluate(() => {
+          const boite = (el) => {
+            const r = el?.getBoundingClientRect();
+            return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null;
+          };
+          return {
+            entetes: [...document.querySelectorAll("#menuPanneau [id^=item-console-]")].map((el) => ({
+              id: el.id,
+              ouvert: el.getAttribute("aria-expanded"),
+              icone: el.querySelector(".n3-icone-console") !== null,
+            })),
+            blocs: [...document.querySelectorAll("#menuPanneau .n3-menu-groupe")].map((b) => ({
+              console: b.dataset.console ?? null,
+              filet: getComputedStyle(b).borderLeftColor,
+              epaisseur: getComputedStyle(b).borderLeftWidth,
+              jeux: [...b.querySelectorAll("[id^=item-game]")].map((j) => j.id),
+            })),
+            jeux: [...document.querySelectorAll("#menuPanneau [id^=item-game]")].map((j) => {
+              const img = j.querySelector(".n3-art img");
+              return {
+                id: j.id,
+                charge: img ? img.complete && img.naturalWidth > 0 : null,
+                vide: j.querySelector(".n3-art[data-vide]") !== null,
+                vignette: boite(j.querySelector(".n3-menu-vignette")),
+                libelle: boite(j.querySelector("[data-libelle]")),
+              };
+            }),
+            focus: document.activeElement?.id ?? "",
+          };
+        });
+      // Les images se chargent après le rendu.
+      await attendre(page, () =>
+        [...document.querySelectorAll("#menuPanneau .n3-art img")].every((i) => i.complete), 3000);
+      const lu = await lire();
+      const attendus = ["item-console-gc", "item-console-wii", "item-console-switch", "item-console-x360"];
+      if (lu.entetes.map((e) => e.id).join() !== attendus.join()) {
+        fautes.push(`${nom}: pas un en-tête par console (${lu.entetes.map((e) => e.id).join(", ") || "aucun"})`);
+        await page.close();
+        continue;
+      }
+      const ouverts = lu.entetes.filter((e) => e.ouvert === "true").map((e) => e.id);
+      if (ouverts.join() !== "item-console-gc")
+        fautes.push(`${nom}: consoles ouvertes ${ouverts.join(", ") || "aucune"}, la GameCube du jeu en cours attendue seule`);
+      const sansIcone = lu.entetes.filter((e) => !e.icone).map((e) => e.id);
+      if (sansIcone.length) fautes.push(`${nom}: sans petite console : ${sansIcone.join(", ")}`);
+      const teintes = lu.blocs.filter((b) => b.console !== null);
+      if (teintes.length !== 4 || new Set(teintes.map((b) => b.filet)).size !== 4)
+        fautes.push(`${nom}: les blocs ne portent pas quatre teintes distinctes (${JSON.stringify(teintes.map((b) => [b.console, b.filet]))})`);
+      if (teintes.some((b) => b.epaisseur !== "4px"))
+        fautes.push(`${nom}: un filet de console n'a pas 4 px (${teintes.map((b) => b.epaisseur).join(", ")})`);
+      const gc = teintes.find((b) => b.console === "gc");
+      if (!gc || gc.jeux.length !== 8 || lu.jeux.length !== 8)
+        fautes.push(`${nom}: ${lu.jeux.length} jeux montrés, les huit de la GameCube attendus seuls (${gc?.jeux.length ?? 0} dans son bloc)`);
+      // Index 8 (Mario Power Tennis) n'a pas de jaquette au banc ; les sept
+      // autres en ont une.
+      for (const j of lu.jeux) {
+        const sans = j.id === "item-game8";
+        if (sans && !j.vide) fautes.push(`${nom}: ${j.id} sans jaquette n'a pas le repli`);
+        if (!sans && j.charge !== true) fautes.push(`${nom}: la jaquette de ${j.id} n'est pas chargée (${j.charge})`);
+      }
+      if (vue === PC)
+        for (const j of lu.jeux)
+          if (!j.vignette || !j.libelle || j.libelle.x < j.vignette.x + j.vignette.w)
+            fautes.push(`${nom}: la jaquette de ${j.id} n'est pas à côté de son nom (${JSON.stringify([j.vignette, j.libelle])})`);
+      await capture(page, "jeux-par-console");
+      // Une autre console, au clavier : Entrée sur son en-tête.
+      await page.focus("#item-console-wii");
+      await page.keyboard.press("Enter");
+      await attendre(page, () => document.querySelector("#item-console-wii")?.getAttribute("aria-expanded") === "true");
+      await page.keyboard.press("ArrowDown");
+      await sleep(200);
+      const apres = await lire();
+      const ouvertsApres = apres.entetes.filter((e) => e.ouvert === "true").map((e) => e.id);
+      if (ouvertsApres.join() !== "item-console-wii")
+        fautes.push(`${nom}: après Entrée sur la Wii, consoles ouvertes : ${ouvertsApres.join(", ") || "aucune"}`);
+      if (apres.jeux.map((j) => j.id).join() !== "item-game2,item-game10,item-game11,item-game12,item-game13")
+        fautes.push(`${nom}: jeux montrés après la Wii : ${apres.jeux.map((j) => j.id).join(", ")}`);
+      if (apres.focus !== "item-game2") fautes.push(`${nom}: ↓ depuis l'en-tête de la Wii mène à ${apres.focus || "rien"}`);
+      await page.close();
+    }
+    if (fautes.length) throw new Defaut(fautes.join(" ; "));
+  },
+
   /** A11Y-02: dans le menu, Entrée et Espace sur le bouton qui a le focus
    * activent CE bouton, pas la ligne sous le curseur. Depuis le menu unique
    * (24 novembre 2026), la ligne choisie d'abord est un jeu, qui ouvre sa
@@ -482,8 +634,12 @@ const ETAPES = {
       const page = await nouvelle(PC);
       await entrer(page);
       await ouvrirMenu(page);
+      await allerAuxJeux(page);
+      // Un jeu, ou l'en-tête de sa console depuis le 29 novembre 2026 : une
+      // ligne qu'Entrée ouvrirait.
       const jeu = await choisie(page);
-      if (jeu === null || !jeu.startsWith("item-game")) throw new Precondition(`la ligne choisie n'est pas un jeu (${jeu})`);
+      if (jeu === null || !/^item-(game|console-)/.test(jeu))
+        throw new Precondition(`la ligne choisie n'est ni un jeu ni une console (${jeu})`);
       await page.focus("#closeMenu");
       await page.keyboard.press(touche);
       await sleep(400);
@@ -500,6 +656,18 @@ const ETAPES = {
     const page = await nouvelle(PC);
     await entrer(page);
     await ouvrirMenu(page);
+    await allerAuxJeux(page);
+    // Depuis le 29 novembre 2026, les jeux se rangent sous l'en-tête de leur
+    // console : la GameCube s'ouvre au clavier seul, ↓ puis Entrée.
+    if ((await page.$("#item-game1")) === null && (await page.$("#item-console-gc")) !== null) {
+      for (let i = 0; i < 6 && (await choisie(page)) !== "item-console-gc"; i += 1) {
+        await page.keyboard.press("ArrowDown");
+        await sleep(150);
+      }
+      if ((await choisie(page)) !== "item-console-gc") throw new Precondition("les flèches n'atteignent pas la GameCube");
+      await page.keyboard.press("Enter");
+      await attendre(page, () => document.querySelector("#item-game1") !== null);
+    }
     // Le jeu GameCube du banc a des sauvegardes : sa ligne ouvre une fiche.
     // Elle reste grisée tant que la page n'a pas lu /saves.
     if ((await page.$("#item-game1")) === null) throw new Precondition("pas de ligne pour le jeu GameCube");
@@ -1430,6 +1598,9 @@ const ETAPES = {
         const sous = [...m.querySelectorAll("[id^=item-]")].filter((el) => el.getBoundingClientRect().top >= mb.bottom).length;
         return {
           sous,
+          // Tout le contenu, pied compris : une ligne peut tenir quand le
+          // pied du menu (les repères du clavier) passe sous le bord.
+          tout: m.scrollHeight <= m.clientHeight + 2,
           repere: r ? r.height > 0 && r.bottom <= mb.bottom + 1 && r.top >= mb.top && r.bottom >= mb.bottom - 2 : false,
           police: r ? getComputedStyle(document.querySelector("#menuPlusBas")).fontFamily : null,
         };
@@ -1445,9 +1616,12 @@ const ETAPES = {
     await sleep(300);
     if ((await lire()).repere) throw new Defaut("en bas du menu, « Plus bas » reste");
     // Le jumeau, au grand bureau : la première rubrique qui tient sans
-    // défiler (à 1280x720, aucune ne tient).
+    // défiler, pied compris (à 1280x720, aucune ne tient). Jusqu'au
+    // 29 novembre 2026, il cherchait à 1440x900 une rubrique sans ligne
+    // sous le bord : les Jeux rangés par console y tiennent leurs lignes,
+    // mais pas le pied du menu, et « Plus bas » avait raison de s'afficher.
     await page.close();
-    const page2 = await nouvelle(PC);
+    const page2 = await nouvelle({ width: 1920, height: 1080 });
     await entrer(page2);
     await ouvrirMenu(page2);
     page = page2;
@@ -1456,12 +1630,12 @@ const ETAPES = {
       await page.click(`#ray-${id}`);
       await sleep(500);
       const lu = await lire();
-      if (lu.sous === 0) {
+      if (lu.sous === 0 && lu.tout) {
         courte = { id, ...lu };
         break;
       }
     }
-    if (courte === null) throw new Precondition("à 1280x720, aucune rubrique ne tient sans défiler");
+    if (courte === null) throw new Precondition("à 1920x1080, aucune rubrique ne tient sans défiler");
     if (courte.repere) throw new Defaut(`la rubrique ${courte.id} tient, et « Plus bas » s'affiche`);
     await page.close();
   },

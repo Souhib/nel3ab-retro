@@ -14,7 +14,8 @@
  * deux hauteurs, ouverte par « La salle » (dans la barre, ou parmi les
  * touches quand la barre manque). À mi-hauteur, elle porte les gestes de la
  * partie ; « Toute la salle » l'agrandit, et la colonne entière y vit : les
- * places, qui regarde, inviter, signaler, quitter.
+ * places, qui regarde, signaler, quitter (« inviter » en est parti le 29
+ * novembre 2026).
  *
  * Ce module dit QUOI montrer à mi-hauteur ; `FeuilleSalle` le pose. Le son
  * coupé passe en tête : c'est la seule entrée qui répare quelque chose.

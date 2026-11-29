@@ -3202,7 +3202,8 @@ every console (`Preparation`, menus): its Pro launch sends the Pro pad
 of "Ta manette": the seat number in its ink and the `Etiquette` ribbon,
 beside the drawing, never on the shell, nothing for a spectator.
 "Touches et manettes" has its own row at the head of the column, right
-under "Signaler", which stays first (K25), for whoever holds a seat, and an
+under "Signaler", which stays first (K25; since D61, Signaler is last and this
+row first), for whoever holds a seat, and an
 entry in the room sheet at mid height when its row fits (the sheet never
 scrolls; at 375 × 667 during a game a fourth row would, and the entry stays
 in the whole room). Held in hand, the panel no longer lives in the enlarged
@@ -5167,3 +5168,70 @@ cost was: the variable is not set. `QuickJitForLoops=1`, the one that would
 reach the shader translator, was started in a second campaign and stopped
 during its first phase, when the machine became loaded: it is not measured.
 
+
+### D61: The room's column without the invite, Signaler last and cancellable, the volume per device, names never cut, 2026-11-29
+
+The owner asked, the night of 28 to 29 November, for the column of the room:
+remove « Inviter quelqu'un »; put « Signaler un problème » at the end; put
+« Clip des 45 secondes » right under the volume; let a report be cancelled
+« in case of a misclick ». He also asked again for the full nickname, and
+said he still heard the sound at volume 0.
+
+The invite leaves the room. `Inviter`, its QR encoder (`lib/qr`, proven
+against another encoder on 23 November), `lib/invitation` and
+`lienDInvitation` are deleted with their tests, words and styles; they live in
+the history. The addresses they copied still work: `?entrer=jouer` and
+`?entrer=regarder` are the lobby's own « Rejoindre » and « Regarder ».
+
+The column's order is the owner's: Touches et manettes, the volume, the clip,
+Menu du jeu, the device's keys, Agrandir, Autres réglages, Signaler. K25 is
+amended: Signaler was first since 23 November, measured visible without
+scrolling at 1280×720. At the end, it is still never twice on screen, a state
+sheet still carries it when it speaks, and the column hides its own; but when
+the column overflows it sits under the sticky foot until scrolled (at
+1440×900 its centre fell on the foot, measured the same night). « Plus bas »
+says so, and scrolled to the bottom its centre receives the point
+(`colonne-ordre`).
+
+A report is cancellable. A click asks for it; it leaves 4 s later
+(`SIGNALER_ANNULABLE_MS`, the same delay as « Donner ma place », the room's
+only other gesture that cancels). Meanwhile the same button reads « Annuler le
+signalement · 3 s », and a second gesture cancels it without sending
+anything: same place, same button, so the menu's pad navigation (the first
+button of a line) and the phone sheet need nothing new. The pending request
+lives in the page's guard (`GardeSignalement.demander`, `annuler`), as the
+20-second guard does since 22 November: a column button unmounted by a state
+sheet does not lose it, and the sheet's button shows it and cancels it. The
+journal line is written 4 s after the click; the two minutes it carries end
+at sending, so they contain the moment of the click.
+
+The volume is the device's. The journals answered the sound question before
+any code. The lobby's showed two pages of the same Firefox in room 1: the
+visible one, and one opened the evening before at 19:11, hidden since, playing
+at 20 %. The room's showed the visible page's mute (five closes of its sound
+socket in fourteen seconds), then one sound socket still open. The owner
+confirmed he had two windows open. The menu said « le son de cet appareil »;
+it was the sound of one tab. A gesture on a volume slider is now posted to
+the device's other tabs (`BroadcastChannel`, `lib/volume-partage`), which
+apply it, mute included, without repeating it. It is still not kept from one
+visit to the next (`START_VOLUME`): a new tab starts at 20 % and changes no
+other. `sourdine-deux-onglets` (etats.mjs) counts the sound sockets on the
+bench's side: on 5f10250, one stayed open in the other tab, its slider at 20.
+
+Names are never cut. D58 wrote the full name on places; elsewhere a long name
+still ended in an ellipsis (« Ils regardent » in a 256 px column, the card of
+a seat request, who chooses the game). `Etiquette aLaLigne` keeps the label's
+font and ribbon and wraps the name anywhere instead, without initials. Only
+your own label, in the touch legend and pad, stays on one line. The name
+field's preview writes the name as a place does, and no longer says « Ton nom
+sera coupé sur ta place. », false since D58. A full name must also be
+readable: at a 256 px column, the two-row panel gave a place's name 22 to
+43 px beside its port, and « AMI » was written one letter per line beside
+« TOI ». In that form the name now goes under the port, across the place
+(100 to 220 px). `noms-entiers` (cadre.mjs) requires six signs per line on
+average, and one line for a name of six signs or fewer; it was red at the
+256 px column before the change and green after, over 16 cases.
+
+Not proven: a real evening; Firefox, the owner's browser, was not driven
+(the steps run in Chrome; `BroadcastChannel` exists in Firefox since
+version 38).

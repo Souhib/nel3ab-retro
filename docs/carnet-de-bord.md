@@ -36015,6 +36015,85 @@ quelle quand la machine est calme : `JSON_B` dans `campagne-jit.sh`.
   deux échantillons : le fil de fond du runtime, qui meurt après 4 s sans
   travail et renaît sous un autre numéro, comptait en négatif.
 
+### 29 novembre, la nuit : la colonne rangée, un signalement qui s'annule, et un son qui venait d'un autre onglet
+
+Le propriétaire jouait encore quand il a écrit ses demandes pour la colonne de
+la salle : retirer « Inviter quelqu'un », mettre « Signaler un problème » à la
+fin, ranger « Clip des 45 secondes » sous le volume, et pouvoir annuler un
+signalement envoyé par erreur. Il a redemandé le pseudo en entier, et il
+entendait encore le son après l'avoir mis à 0 (ADR D61).
+
+**Le son à 0 : les journaux d'abord.** Avant d'ouvrir le code, deux lectures,
+sans rien toucher. Le journal du salon montrait deux pages du même Firefox
+dans la salle : l'onglet de la partie, et un onglet ouvert la veille à 19 h 11,
+caché depuis, qui jouait le son à 20 %. Le journal de la salle montrait la
+sourdine de l'onglet visible (sa socket de son fermée cinq fois en quatorze
+secondes, le temps de bouger la glissière) puis une socket de son encore
+ouverte : celle de l'onglet caché. Le propriétaire l'a confirmé : deux
+fenêtres étaient ouvertes. Ce n'était donc pas une panne de la sourdine. Le
+menu dit pourtant « le son de cet appareil », et c'était le son d'un onglet.
+Un geste sur une glissière passe maintenant aux autres onglets du même
+navigateur, par un `BroadcastChannel` (un canal que les pages d'un même site
+ouvertes dans un navigateur partagent), et chacun l'applique sans le répéter.
+Le volume n'est toujours pas retenu d'une visite à l'autre : un onglet neuf
+part de 20 %. L'étape `sourdine-deux-onglets` ouvre deux onglets avec leur son,
+met l'un à 0 et compte les sockets côté salle : sur la page d'avant, l'autre
+onglet gardait sa socket, sa glissière à 20.
+
+**La colonne.** « Inviter » part avec tout ce qui ne servait qu'à lui : son
+panneau, son code QR (et l'encodeur qui le dessinait), son lien. Les adresses
+qu'il copiait marchent toujours, ce sont celles de « Rejoindre » et
+« Regarder » au salon. L'ordre devient : Touches et manettes, le volume, le
+clip, Menu du jeu, les touches de l'appareil, Agrandir, Autres réglages,
+Signaler. Signaler était premier depuis le 23 novembre, mesuré visible sans
+défiler à 1280 × 720. À la fin, quand la colonne déborde, il passe sous le
+pied collé de la colonne (la maison d'Aïn) : à 1440 × 900, le centre du bouton
+tombait sur ce pied. « Plus bas » le dit, et la colonne défilée jusqu'en bas
+le montre ; l'étape `colonne-ordre` vérifie les deux, à trois tailles.
+
+**Annuler un signalement.** Un clic demande le signalement, qui part quatre
+secondes plus tard. Pendant ce temps, le même bouton dit « Annuler le
+signalement · 3 s », et un second geste l'annule sans rien envoyer. Même
+bouton, même endroit : la manette dans le menu, le doigt dans la feuille du
+téléphone, le clavier, rien d'autre n'a eu besoin de changer. Quatre secondes,
+comme « Donner ma place », le seul autre geste de la salle qui s'annule. La
+demande vit dans le garde de la page, comme le garde des vingt secondes :
+quand une fiche d'état remplace la colonne pendant l'attente, son propre
+bouton montre la demande et peut l'annuler. Le repère arrive au journal
+quatre secondes après le clic, et les deux minutes de mesures qu'il emporte
+contiennent toujours l'instant du clic. L'étape `signaler-annulable` regarde
+ce que le salon simulé reçoit : rien après une annulation, un repère après un
+clic seul, et sur la page d'avant, un repère dès le premier clic.
+
+**Le pseudo, entier et lisible.** Le 28 novembre, le nom s'écrivait en entier
+sur les places. Ailleurs, il finissait encore en points de suspension : dans
+« Ils regardent », une colonne de 256 px coupait un pseudo de 24 lettres
+larges. Il passe maintenant à la ligne, sans initiales, dans la liste des
+spectateurs, la carte d'une demande de place, la phrase de qui choisit le jeu
+et la sauvegarde d'un autre au chargement. L'aperçu sous le champ du nom
+disait « Ton nom sera coupé sur ta place. », faux depuis la veille : il écrit
+le nom comme une place. Puis une capture a montré autre chose : dans une
+colonne de 256 px, les places du pied de la colonne laissaient 22 px au nom à
+côté de sa prise, et « AMI » s'écrivait une lettre par ligne à côté de
+« TOI ». Entier, mais illisible : l'étape `noms-entiers` du 28 novembre
+vérifiait que chaque ligne restait dans sa place, pas qu'on pouvait la lire.
+Elle demande maintenant six signes par ligne en moyenne, et une seule ligne
+pour un nom de six signes ou moins ; elle était rouge à 256 px, et seulement
+là, avant que le nom passe sous la prise dans cette forme du panneau.
+
+**Ce qui a coûté du temps.**
+
+- Un `oxfmt src` lancé à la main a reformaté les fichiers générés du client,
+  que la commande du projet exclut (`--ignore-path .oxfmtignore`). Ils sont
+  revenus tels quels avant le commit. Formater par `npm run format`, jamais
+  par le dossier entier.
+- La liste « Ils regardent » avait une seconde copie, morte, dans
+  `Colonne.tsx`, avec un `truncate` : un test la lisait encore. Elle est
+  retirée et le test lit le vrai composant.
+
+**Ce qui n'est pas prouvé.** Une vraie soirée. Firefox, le navigateur du
+propriétaire, n'a pas été piloté : les étapes tournent dans Chrome.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -36841,6 +36920,10 @@ boucle.
 quel matériau, plus lourd pour la carte graphique. Il dessine pendant que le
 shader spécialisé de ce matériau se compile en arrière-plan, ce qui évite à
 l'image de s'arrêter.
+
+**BroadcastChannel** : un canal du navigateur que les pages d'un même site,
+ouvertes dans plusieurs onglets ou fenêtres, partagent pour se parler. Le
+volume de la salle y passe depuis le 29 novembre 2026.
 
 ### Les mots du thème rétro (novembre 2026), dans l'ordre alphabétique
 

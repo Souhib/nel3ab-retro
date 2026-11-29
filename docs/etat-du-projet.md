@@ -71,6 +71,16 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   `salle-telephone` clic-court, rouge 3 fois sur 5 sur la page en service,
   passe 5 fois sur 5). Prouvé en temps simulé et au navigateur, pas encore
   sur une vraie soirée.
+- **Le 29 novembre, la nuit (branche `chantier/ui-retouches`, ADR D61).**
+  À la demande du propriétaire : « Inviter quelqu'un » quitte la salle ; la
+  colonne range le clip sous le volume et « Signaler un problème » à la fin ;
+  un signalement part 4 s après le clic, et un second geste sur le même
+  bouton l'annule ; un pseudo long passe à la ligne au lieu d'être coupé,
+  partout où les autres le lisent, et au pied d'une colonne étroite il passe
+  sous la prise. Le son entendu à 0 venait d'un second onglet, caché depuis
+  la veille (journaux du salon et de la salle, confirmé par le propriétaire) :
+  le volume passe désormais à tous les onglets du navigateur. Pas en service
+  avant la fusion, le salon redémarré puis le worker reconstruit.
 - **Le 28 novembre, le soir (branche `chantier/audit-moteurs`, ADR D60).**
   La salle crée le dossier `Cache/` de Dolphin avant de le lancer : la version
   sans fenêtre ne le créait pas, et chaque partie retraduisait tous ses

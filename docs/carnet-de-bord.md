@@ -36329,6 +36329,25 @@ macOS, et les jaquettes Switch et Xbox 360, des images en 16:9 que le cadre
 en trois pour un borde de noir. Le mot « toi » de la rangée large reste
 posé entre deux places ; il n'a pas changé ici.
 
+### 29 novembre, le soir : un essai des manettes qui comptait sur un rythme
+
+Après la mise en service de a0230fc, la vérification de GitHub a passé les
+essais des verrous, puis est tombée sur un autre : « only 11 states were
+sent ». L'essai envoie dix états de manette à 5 ms d'écart et attend que les
+manettes virtuelles en reçoivent au moins douze. Or le fil des manettes ne
+transmet que l'état le plus récent de chaque place : quand il prend du
+retard, deux états envoyés de près n'en font qu'un. Ce n'est pas une panne,
+c'est sa règle.
+
+Sur notre machine, l'essai n'a jamais échoué (0 sur 80). Avec six boucles
+actives sur le cœur de l'essai, il échoue 8 fois sur 30, avec le message de
+GitHub. Il attend maintenant que les manettes aient reçu chaque état avant
+d'envoyer le suivant : 0 échec sur 60 dans les mêmes conditions. Ce qu'il
+prouve, le compte du rapport, ne dépend plus du rythme de la machine.
+
+La leçon est celle de la règle 4 : avant de compter ce qu'un autre fil a
+fait, l'amener à son état. Une pause de 5 ms n'est pas une attente.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

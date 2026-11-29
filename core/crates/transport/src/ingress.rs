@@ -1746,15 +1746,34 @@ mod tests {
         socket.send(tap(seat, false)).unwrap();
         let _ = commands(&pads);
         let _ = ingress.pads_report();
-        let listening = thread::spawn(move || commands(&pads));
+        // Each state waits for the pads to have it before the next leaves.
+        // The pads thread hands on each seat's NEWEST state: with 5 ms
+        // between sends, a loaded runner merged two of them, and CI read
+        // « only 11 states were sent » on 2026-11-29 (8 runs in 30 here,
+        // with six busy loops on the test's core, against 0 in 80 without).
+        // What this test proves is the count, not the pace.
+        let mut said = Vec::new();
+        let mut one = |a: bool| {
+            socket.send(tap(seat, a)).unwrap();
+            let mut bytes = [0; 4096];
+            let size = pads.recv(&mut bytes).expect("the pads were sent nothing");
+            let command: serde_json::Value = serde_json::from_slice(&bytes[..size]).unwrap();
+            let pressed = command["buttons"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("a"));
+            said.push((Instant::now(), pressed));
+        };
         for _ in 0..10 {
-            socket.send(tap(seat, false)).unwrap();
-            thread::sleep(Duration::from_millis(5));
+            one(false);
         }
-        socket.send(tap(seat, true)).unwrap();
+        one(true);
+        // The press is held for one picture before its release may go
+        // (`crate::edges::HOLD`): the release then comes on its own.
         thread::sleep(Duration::from_millis(50));
-        socket.send(tap(seat, false)).unwrap();
-        let said = listening.join().unwrap();
+        one(false);
+        // Anything the pads were told after, still counted.
+        said.extend(commands(&pads));
         let report = ingress.pads_report().unwrap();
         let mine = report.seats[seat.index()];
         assert_eq!(

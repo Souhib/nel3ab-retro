@@ -5240,3 +5240,51 @@ average, and one line for a name of six signs or fewer; it was red at the
 Not proven: a real evening; Firefox, the owner's browser, was not driven
 (the steps run in Chrome; `BroadcastChannel` exists in Firefox since
 version 38).
+
+### D62: Aïn's host class weighs nothing, and the seats stay in the panel when someone arrives, 2026-11-29
+
+The owner wrote the same night: « at the bottom it disappears, it plays the
+animation, but where it shows the players it doesn't come back ». The bench
+of the routes replayed an arrival as the lobby publishes it (the person
+first without a seat, seated 30 ms later), then the departure, and read
+every seat's box every few hundred milliseconds. With a 4:3 game on a wide
+window, nothing: the panel lives in the column. With a 16:9 game, as Smash
+that night (`format 1280x720` in the lobby's journal for the owner's page),
+the panel lives under the picture, and the defect showed every time, in
+Chrome and in Firefox 153, at every effects level and at five sizes up to the
+owner's 2544×1394: 100 ms after the arrival, the row of seats dropped 75 px,
+out of the 88 px panel that clips its content. Nothing came back after the
+departure; only a reload did.
+
+Cause. To play a scene, `poserMascotte` adds `rt-mascotte-hote` to Aïn's
+host; at an arrival the scene arbiter picks the panel's edge
+(`div.n3-panneau-bord[data-hote="bord-panneau"]`). `.rt-mascotte-hote
+{ position: relative }` in `effets.css` had the specificity of
+`.n3-panneau-bord { position: absolute }` in `cadre.css`, and came later in
+the page: it won. The edge entered the flow as a 64 × 75 px block above the
+seats (`[2160,1307,64,87]` absolute before, `[0,1313,64,75]` after), and the
+class is never removed.
+
+Decision. The rule becomes `:where(.rt-mascotte-hote) { position: relative }`,
+a selector of zero weight: a host without a position of its own becomes the
+reference of its floors as before, and a host its sheet places keeps its
+position. A class one module adds to another's element supplies a default
+and never overrides that element's layout.
+
+Proofs. `mascotte/hote-position.test.ts` reads the built page's cascade: the
+edge stays absolute with and without the class (red twice on the old page),
+no host changes position, a host without a rule does become relative (the
+twin), and every `data-hote` the components set is in its list.
+`places-apres-arrivee` (cadre.mjs), five cases where the panel lives under the
+picture at three levels: every seat inside the panel and receiving the point
+at its centre during the arrival, after it and after the departure; red on
+45bc020 in `cadre-navigateur-rouge`.
+
+Consequence. Where the panel lives under the picture, the arrival now plays
+its short version, in the logo: the full one would cross « Toutes les
+touches », and the planner refuses it. It only played in full because the
+panel had been emptied.
+
+Not proven: the owner's Firefox 160 on macOS (only Firefox 153 on Linux saw
+the defect; the fix was replayed in Chrome); a real room with a real second
+player.

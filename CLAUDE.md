@@ -714,6 +714,13 @@ machine".
   runs `--no-gui`; .NET reads `DOTNET_GCLatencyMode` only in debug runtimes.
   Find the line that reads a knob, in the exact version the room runs, before
   measuring it (ADR D56).
+- **A class one module adds to another's element must not override its
+  layout.** On 2026-11-29, Aïn's host class (`position: relative`) beat the
+  panel edge's own `position: absolute` at equal specificity, later in the
+  page: at the first arrival the edge entered the flow and pushed the seats
+  75 px out of the bottom panel, for good. A shared class that only supplies
+  a default is written under `:where()`, and a test reads the built page's
+  cascade for every element it can land on.
 - **A function the rooms share changes every room.** The same day, a .NET
   setting first went into `engine_environment`, which the Switch 2 and Xbox 360
   adapters call too. Their golden files went red at once. An engine's own

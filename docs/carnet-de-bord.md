@@ -36106,6 +36106,55 @@ clavier au jeu), et le bloc revient dans la vue quand la demande se pose.
 **Ce qui n'est pas prouvé.** Une vraie soirée. Firefox, le navigateur du
 propriétaire, n'a pas été piloté : les étapes tournent dans Chrome.
 
+### 29 novembre, la nuit : les places qui ne revenaient pas après l'arrivée d'un joueur
+
+Le propriétaire a écrit, pendant sa partie : « en bas ça disparaît, ça fait
+l'animation, mais là où ça indique les players ça revient pas » (ADR D62). La
+phrase ne disait pas où regarder. Le banc des parcours a donc rejoué
+l'arrivée d'un joueur comme le salon la publie (la personne d'abord sans
+place, puis assise 30 ms plus tard), puis son départ, en relevant la boîte de
+chaque place toutes les quelques centaines de millisecondes.
+
+Avec un jeu en 4:3 et une fenêtre large, rien : le panneau des places vit
+alors dans la colonne. Avec un jeu en 16:9, comme Smash ce soir-là, le
+panneau passe sous l'image, et le défaut revient à chaque fois, dans Chrome
+comme dans Firefox, à tous les niveaux d'effets et à la taille de la fenêtre
+du propriétaire : 100 ms après l'arrivée, la rangée des places descend de
+75 px et sort du panneau. Aïn traverse le panneau vide en marchant. Après le
+départ, toujours rien : il fallait recharger la page.
+
+La cause tient en deux règles de CSS de même force. Pour jouer une scène, le
+code pose une classe sur la « maison » d'Aïn, qui la positionne
+(`position: relative`). Le bord du panneau, l'une de ces maisons, avait déjà
+sa propre position (`absolute`, hors du flux). Les deux règles ayant la même
+spécificité (le poids d'un sélecteur dans la cascade), la dernière lue
+gagnait, et c'était celle d'Aïn : le bord est entré dans le flux comme un bloc
+de 75 px, au-dessus des places. Personne ne retirait la classe.
+
+La correction met la règle d'Aïn sous `:where()`, un sélecteur dont le poids
+est nul : elle place une maison qui n'a pas de position, et laisse les autres
+comme leur feuille les a voulues. La leçon générale : une classe qu'un module
+pose sur l'élément d'un autre ne doit rien lui retirer. Un essai lit
+maintenant la cascade de la page construite pour chaque maison d'Aïn, et une
+étape du navigateur fait entrer et sortir un joueur à cinq tailles, rouge sur
+la page en service.
+
+Pourquoi aucune garde ne l'avait vu : les étapes de la mascotte jouent leurs
+scènes directement sur le coin, la barre ou le plateau, jamais sur le bord du
+panneau ni par une vraie arrivée ; la seule étape qui fait entrer une autre
+page (`credit-compte`) le fait avec un jeu 4:3, panneau dans la colonne, et
+ne lit que le texte du crédit ; la garde des noms lit les places avant toute
+arrivée.
+
+Une conséquence se voit : quand le panneau est sous l'image, l'arrivée joue
+sa version courte, dans le logo. La version complète traverserait « Toutes
+les touches », et le planificateur la refuse ; elle ne se jouait en entier
+que parce que le panneau avait été vidé.
+
+**Ce qui n'est pas prouvé.** Le Firefox 160 du propriétaire, sur macOS : le
+défaut a été vu dans Firefox 153 sous Linux, la correction rejouée dans
+Chrome. Une vraie salle avec un vrai second joueur.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -36936,6 +36985,12 @@ l'image de s'arrêter.
 **BroadcastChannel** : un canal du navigateur que les pages d'un même site,
 ouvertes dans plusieurs onglets ou fenêtres, partagent pour se parler. Le
 volume de la salle y passe depuis le 29 novembre 2026.
+
+**Spécificité** : le poids d'un sélecteur CSS. À poids égal, la règle écrite
+le plus loin dans la page gagne.
+
+**`:where()`** : un sélecteur CSS qui ne compte pour rien dans ce poids ; une
+règle écrite dessous cède à toute autre.
 
 ### Les mots du thème rétro (novembre 2026), dans l'ordre alphabétique
 

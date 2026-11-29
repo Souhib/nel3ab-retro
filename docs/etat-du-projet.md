@@ -81,6 +81,9 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   la veille (journaux du salon et de la salle, confirmé par le propriétaire) :
   le volume passe désormais à tous les onglets du navigateur. Pas en service
   avant la fusion, le salon redémarré puis le worker reconstruit.
+  Même nuit (ADR D62) : à l'arrivée d'un joueur, la classe qu'Aïn pose sur
+  le bord du panneau sous l'image le faisait entrer dans le flux, et les
+  places sortaient du panneau pour de bon ; la règle passe sous `:where()`.
 - **Le 28 novembre, le soir (branche `chantier/audit-moteurs`, ADR D60).**
   La salle crée le dossier `Cache/` de Dolphin avant de le lancer : la version
   sans fenêtre ne le créait pas, et chaque partie retraduisait tous ses

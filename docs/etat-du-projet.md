@@ -81,6 +81,13 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   autre fil garde le fichier du verrou jusqu'à son `exec`. `lock::hold`
   redemande un verrou pris pendant 250 ms (`chantier/verrou-fourche`,
   intégré à `chantier/grand-ecran`).
+- **Le 29 novembre, le soir (branche `chantier/ain-tempo`, ADR D65).** À la
+  demande du propriétaire, Aïn joue chaque scène 1,75 fois plus lentement
+  qu'elle n'est écrite (`TEMPO`, `mascotte/lecteur.ts`), dans la salle et au
+  salon : un bond de 460 ms en prend 805, une scène complète jusqu'à 4,8 s.
+  La pose fixe du mouvement réduit garde sa durée. Pas en service avant la
+  fusion, le salon redémarré (il reçoit `retro/ain.js`) puis le worker
+  reconstruit.
 - **Le 29 novembre, l'après-midi (branche `chantier/grand-ecran`, ADR D64).**
   À la demande du propriétaire : sur un grand écran, la fiche d'un jeu
   s'élargit (de 352 à 736 px à 2544 px de fenêtre) et commence par la

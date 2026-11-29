@@ -1409,6 +1409,108 @@ async function principal() {
       verdict(fautes);
     },
 
+    /**
+     * Les places restent dans le panneau sous l'image quand un joueur entre
+     * puis sort (29 novembre 2026). La page en service les perdait à la
+     * première arrivée : Aïn prenait le bord du panneau pour hôte, la classe
+     * d'hôte (`position: relative`) l'emportait sur la position absolue du
+     * bord, qui entrait dans le flux au-dessus des places, et la rangée
+     * descendait de 75 px hors du panneau qui coupe ce qui dépasse, à tous
+     * les niveaux, pour de bon. Le propriétaire : « en bas ça disparaît (...)
+     * là où ça indique les players ça revient pas ».
+     *
+     * L'arrivée est celle du salon : la personne d'abord sans place, puis
+     * assise 30 ms plus tard ; le départ, la place rendue puis la personne
+     * partie. Chaque place doit tenir dans le panneau et recevoir le point en
+     * son milieu, pendant la scène, après elle, et après le départ. Les
+     * tailles où le panneau vit sous l'image : celle du propriétaire
+     * (2544×1394, un jeu 16:9), trois bureaux, et une GameCube sur un écran
+     * haut.
+     */
+    async "places-apres-arrivee"() {
+      const CAS = [
+        { vue: { width: 2544, height: 1394 }, jeu: 1, niveau: "conseille" },
+        { vue: { width: 1920, height: 1080 }, jeu: 1, niveau: "tout" },
+        { vue: { width: 1440, height: 900 }, jeu: 1, niveau: "sobre" },
+        { vue: { width: 1280, height: 720 }, jeu: 1, niveau: "conseille" },
+        { vue: { width: 1280, height: 1024 }, jeu: 0, niveau: "tout" },
+      ];
+      const fautes = [];
+      /** Les places hors du panneau ou sous autre chose, et la forme du
+       * panneau. Des nombres, pas des boîtes (`page.evaluate`). */
+      const lire = (page) =>
+        page.evaluate(() => {
+          const panneau = document.querySelector("#panneau");
+          const p = panneau?.getBoundingClientRect();
+          const hors = [];
+          let vues = 0;
+          for (const place of document.querySelectorAll("#ports .n3-place")) {
+            vues += 1;
+            const r = place.getBoundingClientRect();
+            const dedans =
+              p && r.top >= p.top - 0.5 && r.bottom <= p.bottom + 0.5 && r.left >= p.left - 0.5 && r.right <= p.right + 0.5;
+            const x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            if (!dedans)
+              hors.push(`${place.id} hors du panneau (${Math.round(r.top)}→${Math.round(r.bottom)}, panneau ${Math.round(p?.top ?? -1)}→${Math.round(p?.bottom ?? -1)})`);
+            else if (!x || !place.contains(x))
+              hors.push(`${place.id} sous ${x ? `${x.tagName.toLowerCase()}.${String(x.className).split(" ")[0]}` : "rien"}`);
+          }
+          return {
+            forme: panneau?.dataset.forme ?? null,
+            vues,
+            hors,
+            bordHote: document.querySelector(".n3-panneau-bord")?.classList.contains("rt-mascotte-hote") ?? false,
+          };
+        });
+      /** La scène du coin est finie, et l'effet « arrive » aussi. */
+      const auRepos = (page) =>
+        page.evaluate(
+          () => !document.querySelector('[data-hote="coin"] [data-scene], [data-joue], [data-part]'),
+        );
+      let vus = 0;
+      for (const cas of CAS) {
+        const ici = `${cas.vue.width}×${cas.vue.height} ${cas.niveau}`;
+        const page = await nouvelle(cas.vue, { salle: { jeu: cas.jeu }, niveau: cas.niveau });
+        await entrer(page);
+        await sleep(400);
+        const avant = await lire(page);
+        if (avant.forme !== "sous") throw new Precondition(`${ici}: le panneau n'est pas sous l'image (${avant.forme})`);
+        if (avant.vues !== 4 || avant.hors.length > 0)
+          throw new Precondition(`${ici}: les places ne se lisent pas avant l'arrivée (${avant.vues} ; ${avant.hors.join(" ; ")})`);
+        // L'arrivée, comme le salon la publie.
+        banc.regler({ autres: [{ name: "Bo", id: "b", moi: false, seat: null, seat_pending: true }] });
+        await sleep(30);
+        banc.regler({ bo: true, autres: [] });
+        if (!(await jusqua(() => page.$('#port2[data-state="busy"]').then(Boolean), 4000)))
+          throw new Precondition(`${ici}: Bo n'apparaît pas à la place 2`);
+        await sleep(300);
+        const pendant = await lire(page);
+        for (const h of pendant.hors) fautes.push(`${ici}, pendant l'arrivée: ${h}`);
+        await jusqua(() => auRepos(page), 6000);
+        await sleep(300);
+        const apres = await lire(page);
+        for (const h of apres.hors) fautes.push(`${ici}, après l'arrivée: ${h}`);
+        // Le départ : la place rendue, puis la personne partie.
+        banc.regler({ bo: false, autres: [{ name: "Bo", id: "b", moi: false, seat: null, seat_pending: false }] });
+        await sleep(120);
+        banc.regler({ autres: [] });
+        if (!(await jusqua(() => page.$('#port2[data-state="free"]').then(Boolean), 4000)))
+          throw new Precondition(`${ici}: la place 2 ne se libère pas`);
+        await jusqua(() => auRepos(page), 6000);
+        await sleep(300);
+        const depart = await lire(page);
+        for (const h of depart.hors) fautes.push(`${ici}, après le départ: ${h}`);
+        if (pendant.hors.length + apres.hors.length + depart.hors.length > 0) await capture(page, "places-apres-arrivee");
+        // Le chemin du défaut : Aïn a bien été demandé au bord du panneau.
+        // Lu après les fautes, pour qu'une précondition ne les taise pas.
+        if (apres.bordHote) vus += 1;
+        await page.close();
+      }
+      verdict(fautes);
+      if (vus < CAS.length)
+        throw new Precondition(`l'arrivée n'a demandé Aïn au bord du panneau que dans ${vus} cas sur ${CAS.length}`);
+    },
+
     /** L'effet « credit » (K02) : « places libres N » au bout du panneau, et
      * N baisse d'un en moins d'une seconde quand une autre page prend une
      * place. */

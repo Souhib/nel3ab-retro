@@ -1303,8 +1303,16 @@ h3,
    logo au pied de la colonne, sa tête dans la barre. Dehors, il est un
    sprite du calque, posé au-dessus de la page sans prendre le pointeur ; le
    planificateur garde ses boîtes hors de l'image (+4 px), des contrôles et
-   des mots. Une toile se peint au pixel de l'écran, sans lissage. */
-.rt-mascotte-hote {
+   des mots. Une toile se peint au pixel de l'écran, sans lissage.
+
+   L'hôte devient le repère de ses sols, sans jamais changer la position
+   que sa propre feuille lui donne : `:where()` ne pèse rien. Avec la force
+   d'une classe, cette règle, plus loin dans la page que `cadre.css`, faisait
+   du bord du panneau (`.n3-panneau-bord`, absolu) un bloc de 75 px au-dessus
+   des places, à la première arrivée d'un joueur : la rangée sortait du
+   panneau sous l'image et n'y revenait plus (29 novembre 2026,
+   `hote-position.test.ts`, `cadre.mjs` places-apres-arrivee). */
+:where(.rt-mascotte-hote) {
   position: relative;
 }
 .rt-mascotte {

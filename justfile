@@ -1425,6 +1425,13 @@ cadre-navigateur-rouge *args:
     git show 1dc456f:core/crates/worker/src/page/index.html > "$dossier/avant-choix.html"
     node cadre.mjs --page "$dossier/avant-choix.html" --flux "$dossier/flux.h264" \
         --etapes ecran-choix --rouge-attendu ecran-choix {{args}}
+    # La page en service le 29 novembre 2026 (45bc020) perd ses places à la
+    # première arrivée d'un joueur : la classe d'hôte d'Aïn sortait le bord
+    # du panneau de sa position absolue, et la rangée descendait de 75 px
+    # hors du panneau sous l'image, à tous les niveaux.
+    git show 45bc020:core/crates/worker/src/page/index.html > "$dossier/avant-places.html"
+    node cadre.mjs --page "$dossier/avant-places.html" --flux "$dossier/flux.h264" \
+        --etapes places-apres-arrivee --rouge-attendu places-apres-arrivee {{args}}
 # ==== fin salle ====
 # ==== manettes ====
 # « Touches et manettes » dans un vrai navigateur (chantier manettes, L7) : le

@@ -1109,6 +1109,13 @@ parcours-navigateur-rouge *args:
     etapes=sans-invitation,colonne-ordre,signaler-annulable
     node parcours.mjs --page "$dossier/colonne-5f10250.html" --flux "$dossier/flux.h264" \
         --etapes "$etapes" --rouge-attendu "$etapes" {{args}}
+    # 3914e70, la même nuit : Signaler s'annule, mais au bas de la colonne,
+    # le clic faisait naître l'avis « Le jeu ne reçoit plus tes touches » et
+    # la ligne « Il part dans 4 s » : « Plus bas » paraissait sur le bouton,
+    # et « Annuler » ne se voyait plus.
+    git show 3914e70:core/crates/worker/src/page/index.html > "$dossier/annuler-cache.html"
+    node parcours.mjs --page "$dossier/annuler-cache.html" --flux "$dossier/flux.h264" \
+        --etapes signaler-annulable --rouge-attendu signaler-annulable {{args}}
     # 742b011, la page du chantier menus avant B1 : au bureau, la fiche d'un
     # jeu prenait la place des rangées au lieu de se poser à côté.
     git show 742b011:core/crates/worker/src/page/index.html > "$dossier/menus-742b011.html"

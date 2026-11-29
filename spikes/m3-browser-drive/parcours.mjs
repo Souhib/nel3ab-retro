@@ -986,19 +986,66 @@ const ETAPES = {
    * après l'attente, et la page dit « C'est noté ». Les repères sont ceux
    * que le banc du salon a reçus. */
   async "signaler-annulable"() {
-    const page = await nouvelle(PC);
-    await entrer(page);
+    // La salle de la capture du 29 novembre 2026 : un spectateur et un
+    // joueur au long pseudo allongent la colonne, qui déborde.
+    const page = await nouvelle(PC, {
+      salle: {
+        occupes: { 3: "MaximilienDuChateau24" },
+        autres: [{ name: "Spectateur_au_long_nom", id: "x", moi: false, seat: null, seat_pending: false }],
+      },
+    });
+    await page.goto(`${banc.url}?entrer=jouer`, { waitUntil: "domcontentloaded" });
     await imageEnPlace(page);
+    // Le premier geste de la page, qui rend le son ; le clavier joue.
+    await page.evaluate(() => window.dispatchEvent(new Event("pointerup")));
+    await sleep(1500);
+    if (!(await page.evaluate(() => document.activeElement?.id === "zone-jeu")))
+      throw new Precondition("le clavier ne joue pas avant le clic sur Signaler");
     const plaintes = (depuis) =>
       banc.journal.evenements.filter((e) => e.a >= depuis && Array.isArray(e.quoi) && e.quoi[0] === "plainte").length;
     const mot = () => page.$eval("#complain", (b) => (b.textContent ?? "").trim());
+    // Comme une personne : la colonne défilée jusqu'en bas à la molette, et
+    // un vrai clic au centre du bouton, là où il est.
+    const enBas = async () => {
+      await page.evaluate(() => {
+        const side = document.getElementById("side");
+        side.scrollTop = side.scrollHeight;
+      });
+      await sleep(250);
+      const r = await page.evaluate(() => {
+        const b = document.querySelector("#complain");
+        const boite = b.getBoundingClientRect();
+        const x = boite.left + boite.width / 2;
+        const y = boite.top + boite.height / 2;
+        const recoit = document.elementFromPoint(x, y);
+        return { x, y, touche: recoit !== null && b.contains(recoit) };
+      });
+      if (!r.touche) throw new Precondition("au bas de la colonne, le centre de Signaler ne le reçoit pas");
+      return r;
+    };
     const t0 = Date.now();
-    await cliquer(page, "#complain");
-    await sleep(700);
+    const ici = await enBas();
+    await page.mouse.click(ici.x, ici.y);
+    await sleep(1200);
     if (plaintes(t0) > 0) throw new Defaut(`le premier clic envoie le repère aussitôt (le bouton dit « ${await mot()} »)`);
     if (!/^Annuler le signalement/.test(await mot()))
       throw new Defaut(`pendant l'attente, le bouton dit « ${await mot()} »`);
-    await cliquer(page, "#complain");
+    // « Annuler » se voit là où l'on vient de cliquer : un avis apparu en
+    // tête de la colonne (« Le jeu ne reçoit plus tes touches ») le poussait
+    // sous le pied collé (capture du 29 novembre 2026).
+    const vu = await page.evaluate(() => {
+      const b = document.querySelector("#complain");
+      const r = b.getBoundingClientRect();
+      const recoit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { touche: recoit !== null && b.contains(recoit), sous: recoit ? `${recoit.tagName.toLowerCase()}${recoit.id ? `#${recoit.id}` : ""}.${String(recoit.className).split(" ")[0]}` : "rien" };
+    });
+    if (!vu.touche) throw new Defaut(`pendant l'attente, « Annuler » est caché sous ${vu.sous}`);
+    // Le second clic, là où le bouton se voit.
+    const la = await page.evaluate(() => {
+      const r = document.querySelector("#complain").getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+    await page.mouse.click(la.x, la.y);
     await sleep(6000);
     if (plaintes(t0) > 0) throw new Defaut("le repère part malgré l'annulation");
     if ((await mot()) !== "Signaler un problème") throw new Defaut(`annulé, le bouton dit « ${await mot()} »`);

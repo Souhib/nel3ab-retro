@@ -5203,7 +5203,12 @@ lives in the page's guard (`GardeSignalement.demander`, `annuler`), as the
 20-second guard does since 22 November: a column button unmounted by a state
 sheet does not lose it, and the sheet's button shows it and cancels it. The
 journal line is written 4 s after the click; the two minutes it carries end
-at sending, so they contain the moment of the click.
+at sending, so they contain the moment of the click. In the column the button
+is one-shot (`data-rend-le-jeu`, as the clip): a first version let the click
+take the keyboard from the game, the « Le jeu ne reçoit plus tes touches »
+notice and the « Il part dans 4 s » line lengthened the column, and « Plus
+bas » covered « Annuler » at the bottom (`signaler-annulable`, red on
+3914e70). The pending block also scrolls back into view.
 
 The volume is the device's. The journals answered the sound question before
 any code. The lobby's showed two pages of the same Firefox in room 1: the

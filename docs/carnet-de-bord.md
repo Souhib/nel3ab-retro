@@ -36081,6 +36081,18 @@ Elle demande maintenant six signes par ligne en moyenne, et une seule ligne
 pour un nom de six signes ou moins ; elle était rouge à 256 px, et seulement
 là, avant que le nom passe sous la prise dans cette forme du panneau.
 
+Une capture pour le propriétaire a montré la faille de la première version.
+Au bas de la colonne, le clic sur Signaler sortait le clavier du jeu, donc
+l'avis « Le jeu ne reçoit plus tes touches » naissait, et la ligne « Il part
+dans 4 s » allongeait la colonne : « Plus bas » paraissait juste sur le
+bouton, et « Annuler » ne se voyait plus. L'étape `signaler-annulable` ne
+l'avait pas vu : son clic amenait d'abord le bouton au milieu de la colonne,
+ce qu'aucune personne ne fait. Elle défile maintenant jusqu'en bas comme à la
+molette, clavier dans le jeu, et vérifie que le centre d'« Annuler » reçoit le
+point ; rouge deux fois sur deux sur cette version. Signaler est devenu un
+bouton ponctuel de la colonne, comme le clip (un clic de souris rend le
+clavier au jeu), et le bloc revient dans la vue quand la demande se pose.
+
 **Ce qui a coûté du temps.**
 
 - Un `oxfmt src` lancé à la main a reformaté les fichiers générés du client,

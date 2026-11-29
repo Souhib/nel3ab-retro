@@ -29,7 +29,7 @@
  * L'erreur passe par la ligne parlée de la salle (`annoncer`, urgente) ; sans
  * elle, le paragraphe d'erreur se dit lui-même (`role="alert"`).
  */
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { rate, type GardeSignalement, type Rate } from "../lib/garde-signalement";
 import { heureDite, SIGNALER } from "../lib/mots";
 import type { Annoncer } from "../lib/usePlaces";
@@ -77,6 +77,15 @@ export function Signaler({
   const tenu = useSyncExternalStore(garde.abonner, garde.tenu);
   /** Vrai pendant les quatre secondes où la demande attend et s'annule. */
   const attend = useSyncExternalStore(garde.abonner, garde.enAttente);
+  const bloc = useRef<HTMLDivElement>(null);
+  // « Annuler » se voit là où l'on vient de cliquer. Au bas de la colonne, la
+  // ligne « Il part dans 4 s » allongeait la colonne, « Plus bas » paraissait
+  // et couvrait le bouton (capture du 29 novembre 2026). Le bloc revient dans
+  // la vue, au plus juste ; la marge de défilement de la colonne compte son
+  // pied collé.
+  useEffect(() => {
+    if (attend) bloc.current?.scrollIntoView?.({ block: "nearest" });
+  }, [attend]);
   const [, battre] = useState(0);
   const [note, setNote] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -161,6 +170,11 @@ export function Signaler({
       id={id}
       onClick={cliquer}
       data-attend={attend ? "" : undefined}
+      // Ponctuel dans la colonne, comme le clip : un clic de souris rend le
+      // clavier au jeu (`lib/focus-jeu`). Sans lui, l'avis « Le jeu ne reçoit
+      // plus tes touches » naissait du clic et poussait la colonne. Pas dans
+      // le menu, qui garde la main.
+      data-rend-le-jeu={variante === "colonne" ? "" : undefined}
       aria-disabled={(tenu || envoi) && !attend}
       data-entree={variante === "feuille" ? "signaler" : undefined}
       className={
@@ -222,7 +236,7 @@ export function Signaler({
       {lignes}
     </>
   ) : (
-    <div className="flex w-full flex-col gap-1">
+    <div ref={bloc} className="flex w-full flex-col gap-1">
       {bouton}
       {lignes}
     </div>

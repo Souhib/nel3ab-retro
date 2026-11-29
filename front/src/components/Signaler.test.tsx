@@ -286,3 +286,34 @@ describe("annuler un clic de travers (29 novembre 2026)", () => {
     expect(garde.tenu()).toBe(true);
   });
 });
+
+describe("au bas de la colonne (29 novembre 2026)", () => {
+  it("dans la colonne, le bouton est ponctuel : un clic de souris rend le clavier au jeu", () => {
+    render(<Signaler garde={new GardeSignalement()} onComplain={vi.fn()} />);
+    expect(colonne()).toHaveAttribute("data-rend-le-jeu");
+  });
+
+  it("jumeau : dans le menu, il ne rend pas le clavier au jeu", () => {
+    render(<Signaler variante="fiche" garde={new GardeSignalement()} onComplain={vi.fn()} />);
+    expect(colonne()).not.toHaveAttribute("data-rend-le-jeu");
+  });
+
+  it("la demande posée, le bloc revient dans la vue ; rien avant", async () => {
+    const vus: Element[] = [];
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      value: function (this: Element) {
+        vus.push(this);
+      },
+    });
+    try {
+      render(<Signaler garde={new GardeSignalement()} onComplain={vi.fn()} />);
+      expect(vus).toHaveLength(0);
+      await act(async () => fireEvent.click(colonne()));
+      expect(vus).toHaveLength(1);
+      expect(vus[0].contains(colonne())).toBe(true);
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+});

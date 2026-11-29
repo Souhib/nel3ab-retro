@@ -225,6 +225,30 @@ async def test_sans_places_connues_aucun_bouton_prendre(client: httpx.AsyncClien
 
 
 @AVEC_JSDOM
+async def test_une_salle_vide_sans_jeu_ne_propose_pas_de_la_regarder(
+    client: httpx.AsyncClient,
+) -> None:
+    """Rien à regarder dans une salle sans jeu où personne n'est (29 novembre
+    2026) : juste après une ouverture, places inconnues, « Regarder » était le
+    seul lien de la borne, et le propriétaire est entré spectateur d'une salle
+    vide. Places connues ou non, pas de « Regarder ». Le jumeau : dès que
+    quelqu'un tient une place, la même salle se regarde.
+    """
+    vide = {**ouverte(1, None), "places": 4}
+    inconnue = ouverte(2, None)
+    tour = _trois(vide, inconnue)
+    vue = (await _jouer(client, [tour, tour]))["rendus"][-1]["vue"]
+    un, deux = vue["bornes"]
+    assert un["regarder"]["cache"] is True
+    assert deux["regarder"]["cache"] is True
+    assert vue["pleins"] == ["/r/1/?entrer=jouer&place=1"]
+
+    occupee = _trois(ouverte(1, ["nour", None, None, None]), inconnue)
+    vue = (await _jouer(client, [occupee, occupee]))["rendus"][-1]["vue"]
+    assert vue["bornes"][0]["regarder"]["cache"] is False
+
+
+@AVEC_JSDOM
 async def test_une_salle_qui_redemarre_ou_se_tait_garde_sa_borne_sans_bouton(
     client: httpx.AsyncClient,
 ) -> None:

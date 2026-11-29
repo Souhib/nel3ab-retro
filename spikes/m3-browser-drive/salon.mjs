@@ -355,6 +355,94 @@ const ETAPES = {
     if (vus < 6 * NOMS.length) throw new Precondition(`seulement ${vus} noms vus`);
   },
 
+  /** Les prises GameCube de l'accueil gardent leur numéro sous le boîtier
+   * (29 novembre 2026, le propriétaire : « le 1P / 2P / 3P / 4P overlapent
+   * sur le port de la gamecube »). À la taille du texte de la page, 18 px,
+   * « 1P » montait sur le boîtier d'une prise de 44 px. Lu sur le texte de
+   * chaque prise (une plage) contre le bas de son boîtier (`::before`), au
+   * bureau, sur l'écran du propriétaire et au téléphone, dans les deux
+   * thèmes. Le jumeau : « Regarder » se montre sur une salle où quelqu'un
+   * joue, et pas sur une salle vide (voir `places-apres-ouverture`). */
+  async "accueil-prises"() {
+    const salles = [ouverte(1, [null, null, null, null]), ouverte(2, [null, "Bo", null, null]), salle(3)];
+    let lues = 0;
+    for (const vue of [PC, { width: 2544, height: 1394 }, TELEPHONE]) {
+      for (const schema of ["light", "dark"]) {
+        const page = await nouvelle(vue, { reglage: { salles }, schema });
+        await dessinee(page);
+        await sleep(300);
+        const prises = await page.evaluate(() =>
+          [...document.querySelectorAll("article.salle .starts .rt-bouton-start")].map((rond) => {
+            const boitier = rond.getBoundingClientRect().top
+              + Number.parseFloat(getComputedStyle(rond, "::before").top)
+              + Number.parseFloat(getComputedStyle(rond, "::before").height);
+            const plage = document.createRange();
+            plage.selectNodeContents(rond);
+            const texte = [...plage.getClientRects()].find((r) => r.height > 0);
+            return { mot: rond.textContent, boitier, haut: texte ? texte.top : null };
+          }));
+        const regarder = await page.$$eval("article.salle", (arts) =>
+          arts.map((a) => [a.dataset.salle, !(a.querySelector(".regarder")?.hidden ?? true)]));
+        await page.close();
+        const ici = `${vue.width}×${vue.height} ${schema}`;
+        exiger(prises.length === 8, `${ici}: ${prises.length} prises au lieu de 8`);
+        for (const p of prises) {
+          lues += 1;
+          exiger(p.haut !== null, `${ici}: « ${p.mot} » ne se dessine pas`);
+          defaut(p.haut >= p.boitier - 0.5,
+            `${ici}: « ${p.mot} » commence à ${p.haut.toFixed(1)} px, sur le boîtier qui finit à ${p.boitier.toFixed(1)}`);
+        }
+        defaut(JSON.stringify(regarder) === JSON.stringify([["1", false], ["2", true]]),
+          `${ici}: « Regarder » montré ${JSON.stringify(regarder)} (vide : non ; avec Bo : oui)`);
+      }
+    }
+    console.log(JSON.stringify({ note: `accueil-prises: ${lues} prises lues` }));
+  },
+
+  /** Juste après une ouverture, la salle ne dit pas encore ses places : la
+   * borne n'offrait que « Regarder », et le propriétaire est entré
+   * spectateur d'une salle vide (29 novembre 2026, journal des sessions :
+   * arrivé 3 s après l'ouverture, sans place). Pendant ce temps, aucun
+   * « Regarder » ; la liste se relit chaque seconde jusqu'aux places (au
+   * rythme de cinq secondes, rien d'autre n'était à prendre) ; et dès
+   * qu'elles sont connues, « Prendre la place 1 » est le bouton plein. */
+  async "places-apres-ouverture"() {
+    const inconnue = salle(1, { ouverte: true, repond: true, ouverte_depuis: 2, places: null, sieges: null });
+    const page = await nouvelle(PC, {
+      reglage: {
+        salles: VIDE,
+        post: { statut: 201, corps: { ...salle(1), ouverte: true }, delai: 200 },
+        apres: [inconnue, salle(2), salle(3)],
+      },
+    });
+    await dessinee(page);
+    const releves = [];
+    page.on("request", (req) => {
+      if (new URL(req.url()).pathname === "/api/salles" && req.method() === "GET") releves.push(Date.now());
+    });
+    await page.click("#ouvrir");
+    await page.waitForFunction(() => document.querySelector('article.salle[data-salle="1"]') !== null, { timeout: 4000 })
+      .catch(() => { throw new Precondition("la salle ouverte n'arrive pas dans la rangée"); });
+    const debut = Date.now();
+    const vu = await page.evaluate(() => {
+      const art = document.querySelector('article.salle[data-salle="1"]');
+      return {
+        regarder: !(art.querySelector(".regarder")?.hidden ?? true),
+        liens: [...art.querySelectorAll("a")].filter((a) => !a.hidden && a.getBoundingClientRect().width > 0).length,
+      };
+    });
+    defaut(!vu.regarder, "juste après l'ouverture, places inconnues, la borne offre « Regarder »");
+    await sleep(3200);
+    const vite = releves.filter((t) => t >= debut).length;
+    defaut(vite >= 2, `la liste s'est relue ${vite} fois dans les 3,2 s après l'ouverture (2 au moins)`);
+    // Les places arrivent : le bouton plein suit, à moins d'un tour près.
+    banc.regler({ salles: [ouverte(1, [null, null, null, null]), salle(2), salle(3)] });
+    const arrivees = Date.now();
+    await page.waitForFunction(() => document.querySelector("a.start[data-plein]")?.getAttribute("href") === "/r/1/?entrer=jouer&place=1", { timeout: 2500 })
+      .catch(() => { throw new Defaut(`« Prendre la place 1 » n'est pas là ${Date.now() - arrivees} ms après les places`); });
+    await page.close();
+  },
+
   async "liste-figee"() {
     // Le sondage à 400 ms au lieu de 5 s: le même code, deux tours plus tôt.
     const accelere = () => {

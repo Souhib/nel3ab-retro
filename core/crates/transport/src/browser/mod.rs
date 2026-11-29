@@ -2700,7 +2700,12 @@ mod tests {
         .unwrap();
         let (mut socket, _) = hold(server.address());
         let avant = server.inputs_received();
-        assert_eq!(server.last_action(), None);
+        // L'arrivée est déjà un geste (29 novembre 2026) : « reste » doit en
+        // poser un plus récent.
+        let arrivee = server
+            .last_action()
+            .expect("prendre une place est un geste");
+        std::thread::sleep(Duration::from_millis(20));
 
         socket
             .send(tungstenite::Message::binary(
@@ -2715,6 +2720,7 @@ mod tests {
         while Echo::decode(&socket.read().unwrap().into_data()) != Ok(marque) {}
 
         let geste = server.last_action().expect("« reste » est un geste");
+        assert!(geste > arrivee, "« reste » n'a pas posé de geste");
         assert!(geste.elapsed() < Duration::from_secs(2));
         assert_eq!(server.inputs_received(), avant, "aucune trame comptée");
         assert!(server.drain_input().is_empty(), "rien pour l'émulateur");
@@ -2733,6 +2739,7 @@ mod tests {
         )
         .unwrap();
         let (mut socket, _) = hold(server.address());
+        let arrivee = server.last_action();
 
         socket
             .send(tungstenite::Message::binary(vec![0x42_u8]))
@@ -2743,7 +2750,84 @@ mod tests {
             .unwrap();
         while Echo::decode(&socket.read().unwrap().into_data()) != Ok(marque) {}
 
-        assert_eq!(server.last_action(), None);
+        assert_eq!(
+            server.last_action(),
+            arrivee,
+            "un octet inconnu a posé un geste"
+        );
+    }
+
+    /// Ouvre une socket de manette sur `chemin` et lit l'annonce de la salle.
+    fn tenir_par(
+        address: std::net::SocketAddr,
+        chemin: &str,
+    ) -> tungstenite::WebSocket<std::net::TcpStream> {
+        use tungstenite::client::IntoClientRequest as _;
+        let stream = std::net::TcpStream::connect(address).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let (mut socket, _) = tungstenite::client(
+            format!("ws://{address}{chemin}")
+                .as_str()
+                .into_client_request()
+                .unwrap(),
+            stream,
+        )
+        .unwrap();
+        let _annonce = socket.read().unwrap();
+        socket
+    }
+
+    /// Prendre une place est un geste (29 novembre 2026) : une salle ouverte
+    /// depuis 29 min 42 s sans jeu s'est fermée 18 s après l'arrivée du
+    /// propriétaire, assis, qui n'avait encore touché à rien. Une arrivée et
+    /// un clic sur une prise remettent la règle d'inactivité à zéro.
+    #[test]
+    fn arriving_at_a_seat_counts_as_a_gesture() {
+        for chemin in ["/input", "/input?take=2"] {
+            let server = BrowserServer::start(
+                "127.0.0.1:0".parse().unwrap(),
+                "page",
+                "[]".into(),
+                no_art(),
+                PlayerSlot::new(4).unwrap(),
+                &nobody(),
+            )
+            .unwrap();
+            assert_eq!(server.last_action(), None, "une salle neuve n'a rien vu");
+            let _socket = tenir_par(server.address(), chemin);
+            let geste = server
+                .last_action()
+                .unwrap_or_else(|| panic!("{chemin} : arriver n'a pas compté"));
+            assert!(geste.elapsed() < Duration::from_secs(2));
+        }
+    }
+
+    /// Le jumeau : une reconnexion à sa place d'avant n'est pas un geste. Un
+    /// onglet resté ouvert qui se reconnecte ne garde pas la salle ouverte.
+    #[test]
+    fn a_reconnection_to_its_seat_is_not_a_gesture() {
+        let server = BrowserServer::start(
+            "127.0.0.1:0".parse().unwrap(),
+            "page",
+            "[]".into(),
+            no_art(),
+            PlayerSlot::new(4).unwrap(),
+            &nobody(),
+        )
+        .unwrap();
+        let _socket = tenir_par(server.address(), "/input?prefer=3");
+        assert_eq!(
+            server.occupied_seats(),
+            [false, false, true, false],
+            "la reconnexion n'a pas repris sa place"
+        );
+        assert_eq!(
+            server.last_action(),
+            None,
+            "une reconnexion a compté comme un geste"
+        );
     }
 
     /// Le jumeau: neuf octets sans la marque ne sont pas un aller-retour, et ne

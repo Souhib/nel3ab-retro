@@ -172,7 +172,7 @@ salon-navigateur-rouge *args:
     trap 'rm -rf "$dossier"' EXIT
     python="$PWD/control/.venv/bin/python"
     site=$("$python" -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")
-    for commit in a32de82 2a98279 84b969f cb0909b 5fae6b0 323aa52 1dd7413; do
+    for commit in a32de82 2a98279 84b969f cb0909b 5fae6b0 323aa52 1dd7413 bb984ca; do
         mkdir -p "$dossier/$commit"
         git archive "$commit" control consoles | tar -x -C "$dossier/$commit"
         (cd "$dossier/$commit/control" && PYTHONPATH="$PWD:$site" "$python" -S -c "import json, sys
@@ -189,6 +189,10 @@ salon-navigateur-rouge *args:
     # 1dd7413 : un pseudo long finit en points de suspension sur sa place
     # de l'accueil (ADR D58).
     node salon.mjs --pages "$dossier/1dd7413.json" --rouge-attendu noms-entiers {{args}}
+    # bb984ca, en service le 29 novembre 2026 : « 1P » monte sur le boîtier de
+    # la prise, et une salle qui vient de s'ouvrir n'offre que « Regarder »
+    # tant que ses places ne sont pas connues.
+    node salon.mjs --pages "$dossier/bb984ca.json" --rouge-attendu accueil-prises,places-apres-ouverture {{args}}
 
 # Le contrôle négatif des étapes d'Aïn de cadre-navigateur: la page de la fin
 # du deuxième passage (24cdaa2, avant la relecture du 24 novembre 2026) doit

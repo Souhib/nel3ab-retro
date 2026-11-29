@@ -99,6 +99,14 @@
            min-height: 44px; padding: .25rem .1rem; color: var(--encre); text-decoration: none;
            border-radius: var(--rayon); }
   a.start:hover .start-mot, a.start:focus-visible .start-mot { color: var(--signal); }
+  /* La prise GameCube d'une place (`effets.css`) : le boîtier en occupe le
+     haut, son numéro le quart du bas. À la taille du texte de la page
+     (18 px), « 1P » montait sur le boîtier d'une prise de 44 px (29 novembre
+     2026, le propriétaire). La prise prend ici 52 sur 60, comme sous l'image
+     d'un grand écran, et son numéro 13 px, dans les 15 px qui lui restent ;
+     sur le bouton plein, l'encre du bouton. */
+  .start .rt-bouton-start { width: 52px; height: 60px; font-size: 13px; }
+  a.start[data-plein] .rt-bouton-start { color: var(--bouton-plein-encre); }
   .start-mot { font-family: var(--police-titre); font-size: 13px; color: var(--legende);
                max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* La place conseillée: le seul bouton plein de la page (audit P13). */
@@ -512,8 +520,15 @@
     const regarder = art.querySelector(".regarder");
     poser(regarder, "href", `${salle.chemin}?entrer=regarder`);
     poser(regarder, "aria-label", mots("accueil.regarderLaSalle", { n }));
-    // Rien à regarder dans une salle qui redémarre ou se tait: aucun bouton.
-    cacher(regarder, etat !== "ouverte");
+    // Rien à regarder dans une salle qui redémarre ou se tait, ni dans une
+    // salle sans jeu où personne n'est : aucun bouton. Le 29 novembre 2026,
+    // juste après une ouverture, les places n'étaient pas encore connues et
+    // « Regarder » était le seul lien de la borne : le propriétaire est entré
+    // spectateur d'une salle vide, sans pouvoir choisir sa sauvegarde. Un jeu
+    // qui tourne se regarde, même quand le salon ne suit pas ses places.
+    const quelquun = (places ?? []).some((p) => !p.libre) || (salle.gens?.length ?? 0) > 0
+      || (salle.regardent?.length ?? 0) > 0;
+    cacher(regarder, etat !== "ouverte" || (!quelquun && !salle.jeu));
   }
 
   function emplacementEteint(salle) {
@@ -728,7 +743,26 @@
     // Un refus reste affiché jusqu'au relevé suivant, qui l'efface; une
     // salle ouverte se montre tout de suite.
     if (mot.dataset.refus === "oui") dessiner(derniereListe);
-    else await relire();
+    else {
+      await relire();
+      relireJusquAuxPlaces();
+    }
+  }
+
+  /** Juste après une ouverture, la liste se relit chaque seconde jusqu'à ce
+   * que la salle dise ses places, au plus vingt secondes : au rythme de cinq
+   * secondes, « Prendre la place 1 » se faisait attendre, et rien d'autre
+   * n'était à prendre (29 novembre 2026). */
+  function relireJusquAuxPlaces() {
+    const fin = Date.now() + 20000;
+    const tour = setInterval(() => {
+      const salle = derniereListe.find((s) => s.numero === ouverteIci);
+      if (Date.now() > fin || ouverteIci === null || (salle && placesDe(salle) !== null)) {
+        clearInterval(tour);
+        return;
+      }
+      void relire();
+    }, 1000);
   }
   bouton.addEventListener("click", () => ouvrirSalle(null));
   recharger.addEventListener("click", () => location.reload());

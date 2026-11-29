@@ -63,6 +63,19 @@ pub(super) fn claim_a_port(
         asked = take.map_or(0, PlayerSlot::get),
         "a browser is holding a controller"
     );
+    // Prendre une place est un geste, comme une trame non neutre ou « je
+    // reste » (29 novembre 2026). Une salle ouverte depuis 29 min 42 s sans
+    // jeu s'est fermée 18 s après l'arrivée du propriétaire, assis en 1P,
+    // qui n'avait encore touché à rien. Une reconnexion à sa place d'avant
+    // (`prefer`) n'en est pas un : un onglet resté ouvert qui se reconnecte
+    // ne doit pas garder la salle ouverte. Un clic sur une prise (`take`)
+    // en est un.
+    if (take.is_some() || prefer.is_none())
+        && let Ok(mut acted) = shared.acted.lock()
+        && let Some(when) = acted.get_mut(seat.index())
+    {
+        *when = Some(Instant::now());
+    }
     Some((seat, claim, told))
 }
 

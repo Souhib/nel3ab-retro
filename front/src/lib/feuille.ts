@@ -165,7 +165,7 @@ function entreesDeLaPartie({
           detail: "Un bip, pour vérifier le volume.",
           alerte: false,
         },
-    { id: "menu", titre: "Menu du jeu", detail: "Jeux, sauvegardes, réglages.", alerte: false },
+    { id: "menu", titre: "Menu du jeu", detail: "Réglages, manettes, jeux, salle.", alerte: false },
   ];
   // En travers, la feuille n'a qu'une colonne dans la bande gauche, et le
   // clip la faisait défiler : 458 px de contenu pour 390 à 844×390

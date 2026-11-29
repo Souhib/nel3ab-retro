@@ -1287,6 +1287,18 @@ focus-navigateur-rouge *args:
     etapes=menu-en-colonne,fermeture-en-cours,anneau-menu,plus-bas-menu
     node focus.mjs --page "$dossier/menus-cd2d5b3.html" --flux "$dossier/flux.h264" \
         --flux-large "$dossier/flux-large.h264" --etapes "$etapes" --rouge-attendu "$etapes" {{args}}
+    # 5f10250, la page des retouches du 28 novembre 2026 : son menu nu
+    # s'ouvre sur Jeux, premier onglet, et ses Jeux montrent tous les jeux,
+    # deux lignes chacun, sans en-tête de console ni jaquette (demandes du
+    # propriétaire du 29 novembre 2026). Le jumeau d'un geste qui veut un
+    # jeu (`autre-jeu-ouvre-jeux`, etats.mjs) passe sur cette page et sur la
+    # nouvelle : il a été vu rouge sur deux mutants, « Choisir un autre jeu »
+    # qui ouvre le menu nu, et un menu qui ne revient pas au menu nu une
+    # fois fermé.
+    git show 5f10250:core/crates/worker/src/page/index.html > "$dossier/retouches-5f10250.html"
+    etapes=menu-nu-reglages,jeux-par-console
+    node focus.mjs --page "$dossier/retouches-5f10250.html" --flux "$dossier/flux.h264" \
+        --etapes "$etapes" --rouge-attendu "$etapes" {{args}}
 
 # ==== chantier salle ====
 # Le cadre de la salle, dans un vrai navigateur: rien ne se pose sur l'image ni

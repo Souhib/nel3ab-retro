@@ -384,3 +384,88 @@
   align-items: stretch;
   gap: 0.25rem;
 }
+
+/* La rubrique Jeux, une console par bloc (29 novembre 2026, à la demande
+   du propriétaire : « chaque section par console avec des couleurs ») :
+   la teinte de la console, celle des rangées de l'écran de choix (D58), en
+   filet de 4 px à gauche du bloc et en fond à 14 % qui s'efface vers la
+   droite. Le filet est mêlé de 45 % de l'encre du thème : la teinte seule
+   ne tenait pas 3:1 sur la plaque claire du jour pour la Wii, la Switch 2
+   et la Xbox 360 (`lib/regie.test.ts`). Aucun texte n'est écrit à la
+   teinte. */
+.n3-menu-groupe[data-console="gc"] {
+  --teinte: var(--console-gc);
+}
+.n3-menu-groupe[data-console="wii"] {
+  --teinte: var(--console-wii);
+}
+.n3-menu-groupe[data-console="switch"] {
+  --teinte: var(--console-switch);
+}
+.n3-menu-groupe[data-console="switch2"] {
+  --teinte: var(--console-switch2);
+}
+.n3-menu-groupe[data-console="x360"] {
+  --teinte: var(--console-x360);
+}
+.n3-menu-groupe[data-console] {
+  gap: 0.25rem;
+  padding: 0.25rem 0 0.25rem 0.5rem;
+  border-left: 4px solid color-mix(in srgb, var(--encre) 45%, var(--teinte, var(--filet)));
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--teinte, var(--filet)) 14%, transparent),
+    transparent 85%
+  );
+}
+
+/* Une ligne qui porte une vignette (la jaquette d'un jeu, la petite
+   console d'un en-tête) : la vignette devant, le libellé et l'aide à côté,
+   sur une rangée de 44 px au moins. Quand il reste moins de 4,5 rem au nom
+   à côté de la vignette, il passe dessous ; sa valeur (« en cours »,
+   « 2 jeux ») passe sous le nom quand les deux ne tiennent pas côte à côte.
+   Sans ces retours, une bande de 164 px (téléphone couché, 844 sur 390)
+   laissait au nom zéro pixel, une lettre par ligne, sur 440 px de haut
+   (focus.mjs, telephone, 29 novembre 2026). */
+.n3-menu-ligne-vignette {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+.n3-menu-vignette {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.n3-menu-ligne-corps {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 4.5rem;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.n3-menu-ligne-vignette .n3-menu-ligne-tete {
+  flex-wrap: wrap;
+  column-gap: 0.5rem;
+}
+.n3-menu-ligne-vignette .n3-menu-ligne-libelle {
+  flex: 1 1 4.5rem;
+}
+/* La jaquette dans le menu : la bannière GameCube à sa taille, 96 sur 32
+   (`JAQUETTE_MENU`). Le fond noir et le pointillé d'un jeu sans jaquette
+   viennent de l'étiquette de cartouche (`rayonnage.css`, `.n3-art`). */
+.n3-menu-vignette .n3-art {
+  flex: none;
+}
+/* Un menu étroit (une bande de téléphone couché, la colonne à sa plus
+   petite largeur, 256 px) montre la jaquette à moitié, 48 sur 16, sans
+   perdre ses pixels ; la colonne à sa largeur ordinaire (304 px, 270 px
+   de menu) la garde entière. `Art` pose sa taille en ligne : seule une
+   priorité la remplace. */
+@container (max-width: 15rem) {
+  .n3-menu-vignette .n3-art {
+    width: 48px !important;
+    height: 16px !important;
+  }
+}

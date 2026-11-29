@@ -809,3 +809,51 @@ describe("l'écran de choix, une rangée par console (ADR D58)", () => {
     for (const t of teintes) expect(t).not.toBe(couleur("nuit", "--signal"));
   });
 });
+
+describe("le menu, une console par bloc (29 novembre 2026)", () => {
+  const CONSOLES = ["gc", "wii", "switch", "switch2", "x360"] as const;
+  /** Le menu se pose sur la colonne (`--panel`, la plaque) dans les deux
+   * thèmes ; son bloc d'une console y met la teinte à 14 % (`menu.css`). */
+  const PART = 0.14;
+
+  it("le titre et le nombre de jeux se lisent sur le fond teinté : 4,5:1 au moins", () => {
+    for (const theme of ["nuit", "jour"] as const)
+      for (const c of CONSOLES) {
+        const fond = mix(couleur(theme, `--console-${c}`), couleur(theme, "--plaque"), PART);
+        for (const encre of ["--encre", "--legende"])
+          expect(
+            contrast(couleur(theme, encre), fond),
+            `${theme} ${c} ${encre}`,
+          ).toBeGreaterThanOrEqual(AA_TEXT);
+      }
+  });
+
+  it("le filet de chaque console se voit sur la plaque : 3:1 au moins", () => {
+    for (const theme of ["nuit", "jour"] as const)
+      for (const c of CONSOLES)
+        expect(
+          contrast(filetDuMenu(theme, c), couleur(theme, "--plaque")),
+          `${theme} ${c}`,
+        ).toBeGreaterThanOrEqual(3);
+    // Mêlés d'encre, cinq filets restent cinq.
+    for (const theme of ["nuit", "jour"] as const)
+      expect(new Set(CONSOLES.map((c) => filetDuMenu(theme, c))).size, theme).toBe(CONSOLES.length);
+  });
+
+  it("le jumeau : le jour, la teinte seule ne se verrait pas sur la plaque claire", () => {
+    // C'est pourquoi le jour la mêle d'encre : sans ce mélange, la Wii, la
+    // Switch 2 et la Xbox 360 tombent sous 3:1 (calculé le 29 novembre 2026).
+    const seules = CONSOLES.filter(
+      (c) => contrast(couleur("jour", `--console-${c}`), couleur("jour", "--plaque")) < 3,
+    );
+    expect(seules).toEqual(["wii", "switch2", "x360"]);
+  });
+});
+
+/** Le filet d'une console dans le menu, tel que `menu.css` le mêle : la
+ * teinte et 45 % de l'encre du thème, une seule règle pour les deux. La nuit
+ * l'encre est claire et éclaircit la teinte ; le jour elle est sombre et
+ * l'assombrit sur la plaque claire. */
+function filetDuMenu(theme: "nuit" | "jour", c: string): string {
+  return mix(couleur(theme, "--encre"), couleur(theme, `--console-${c}`), 0.45);
+}

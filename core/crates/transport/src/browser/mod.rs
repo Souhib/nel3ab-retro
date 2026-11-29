@@ -2757,7 +2757,14 @@ mod tests {
         );
     }
 
-    /// Ouvre une socket de manette sur `chemin` et lit l'annonce de la salle.
+    /// Ouvre une socket de manette sur `chemin` et lit jusqu'à son attribution
+    /// (`seat …`), que la salle envoie après avoir fini de prendre la place.
+    ///
+    /// Pas seulement jusqu'à l'annonce de la salle : la place est horodatée
+    /// après cet envoi. Lire le geste dès l'annonce a échoué au CI le
+    /// 29 novembre 2026, et 16 fois sur 100 sur un cœur chargé ; le jumeau de
+    /// la reconnexion aurait passé de la même façon sur un horodatage posé à
+    /// tort mais tard.
     fn tenir_par(
         address: std::net::SocketAddr,
         chemin: &str,
@@ -2767,15 +2774,24 @@ mod tests {
         stream
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
+        let separateur = if chemin.contains('?') { '&' } else { '?' };
         let (mut socket, _) = tungstenite::client(
-            format!("ws://{address}{chemin}")
+            format!("ws://{address}{chemin}{separateur}identity=1")
                 .as_str()
                 .into_client_request()
                 .unwrap(),
             stream,
         )
         .unwrap();
-        let _annonce = socket.read().unwrap();
+        assert!(
+            matches!(socket.read().unwrap(), tungstenite::Message::Binary(_)),
+            "{chemin} : la salle ne s'est pas annoncée"
+        );
+        let attribution = socket.read().unwrap();
+        assert!(
+            matches!(&attribution, tungstenite::Message::Text(t) if t.starts_with("seat ")),
+            "{chemin} : pas d'attribution après l'annonce, mais {attribution:?}"
+        );
         socket
     }
 

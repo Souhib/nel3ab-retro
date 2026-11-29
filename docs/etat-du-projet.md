@@ -81,6 +81,19 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   autre fil garde le fichier du verrou jusqu'à son `exec`. `lock::hold`
   redemande un verrou pris pendant 250 ms (`chantier/verrou-fourche`,
   intégré à `chantier/grand-ecran`).
+- **Le 29 novembre, 16 h 02 puis 21 h 25 UTC : D64, puis D65 et D66 en
+  service.** À 16 h 02, `main` avancé à a0230fc, le salon redémarré, le
+  worker reconstruit et la salle 1 redémarrée sans émulateur. Le CI de
+  `main` est vert depuis bb984ca, après deux essais du CI qui comptaient sur
+  un rythme ou sur un arrondi, corrigés sans redémarrage. À 21 h 25, `main`
+  avancé à 06f2a5c par `git merge --ff-only`, le salon redémarré par
+  `deploy/mettre-en-service.sh` (contrôle final vert, l'accueil servi porte
+  le nouveau `retro/ain.js` octet pour octet), le worker reconstruit avec la
+  page de `main` dans son binaire. La salle 1 n'a pas été redémarrée : elle
+  s'était fermée seule à 19 h 01, personne n'y ayant joué pendant 30 min, et
+  un redémarrage l'aurait rouverte sans que personne le demande. Sa
+  prochaine ouverture depuis l'accueil (`systemctl start`) lance le nouveau
+  binaire.
 - **Le 29 novembre, la fin d'après-midi (branche `chantier/arrivee`, ADR D66).**
   Prendre une place compte comme un geste pour la règle d'inactivité (une
   salle s'était fermée 18 s après l'arrivée du propriétaire) ; l'accueil ne

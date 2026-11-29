@@ -36431,6 +36431,28 @@ mesures. Un essai existant avançait 960 ms d'écran en comptant sur un Aïn
 arrivé : il compte maintenant en temps du plan. 1,75 vient des mesures ;
 l'œil du propriétaire peut demander autre chose, c'est une ligne.
 
+### 29 novembre, la nuit : une salle fermée reste fermée
+
+Au moment de mettre D65 et D66 en service, vers 21 h 25 UTC, `systemctl`
+montrait la salle 1 « failed ». Son journal disait pourquoi : à 19 h 01,
+personne n'y avait joué depuis 30 minutes, elle s'est fermée et a rendu le
+code 42, qui dit au service de ne pas la relancer. Pour systemd, toute
+sortie autre que zéro est un échec ; pour nous, c'est l'état d'une salle
+fermée.
+
+Le plan prévoyait de redémarrer la salle après la reconstruction du worker.
+Sur une salle fermée, `systemctl restart` l'aurait ouverte : un émulateur
+lancé pour personne pendant une demi-heure. Le salon ouvre une salle par
+`systemctl start`, qui lit le binaire sur le disque au lancement. La salle
+est donc restée fermée, et sa prochaine ouverture lance le nouveau worker.
+Le salon, lui, a redémarré : son accueil sert le nouveau paquet d'Aïn octet
+pour octet, et le binaire reconstruit porte la page de `main`, plus celle
+de bb984ca.
+
+La leçon est courte : avant de redémarrer un service, lire son état et la
+dernière ligne de son journal. « failed » peut être un arrêt voulu, et un
+redémarrage peut alors faire plus que le plan ne demandait.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

@@ -175,6 +175,16 @@ async function jusquALaFiche(page) {
   return gel;
 }
 
+/** Le repli de la colonne, retenu par le navigateur que les étapes partagent
+ * (`nel3ab:bare`) : une étape qui agrandit l'image part dépliée et rend la
+ * colonne dépliée. Sans cela, une page agrandie laissait la suivante sans
+ * colonne ni fiche (30 novembre 2026, contrôle rouge d'offre-agrandie). */
+const DEPLIEE = { "nel3ab:bare": "0" };
+async function rendreDepliee(page) {
+  if (page === null || page.isClosed()) return;
+  await page.evaluate(() => localStorage.setItem("nel3ab:bare", "0")).catch(() => {});
+}
+
 /** Une boîte d'élément, en nombres (un DOMRect arrive vide de `evaluate`). */
 const BOITE = (el) => {
   const r = el.getBoundingClientRect();
@@ -1803,63 +1813,189 @@ const ETAPES = {
    * bureau met le focus sur « Relancer l'image » dans la colonne ; un doigt
    * au téléphone ouvre la feuille agrandie et l'y met. Au doigt, la pastille
    * fait 44 px au moins dans les deux axes. Le jumeau : avant la fiche, la
-   * pastille est un voyant, pas un bouton, et rien n'a le geste. */
+   * pastille est un voyant, pas un bouton, et rien n'a le geste.
+   *
+   * Au bureau, l'image agrandie par Ctrl replie la colonne qui porte la
+   * fiche : la pastille la redéplie et y met le focus. Jusqu'au 30 novembre
+   * 2026, elle ouvrait une feuille que le bureau n'a pas, gardait le focus,
+   * et la page disait « Le jeu ne reçoit plus tes touches » (le
+   * propriétaire : « il faudrait un bouton pour le retirer »). */
   async "pastille-mene-au-geste"() {
-    for (const vue of [PC, TELEPHONE]) {
-      const nom = `${vue.width}x${vue.height}`;
-      const page = await nouvelle(vue);
-      await entrer(page);
-      await sleep(1500);
-      banc.regler({ video: "freeze" });
-      const voyant = await jusqua(page, (v) => v.liaison?.etat === "figee", 4000);
-      if (voyant.apres === null) throw new Precondition(`${nom}: aucun gel lu en 4 s`);
-      const avant = await page.evaluate(() => ({
-        balise: document.querySelector("#pastilleEtat")?.tagName ?? null,
-        geste: document.querySelector("#relancerImage") !== null,
-      }));
-      if (avant.geste) throw new Precondition(`${nom}: la fiche est déjà là avant 5 s de gel`);
-      if (avant.balise !== null && avant.balise !== "DIV")
-        throw new Defaut(`${nom}: la pastille seule est un ${avant.balise}, un bouton qui ne mène à rien`);
-      const pastille = await page.waitForSelector("button#pastilleEtat", { timeout: 6000 }).catch(() => null);
-      if (pastille === null) throw new Defaut(`${nom}: la pastille de la fiche n'est pas un bouton`);
-      await sleep(300);
-      const ou = await page.evaluate(() => {
-        const p = document.querySelector("#pastilleEtat");
-        const r = p.getBoundingClientRect();
-        const x = r.left + r.width / 2;
-        const y = r.top + r.height / 2;
-        const sous = document.elementFromPoint(x, y);
-        return { x, y, w: r.width, h: r.height, recoit: sous?.closest("#pastilleEtat") !== null, coarse: matchMedia("(pointer: coarse)").matches };
-      });
-      if (!ou.recoit) throw new Defaut(`${nom}: la pastille ne reçoit pas le point en son centre`);
-      if (vue === TELEPHONE) {
-        if (!ou.coarse) throw new Precondition(`${nom}: le pointeur n'est pas grossier`);
-        if (ou.w < 44 || ou.h < 44) throw new Defaut(`${nom}: pastille de ${Math.round(ou.w)}x${Math.round(ou.h)} px au doigt`);
-        await page.touchscreen.tap(ou.x, ou.y);
-      } else await page.mouse.click(ou.x, ou.y);
-      const focus = await page
-        .waitForFunction(() => document.activeElement?.id === "relancerImage", { timeout: 2000 })
-        .then(() => "relancerImage")
-        .catch(() => page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName));
-      if (focus !== "relancerImage") throw new Defaut(`${nom}: après la pastille, le focus est sur « ${focus} »`);
-      if (vue === TELEPHONE) {
-        const feuille = await page.evaluate(() => {
-          const f = document.querySelector("#feuilleSalle");
-          return f ? { ouverte: f.open, hauteur: f.dataset.hauteur, dedans: f.contains(document.activeElement) } : null;
+    let etapeEnCours = null;
+    try {
+      for (const [vue, agrandie] of [[PC, false], [TELEPHONE, false], [PC, true]]) {
+        const nom = `${vue.width}x${vue.height}${agrandie ? " agrandie" : ""}`;
+        // Le repli de la colonne est retenu par le navigateur, que les étapes
+        // partagent : chaque page part dépliée au bureau, et la page agrandie
+        // le rend déplié, même en échouant (`DEPLIEE`).
+        const page = await nouvelle(vue, agrandie ? DEPLIEE : {});
+        if (agrandie) etapeEnCours = page;
+        await entrer(page);
+        await sleep(1500);
+        if (agrandie) {
+          const image = await page.$("#screen");
+          const b = await image.boundingBox();
+          await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+          await page.keyboard.press("Control");
+          if (!(await page.waitForFunction(() => document.querySelector("#side") === null, { timeout: 2000 }).catch(() => null)))
+            throw new Precondition(`${nom}: Ctrl n'a pas replié la colonne`);
+        }
+        banc.regler({ video: "freeze" });
+        const voyant = await jusqua(page, (v) => v.liaison?.etat === "figee", 4000);
+        if (voyant.apres === null) throw new Precondition(`${nom}: aucun gel lu en 4 s`);
+        const avant = await page.evaluate(() => ({
+          balise: document.querySelector("#pastilleEtat")?.tagName ?? null,
+          geste: document.querySelector("#relancerImage") !== null,
+        }));
+        if (avant.geste) throw new Precondition(`${nom}: la fiche est déjà là avant 5 s de gel`);
+        if (avant.balise !== null && avant.balise !== "DIV")
+          throw new Defaut(`${nom}: la pastille seule est un ${avant.balise}, un bouton qui ne mène à rien`);
+        const pastille = await page.waitForSelector("button#pastilleEtat", { timeout: 6000 }).catch(() => null);
+        if (pastille === null) throw new Defaut(`${nom}: la pastille de la fiche n'est pas un bouton`);
+        await sleep(300);
+        const ou = await page.evaluate(() => {
+          const p = document.querySelector("#pastilleEtat");
+          const r = p.getBoundingClientRect();
+          const x = r.left + r.width / 2;
+          const y = r.top + r.height / 2;
+          const sous = document.elementFromPoint(x, y);
+          return { x, y, w: r.width, h: r.height, recoit: sous?.closest("#pastilleEtat") !== null, coarse: matchMedia("(pointer: coarse)").matches };
         });
-        if (!feuille?.ouverte || feuille.hauteur !== "agrandie" || !feuille.dedans)
-          throw new Defaut(`${nom}: la pastille n'ouvre pas la feuille agrandie sur son geste: ${JSON.stringify(feuille)}`);
-        // La feuille fermée rend le focus à la pastille qui l'avait ouverte.
-        await page.click("#fermerFeuille");
-        const rendu = await page
-          .waitForFunction(() => document.activeElement?.id === "pastilleEtat", { timeout: 2000 })
-          .then(() => "pastilleEtat")
+        if (!ou.recoit) throw new Defaut(`${nom}: la pastille ne reçoit pas le point en son centre`);
+        if (vue === TELEPHONE) {
+          if (!ou.coarse) throw new Precondition(`${nom}: le pointeur n'est pas grossier`);
+          if (ou.w < 44 || ou.h < 44) throw new Defaut(`${nom}: pastille de ${Math.round(ou.w)}x${Math.round(ou.h)} px au doigt`);
+          await page.touchscreen.tap(ou.x, ou.y);
+        } else await page.mouse.click(ou.x, ou.y);
+        const focus = await page
+          .waitForFunction(() => document.activeElement?.id === "relancerImage", { timeout: 2000 })
+          .then(() => "relancerImage")
           .catch(() => page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName));
-        if (rendu !== "pastilleEtat") throw new Defaut(`${nom}: la feuille fermée rend le focus à « ${rendu} »`);
+        if (focus !== "relancerImage") throw new Defaut(`${nom}: après la pastille, le focus est sur « ${focus} »`);
+        if (agrandie && !(await page.evaluate(() => document.querySelector("#side")?.contains(document.activeElement) === true)))
+          throw new Defaut(`${nom}: le geste n'est pas dans la colonne dépliée`);
+        if (vue === TELEPHONE) {
+          const feuille = await page.evaluate(() => {
+            const f = document.querySelector("#feuilleSalle");
+            return f ? { ouverte: f.open, hauteur: f.dataset.hauteur, dedans: f.contains(document.activeElement) } : null;
+          });
+          if (!feuille?.ouverte || feuille.hauteur !== "agrandie" || !feuille.dedans)
+            throw new Defaut(`${nom}: la pastille n'ouvre pas la feuille agrandie sur son geste: ${JSON.stringify(feuille)}`);
+          // La feuille fermée rend le focus à la pastille qui l'avait ouverte.
+          await page.click("#fermerFeuille");
+          const rendu = await page
+            .waitForFunction(() => document.activeElement?.id === "pastilleEtat", { timeout: 2000 })
+            .then(() => "pastilleEtat")
+            .catch(() => page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName));
+          if (rendu !== "pastilleEtat") throw new Defaut(`${nom}: la feuille fermée rend le focus à « ${rendu} »`);
+        }
+        await capture(page, "pastille-mene-au-geste");
+        banc.regler({ video: "live" });
+        if (agrandie) await rendreDepliee(page);
+        await page.close();
       }
-      await capture(page, "pastille-mene-au-geste");
-      banc.regler({ video: "live" });
+    } finally {
+      await rendreDepliee(etapeEnCours);
+    }
+  },
+
+  /** L'image agrandie au bureau : l'offre de l'image légère pose ses deux
+   * gestes à côté de sa pastille, sur la ligne de la pastille, hors de
+   * l'image, et « Non merci » la retire sans quitter l'image agrandie ni
+   * laisser le clavier hors du jeu (30 novembre 2026, le propriétaire :
+   * « il faudrait un bouton pour le retirer en mode ou appliquer une
+   * solution »). « proposé » part au journal comme pour la fiche. Le jumeau :
+   * une page voisine, colonne dépliée, garde l'offre dans sa fiche, sans
+   * gestes en ligne. Les deux pages voient le même lien qui cale. */
+  async "offre-agrandie"() {
+    let agrandiePage = null;
+    try {
+      /** Une page entrée, l'image agrandie ou non, jusqu'à l'offre. Une page à
+       * la fois : une seconde page du même Chrome passe en arrière-plan, ne
+       * peint plus, et ses appels n'aboutissent pas. */
+      const jusquALOffre = async (agrandie) => {
+        const page = await nouvelle(PC, DEPLIEE);
+        if (agrandie) agrandiePage = page;
+        const entree = await entrer(page);
+        if (agrandie) {
+          const image = await (await page.$("#screen")).boundingBox();
+          await page.mouse.click(image.x + image.width / 2, image.y + image.height / 2);
+          await page.keyboard.press("Control");
+          if (!(await page.waitForFunction(() => document.querySelector("#side") === null, { timeout: 2000 }).catch(() => null)))
+            throw new Precondition("Ctrl n'a pas replié la colonne");
+        }
+        await sleep(Math.max(0, 31_000 - (Date.now() - entree)));
+        const debut = Date.now();
+        for (let tour = 0; tour < 8 && !(await page.$(OFFRE)); tour++) {
+          const vivante = Date.now();
+          while (Date.now() - vivante < 12_000 && !(await page.$(OFFRE))) await sleep(250);
+          if (await page.$(OFFRE)) break;
+          banc.regler({ video: "silent", salles: "hang" });
+          await sleep(4000);
+          banc.regler({ video: "live", salles: "up" });
+        }
+        if (!(await page.$(OFFRE))) throw new Precondition(`pas d'offre en ${Math.round((Date.now() - debut) / 1000)} s de liaison qui cale`);
+        await sleep(500);
+        return { page, debut };
+      };
+
+      // Le jumeau d'abord : colonne dépliée, l'offre reste dans sa fiche.
+      const voisine = await jusquALOffre(false);
+      const voisin = await voisine.page.evaluate(() => ({
+        ligne: document.querySelector("#offreEnLigne") !== null,
+        fiche: document.querySelector("#rough #takeHalf") !== null,
+      }));
+      await voisine.page.close();
+      if (!voisin.fiche) throw new Precondition("colonne dépliée : pas de fiche de l'offre");
+      if (voisin.ligne) throw new Defaut("colonne dépliée : des gestes en ligne doublent ceux de la fiche");
+
+      const { page, debut } = await jusquALOffre(true);
+      const lu = await page.evaluate(() => {
+        const boite = (el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.left, y: r.top, w: r.width, h: r.height };
+        };
+        const coupe = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+        const ligne = document.querySelector("#offreEnLigne");
+        const ecran = document.querySelector("#screen");
+        const touche = (id) => {
+          const el = document.getElementById(id);
+          if (!el || !ligne?.contains(el)) return false;
+          const b = boite(el);
+          return document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2)?.closest(`#${id}`) === el;
+        };
+        return {
+          ligne: ligne !== null,
+          touches: ["pastilleEtat", "takeHalfLigne", "keepFullLigne"].filter((id) => !touche(id)),
+          surImage: ligne && ecran ? coupe(boite(ligne), boite(ecran)) : null,
+          haute: ligne ? Math.round(boite(ligne).h) : null,
+          fiche: document.querySelector("#rough") !== null,
+        };
+      });
+      await capture(page, "offre-agrandie");
+      if (!lu.ligne) throw new Defaut("image agrandie : aucun geste à côté de la pastille de l'offre");
+      if (lu.touches.length) throw new Defaut(`image agrandie : ${lu.touches.join(", ")} ne reçoit pas le point en son centre`);
+      if (lu.surImage) throw new Defaut("image agrandie : la ligne de l'offre passe sur l'image");
+      if (lu.haute > 48) throw new Defaut(`image agrandie : la ligne de l'offre fait ${lu.haute} px de haut`);
+      if (lu.fiche) throw new Defaut("image agrandie : la fiche de l'offre est montée en plus de la ligne");
+      const vus = proposes(debut).length;
+      if (vus !== 1) throw new Defaut(`« proposé » ${vus} fois au journal pour une offre vue en ligne`);
+      const non = await (await page.$("#keepFullLigne")).boundingBox();
+      const clic = Date.now();
+      await page.mouse.click(non.x + non.width / 2, non.y + non.height / 2);
+      const apres = await page
+        .waitForFunction(() => document.querySelector('#pastilleEtat[data-etat="irreguliere"]') === null, { timeout: 2000, polling: 100 })
+        .then(() => page.evaluate(() => ({ side: document.querySelector("#side") !== null, focus: document.activeElement?.id || document.activeElement?.tagName })))
+        .catch(() => null);
+      if (apres === null) throw new Defaut("« Non merci » en ligne ne retire pas la pastille en 2 s");
+      if (apres.side) throw new Defaut("« Non merci » en ligne a quitté l'image agrandie");
+      if (apres.focus !== "zone-jeu") throw new Defaut(`après « Non merci », le focus est sur « ${apres.focus} », pas sur le jeu`);
+      const refus = banc.journal(clic).filter((l) => l.texte.includes('"qualite"') && l.texte.includes("refusé"));
+      if (refus.length !== 1) throw new Defaut(`« refusé » ${refus.length} fois au journal après « Non merci »`);
+      await rendreDepliee(page);
       await page.close();
+    } finally {
+      await rendreDepliee(agrandiePage);
     }
   },
 

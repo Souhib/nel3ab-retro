@@ -973,6 +973,13 @@ etats-navigateur-rouge *args:
     git show 2f2ea39:core/crates/worker/src/page/index.html > "$dossier/menus-2f2ea39.html"
     node etats.mjs --page "$dossier/menus-2f2ea39.html" --flux "$dossier/flux.h264" \
         --etapes chargement-annonces,mire-charge --rouge-attendu chargement-annonces,mire-charge {{args}}
+    # 40bc7f9, la page du 30 novembre 2026 au matin : l'image agrandie au
+    # bureau, la pastille d'une fiche ouvrait une feuille que le bureau n'a
+    # pas et gardait le focus ; l'offre de l'image légère n'y avait aucun
+    # geste, ni « Non merci » pour la retirer.
+    git show 40bc7f9:core/crates/worker/src/page/index.html > "$dossier/avant-agrandie.html"
+    node etats.mjs --page "$dossier/avant-agrandie.html" --flux "$dossier/flux.h264" \
+        --etapes pastille-mene-au-geste,offre-agrandie --rouge-attendu pastille-mene-au-geste,offre-agrandie {{args}}
     # 03b21c0, la page de main avant le thème rétro : téléphone en travers,
     # l'écran de chargement coupe ses deux boutons au bas de la fenêtre (C3).
     # La page de 2f2ea39 n'en avait plus qu'un, qui tenait : pas de rouge là.

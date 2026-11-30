@@ -126,7 +126,15 @@ export function useAllerAuGeste(e: {
       parLaPastille.current = true;
       e.ouvrirFeuille();
     }
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(GESTE_DE_LA_FICHE)?.focus());
+    // La colonne ou la feuille qui s'ouvre monte la fiche à un rendu
+    // suivant : quelques images pour la trouver, puis rien.
+    let images = 0;
+    const viser = () => {
+      const geste = document.querySelector<HTMLElement>(GESTE_DE_LA_FICHE);
+      if (geste) geste.focus();
+      else if (++images < 10) requestAnimationFrame(viser);
+    };
+    requestAnimationFrame(viser);
   };
 }
 

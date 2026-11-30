@@ -114,6 +114,35 @@ button.n3-pastille {
   font-variant-numeric: tabular-nums;
 }
 
+/* L'offre de l'image légère en ligne avec sa pastille, au bureau quand
+   l'image agrandie replie la colonne qui porte sa fiche (`OffreEnLigne`,
+   30 novembre 2026). Une seule ligne, de la hauteur de la pastille : la pile
+   des avis ne grandit pas vers l'image. */
+.n3-offre-ligne {
+  pointer-events: auto;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--espace-2);
+  max-width: 100%;
+}
+.n3-offre-geste {
+  min-height: 32px;
+  padding: 0 var(--espace-3);
+  white-space: nowrap;
+  background: var(--ecran);
+  color: var(--encre-ecran);
+  border: 2px solid var(--signal);
+  font-family: var(--police-titre);
+  font-size: var(--text-corps);
+  cursor: pointer;
+}
+.n3-offre-geste:hover,
+.n3-offre-geste:focus-visible {
+  background: var(--signal);
+  color: var(--ecran);
+}
+
 /* La pastille posée à part, tenue en main : en haut de la grappe droite en
    paysage (K12), dans le fronton ou la bordure. Au-dessus de la boîte de la
    manette, qui couvre tout son rectangle ; seule la pastille prend le doigt.

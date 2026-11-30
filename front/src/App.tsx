@@ -31,6 +31,7 @@ import { Booting } from "./components/Booting";
 import {
   CeSoir,
   EtatPastille,
+  OffreEnLigne,
   FicheEtat,
   Neige,
   PleinCadre,
@@ -2311,15 +2312,20 @@ function Room({
     refuserLegere: () => setDeclined(true),
   });
   const lieuFiche = lieuDeLaFiche(couches.colonne);
+  /** L'offre de l'image légère est vue : « proposé » part une fois (audit E3). */
+  const propositionVue = () => {
+    if (proposalTold.current) return;
+    proposalTold.current = true;
+    sending.current.quality("proposé");
+  };
+  /** Au bureau, l'image agrandie replie la colonne qui porte la fiche : les
+   * gestes de l'offre se posent à côté de sa pastille (`OffreEnLigne`). */
+  const offreEnLigne = modele.id === "irreguliere" && !tenu && couches.colonne === null;
   const fiche = (
     <FicheEtat
       modele={modele}
       rappels={rappels}
-      onPropositionVue={() => {
-        if (proposalTold.current) return;
-        proposalTold.current = true;
-        sending.current.quality("proposé");
-      }}
+      onPropositionVue={propositionVue}
       // Un geste parti avec la fiche ne laisse pas le clavier sur le document.
       onFocusPerdu={() => zone.current?.focus({ preventScroll: true })}
     />
@@ -2329,7 +2335,15 @@ function Room({
     lieu: lieuFiche,
     feuilleOuverte: feuille !== null,
     menu,
-    ouvrirFeuille: () => setFeuille("agrandie"),
+    // La fiche hors de l'écran : la feuille agrandie tenue en main, la
+    // colonne dépliée au bureau, où seule l'image agrandie la replie. La
+    // feuille seule laissait la pastille sans geste au bureau, et le focus
+    // sur elle (30 novembre 2026, `pastille-mene-au-geste`).
+    ouvrirFeuille: () => {
+      const voulu = ouvrirLaSalle(tenu);
+      if ("feuille" in voulu) setFeuille(voulu.feuille);
+      else setBare(voulu.bare);
+    },
   });
   /** Où se pose la pastille : dans la pile des avis, à part tenue en main,
    * ou nulle part plutôt que sur l'image (`lib/etat-place`). */
@@ -2461,7 +2475,14 @@ function Room({
             figée, l'image légère. Il remplace l'avis de fermeture et celui
             de l'image légère, qui se posaient en haut et en bas de l'image
             jusqu'au 23 novembre 2026 (ADR D40). */}
-        {pastille.pile ? <EtatPastille modele={modele} onAller={allerAuGeste} /> : null}
+        {pastille.pile && offreEnLigne ? (
+          <div id="offreEnLigne" className="n3-offre-ligne">
+            <EtatPastille modele={modele} onAller={allerAuGeste} />
+            <OffreEnLigne rappels={rappels} onPropositionVue={propositionVue} />
+          </div>
+        ) : pastille.pile ? (
+          <EtatPastille modele={modele} onAller={allerAuGeste} />
+        ) : null}
         {/* Le clavier ne joue plus: le focus est sur la colonne (`lib/focus-jeu`,
             `clavierEnPause`). */}
         {pauseClavier ? (

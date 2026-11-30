@@ -330,6 +330,46 @@ function Fiche({
 
 /** Un effet au montage et pas au rendu : un rendu peut être jeté, un montage
  * a eu lieu. */
+/**
+ * L'offre de l'image légère à côté de sa pastille, au bureau quand l'image
+ * agrandie replie la colonne qui porte sa fiche (30 novembre 2026, le
+ * propriétaire : « il faudrait un bouton pour le retirer en mode ou
+ * appliquer une solution »). Les deux gestes de la fiche, ses mots, et la
+ * même trace « proposé » au montage : vue ici, l'offre est vue. Un clic de
+ * souris rend le clavier au jeu (`data-rend-le-jeu`).
+ */
+export function OffreEnLigne({
+  rappels,
+  onPropositionVue,
+}: {
+  rappels: Rappels;
+  onPropositionVue: () => void;
+}) {
+  return (
+    <>
+      <Vue onVue={onPropositionVue} />
+      <button
+        type="button"
+        id="takeHalfLigne"
+        data-rend-le-jeu=""
+        className="n3-offre-geste"
+        onClick={rappels.onReduire}
+      >
+        {IMAGE.passer}
+      </button>
+      <button
+        type="button"
+        id="keepFullLigne"
+        data-rend-le-jeu=""
+        className="n3-offre-geste"
+        onClick={rappels.onGarder}
+      >
+        {ETAT.nonMerci}
+      </button>
+    </>
+  );
+}
+
 function Vue({ onVue }: { onVue: () => void }) {
   const vue = useRef(onVue);
   vue.current = onVue;

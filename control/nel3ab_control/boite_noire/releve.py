@@ -84,10 +84,12 @@ RELIRE_NOMS_S = 30.0
 #: montés en boucle des snaps, la mémoire, les lecteurs optiques.
 PAS_DES_DISQUES = ("loop", "ram", "zram", "sr", "fd")
 
-#: À partir de combien de millisecondes d'attente du disque pendant un relevé on
-#: cherche QUI attend. Hors partie, la machine attend 2 à 4 ms par relevé de
-#: 2 s; pendant le gel du 30 novembre 2026 à 16:05:57, de 100 à 280 ms.
-SEUIL_BALAYAGE_MS = 40.0
+#: À partir de combien de millisecondes d'attente du disque PAR SECONDE on
+#: cherche QUI attend. Hors partie, la machine attend 1 à 2 ms par seconde;
+#: pendant le gel du 30 novembre 2026 à 16:05:57, de 50 à 140. Un débit et pas
+#: un total: au repos, un relevé couvre 60 s, et ses 70 ms d'attente ordinaire
+#: déclenchaient un balayage à chaque minute (vu en service le même soir).
+SEUIL_BALAYAGE_MS_S = 20.0
 
 #: Au plus un balayage des fils de la machine toutes les dix secondes: il en lit
 #: environ 2 500, en 64 ms en priorité « idle » comme le service (médiane de cinq,
@@ -701,12 +703,13 @@ class Releveur:
         L'attente de toute la machine mêle le SSD et le NAS: un processus qui
         attend le NAS compte comme un qui attend le disque. Le 30 novembre 2026,
         rien ne disait qui attendait pendant le gel de 16:05:57. Seulement au-delà
-        de `SEUIL_BALAYAGE_MS`, et au plus toutes les `BALAYAGE_ESPACE_S`.
+        de `SEUIL_BALAYAGE_MS_S`, et au plus toutes les `BALAYAGE_ESPACE_S`.
         """
         attente = _ecarts_communs(
             avant.pression_totale.get("io", {}), apres.pression_totale.get("io", {})
         ).get("some")
-        if attente is None or attente / 1000 < SEUIL_BALAYAGE_MS:
+        duree = apres.t - avant.t
+        if attente is None or duree <= 0 or attente / 1000 / duree < SEUIL_BALAYAGE_MS_S:
             return
         maintenant = self._horloge()
         if maintenant - self._dernier_balayage < BALAYAGE_ESPACE_S:

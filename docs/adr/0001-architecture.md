@@ -5657,8 +5657,8 @@ container's `io.stat` per device (named through `/proc/diskstats`, since LVM
 counts a read twice), `io.pressure` and `memory.pressure` as milliseconds of
 waiting in the reading, its `memory.stat` (own memory, file cache, mapped
 files, refaults, major faults), and the names of its threads in state `D` at
-the reading. When the machine waited on I/O 40 ms or more in a reading, at
-most every 10 s, it lists every thread of the machine in state `D` by
+the reading. When the machine waited on I/O 20 ms per second or more in a
+reading, at most every 10 s, it lists every thread of the machine in state `D` by
 process, with its container or systemd unit (`wchan` reads 0 here and is not
 used). Every 5 minutes, the share of the game file in the page cache, by
 `mincore` on an untouched mapping of the file the engine was given, mapped
@@ -5709,6 +5709,9 @@ function that bins readings; the chronology's test caught it.
 
 Not proven: which device and which process made the machine wait on
 2026-11-30; the next freeze will be read with these fields. The thresholds
-come from one machine and a few evenings. The NAS is mounted with `fsc`, so
+come from one machine and a few evenings. In service the same evening, the
+scan threshold was first a total per reading, 40 ms: an idle reading covers
+60 s, and the machine's ordinary 70 ms then started a scan every minute. It
+is a rate since, 20 ms per second, with the idle reading as its test. The NAS is mounted with `fsc`, so
 what it serves may also be written to the SSD; that path is not measured
 apart.

@@ -891,6 +891,22 @@ def test_sous_le_seuil_personne_n_est_cherche(tmp_path: Path) -> None:
     assert "en_attente_disque" not in releveur.prendre()
 
 
+def test_un_releve_de_repos_d_une_minute_ne_balaie_pas_pour_l_attente_ordinaire(
+    tmp_path: Path,
+) -> None:
+    """70 ms en 60 s, l'attente ordinaire de la machine au repos: 1,2 ms par seconde.
+
+    Le jumeau: les mêmes 70 ms en 2 s, en partie, font chercher qui attend.
+    """
+    machine, horloge, releveur = _avec_attente(tmp_path, 70_000)
+    machine.avancer(1)
+    horloge.t += 60.0
+    assert "en_attente_disque" not in releveur.prendre()
+    machine.avancer(2)
+    horloge.t += 2.0
+    assert "en_attente_disque" in releveur.prendre()
+
+
 def test_un_balayage_au_plus_toutes_les_dix_secondes(tmp_path: Path) -> None:
     machine, horloge, releveur = _avec_attente(tmp_path, 50_000)
     vus = []

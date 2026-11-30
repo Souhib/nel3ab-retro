@@ -36735,9 +36735,12 @@ le disque à l'instant du relevé (l'**état D**).
 **Qui attend, et où.** Linux compte un programme qui attend le NAS, à
 travers le réseau, comme s'il attendait le disque : l'attente de toute la
 machine mêlait les deux. Le NAS est relevé à part (ses opérations et leur
-aller-retour), et quand la machine attend le disque plus de 40 ms dans un
-relevé, la boîte noire liste tous les fils endormis dessus, par programme et
-par conteneur. Ce balayage lit environ 2 500 fils en 64 ms ; il ne se fait
+aller-retour), et quand la machine attend le disque plus de 20 ms par
+seconde, la boîte noire liste tous les fils endormis dessus, par programme et
+par conteneur. Le seuil est un débit, 20 ms par seconde : écrit d'abord en
+total par relevé, il faisait chercher à chaque minute de repos, où un relevé
+couvre 60 s et où la machine attend ses 70 ms ordinaires ; vu en service le
+soir même. Ce balayage lit environ 2 500 fils en 64 ms ; il ne se fait
 qu'au plus une fois toutes les dix secondes.
 
 Une quatrième mesure dit combien du fichier du jeu est en mémoire : ce qui

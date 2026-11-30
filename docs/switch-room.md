@@ -547,7 +547,10 @@ reçus), `played` (lectures), `changes` (changements du niveau envoyé), `level`
 (dernier niveau), `magnitude` (dernier effet), `seconds` (durée mesurée de la
 fenêtre, plus longue qu'une seconde si la boucle a calé ; absente quand la fin
 n'est pas connue). Pour compter les vibrations, additionner `events`, pas les
-lignes. Un champ `journal_dropped` dit combien de lignes ont été perdues parce
+lignes. `level` est le niveau envoyé à la page : sous 3 (768 sur 65535), il
+vaut 0 depuis le 30 novembre 2026 (`pad_rumble.FLOOR`, ADR D67), parce que
+Ryubing envoie sa valeur neutre, (557, 0) ou (0, 98), quand le jeu ne
+demande rien. `magnitude` garde l'effet tel que Ryubing l'a chargé. Un champ `journal_dropped` dit combien de lignes ont été perdues parce
 que Docker ne lisait plus. La ligne `rumble_available` reste écrite à chaque
 changement.
 

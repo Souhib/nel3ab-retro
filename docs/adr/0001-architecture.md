@@ -5492,3 +5492,57 @@ seats. Both red on bb984ca, the rereads also red on a mutant without them.
 Not proven: a real opening on the owner's machine; whether the owner also
 reached the room once through the antechamber (`/r/1/` without `entrer`),
 which the journals cannot tell.
+
+### D67: A game at rest no longer vibrates, and each device can turn vibration off, 2026-11-30
+
+The owner, 2026-11-30 around noon: a friend's controller vibrated a lot,
+« surtout dans l'écran de choix de personnages alors que y'a rien qui se
+passe », and they asked for a switch in the options.
+
+The running room's pad journal (Smash, room 1, from 11:20:50 UTC) gave every
+held pad about 120 force-feedback events a second for the whole game, each
+one changing the sent level. The last effect of each second was (0, 98) in
+166 of 186 seconds, (557, 0) in 19, and once (20971, 98), level 81.
+Ryubing 475615f gives those two values exactly. `SendVibrationValue` carries
+one side of a Pro Controller, and `NpadDevices.UpdateRumbleQueue` fills the
+other side with `_neutralVibrationValue`, low amplitude 0.01. With the game
+sending 0, `ApplyRumble` makes strong 0.01 × 0.85 × 65535 = 557 from a
+neutral right side and weak 0.01 × 0.15 × 65535 = 98 from a neutral left
+side, and each call differs from the queued pair before it. `pads.py` sent
+557 // 256 = 2 and 98 // 256 = 0, one after the other. The page plays any
+level above zero: on a gamepad at 0.8 % of its motors, on a phone
+(`navigator.vibrate`, which has no strength) as a full-strength pulse of
+round(120 × 2 / 255) = 1 ms.
+
+Two changes. `pads.py` sends zero under level 3 (`pad_rumble.level`,
+`FLOOR`). Level 3 starts at 768, 1.2 % of a motor; a profile with
+`strong_rumble` above 1.37 would lift Ryubing's neutral to it. The floor
+serves every room that runs `pads.py`: Switch, Xbox 360 and Switch 2. The
+page has a « vibration » line in Manettes, under « Ta manette », kept per
+device in `nel3ab:vibration`, allowed by default. Off, the input loop stops
+the running effect and plays none; the room keeps sending, and the loop keeps
+counting arrivals for the drivers (`shakesFelt`).
+
+Weighed and dropped: changing Ryubing's neutral value, an engine patch, which
+the owner declined for the stability work on 2026-11-27, and the floor needs
+none. Ryubing's `enable_rumble` in the room's profile, which turns vibration
+off for every player at once. A floor in the page alone, which would leave
+the engine's value to be read again by every client instead of where it
+enters.
+
+Proofs: `test_pads_loop.Floor` drives the real loop with uploaded effects and
+a real worker socket. Ryubing's two neutral effects arrive as level 0, red on
+the old `pads.py` (it sent `(1, 2)`); the twin sends (20971, 98) as 81,
+(768, 0) as 3 and (0, 65535) as 255. `media/vibration.test.ts` runs the real
+input loop on a simulated socket: off stops the effect and plays none, for a
+gamepad and for a phone; a mutant without the guard and one without the stop
+are both red. `vibration-coupee` (focus.mjs) gives a simulated pad a motor
+that records each effect, and the bench sends the worker's two bytes. The
+line turns the vibration off, it stays off after a reload, and it is red on
+40bc7f9 (no line) and on two `App.tsx` mutants, one that does not tell the
+input loop (« vibre encore ») and one that does not keep the choice
+(« après un rechargement »).
+
+Not proven: what the friend felt, and on which device; the worker does not
+know whether a page holds a pad or a phone. That level 3 and above can be
+felt. The floor on Xbox 360 and Switch 2 games, where no game was run.

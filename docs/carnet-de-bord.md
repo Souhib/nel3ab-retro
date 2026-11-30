@@ -36554,6 +36554,75 @@ par la vraie chaîne. Une phase de chaque côté, l'une après l'autre : c'est
 une tendance, pas une comparaison. La 1.4.0 n'est pas branchée sur la salle :
 elle ne corrige pas l'arrêt de la nuit, et elle ferait retraduire chaque jeu.
 
+### 30 novembre, midi : une manette qui vibre quand rien ne se passe
+
+Le propriétaire, pendant une partie de Smash : la manette d'un ami vibre
+beaucoup, « surtout dans l'écran de choix de personnages alors que y'a rien
+qui se passe ». Est-ce normal, et peut-on la couper ?
+
+La vibration remonte depuis septembre. Le jeu la demande à l'émulateur, qui
+la joue sur sa manette virtuelle ; `pads.py`, le programme qui tient les
+quatre manettes virtuelles de la salle, la lit comme un **retour de force**
+et en fait un niveau de 0 à 255 ; le worker l'envoie à la page de la place,
+qui la joue sur la manette branchée, ou sur le téléphone s'il n'y en a pas.
+
+Le journal des manettes de la partie en cours disait déjà l'essentiel. Chaque
+manette tenue recevait environ 120 vibrations par seconde, du début à la fin,
+et le niveau changeait à chacune. Le journal ne garde que le dernier effet
+de chaque seconde : sur 186 secondes, (0, 98) dans 166, (557, 0) dans 19, et
+une seule vraie secousse, (20971, 98), niveau 81. Le premier nombre est la
+force du gros moteur, le second celle du petit, sur 65535.
+
+Le code de Ryubing explique ces deux valeurs au chiffre près. Une manette Pro
+a deux côtés, et Smash règle la vibration d'un côté à la fois. Pour l'autre
+côté, Ryubing pose sa **valeur neutre**, une amplitude de 0,01, au lieu de
+zéro. Quand le jeu demande le silence, chaque appel donne donc un côté à 0
+et l'autre à 0,01 : 0,01 × 0,85 × 65535 = 557 sur le gros moteur quand le
+côté droit est neutre, 0,01 × 0,15 × 65535 = 98 sur le petit quand c'est le
+gauche. Les deux alternent, 60 fois par seconde chacune. `pads.py` divisait
+par 256 : niveau 2, puis 0, puis 2.
+
+Ce que la page en faisait dépend de l'appareil. Une manette joue le niveau 2
+à 0,8 % de ses moteurs, et je ne sais pas si on le sent. Un téléphone n'a
+pas de force : `navigator.vibrate` prend une durée, et la page la tire de la
+force, 120 ms à pleine force. Le niveau 2 devient une impulsion d'une
+milliseconde à pleine puissance, plusieurs dizaines de fois par seconde.
+Personne côté serveur ne sait si l'ami tenait une manette ou un téléphone :
+la page ne le dit pas au worker.
+
+Deux changements. Le premier : `pads.py` envoie 0 sous le niveau 3. Le
+niveau 3 commence à 768, 1,2 % d'un moteur, au-dessus de la valeur neutre de
+Ryubing. Une vraie secousse passe toujours : celle de la partie, 20971,
+donne 81. Ce seuil sert aussi la Xbox 360 et la Switch 2, qui utilisent le
+même `pads.py` ; aucune partie n'y a été jouée pour le vérifier. Changer la
+valeur neutre dans Ryubing aurait été un correctif du moteur, que le
+propriétaire a refusé pour le chantier de stabilité, et le seuil n'en a pas
+besoin.
+
+Le second : une ligne « vibration » dans la rubrique Manettes du menu, sous
+« Ta manette ». Elle vaut pour cet appareil seulement, et le navigateur s'en
+souvient (`nel3ab:vibration`) : l'ami peut couper la sienne sans toucher
+celle des autres. La salle continue d'envoyer la vibration ; c'est la page
+qui ne la joue plus, et qui arrête tout de suite celle qui tournait.
+L'interrupteur de Ryubing, `enable_rumble`, aurait coupé tout le monde à la
+fois.
+
+Les preuves. Un essai fait tourner la vraie boucle de `pads.py` avec les
+effets que Ryubing charge et une vraie socket à la place du worker : les deux
+valeurs neutres arrivent à 0, alors que l'ancien code envoyait 2, et son
+jumeau garde 81, 3 et 255. La boucle d'entrée de la page, essayée avec une
+socket simulée, ne joue plus rien une fois coupée, sur une manette comme sur
+un téléphone ; deux mutants (sans la garde, sans l'arrêt) rougissent. Dans
+un vrai Chrome, l'étape `vibration-coupee` de `focus-navigateur` donne à une
+manette simulée un moteur qui note chaque effet joué, et le banc secoue la
+place avec les deux octets du worker. La page coupe la vibration depuis le
+menu, et elle reste coupée après un rechargement. L'étape rougit sur la page
+de main de ce matin (pas de ligne), et sur deux mutants du câblage : la page
+qui ne le dit pas à la boucle d'entrée, et celle qui ne le retient pas.
+
+Ce qui n'est pas prouvé : ce que l'ami sentait, et avec quel appareil ; qu'un
+niveau 3 se sente ; le seuil sur un jeu Xbox 360 ou Switch 2.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -38878,3 +38947,17 @@ recueillir pour un processus de conteneur.
 **Programme à fichier unique** : un programme .NET livré en un seul
 exécutable, runtime compris, comme Ryubing. Le runtime y refuse le rapport
 de plantage JSON et n'accepte que le vidage complet de la mémoire.
+
+**Retour de force** (force feedback) : ce qu'une manette fait sentir à la
+main, une vibration le plus souvent. Sous Linux, le programme qui joue
+charge un effet dans la manette (ses deux forces, de 0 à 65535), puis le
+déclenche ; une manette virtuelle reçoit ces demandes et peut les relayer.
+
+**Valeur neutre** (vibration) : ce que Ryubing pose sur le côté d'une manette
+Pro dont le jeu n'a pas parlé, une amplitude de 0,01 au lieu de zéro. Smash
+réglant un côté à la fois, une partie au repos envoyait cette valeur 120 fois
+par seconde.
+
+**navigator.vibrate** : la fonction qui fait vibrer un téléphone depuis une
+page web. Elle prend une durée et pas de force : toute vibration y est à
+pleine puissance. Les iPhone ne l'ont pas.

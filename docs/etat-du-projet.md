@@ -97,6 +97,16 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   le geste d'arrivée avant que la salle l'ait posé (16 fois sur 100 sur un
   cœur chargé) ; corrigé dans l'essai seul, le binaire en service ne change
   pas.
+- **Le 30 novembre, midi (branche `chantier/vibration`, ADR D67) : une
+  partie au repos ne vibre plus, et chaque appareil peut couper la
+  vibration.** (Carnet : « une manette qui vibre quand rien ne se passe ».)
+  Smash au repos recevait 120 commandes de vibration par seconde et par
+  manette, la valeur neutre de Ryubing (557 sur 65535), que la page jouait
+  au niveau 2 sur 255, en impulsion pleine sur un téléphone. `pads.py`
+  envoie 0 sous le niveau 3, pour toutes les salles qui l'utilisent ; la
+  rubrique Manettes a une ligne « vibration », retenue par appareil. Pas en
+  service avant la fusion (le pont des manettes, au lancement de salle
+  suivant), puis le worker reconstruit et redémarré sans partie (la page).
 - **Le 30 novembre, le matin : la sortie d'un moteur arrêté est gardée, et
   Ryubing 1.4.0 construit mais pas branché.** (Carnet : « deux arrêts de
   Smash, et ce que la salle en garde désormais ».) Smash s'est arrêté deux

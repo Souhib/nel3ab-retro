@@ -433,6 +433,13 @@ machine".
   not end on a known 0, under its start hour (`plantages/`). .NET's JSON crash report refuses a
   single-file program such as Ryubing, and an external SIGABRT writes
   nothing: read the kept output before guessing at a cause.
+- **Silence must arrive as zero.** On 2026-11-30 Smash asked for no
+  vibration at the character screen, Ryubing filled each Pro Controller side
+  the game did not name with its neutral amplitude 0.01, `pads.py` turned
+  that into level 2, and a phone, which has no strength, played it as a
+  full-strength pulse 120 times a second. Each stage looked right alone.
+  Read what a stream carries when nothing happens, at every stage to the
+  device, and floor it where the engine's value enters (ADR D67).
 - **A compositor rule can cancel an application's own transition.** Sway's
   "every window full screen" told wxWidgets it already was, so Xenia's own
   request, the one that hides its menu bar, returned early. Before forcing a

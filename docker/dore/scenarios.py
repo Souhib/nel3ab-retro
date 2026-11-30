@@ -184,10 +184,14 @@ def xbox360_ecran_d_hier(racine: Path) -> dict:
 
 
 def communs(modele: Scenario) -> list[Scenario]:
-    """Moteur arrêté, manettes incomplètes ou absentes, capture qui meurt, conteneur refusé."""
+    """Moteur arrêté ou planté, manettes incomplètes ou absentes, capture qui meurt,
+    conteneur refusé."""
     console = modele.nom
     return [
         replace(modele, nom=f"{console}-moteur-arrete", arret_apres=1),
+        # Smash, le 30 novembre 2026 : le moteur s'arrête seul sur le code 134.
+        # Sa sortie est gardée sous son heure de départ, dans `plantages/`.
+        replace(modele, nom=f"{console}-moteur-plante", arret_apres=1, code_moteur=134),
         replace(modele, nom=f"{console}-manettes-incompletes", manettes=3),
         replace(modele, nom=f"{console}-manettes-absentes", manettes=None),
         replace(modele, nom=f"{console}-capture-relancee", capture_meurt=True, tours=10),
@@ -223,9 +227,6 @@ SCENARIOS_SWITCH = [
     replace(SW, nom="switch-joueur", preparer=switch_joueur, emplacement="joueur-ami"),
     replace(SW, nom="switch-image-absente", preparer=lambda r: switch(r, image=ABSENT)),
     *communs(SW),
-    # Smash, le 30 novembre 2026 : le moteur s'arrête seul sur le code 134. Sa
-    # sortie est gardée sous son heure de départ, dans `plantages/`.
-    replace(SW, nom="switch-moteur-plante", arret_apres=1, code_moteur=134),
     replace(SW, nom="switch-refus-titre", titre=SONIC),
     replace(SW, nom="switch-refus-emplacement", emplacement="joueur-../x"),
     replace(SW, nom="switch-refus-refresh-0", preparer=lambda r: switch(r, refresh_hz=0)),

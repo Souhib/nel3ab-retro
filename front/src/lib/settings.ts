@@ -77,11 +77,12 @@ export const SETTINGS: readonly Arranged[] = [
   { id: "connexion", group: AVANCE },
 ] as const;
 
-/** L'ordre affiché sous « manettes »: d'abord ta manette et tes touches, puis
- * l'appareil des jeux Wii, puis le téléphone. */
+/** L'ordre affiché sous « manettes »: d'abord ta manette, tes touches et la
+ * vibration, puis l'appareil des jeux Wii, puis le téléphone. */
 export const MANETTES: readonly Arranged[] = [
   { id: "bindings", group: MENU.groupes.manette },
   { id: "touches-clavier", group: MENU.groupes.manette },
+  { id: "vibration", group: MENU.groupes.manette },
   { id: "pad", group: MENU.groupes.wii },
   { id: "touchpad", group: MENU.groupes.telephone },
 ] as const;

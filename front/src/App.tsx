@@ -143,6 +143,7 @@ import {
   oublierLaCoque,
 } from "./lib/theme";
 import { place, qualities, rememberFit, storedFit } from "./lib/fit";
+import { retenirVibration, vibrationPermise } from "./lib/vibration";
 import { useBare } from "./lib/fullscreen";
 import {
   apresCtrl,
@@ -769,12 +770,15 @@ function Room({
   /** Faut-il montrer la manette à l'écran. Retenu, parce que quelqu'un qui joue
    * au téléphone y rejouera au téléphone. */
   const [touchPref, setTouchPref] = useState(storedTouch);
+  /** La vibration de cet appareil, coupée ou non dans Manettes. */
+  const [vibration, setVibration] = useState(vibrationPermise);
 
   /** La place dont l'image dispose, rapportée par l'écran. Sert au menu, qui
    * annonce ce que chaque choix donnerait. */
   const [space, setSpace] = useState({ width: 0, height: 0 });
   useEffect(() => rememberFit(fit), [fit]);
   useEffect(() => rememberTouch(touchPref), [touchPref]);
+  useEffect(() => retenirVibration(vibration), [vibration]);
   useEffect(() => rememberMode(mode), [mode]);
   /** Le jeu demandé et l'image peinte au moment où on l'a demandé.
    *
@@ -1012,6 +1016,8 @@ function Room({
   }, [session]);
 
   useEffect(() => session?.sound.setVolume(volume), [session, volume]);
+  // Redit à chaque session : une session rebâtie part d'une boucle neuve.
+  useEffect(() => session?.input.setVibration(vibration), [session, vibration]);
   // La sourdine, dite au salon une fois le volume stable (voir `lib/sourdine`).
   const muted = volume <= 0;
   const toldMuted = useRef<boolean | null>(null);
@@ -1698,6 +1704,8 @@ function Room({
         ouvrirTouches: ouvrirLesTouches,
         switchPad,
         setTouchPref,
+        vibration,
+        setVibration,
       }),
     },
     {

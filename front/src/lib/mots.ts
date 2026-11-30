@@ -1199,6 +1199,10 @@ export const MENU = {
   wiiSansRelance: "Entre Nunchuk et guitare, rien ne relance.",
   wiiProchain: "Appareil du prochain jeu Wii.",
   aideTactile: "Pour jouer au téléphone, avec ou sans clavier et manettes.",
+  /** La vibration de cet appareil (30 novembre 2026), `lib/vibration`. */
+  vibration: "vibration",
+  vibrationPermise: "Ta manette ou ton téléphone vibre quand le jeu le demande.",
+  vibrationCoupee: "Coupée sur cet appareil. Les autres gardent la leur.",
   /** La rubrique Jeux, une console par en-tête qui s'ouvre et se replie
    * (29 novembre 2026). */
   jeux: {

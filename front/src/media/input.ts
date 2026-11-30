@@ -318,6 +318,8 @@ export class InputStream {
    * Une vibration ne se mesure pas depuis un navigateur sans mains: ce compteur
    * est la seule preuve qu'elle est arrivée jusqu'ici. */
   private shakes = 0;
+  /** Cet appareil laisse-t-il vibrer ? Dit par la page (`lib/vibration`). */
+  private vibrer = true;
   /** Cette page peut-elle changer le jeu ? Dit par le worker. */
   private deciding = false;
   private configurationOpen = false;
@@ -1572,6 +1574,9 @@ export class InputStream {
   private shake({ port, strength }: Shake): void {
     if (port !== this.port) return;
     this.shakes += 1;
+    // Comptée comme arrivée, jamais jouée : `setVibration` a déjà arrêté
+    // celle qui tournait.
+    if (!this.vibrer) return;
     if (strength <= 0) {
       this.stopShaking();
       return;
@@ -1597,6 +1602,13 @@ export class InputStream {
     } catch {
       // Idem: la vibration est un supplément, jamais une condition.
     }
+  }
+
+  /** Permet ou coupe la vibration sur cet appareil. Coupée, celle qui tourne
+   * s'arrête tout de suite plutôt qu'au bout de sa durée. */
+  setVibration(oui: boolean): void {
+    this.vibrer = oui;
+    if (!oui) this.stopShaking();
   }
 
   /** Arrête tout de suite, quand la force retombe à zéro. */

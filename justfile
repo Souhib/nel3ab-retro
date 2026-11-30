@@ -1309,6 +1309,14 @@ focus-navigateur-rouge *args:
     etapes=menu-nu-reglages,jeux-par-console
     node focus.mjs --page "$dossier/retouches-5f10250.html" --flux "$dossier/flux.h264" \
         --etapes "$etapes" --rouge-attendu "$etapes" {{args}}
+    # 40bc7f9, la page du 30 novembre 2026 au matin : rien ne coupe la
+    # vibration, que la page joue toujours. Deux mutants du câblage ont été
+    # vus rouges le même jour, chacun sur son défaut : la page qui ne le dit
+    # pas à la boucle d'entrée (« vibre encore »), et celle qui ne le retient
+    # pas (« après un rechargement »).
+    git show 40bc7f9:core/crates/worker/src/page/index.html > "$dossier/vibration-40bc7f9.html"
+    node focus.mjs --page "$dossier/vibration-40bc7f9.html" --flux "$dossier/flux.h264" \
+        --etapes vibration-coupee --rouge-attendu vibration-coupee {{args}}
 
 # ==== chantier salle ====
 # Le cadre de la salle, dans un vrai navigateur: rien ne se pose sur l'image ni

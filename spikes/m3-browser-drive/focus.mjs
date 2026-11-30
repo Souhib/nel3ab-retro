@@ -99,8 +99,10 @@ async function capture(page, nom) {
   await page.screenshot({ path: `${CAPTURES}/${vue.width}x${vue.height}-${nom}.png` });
 }
 
-/** Une manette standard simulée, pour la page qui doit parler « A » et « B ». */
-function manetteSimulee() {
+/** Une manette standard simulée, pour la page qui doit parler « A » et « B ».
+ * `vibre` lui donne un moteur qui note chaque effet joué dans
+ * `__secousses` : un navigateur sans mains ne sent rien. */
+function manetteSimulee(vibre = false) {
   const boutons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
   const pad = {
     id: "Manette du banc (STANDARD GAMEPAD Vendor: 045e Product: 0b13)",
@@ -110,7 +112,15 @@ function manetteSimulee() {
     axes: [0, 0, 0, 0],
     buttons: boutons,
     timestamp: 0,
-    vibrationActuator: null,
+    vibrationActuator: vibre
+      ? {
+          playEffect: (_type, effet) => {
+            (globalThis.__secousses ??= []).push(effet.strongMagnitude);
+            return Promise.resolve("complete");
+          },
+          reset: () => Promise.resolve("complete"),
+        }
+      : null,
   };
   Object.defineProperty(navigator, "getGamepads", { value: () => [pad, null, null, null] });
 }
@@ -151,7 +161,7 @@ async function nouvelle(
     vierge,
     premiere ? stockage : { "nel3ab:aide-clavier": "vue", ...stockage },
   );
-  if (manette) await page.evaluateOnNewDocument(manetteSimulee);
+  if (manette) await page.evaluateOnNewDocument(manetteSimulee, manette === "vibre");
   page.on("pageerror", (e) => console.error(`[pageerror] ${e.message}`));
   await page.goto(banc.url, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("#enter", { timeout: 15000 });
@@ -1111,6 +1121,44 @@ const ETAPES = {
     )
       throw new Defaut(`des réglages de manette restent dans « réglages »: ${reglages}`);
     await capture(page, "menu-reglages");
+    await page.close();
+  },
+
+  /** La vibration se coupe dans Manettes, sur cet appareil, et le reste
+   * après un rechargement (30 novembre 2026). Le banc secoue la place comme
+   * le worker ; la manette simulée note chaque effet que la page joue. */
+  async "vibration-coupee"() {
+    const page = await nouvelle(PC, { manette: "vibre" });
+    await entrer(page);
+    const jouees = () => page.evaluate(() => globalThis.__secousses?.length ?? 0);
+    const secouer = async () => {
+      banc.secouer(0);
+      await sleep(50);
+      banc.secouer(200);
+    };
+    await secouer();
+    if (!(await attendre(page, () => (globalThis.__secousses?.length ?? 0) > 0, 3000)))
+      throw new Precondition("la manette simulée ne vibre pas quand le banc secoue");
+    await ouvrirMenu(page);
+    await page.click("#ray-manettes");
+    await sleep(300);
+    if ((await page.$("#item-vibration")) === null)
+      throw new Defaut("« manettes » n'a pas de ligne pour couper la vibration");
+    await page.click("#item-vibration");
+    if (!(await attendre(page, () => document.querySelector("#item-vibration")?.getAttribute("aria-checked") === "false")))
+      throw new Defaut("la ligne vibration ne dit pas qu'elle est coupée");
+    await page.keyboard.press("Escape");
+    // La secousse arrive en quelques millisecondes sur la boucle locale ;
+    // 600 ms laissent passer celle qui serait jouée.
+    const avant = await jouees();
+    await secouer();
+    await sleep(600);
+    if ((await jouees()) !== avant) throw new Defaut("coupée dans le menu, la manette vibre encore");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await entrer(page);
+    await secouer();
+    await sleep(600);
+    if ((await jouees()) !== 0) throw new Defaut("après un rechargement, la manette vibre de nouveau");
     await page.close();
   },
 

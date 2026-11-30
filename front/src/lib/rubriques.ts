@@ -29,10 +29,13 @@ export type EntreeManettes = {
   ouvrirTouches: (onglet: "manette" | "clavier") => void;
   switchPad: (pad: Pad) => void;
   setTouchPref: (pref: TouchPref) => void;
+  /** La vibration de cet appareil (`lib/vibration`). */
+  vibration: boolean;
+  setVibration: (oui: boolean) => void;
 };
 
 /** La rubrique Manettes (M9) : tes touches, toutes les touches du clavier,
- * l'appareil des jeux Wii et les commandes tactiles, dans
+ * la vibration, l'appareil des jeux Wii et les commandes tactiles, dans
  * l'ordre de `MANETTES`. Les deux premières ouvrent le réglage du chantier
  * des manettes ; elles n'en copient rien. */
 export function lignesManettes(e: EntreeManettes): Ligne[] {
@@ -55,6 +58,16 @@ export function lignesManettes(e: EntreeManettes): Ligne[] {
         label: MENU.clavier,
         hint: MENU.aideClavier,
         onEnter: () => e.ouvrirTouches("clavier"),
+      },
+      {
+        // Coupée ici, elle ne l'est que sur cet appareil : la salle envoie
+        // toujours la vibration de chaque place (30 novembre 2026).
+        id: "vibration",
+        label: MENU.vibration,
+        value: e.vibration ? "oui" : "non",
+        hint: e.vibration ? MENU.vibrationPermise : MENU.vibrationCoupee,
+        bascule: e.vibration,
+        onEnter: () => e.setVibration(!e.vibration),
       },
       {
         id: "pad",

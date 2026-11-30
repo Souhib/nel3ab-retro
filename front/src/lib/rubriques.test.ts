@@ -25,6 +25,8 @@ function manettes(plus: Partial<EntreeManettes> = {}) {
     ouvrirTouches: vi.fn(),
     switchPad: vi.fn(),
     setTouchPref: vi.fn(),
+    vibration: true,
+    setVibration: vi.fn(),
     ...plus,
   };
   return { e, lignes: lignesManettes(e) };
@@ -39,13 +41,40 @@ const ligne = (lignes: Ligne[], id: string): Ligne => {
 };
 
 describe("la rubrique Manettes (M9)", () => {
-  it("porte ses quatre lignes, dans l'ordre, les touches en tête, sans « manette seule »", () => {
+  it("porte ses cinq lignes, dans l'ordre, les touches en tête, sans « manette seule »", () => {
     const { lignes } = manettes();
-    expect(lignes.map((l) => l.id)).toEqual(["bindings", "touches-clavier", "pad", "touchpad"]);
-    expect(lignes.slice(0, 2).map((l) => l.group)).toEqual([
+    expect(lignes.map((l) => l.id)).toEqual([
+      "bindings",
+      "touches-clavier",
+      "vibration",
+      "pad",
+      "touchpad",
+    ]);
+    expect(lignes.slice(0, 3).map((l) => l.group)).toEqual([
+      MENU.groupes.manette,
       MENU.groupes.manette,
       MENU.groupes.manette,
     ]);
+  });
+
+  it("coupe la vibration de cet appareil, et le dit", () => {
+    const { e, lignes } = manettes({ vibration: true });
+    const vibration = ligne(lignes, "vibration");
+    expect(vibration.bascule).toBe(true);
+    expect(vibration.value).toBe("oui");
+    expect(vibration.hint).toBe(MENU.vibrationPermise);
+    vibration.onEnter?.();
+    expect(e.setVibration).toHaveBeenCalledWith(false);
+  });
+
+  it("le jumeau : coupée, la ligne le dit et la permet de nouveau", () => {
+    const { e, lignes } = manettes({ vibration: false });
+    const vibration = ligne(lignes, "vibration");
+    expect(vibration.bascule).toBe(false);
+    expect(vibration.value).toBe("non");
+    expect(vibration.hint).toBe(MENU.vibrationCoupee);
+    vibration.onEnter?.();
+    expect(e.setVibration).toHaveBeenCalledWith(true);
   });
 
   it("ouvre le réglage des manettes sur l'onglet de chaque ligne, sans le copier", () => {

@@ -485,6 +485,11 @@ export async function demarrerBanc({ port: demande, page, flux }) {
       fermeDans = minutes;
       for (const ws of inputs) ws.send(messageDeSalle());
     },
+    /** Une vibration de la place de la page, deux octets comme le worker
+     * (`send_rumble`) : la place, puis la force de 0 à 255. */
+    secouer(force) {
+      for (const ws of inputs) ws.send(Buffer.from([state.place, force]));
+    },
     /** Les « je reste » reçus depuis `depuis`. */
     restes: (depuis = 0) => restes.filter((un) => un.a >= depuis),
     /** Un démarrage annoncé par le salon, comme quand quelqu'un change de jeu. */

@@ -440,6 +440,13 @@ machine".
   full-strength pulse 120 times a second. Each stage looked right alone.
   Read what a stream carries when nothing happens, at every stage to the
   device, and floor it where the engine's value enters (ADR D67).
+- **A driver step gives back the browser it changed.** On 2026-11-30 two
+  new steps changed settings the browser remembers for every page of a
+  driver: one left the effects level at « sobre », and Aïn stayed silent in
+  a later lobby step; one left the column folded, and the next step found no
+  fiche on the old page, a precondition instead of its defect. A step that
+  sets a remembered setting starts from the value it needs and restores it,
+  in a `finally`, before it closes its page.
 - **A compositor rule can cancel an application's own transition.** Sway's
   "every window full screen" told wxWidgets it already was, so Xenia's own
   request, the one that hides its menu bar, returned early. Before forcing a

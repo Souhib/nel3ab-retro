@@ -5546,3 +5546,87 @@ input loop (« vibre encore ») and one that does not keep the choice
 Not proven: what the friend felt, and on which device; the worker does not
 know whether a page holds a pad or a phone. That level 3 and above can be
 felt. The floor on Xbox 360 and Switch 2 games, where no game was run.
+
+### D68: The crown of whoever chooses the game shows, in the room and on its pad at the home page, 2026-11-30
+
+The owner, 2026-11-30 in the afternoon: « j'aimerais qu'on voit qui est chef
+de la room directement là où y'a les icônes des plugs gamecube avec une
+espèce de couronne pour savoir c'est qui ».
+
+The room already drew one. Measured on the room bench the same day, at
+1440 × 900 and 2544 × 1394, the crown on the chief's place was 0 × 0, and so
+were the crown beside « choisit le jeu » and every microphone badge. `Crown`
+and `MicBadge` put their pixel drawing in a `contents` span; the line drawing
+has Tailwind sizes, the pixel one had none, and the « icones » effect, on at
+the « tout » level, hides the line drawing. The row icons were fine: their
+host `.n3-rang-icone` sizes its SVG. `signes.css` gives both pixel drawings
+1rem, and the crown of a place 24 px (two screen pixels per cell of the
+12-cell grid), its line drawing the same width.
+
+The home page named the chief only in a sentence. The lobby now publishes
+`chef_place` for each open room: the pad the chief holds, found through the
+chief's sessions like `Room.owner.seat`, never through the nickname, since
+two people can share one. The home page puts the room's crown above that
+pad's GameCube port, centred in an 18 px band that every place reserves: in
+the top corner it covered the port's box on a 62 px place (320 px screen),
+and a reserved band keeps the ports aligned when the crown moves. The
+drawing comes from the room (`couronneHTML`, copied to `retro/couronne.html`
+by `salon-retro.test.ts`), and the place's accessible name says « qui choisit
+le jeu ».
+
+Proofs: `couronne-visible` (cadre.mjs) measures the drawing shown on the
+chief's place at three desk sizes, « tout » and « sobre », for Bo and for me,
+touched at its centre and clear of the name and the START round, with every
+held place's microphone; red on 40bc7f9 (0 × 0). `accueil-couronne`
+(salon.mjs) measures the crown's ink against the port's box, the name and
+the room card, at four widths, both themes and both levels, with the twins of
+the other places and of a room whose chief watches; red on 40bc7f9 (no
+crown). `test_the_list_puts_the_crown_on_the_pad_the_chief_holds` gives two
+« Nour » with different accounts, the chief on pad 3; a by-nickname mutant
+answered 1. Its twin: a chief who watches has no crowned pad.
+
+Not proven: the crown in the « Ils regardent » list, which no step measures.
+
+### D69: With the picture enlarged at the desk, a state's pastille leads to its gesture, and the light-picture offer carries its own, 2026-11-30
+
+The owner, 2026-11-30 in the afternoon: « retirer le "L'image saute" au
+dessus, enfin il faudrait un bouton pour le retirer en mode ou appliquer une
+solution ou les deux ».
+
+At the desk, the offer of the light picture shows as a pastille above the
+column and a fiche right under it, with « Passer en image légère » and « Non
+merci ». With the picture enlarged by Ctrl, the column is folded and the
+fiche has no place on screen (`lieuDeLaFiche` gives « feuille »). Measured on
+the bench the same day at 1440 × 900: the pastille sat in the band above the
+picture, a button, and a click on it called `setFeuille("agrandie")`, a sheet
+the desk never shows. Nothing appeared, the focus stayed on the pastille,
+and the page said « Le jeu ne reçoit plus tes touches ». Every state with a
+fiche had the same dead end (a frozen picture's « Relancer l'image » too).
+
+Two changes. The pastille opens where the fiche lives: the sheet held in
+hand, the unfolded column at the desk (`ouvrirLaSalle`, the rule « La salle »
+already used), then puts the focus on the fiche's first gesture, looking for
+it over ten frames while the column mounts. And for the offer only, with
+the column folded at the desk, its two gestures sit on the pastille's line
+(`OffreEnLigne`): the fiche's words, the same « proposé » once at mount, and
+a click that returns the keyboard to the game. « Non merci » removes the
+pastille without leaving the enlarged picture. The line keeps the
+pastille's height, so the notice stack does not grow toward the picture.
+The phone band keeps the pastille alone: on 2026-11-24 it was measured to
+hold nothing more at 390 × 844, and the pastille already opens the sheet
+there.
+
+Proofs: `pastille-mene-au-geste` gained the enlarged desk, where the focus
+must land on « Relancer l'image » inside the unfolded column; red on 40bc7f9
+(« le focus est sur pastilleEtat »). `offre-agrandie` triggers the offer on
+a stalling link, first on a desk page with its column (the twin: the fiche,
+no line), then with the picture enlarged: the three buttons receive their
+centre, the line is off the picture and at most 48 px high, « proposé » is
+logged once, and a real click on « Non merci » removes the pastille within
+2 s, keeps the picture enlarged, gives the keyboard back to the game and
+logs « refusé » once; red on 40bc7f9 (no gesture). Both steps start with the
+column unfolded and leave it so: the fold is remembered by the browser the
+steps share, and a folded page first left the next step without its fiche.
+
+Not proven: « Passer en image légère » clicked from the line, which calls the
+same `takeHalf` as the fiche but no step clicks it there.

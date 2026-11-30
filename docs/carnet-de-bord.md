@@ -36623,6 +36623,91 @@ qui ne le dit pas à la boucle d'entrée, et celle qui ne le retient pas.
 Ce qui n'est pas prouvé : ce que l'ami sentait, et avec quel appareil ; qu'un
 niveau 3 se sente ; le seuil sur un jeu Xbox 360 ou Switch 2.
 
+### 30 novembre, l'après-midi : une couronne invisible, un « tout débloqué » resté en salle 1, et une Switch déjà prise
+
+Trois questions du propriétaire pendant la partie, et trois réponses qui
+n'avaient rien à voir entre elles.
+
+**La couronne.** Le propriétaire voulait voir qui choisit le jeu, avec une
+couronne, là où sont les prises GameCube. La salle en dessinait déjà une sur
+la place du chef. Mesurée dans Chrome sur le banc de la salle, elle faisait
+0 × 0 pixel : invisible, comme celle qui suit « Sami choisit le jeu » et
+comme chaque micro des places. La couronne a deux dessins, un trait et des
+pixels ; l'effet « icônes », allumé au niveau « tout », cache le trait et
+montre les pixels. Le trait avait une taille, les pixels aucune : leur
+dessin est posé dans un élément qui ne mesure rien. Les icônes des rangs de
+la colonne, elles, ont un hôte qui leur donne 16 px. Une feuille de style
+donne maintenant 16 px à la couronne et au micro, et 24 px à la couronne
+d'une place, pour qu'elle se voie. Le défaut datait de l'arrivée du thème
+rétro, et aucun essai ne mesurait la couronne.
+
+L'accueil, lui, ne disait le chef que dans une phrase. Le salon publie
+maintenant la manette que tient le chef, trouvée par son compte et non par
+son pseudo, puisque deux personnes peuvent porter le même. L'accueil pose la
+couronne au-dessus de cette prise. Dans le coin de la place, elle mordait le
+boîtier sur un téléphone de 320 px ; au-dessus, dans une bande que chaque
+place réserve, elle ne touche rien, et les prises restent alignées quand la
+couronne change de place. Son dessin vient de la salle, recopié pour le
+salon comme le logo.
+
+**« Tout débloqué ».** Le propriétaire, en 2P dans la salle 2, ne voyait
+l'option pour presque aucun jeu. La place n'y était pour rien. Les
+sauvegardes complètes des jeux GameCube et Wii vivent dans le dossier de
+chaque salle (`salles/N/saves/<jeu>/debloquee`), parce que deux salles peuvent
+faire tourner Dolphin en même temps ; celles de la Switch sont communes, une
+seule salle pouvant y jouer. Les douze imports de l'été et de novembre
+n'avaient été posés que dans la salle 1 : les salles 2 et 3 n'en avaient
+aucun. Avec l'accord du propriétaire, chaque dossier de la salle 1 a été
+copié dans les salles 2 et 3, après avoir vérifié que chaque fichier nommé
+par son reçu avait encore son empreinte d'import (les douze l'avaient), sans
+rien écraser, et par un seul renommage, pour que le worker ne voie jamais
+une copie à moitié faite. Le menu les montre au prochain affichage, sans
+redémarrage. Un import futur devra être posé dans chaque salle, ou la
+sauvegarde complète devenir commune avec une copie au lancement : une
+question laissée ouverte.
+
+**Mario Kart 8 Deluxe ne se lançait pas.** Il a été demandé dans la salle 2
+à 12 h 46, heure de Paris, pendant que la salle 1 tenait encore la Switch :
+Smash y tournait, sans personne depuis 12 h 45. Une seule salle à la fois
+joue à la Switch, et la salle 2 est restée sur son menu, en le notant dans
+son journal (« une autre salle joue déjà à la Switch »). La salle 1 s'est
+fermée seule à 12 h 48, trois minutes après le départ de son dernier
+joueur, comme prévu. Rien n'était cassé, mais la page n'a rien dit : un
+refus muet, que le menu des jeux pourrait éviter en disant quelle salle
+tient la Switch.
+
+### 30 novembre, l'après-midi : « L'image saute », une pastille qui ne menait nulle part
+
+Le propriétaire voulait pouvoir retirer « L'image saute », au-dessus de
+l'image, ou appliquer une solution. Au bureau, cette pastille annonce l'offre
+de l'image légère, et sa fiche se pose juste dessous, en tête de la colonne,
+avec « Passer en image légère » et « Non merci ». Là, tout marchait.
+
+Le défaut était ailleurs, et il a fallu le provoquer pour le voir : l'image
+agrandie par Ctrl. La colonne se replie, et la fiche n'a plus de place.
+La pastille reste dans la bande au-dessus de l'image, et c'est un bouton.
+Sur le banc, un clic dessus n'a rien montré : il ouvrait la « feuille » du
+téléphone, que le bureau n'a pas, le focus restait sur la pastille, et la
+page annonçait « Le jeu ne reçoit plus tes touches ». Rien pour la retirer,
+rien pour agir. Toutes les pastilles à fiche avaient la même impasse, celle
+d'une image figée comprise.
+
+Deux corrections. La pastille ouvre maintenant l'endroit où vit sa fiche :
+la feuille au téléphone, la colonne dépliée au bureau, la règle que « La
+salle » suivait déjà. Et pour l'offre de l'image légère seulement, quand la
+colonne est repliée au bureau, ses deux gestes se posent sur la ligne de la
+pastille : « Non merci » la retire sans quitter l'image agrandie, et le
+clavier revient au jeu. La bande d'un téléphone ne les reçoit pas : mesurée
+le 24 novembre, elle ne tient que la pastille, qui y ouvre déjà la feuille.
+
+Un piège a coûté un passage. Le repli de la colonne est retenu par le
+navigateur, et toutes les étapes d'un pilote partagent ce navigateur : sur
+l'ancienne page, l'étape qui agrandit l'image laissait la colonne repliée, et
+l'étape suivante tombait sur « pas de fiche » au lieu de son défaut. Le même
+jour, l'étape de la couronne laissait le niveau d'effets à « sobre » pour la
+suite de l'accueil, et Aïn s'y taisait. Une étape qui change un réglage
+retenu le rend comme elle l'a trouvé, même quand elle échoue.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

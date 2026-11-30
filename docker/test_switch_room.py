@@ -3,6 +3,7 @@
 import contextlib
 import fcntl
 import importlib.util
+import io
 import itertools
 import json
 import os
@@ -672,8 +673,11 @@ class Host(contextlib.ExitStack):
         logs_fail=False,
         engine_stops_at=None,
         wait_fails_at=None,
+        state='{"Status":"exited","ExitCode":0}',
     ):
         super().__init__()
+        #: What `docker inspect -f {{json .State}}` says of the stopped engine.
+        self.state = state
         self.statuses = list(statuses)
         self.capture_life = capture_life
         self.stdin_after = stdin_after
@@ -804,6 +808,8 @@ class Host(contextlib.ExitStack):
             (self.slot / "display.json").write_text('{"display": "wayland-1"}')
         elif args[:4] == ("docker", "inspect", "-f", "{{.State.Running}}"):
             stdout = "false\n" if self.engine_stopped() else "true\n"
+        elif args[:4] == ("docker", "inspect", "-f", "{{json .State}}"):
+            stdout = self.state
         elif args[:2] == ("docker", "ps"):
             wanted = args[args.index("--filter") + 1]
             stdout = "".join(
@@ -1048,6 +1054,152 @@ class EngineLog(unittest.TestCase):
                 ["docker", "rm", "nel3ab-switch-room-switch-test"],
                 [argv for _kind, argv, _options in host.commands],
             )
+
+
+class CrashKept(unittest.TestCase):
+    """2026-11-30: Smash stopped on code 134 twice in 22 minutes, and each
+    relaunch rewrote emulator.log. What the engine wrote on its error output
+    was lost; Ryubing's own log said nothing about the first stop."""
+
+    ENGINE = "nel3ab-switch-room-switch-test"
+    CRASH = '{"Status":"exited","ExitCode":134,"StartedAt":"2026-11-30T00:45:06.105126512Z"}'
+    LATER = '{"Status":"exited","ExitCode":134,"StartedAt":"2026-11-30T01:07:14.98Z"}'
+    CLEAN = '{"Status":"exited","ExitCode":0,"StartedAt":"2026-11-30T01:09:12.408899179Z"}'
+
+    def stop(self, slot, state, said, snapshot=lambda _slot: None):
+        """The real `stop_engine`, with a Docker whose engine said `said`."""
+
+        def docker(*args, **kwargs):
+            if args[:4] == ("docker", "inspect", "-f", "{{json .State}}"):
+                return Mock(stdout=state)
+            if args[:2] == ("docker", "logs"):
+                kwargs["stdout"].write(said)
+            return Mock(stdout="")
+
+        with (
+            patch.object(module, "run", side_effect=docker) as run,
+            patch.object(module.subprocess, "run"),
+        ):
+            module.stop_engine(self.ENGINE, slot, None, snapshot)
+        return [call for call in run.call_args_list if call.args[:2] == ("docker", "logs")]
+
+    def test_an_engine_stopped_on_134_keeps_its_output_under_its_start_hour(self):
+        with Host(
+            statuses=[None], capture_life=1e9, engine_stops_at=1010.0, state=self.CRASH
+        ) as host:
+            with self.assertRaisesRegex(RuntimeError, "Switch emulator exited"):
+                host.serve()
+            kept = host.slot / "plantages"
+            self.assertEqual(
+                sorted(entry.name for entry in kept.iterdir()),
+                ["2026-11-30T00-45-06Z-emulator.log", "2026-11-30T00-45-06Z-exit.json"],
+            )
+            self.assertEqual((kept / "2026-11-30T00-45-06Z-exit.json").read_text(), self.CRASH)
+            self.assertEqual(
+                (kept / "2026-11-30T00-45-06Z-emulator.log").read_text(),
+                f"journal de {self.ENGINE}\n",
+            )
+            # Asked as emulator.log is: Docker's hour on each line, and Docker's
+            # own error in the file rather than lost.
+            logs = [
+                (argv, options)
+                for kind, argv, options in host.commands
+                if kind == "run" and argv[:2] == ["docker", "logs"] and argv[-1] == self.ENGINE
+            ]
+            self.assertEqual(len(logs), 2)
+            for argv, options in logs:
+                self.assertIn("--timestamps", argv)
+                self.assertIs(options["stderr"], subprocess.STDOUT)
+
+    def test_the_twin_a_clean_end_keeps_nothing(self):
+        with Host(statuses=[None], capture_life=1e9, stdin_after=1005.0) as host:
+            host.serve()
+            self.assertTrue((host.slot / "emulator.log").exists())
+            self.assertFalse((host.slot / "plantages").exists())
+
+    def test_the_first_crash_survives_the_relaunch_that_rewrites_emulator_log(self):
+        with tempfile.TemporaryDirectory() as temp:
+            slot = Path(temp)
+            self.stop(slot, self.CRASH, "Fatal error. premier\n")
+            self.stop(slot, self.LATER, "Unhandled exception. second\n")
+            self.stop(slot, self.CLEAN, "partie propre\n")
+            self.assertEqual((slot / "emulator.log").read_text(), "partie propre\n")
+            kept = slot / "plantages"
+            self.assertEqual(
+                (kept / "2026-11-30T00-45-06Z-emulator.log").read_text(), "Fatal error. premier\n"
+            )
+            self.assertEqual(
+                (kept / "2026-11-30T01-07-14Z-emulator.log").read_text(),
+                "Unhandled exception. second\n",
+            )
+            self.assertEqual(len(list(kept.iterdir())), 4)
+
+    def test_a_status_docker_did_not_give_is_kept_under_the_hour_of_the_stop(self):
+        for state in (
+            "",
+            "not json",
+            "[0]",
+            '{"ExitCode": false}',
+            '{"ExitCode": 134}',
+            '{"ExitCode": 134, "StartedAt": 7}',
+            '{"StartedAt": "2026-11-30T00:45:06Z"}',
+        ):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as temp:
+                slot = Path(temp)
+                self.stop(slot, state, "sortie\n")
+                names = sorted(entry.name for entry in (slot / "plantages").iterdir())
+                self.assertEqual(len(names), 2)
+                self.assertRegex(names[0], r"^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ-emulator\.log$")
+                if "StartedAt" in state and "00:45:06" in state:
+                    # No exit code: the start hour is still the one Docker gave.
+                    self.assertEqual(names[0], "2026-11-30T00-45-06Z-emulator.log")
+
+    def test_the_twin_a_clean_end_without_its_start_hour_keeps_nothing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            slot = Path(temp)
+            self.stop(slot, '{"Status":"exited","ExitCode":0}', "propre\n")
+            self.assertFalse((slot / "plantages").exists())
+
+    def test_a_link_in_the_slot_is_refused_and_the_room_still_stops(self):
+        with tempfile.TemporaryDirectory() as temp:
+            slot, elsewhere = Path(temp) / "slot", Path(temp) / "ailleurs"
+            slot.mkdir()
+            elsewhere.mkdir()
+            (slot / "plantages").symlink_to(elsewhere)
+            with patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                self.stop(slot, self.CRASH, "sortie\n")
+            self.assertEqual(list(elsewhere.iterdir()), [])
+            told = json.loads(stderr.getvalue())
+            self.assertEqual(told["sortie_non_gardee"], self.ENGINE)
+            self.assertIn("plantages", told["raison"])
+            self.assertEqual((slot / "emulator.log").read_text(), "sortie\n")
+
+    def test_a_failed_save_copy_still_keeps_the_output_and_its_error_is_not_replaced(self):
+        def snapshot(_slot):
+            raise OSError("copie de la sauvegarde impossible")
+
+        with tempfile.TemporaryDirectory() as temp:
+            slot = Path(temp)
+            with self.assertRaisesRegex(OSError, "copie de la sauvegarde impossible"):
+                self.stop(slot, self.CRASH, "Fatal error.\n", snapshot)
+            self.assertEqual(
+                (slot / "plantages/2026-11-30T00-45-06Z-emulator.log").read_text(),
+                "Fatal error.\n",
+            )
+
+    def test_a_failed_copy_leaves_docker_s_reason_in_the_kept_file(self):
+        with Host(
+            statuses=[None],
+            capture_life=1e9,
+            engine_stops_at=1010.0,
+            state=self.CRASH,
+            logs_fail=True,
+        ) as host:
+            # emulator.log's failure is the one the room reports.
+            with self.assertRaises(subprocess.CalledProcessError):
+                host.serve()
+            text = (host.slot / "plantages/2026-11-30T00-45-06Z-emulator.log").read_text()
+            self.assertIn(f"No such container: {self.ENGINE}", text)
 
 
 UNIT = Path(__file__).resolve().parents[1] / "deploy/nel3ab-cpu-performance.service"

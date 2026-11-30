@@ -36504,10 +36504,12 @@ connu, la salle copie sa sortie et son état de fin dans
 la partie. La copie ne suit aucun lien, se fait même quand la copie de la
 sauvegarde a échoué, et ne remplace jamais l'erreur de l'arrêt. Un état que
 Docker n'a pas donné, ou qui ne se lit pas, est gardé aussi : seul un 0 connu
-est une fin propre. Les essais tombent sur cinq défauts réintroduits : sans
+est une fin propre. Le socle des salles Xbox 360 et Switch 2 porte la même
+copie, tenue identique par l'essai différentiel : leurs moteurs sont gardés
+de la même façon. Les essais tombent sur cinq défauts réintroduits : sans
 copie (l'ancien code), copie sautée quand la sauvegarde échoue, tout gardé,
-erreur non rattrapée, sortie d'erreur de Docker perdue. Un fichier doré
-(`switch-moteur-plante`) lance le vrai script, sous deux comptes.
+erreur non rattrapée, sortie d'erreur de Docker perdue. Un fichier doré par
+console (`*-moteur-plante`) lance le vrai script, sous deux comptes.
 
 L'essai réel s'est fait dans une salle de banc : Smash à froid, puis SIGABRT
 envoyé à Ryubing de l'extérieur. Le premier signal a été avalé : le runtime

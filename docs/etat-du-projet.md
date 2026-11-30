@@ -104,9 +104,10 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   journal de Ryubing (`InvalidMemoryRegionException` en mode HostMapped,
   pendant le traitement d'une exception du jeu), le premier rien, et
   `emulator.log`, réécrit à chaque partie, avait perdu les deux sorties
-  d'erreur. La salle Switch garde désormais la sortie et l'état de toute
-  partie qui ne finit pas sur un 0 connu, dans `plantages/` sous l'heure de
-  départ ; prouvé sur une salle de banc arrêtée par SIGABRT. En service au
+  d'erreur. Les salles Switch, Xbox 360 et Switch 2 gardent désormais la
+  sortie et l'état de toute partie qui ne finit pas sur un 0 connu, dans
+  `plantages/` sous l'heure de départ ; prouvé sur une salle Switch de banc
+  arrêtée par SIGABRT. En service au
   prochain lancement de salle après la fusion, sans redémarrage. Le rapport
   de plantage de .NET est refusé par un programme à fichier unique comme
   Ryubing ; le vidage complet n'est ni mesuré ni activé. Ryubing 1.4.0

@@ -428,9 +428,9 @@ machine".
 - **What a crash said must survive the relaunch.** On 2026-11-30 Smash
   stopped on code 134 twice in 22 minutes, and each relaunch rewrote the
   room's `emulator.log`: the engine's error output of both stops was lost,
-  and Ryubing's own log said nothing about the first. The Switch room now
-  keeps the output and exit state of any game that does not end on a known
-  0, under its start hour (`plantages/`). .NET's JSON crash report refuses a
+  and Ryubing's own log said nothing about the first. The Switch room and
+  the socle's rooms now keep the output and exit state of any game that does
+  not end on a known 0, under its start hour (`plantages/`). .NET's JSON crash report refuses a
   single-file program such as Ryubing, and an external SIGABRT writes
   nothing: read the kept output before guessing at a cause.
 - **A compositor rule can cancel an application's own transition.** Sway's

@@ -724,6 +724,16 @@ sessions *args:
 boite-noire *args:
     cd control && uv run python boite_noire.py {{args}}
 
+# La chronologie d'une plage: les moments difficiles de chaque salle (fenêtres
+# de capture), et ce que la machine et nel3ab mesuraient pendant chacun (disque,
+# NAS, processeur, mémoire, carte, chargement, shaders, événements des salles).
+# `--page chemin.html` écrit en plus les courbes sur la même horloge.
+#
+#   just chronologie 2026-11-30 16:00-16:10
+#   just chronologie 2026-11-30 16:00-16:10 --salle 1 --page /tmp/chronologie.html
+chronologie *args:
+    cd control && uv run python boite_noire.py chronologie {{args}}
+
 # Shared code-quality checks. GPU, audio clip, Switch adapter, docs and dependency
 # checks have separate recipes; this one is called by CI's quality job.
 # L'ordre compte, et il a coûté trois commits rouges.

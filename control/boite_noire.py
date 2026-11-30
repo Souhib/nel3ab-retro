@@ -10,15 +10,30 @@ jour, avec leur raison.
     just boite-noire 2026-09-14 00:15-00:40   seulement cette plage
     just boite-noire 2026-11-27 --phases 00:33-00:36,00:36-00:39
                                               ces phases côte à côte
+    just chronologie 2026-11-30 16:00-16:10   les moments difficiles de la plage,
+                                              et ce qui les accompagnait
+    just chronologie 2026-11-30 16:00-16:10 --salle 1 --page /tmp/c.html
+                                              une salle, et la page des courbes
 
 Comparer des phases refuse celles qui n'ont pas tourné sur le même noyau
 (`lire.comparer_phases`), et sort alors avec le code 2.
 """
 
 import sys
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
 from typing import Any
 
+from nel3ab_control.boite_noire.chronologie import (
+    Evenement,
+    Moment,
+    compilations_mesa,
+    constats,
+    evenements_worker,
+    habitude_du_moteur,
+    moments,
+    moments_des_pages,
+)
 from nel3ab_control.boite_noire.lire import (
     NoyauxDifferentsError,
     captures,
@@ -26,6 +41,8 @@ from nel3ab_control.boite_noire.lire import (
     comparer_phases,
     tranches,
 )
+from nel3ab_control.boite_noire.resume import Fenetre, fenetres_capture, lire_commande
+from nel3ab_control.boite_noire.vue import page
 from nel3ab_control.journal import _zone
 from nel3ab_control.settings import Settings
 
@@ -60,6 +77,11 @@ def _ligne(entree: dict[str, Any]) -> str:
         ("file_ms_s", "file {:4.1f} ms/s"),
         ("compactions", "compact {:3.0f}"),
         ("voisins", "voisins {:1.0f}"),
+        # Le disque, le NAS et l'attente de la salle, depuis le 30 novembre 2026.
+        ("disque_pct", "ssd {:3.0f} %"),
+        ("disque_ms", "{:5.1f} ms/op"),
+        ("salle_disque_ms", "salle attend {:4.0f} ms"),
+        ("nas_ms", "nas {:5.1f} ms"),
     ):
         if cle in entree:
             morceaux.append(forme.format(entree[cle]))
@@ -83,8 +105,126 @@ def _phases(releves: list[dict[str, Any]], pages: list[dict[str, Any]], texte: s
         )
 
 
+def _quand(ligne: dict[str, Any]) -> datetime | None:
+    try:
+        quand = datetime.fromisoformat(ligne["quand"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return quand if quand.tzinfo is not None else None
+
+
+def _chronologie(restants: list[str], reglages: Settings) -> None:
+    """Les moments difficiles d'une plage, et la page de ses courbes sur demande."""
+    zone = _zone(reglages.journal_zone)
+    jour = datetime.now(tz=zone).date()
+    plage: tuple[time, time] | None = None
+    salles: list[int] | None = None
+    chemin: Path | None = None
+    while restants:
+        argument = restants.pop(0)
+        if argument == "--salle" and restants:
+            salles = [int(restants.pop(0))]
+        elif argument == "--page" and restants:
+            chemin = Path(restants.pop(0))
+        elif "-" in argument and ":" in argument:
+            plage = _plage(argument)
+        else:
+            jour = date.fromisoformat(argument)
+    debut = datetime.combine(jour, plage[0] if plage else time(0), tzinfo=zone)
+    fin = datetime.combine(jour, plage[1] if plage else time(23, 59, 59), tzinfo=zone)
+    # Toute la journée pour l'habitude du moteur: une plage courte qui contient
+    # le gel en ferait sa propre référence.
+    du_jour = charger(reglages.boite_noire_dir / "releves" / f"{jour.isoformat()}.jsonl")
+    releves = [
+        ligne
+        for ligne in du_jour
+        if (quand := _quand(ligne)) is not None and debut <= quand <= fin + timedelta(seconds=2)
+    ]
+    pages = [
+        ligne
+        for ligne in charger(reglages.journal_dir / f"{jour.isoformat()}.jsonl")
+        if (quand := _quand(ligne)) is not None and debut <= quand <= fin
+    ]
+    if salles is None:
+        vues = {
+            moteur.get("salle")
+            for ligne in releves
+            for moteur in ligne.get("moteurs") or []
+            if isinstance(moteur, dict)
+        }
+        salles = sorted(salle for salle in vues if isinstance(salle, int)) or [1, 2, 3]
+    etat = Path.home() / ".local/state/nel3ab"
+    racines = [*etat.glob("switch/*/mesa"), *etat.glob("switch2/*/mesa")]
+    compilations = compilations_mesa(racines, debut, fin)
+    print(
+        f"Chronologie du {jour.isoformat()}, {debut:%H:%M:%S} → {fin:%H:%M:%S}, "
+        f"heure de {reglages.journal_zone}"
+    )
+    tous: list[Moment] = []
+    evenements: list[Evenement] = []
+    fenetres: dict[int, list[Fenetre]] = {}
+    for salle in salles:
+        code, sortie, erreur = lire_commande(
+            [
+                *("journalctl", "-u", f"nel3ab-worker@{salle}"),
+                *("--since", f"@{debut.timestamp():.3f}", "--until", f"@{fin.timestamp():.3f}"),
+                *("--no-pager", "-o", "short-iso-precise"),
+            ],
+            60,
+        )
+        if code != 0:
+            print(f"salle {salle} : journal illisible ({erreur.strip()[:120]})")
+            continue
+        les_siens = evenements_worker(sortie, salle)
+        evenements.extend(les_siens)
+        fenetres[salle] = [f for f in fenetres_capture(sortie) if debut <= f.fin <= fin]
+        lances = [e.quand for e in les_siens if e.quoi.startswith("jeu lancé")]
+        de_la_salle = moments(fenetres[salle], salle, lances)
+        habitude = habitude_du_moteur(du_jour, salle)
+        for moment in de_la_salle + moments_des_pages(pages, salle, de_la_salle):
+            moment.constats.extend(constats(moment, releves, habitude, compilations, les_siens))
+            tous.append(moment)
+        perdues = sum(m.perdues for m in de_la_salle)
+        print(
+            f"salle {salle} : {len(fenetres[salle])} fenêtres de capture, "
+            f"{len(de_la_salle)} moment(s) difficile(s), {perdues} image(s) perdue(s)"
+        )
+        for evenement in les_siens:
+            if evenement.quoi.startswith(("jeu lancé", "changement", "moteur arrêté", "salle fer")):
+                print(f"  {evenement.quand.astimezone(zone):%H:%M:%S}  {evenement.quoi}")
+    for moment in sorted(tous, key=lambda m: m.debut):
+        qui = moment.page or f"salle {moment.salle}"
+        perte = (
+            f", {moment.perdues} images perdues sur {moment.attendues}" if moment.attendues else ""
+        )
+        print(
+            f"\n{moment.debut.astimezone(zone):%H:%M:%S} → {moment.fin.astimezone(zone):%H:%M:%S}"
+            f"  {moment.duree_s:3.0f} s  {qui}  pire trou {moment.pire_ms:.0f} ms{perte}"
+        )
+        for dit in moment.constats:
+            print(f"   · {dit}")
+    if chemin is not None:
+        chemin.write_text(
+            page(
+                f"Chronologie du {jour.isoformat()}",
+                debut,
+                fin,
+                zone,
+                releves,
+                fenetres,
+                sorted(tous, key=lambda m: m.debut),
+                evenements,
+            ),
+            encoding="utf-8",
+        )
+        print(f"\npage écrite : {chemin}")
+
+
 def main(arguments: list[str]) -> None:
     reglages = Settings()
+    if arguments[:1] == ["chronologie"]:
+        _chronologie(list(arguments[1:]), reglages)
+        return
     jour = datetime.now(tz=_zone(reglages.journal_zone)).date()
     debut = fin = None
     phases: str | None = None

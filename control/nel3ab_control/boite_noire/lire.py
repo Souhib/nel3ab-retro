@@ -133,6 +133,29 @@ def tranches(
             seau["blocs"].append(blocs)
         if (cout := _nombre((ligne.get("boite_noire") or {}).get("cpu_pct"))) is not None:
             seau["boite_noire"].append(cout)
+        # Le disque, le NAS et l'attente de la salle, écrits depuis le 30 novembre
+        # 2026: le gel de Smash à 16:05:57 était une attente du disque que rien
+        # ne mesurait. Le pire disque, la pire latence d'une opération.
+        for disque in (ligne.get("disques") or {}).values():
+            if not isinstance(disque, dict):
+                continue
+            if (occupe := _nombre(disque.get("occupe_pct"))) is not None:
+                seau["disque_pct"].append(occupe)
+            # `champ` et pas `cle`: ce nom est la fonction qui range les relevés.
+            for champ in ("lecture_ms", "ecriture_ms"):
+                if (ms := _nombre(disque.get(champ))) is not None:
+                    seau["disque_ms"].append(ms)
+        for montage in (ligne.get("nfs") or {}).values():
+            if (
+                isinstance(montage, dict)
+                and (ms := _nombre(montage.get("aller_retour_ms"))) is not None
+            ):
+                seau["nas_ms"].append(ms)
+        for moteur in ligne.get("moteurs") or []:
+            if isinstance(moteur, dict):
+                attente = _nombre((moteur.get("disque_attente_ms") or {}).get("some"))
+                if attente is not None:
+                    seau["salle_disque"].append(attente)
 
     for ligne in pages:
         quand = _instant(ligne)
@@ -187,6 +210,11 @@ def tranches(
             ("file_ms_s", seau["file"], max),
             ("compactions", seau["compactions"], sum),
             ("voisins", seau["voisins"], max),
+            ("disque_pct", seau["disque_pct"], max),
+            ("disque_ms", seau["disque_ms"], max),
+            ("nas_ms", seau["nas_ms"], max),
+            # Le temps total que la salle a attendu le disque dans la tranche.
+            ("salle_disque_ms", seau["salle_disque"], sum),
         ):
             if valeurs:
                 entree[nom] = round(calcul(valeurs), 1)

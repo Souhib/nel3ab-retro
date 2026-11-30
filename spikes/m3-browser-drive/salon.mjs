@@ -370,66 +370,70 @@ const ETAPES = {
       salle(3),
     ];
     let lues = 0;
-    for (const vue of [PC, { width: 2544, height: 1394 }, TELEPHONE, ETROIT])
-      for (const schema of ["light", "dark"])
-        for (const niveau of ["tout", "sobre"]) {
-          const ici = `${vue.width}×${vue.height} ${schema} ${niveau}`;
-          const page = await nouvelle(vue, {
-            reglage: { salles },
-            schema,
-            avant: new Function(`localStorage.setItem("nel3ab:effets", ${JSON.stringify(JSON.stringify({ niveau, sons: false }))})`),
-          });
-          await dessinee(page);
-          await sleep(300);
-          const lu = await page.evaluate(() => {
-            const boite = (el) => {
-              if (!el) return null;
-              const r = el.getBoundingClientRect();
-              return { x: r.left, y: r.top, w: r.width, h: r.height };
-            };
-            const coupe = (a, b) => a && b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-            return [...document.querySelectorAll("article.salle")].map((art) => ({
-              salle: art.dataset.salle,
-              borne: boite(art),
-              places: [...art.querySelectorAll(".starts .start")].map((start) => {
-                const couronne = start.querySelector(".couronne");
-                const dessin = couronne ? [...couronne.querySelectorAll("svg")].find((x) => getComputedStyle(x).display !== "none") : null;
-                const encre = boite(dessin?.querySelector("path") ?? null);
-                const rond = boite(start.querySelector(".rt-bouton-start"));
-                const nom = boite(start.querySelector(".start-nom"));
-                return {
-                  couronnes: start.querySelectorAll(".couronne").length,
-                  encre,
-                  surRond: Boolean(encre && coupe(encre, rond)),
-                  surNom: Boolean(encre && coupe(encre, nom)),
-                  rondHaut: rond?.y ?? null,
-                  dit: start.getAttribute("aria-label") ?? "",
-                };
-              }),
-            }));
-          });
-          await page.close();
-          const [une, deux] = lu;
-          exiger(une?.places.length === 4 && deux?.places.length === 4, `${ici}: les bornes 1 et 2 n'ont pas leurs quatre places`);
-          lues += 1;
-          const chef = une.places[1];
-          defaut(chef.couronnes === 1, `${ici}: ${chef.couronnes} couronne(s) sur la place de Clerfayt`);
-          defaut(chef.encre !== null && chef.encre.w >= 20 && chef.encre.h >= 12,
-            `${ici}: la couronne mesure ${chef.encre ? `${Math.round(chef.encre.w)} × ${Math.round(chef.encre.h)}` : "rien"}`);
-          defaut(!chef.surRond, `${ici}: la couronne mord le boîtier de la prise`);
-          defaut(!chef.surNom, `${ici}: la couronne mord le nom`);
-          const b = une.borne;
-          defaut(chef.encre.y >= b.y && chef.encre.x >= b.x && chef.encre.x + chef.encre.w <= b.x + b.w,
-            `${ici}: la couronne sort de la borne`);
-          defaut(/qui choisit le jeu/.test(chef.dit), `${ici}: la place du chef ne le dit pas: « ${chef.dit} »`);
-          for (const [i, p] of une.places.entries())
-            if (i !== 1) {
-              defaut(p.couronnes === 0, `${ici}: la place ${i + 1} a une couronne`);
-              defaut(!/qui choisit le jeu/.test(p.dit), `${ici}: la place ${i + 1} se dit du chef`);
-            }
-          defaut(new Set(une.places.map((p) => Math.round(p.rondHaut))).size === 1, `${ici}: les prises ne sont plus alignées`);
-          defaut(deux.places.every((p) => p.couronnes === 0), `${ici}: une couronne dans une salle dont le chef regarde`);
-        }
+    // Le niveau vit dans le stockage que toutes les pages du banc partagent :
+    // laissé à « sobre », il faisait taire Aïn dans « attention », plus loin
+    // (30 novembre 2026). L'étape le rend comme elle l'a trouvé.
+    try {
+      for (const vue of [PC, { width: 2544, height: 1394 }, TELEPHONE, ETROIT])
+        for (const schema of ["light", "dark"])
+          for (const n of ["tout", "sobre"]) {
+            const ici = `${vue.width}×${vue.height} ${schema} ${n}`;
+            const page = await nouvelle(vue, { reglage: { salles }, schema, avant: niveau(n) });
+            await dessinee(page);
+            await sleep(300);
+            const lu = await page.evaluate(() => {
+              const boite = (el) => {
+                if (!el) return null;
+                const r = el.getBoundingClientRect();
+                return { x: r.left, y: r.top, w: r.width, h: r.height };
+              };
+              const coupe = (a, b) => a && b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+              return [...document.querySelectorAll("article.salle")].map((art) => ({
+                salle: art.dataset.salle,
+                borne: boite(art),
+                places: [...art.querySelectorAll(".starts .start")].map((start) => {
+                  const couronne = start.querySelector(".couronne");
+                  const dessin = couronne ? [...couronne.querySelectorAll("svg")].find((x) => getComputedStyle(x).display !== "none") : null;
+                  const encre = boite(dessin?.querySelector("path") ?? null);
+                  const rond = boite(start.querySelector(".rt-bouton-start"));
+                  const nom = boite(start.querySelector(".start-nom"));
+                  return {
+                    couronnes: start.querySelectorAll(".couronne").length,
+                    encre,
+                    surRond: Boolean(encre && coupe(encre, rond)),
+                    surNom: Boolean(encre && coupe(encre, nom)),
+                    rondHaut: rond?.y ?? null,
+                    dit: start.getAttribute("aria-label") ?? "",
+                  };
+                }),
+              }));
+            });
+            await page.close();
+            const [une, deux] = lu;
+            exiger(une?.places.length === 4 && deux?.places.length === 4, `${ici}: les bornes 1 et 2 n'ont pas leurs quatre places`);
+            lues += 1;
+            const chef = une.places[1];
+            defaut(chef.couronnes === 1, `${ici}: ${chef.couronnes} couronne(s) sur la place de Clerfayt`);
+            defaut(chef.encre !== null && chef.encre.w >= 20 && chef.encre.h >= 12,
+              `${ici}: la couronne mesure ${chef.encre ? `${Math.round(chef.encre.w)} × ${Math.round(chef.encre.h)}` : "rien"}`);
+            defaut(!chef.surRond, `${ici}: la couronne mord le boîtier de la prise`);
+            defaut(!chef.surNom, `${ici}: la couronne mord le nom`);
+            const b = une.borne;
+            defaut(chef.encre.y >= b.y && chef.encre.x >= b.x && chef.encre.x + chef.encre.w <= b.x + b.w,
+              `${ici}: la couronne sort de la borne`);
+            defaut(/qui choisit le jeu/.test(chef.dit), `${ici}: la place du chef ne le dit pas: « ${chef.dit} »`);
+            for (const [i, p] of une.places.entries())
+              if (i !== 1) {
+                defaut(p.couronnes === 0, `${ici}: la place ${i + 1} a une couronne`);
+                defaut(!/qui choisit le jeu/.test(p.dit), `${ici}: la place ${i + 1} se dit du chef`);
+              }
+            defaut(new Set(une.places.map((p) => Math.round(p.rondHaut))).size === 1, `${ici}: les prises ne sont plus alignées`);
+            defaut(deux.places.every((p) => p.couronnes === 0), `${ici}: une couronne dans une salle dont le chef regarde`);
+          }
+    } finally {
+      const rendre = await nouvelle(PC, { avant: 'localStorage.removeItem("nel3ab:effets")' });
+      await rendre.close();
+    }
     console.log(JSON.stringify({ note: `accueil-couronne: ${lues} cas lus` }));
   },
 

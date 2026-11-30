@@ -139,7 +139,19 @@ class Docker:
             self.inspections += 1
             sortie = "false\n" if self.arrete else "true\n"
         elif argv[:4] == ["docker", "inspect", "-f", "{{json .State}}"]:
-            sortie = '{"Status":"exited","ExitCode":0}\n'
+            code = self.consigne["code_moteur"]
+            sortie = (
+                '{"Status":"exited","ExitCode":0}\n'
+                if code == 0
+                else json.dumps(
+                    {
+                        "Status": "exited",
+                        "ExitCode": code,
+                        "StartedAt": "2026-11-30T00:45:06.105126512Z",
+                    }
+                )
+                + "\n"
+            )
         elif argv[:2] == ["docker", "logs"]:
             flux = arguments.get("stdout")
             if hasattr(flux, "write"):

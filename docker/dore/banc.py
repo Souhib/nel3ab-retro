@@ -79,6 +79,8 @@ class Scenario:
     manettes: int | None = 4
     #: Nombre d'inspections « en marche » avant que le moteur s'arrête seul.
     arret_apres: int | None = None
+    #: Le code de sortie que Docker donne du moteur arrêté (134 : SIGABRT).
+    code_moteur: int = 0
     capture_meurt: bool = False
     #: Tours de boucle avant que le worker ferme stdin.
     tours: int = 3
@@ -149,6 +151,7 @@ def lancer(
                     "journal": str(journal),
                     "manettes": scenario.manettes,
                     "arret_apres": scenario.arret_apres,
+                    "code_moteur": scenario.code_moteur,
                     "capture_meurt": scenario.capture_meurt,
                     "tours": scenario.tours,
                     "echec_moteur": scenario.echec_moteur,

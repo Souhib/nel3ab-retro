@@ -34,6 +34,8 @@ class FakePad:
         os.set_blocking(self.fd, False)
         self.events = collections.deque()
         self.writes = []
+        self.uploads = {}
+        self.uploaded = []
         self.lock = threading.Lock()
 
     def push(self, events):
@@ -51,6 +53,25 @@ class FakePad:
 
     def write(self, kind, code, value):
         self.writes.append((time.monotonic(), kind, code, value))
+
+    def upload(self, request, effect, strong, weak):
+        """The kernel's request to load an effect, as SDL sends it."""
+        self.uploads[request] = SimpleNamespace(
+            effect=SimpleNamespace(
+                id=effect,
+                u=SimpleNamespace(
+                    ff_rumble_effect=SimpleNamespace(strong_magnitude=strong, weak_magnitude=weak)
+                ),
+            ),
+            retval=None,
+        )
+        return SimpleNamespace(type=e.EV_UINPUT, code=e.UI_FF_UPLOAD, value=request)
+
+    def begin_upload(self, request):
+        return self.uploads.pop(request)
+
+    def end_upload(self, upload):
+        self.uploaded.append(upload.retval)
 
     def syn(self):
         return None
@@ -193,6 +214,40 @@ class Vibration(unittest.TestCase):
         self.assertTrue(rumbles, "no vibration line at all")
         self.assertLess(len(rumbles), 10, f"{len(rumbles)} vibration lines in about 4 s")
         self.assertGreater(sum(line["events"] for line in rumbles), 300)
+
+
+class Floor(unittest.TestCase):
+    """What the page receives for an effect, through the real loop and socket.
+
+    Ryubing fills the side a game did not name with amplitude 0.01, and Smash
+    names one side per call: at rest the pads received (557, 0) and (0, 98)
+    120 times a second, and the page got level 2 (2026-11-30).
+    """
+
+    def sent(self, *effects):
+        with Loop(read_stdout=True) as loop:
+            worker = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            worker.bind(str(loop.root / "rumble.sock"))
+            worker.settimeout(2)
+            got = []
+            for request, (strong, weak) in enumerate(effects):
+                loop.pads[0].push(
+                    [
+                        loop.pads[0].upload(request, 0, strong, weak),
+                        SimpleNamespace(type=e.EV_FF, code=0, value=1),
+                    ]
+                )
+                got.append(tuple(worker.recv(16)))
+            worker.close()
+        self.assertEqual(loop.pads[0].uploaded, [0] * len(effects))
+        return got
+
+    def test_ryubing_s_neutral_value_reaches_the_page_as_no_vibration(self):
+        self.assertEqual(self.sent((557, 0), (0, 98)), [(1, 0), (1, 0)])
+
+    def test_the_twin_a_real_vibration_and_the_first_level_above_the_floor_still_go(self):
+        # Smash's hit of 2026-11-30 (20971, 98), and 768, level 3.
+        self.assertEqual(self.sent((20971, 98), (768, 0), (0, 65535)), [(1, 81), (1, 3), (1, 255)])
 
 
 if __name__ == "__main__":

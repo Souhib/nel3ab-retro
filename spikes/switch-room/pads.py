@@ -18,7 +18,7 @@ from pathlib import Path
 from evdev import AbsInfo, UInput
 from evdev import ecodes as e
 from pad_journal import Journal
-from pad_rumble import send_rumble
+from pad_rumble import level, send_rumble
 
 ROOT = Path("/run-data")
 # Xbox 360 codes, because SDL reads these pads as Xbox 360 controllers. For
@@ -241,12 +241,12 @@ def serve(sock, pads, buttons, journal, stopping, rumble_address):
                                 i + 1,
                                 event.value,
                                 effects[i].get(event.code),
-                                magnitude // 256,
+                                level(magnitude),
                                 time.monotonic(),
                             )
                             delivered = send_rumble(
                                 sock,
-                                bytes((i + 1, magnitude // 256)),
+                                bytes((i + 1, level(magnitude))),
                                 rumble_address,
                             )
                             if delivered != rumble_available:

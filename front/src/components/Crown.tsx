@@ -10,6 +10,7 @@
  */
 import { iconePixelSVG } from "../retro/icones";
 import { PLACES } from "../lib/mots";
+import "./signes.css";
 
 export function Crown({ muette = false }: { muette?: boolean }) {
   return (

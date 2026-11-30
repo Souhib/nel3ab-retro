@@ -1470,6 +1470,12 @@ cadre-navigateur-rouge *args:
     git show 76e17a9:core/crates/worker/src/page/index.html > "$dossier/avant-prises.html"
     node cadre.mjs --page "$dossier/avant-prises.html" --flux "$dossier/flux.h264" \
         --etapes prises-gamecube,noms-entiers --rouge-attendu prises-gamecube,noms-entiers {{args}}
+    # La page du 30 novembre 2026 au matin (40bc7f9) : au niveau « tout », la
+    # couronne de qui choisit le jeu et les micros des places font 0 × 0, leur
+    # dessin en pixels n'ayant aucune taille.
+    git show 40bc7f9:core/crates/worker/src/page/index.html > "$dossier/avant-couronne.html"
+    node cadre.mjs --page "$dossier/avant-couronne.html" --flux "$dossier/flux.h264" \
+        --etapes couronne-visible --rouge-attendu couronne-visible {{args}}
 # ==== fin salle ====
 # ==== manettes ====
 # « Touches et manettes » dans un vrai navigateur (chantier manettes, L7) : le

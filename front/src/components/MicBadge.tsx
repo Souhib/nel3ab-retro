@@ -7,6 +7,7 @@
  * dit « micro coupé » (`lib/places`, `nomDePlace`).
  */
 import { iconePixelSVG } from "../retro/icones";
+import "./signes.css";
 
 export function MicBadge({ open }: { open: boolean }) {
   return (

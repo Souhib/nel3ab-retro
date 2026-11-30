@@ -930,6 +930,75 @@ async function principal() {
       verdict(fautes);
     },
 
+    /** La couronne de qui choisit le jeu se voit sur sa place, aux niveaux
+     * « tout » et « sobre », au bureau (30 novembre 2026). Son dessin en
+     * pixels, posé dans un `contents`, faisait 0 × 0, et le niveau « tout »
+     * cache le trait : elle ne se voyait nulle part. Mesuré sur le dessin
+     * affiché, touché en son centre, sans mordre le nom ni le rond START.
+     * Le micro d'une place tenue se voit aussi. Le jumeau : une place qui ne
+     * choisit pas n'a pas de couronne, que le chef soit Bo ou moi. */
+    async "couronne-visible"() {
+      const fautes = [];
+      const CAS = [
+        { chef: "bo", place: 2, sans: 1 },
+        { chef: "moi", place: 1, sans: 2 },
+      ];
+      for (const niveau of ["tout", "sobre"])
+        for (const vue of [{ width: 1024, height: 640 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }])
+          for (const cas of CAS) {
+            const ici = `${vue.width}×${vue.height} ${niveau}, chef ${cas.chef}`;
+            const page = await nouvelle(vue, { niveau, salle: { jeu: 0, chef: cas.chef, bo: true, decide: cas.chef === "moi" } });
+            await entrer(page);
+            await sleep(1500);
+            const lu = await page.evaluate(
+              (avec, sans) => {
+                const boite = (el) => {
+                  const r = el.getBoundingClientRect();
+                  return { x: r.left, y: r.top, w: r.width, h: r.height };
+                };
+                const montre = (hote) =>
+                  hote ? [...hote.querySelectorAll("svg")].find((s) => getComputedStyle(s).display !== "none") ?? null : null;
+                const couronne = document.querySelector(`#port${avec} .n3-couronne`);
+                const dessin = montre(couronne);
+                const b = dessin ? boite(dessin) : null;
+                const centre = b ? document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2) : null;
+                const coupe = (a, c) => a && c && a.x < c.x + c.w && c.x < a.x + a.w && a.y < c.y + c.h && c.y < a.y + a.h;
+                const nom = document.querySelector(`#port${avec} .n3-place-texte`);
+                const rond = document.querySelector(`#port${avec} .n3-place-start`);
+                const micros = [...document.querySelectorAll("#ports .n3-micro")].map((m) => {
+                  const d = montre(m);
+                  return d ? boite(d) : null;
+                });
+                return {
+                  place: document.querySelector(`#port${avec}`) !== null,
+                  couronne: couronne !== null,
+                  dessin: b,
+                  touchee: centre?.closest(".n3-couronne") === couronne && couronne !== null,
+                  surNom: Boolean(b && nom && coupe(b, boite(nom))),
+                  surRond: Boolean(b && rond && coupe(b, boite(rond))),
+                  ailleurs: document.querySelector(`#port${sans} .n3-couronne`) !== null,
+                  micros,
+                };
+              },
+              cas.place,
+              cas.sans,
+            );
+            await capture(page, `couronne-${niveau}-${cas.chef}`);
+            await page.close();
+            if (!lu.place) throw new Precondition(`${ici}: pas de place ${cas.place}`);
+            if (!lu.couronne) fautes.push(`${ici}: la place ${cas.place} n'a pas de couronne`);
+            else if (!lu.dessin || lu.dessin.w < 14 || lu.dessin.h < 12)
+              fautes.push(`${ici}: la couronne de la place ${cas.place} mesure ${lu.dessin ? `${Math.round(lu.dessin.w)} × ${Math.round(lu.dessin.h)}` : "rien"}`);
+            else if (!lu.touchee) fautes.push(`${ici}: le centre de la couronne est couvert`);
+            if (lu.surNom) fautes.push(`${ici}: la couronne mord le nom de la place`);
+            if (lu.surRond) fautes.push(`${ici}: la couronne mord le rond START`);
+            if (lu.ailleurs) fautes.push(`${ici}: la place ${cas.sans}, qui ne choisit pas, a une couronne`);
+            if (lu.micros.length < 2 || lu.micros.some((m) => !m || m.w < 10 || m.h < 10))
+              fautes.push(`${ici}: un micro de place tenue ne se voit pas : ${JSON.stringify(lu.micros)}`);
+          }
+      verdict(fautes);
+    },
+
     /** salle-repos.6: la scène « attente » joue sur le plateau, puis s'arrête.
      * Vers 3 s, la mascotte est sur le plateau; à 20 s, plus aucune animation
      * n'y tourne. Le jumeau est la première mesure: sans elle, un plateau

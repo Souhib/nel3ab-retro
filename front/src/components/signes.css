@@ -1,0 +1,24 @@
+/* La couronne et le micro (`Crown`, `MicBadge`), sur une place, dans la
+   colonne et chez « Ils regardent ». Leur dessin en pixels est posé dans un
+   `contents` : aucun hôte ne le mesure, comme `.n3-rang-icone` mesure ceux
+   des rangs. Sans taille, il faisait 0 × 0 au niveau d'effets qui le montre
+   (« icones »), pendant que ce niveau cache le trait : la couronne de qui
+   choisit le jeu ne se voyait nulle part (relevé du 30 novembre 2026, banc
+   de la salle, 1440 × 900 et 2544 × 1394). 1rem, comme les icônes des rangs. */
+.n3-couronne .rt-icone-pixel,
+.n3-micro .rt-icone-pixel {
+  width: 1rem;
+  height: 1rem;
+}
+/* Sur une place, la couronne est le seul signe de qui choisit le jeu : 24 px,
+   deux pixels d'écran par case de la grille de 12, et le trait à la même
+   largeur. Le propriétaire, le même jour : « qu'on voie qui est chef […]
+   avec une espèce de couronne ». */
+.n3-place-signes .n3-couronne .rt-icone-pixel {
+  width: 24px;
+  height: 24px;
+}
+.n3-place-signes .n3-couronne .rt-icone-trait {
+  width: 24px;
+  height: 20px;
+}

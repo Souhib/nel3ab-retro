@@ -425,6 +425,14 @@ machine".
   `grim` cannot write JPEG, and its message was discarded. Keep the stderr of
   every periodic helper next to its output, and test that a failing helper
   leaves its reason.
+- **What a crash said must survive the relaunch.** On 2026-11-30 Smash
+  stopped on code 134 twice in 22 minutes, and each relaunch rewrote the
+  room's `emulator.log`: the engine's error output of both stops was lost,
+  and Ryubing's own log said nothing about the first. The Switch room now
+  keeps the output and exit state of any game that does not end on a known
+  0, under its start hour (`plantages/`). .NET's JSON crash report refuses a
+  single-file program such as Ryubing, and an external SIGABRT writes
+  nothing: read the kept output before guessing at a cause.
 - **A compositor rule can cancel an application's own transition.** Sway's
   "every window full screen" told wxWidgets it already was, so Xenia's own
   request, the one that hides its menu bar, returned early. Before forcing a

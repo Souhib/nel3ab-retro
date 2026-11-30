@@ -36469,6 +36469,89 @@ horodaté. Sous la même charge, chacun passe 200 fois sur 200 ; sans
 horodatage, le premier échoue 50 fois sur 50, et avec un horodatage à la
 reconnexion, le second aussi.
 
+### 30 novembre, le matin : deux arrêts de Smash, et ce que la salle en garde désormais
+
+Dans la nuit, Smash s'est arrêté deux fois sur la sauvegarde débloquée, à
+1 h 45 puis à 2 h 07 (heure de Paris), 16 minutes après la relance. Les deux
+fois, le conteneur a rendu le code 134 : l'émulateur a reçu SIGABRT, le
+signal d'un programme qui s'abandonne lui-même. La salle a gardé la
+sauvegarde et s'est rouverte vide. La partie suivante, de 2 h 09 à 2 h 19,
+s'est terminée normalement.
+
+Le deuxième arrêt a laissé sa cause dans le journal de Ryubing. Le jeu a
+levé une exception C++, ce qui est un fonctionnement normal du jeu. En la
+traitant, le système de la console émulée (`nn::ro::detail::GetExceptionInfo`)
+a lu l'adresse `0x5AFFA59000`, que l'émulateur ne fait correspondre à aucune
+mémoire. Dans le mode mémoire de la salle, HostMapped, Ryubing a levé
+`InvalidMemoryRegionException` et ne l'a pas rattrapée. Aucun rapport public
+ne décrit cette signature exacte.
+
+Le premier arrêt n'a rien laissé dans ce journal. Le code de Ryubing dit
+pourquoi ce silence compte : une exception .NET non rattrapée y est toujours
+écrite, et le journal est vidé avant la sortie (`ProcessUnhandledException`,
+`src/Ryujinx/Program.cs`). Le premier arrêt est donc très probablement passé
+ailleurs : une erreur fatale du runtime .NET ou un abandon dans du code natif.
+Ces deux-là écrivent sur la sortie d'erreur du programme, et la salle la
+recopiait dans `emulator.log`. Ce fichier était réécrit à chaque partie : la
+relance de 1 h 46 a effacé ce que le moteur avait dit à 1 h 45, et celle de
+2 h 09 a effacé la sortie du deuxième arrêt. Le gestionnaire de plantages
+d'Ubuntu, apport, a bien vu l'arrêt de 2 h 07, mais n'a rien pu recueillir
+d'un processus de conteneur.
+
+**Ce que la salle garde maintenant.** Quand le moteur ne finit pas sur un 0
+connu, la salle copie sa sortie et son état de fin dans
+`plantages/<heure de départ>-emulator.log` et `-exit.json`, dans le dossier de
+la partie. La copie ne suit aucun lien, se fait même quand la copie de la
+sauvegarde a échoué, et ne remplace jamais l'erreur de l'arrêt. Un état que
+Docker n'a pas donné, ou qui ne se lit pas, est gardé aussi : seul un 0 connu
+est une fin propre. Les essais tombent sur cinq défauts réintroduits : sans
+copie (l'ancien code), copie sautée quand la sauvegarde échoue, tout gardé,
+erreur non rattrapée, sortie d'erreur de Docker perdue. Un fichier doré
+(`switch-moteur-plante`) lance le vrai script, sous deux comptes.
+
+L'essai réel s'est fait dans une salle de banc : Smash à froid, puis SIGABRT
+envoyé à Ryubing de l'extérieur. Le premier signal a été avalé : le runtime
+.NET l'a pris, puis a remis l'action par défaut, et le jeu a continué à
+60 images par seconde. Le second l'a arrêté sur 134, et la salle a gardé sa
+sortie et son état sous l'heure de départ. Aucun des deux signaux n'a écrit
+une ligne sur la sortie d'erreur. La leçon : un abandon natif qui ne dit rien
+restera muet, même gardé. Seul un vidage de la mémoire le dirait.
+
+**Écarté pour l'instant : le rapport de plantage de .NET.** Le runtime sait
+lancer `createdump` à l'arrêt et écrire un rapport JSON des piles de chaque
+fil (`DOTNET_DbgEnableMiniDump`, `DOTNET_EnableCrashReportOnly`). Essayé sur
+un petit programme construit comme Ryubing (un seul fichier, runtime
+10.0.1226.42308, le même octet pour octet que celui de la salle), dans le
+conteneur de la salle avec ses restrictions, il refuse : « The app model does
+not support crash report generation ». Pour un programme à fichier unique,
+seul le vidage complet est accepté (`DOTNET_DbgMiniDumpType=4`), c'est-à-dire
+toute la mémoire du processus, plusieurs gigaoctets pour Ryubing. Ni sa
+taille ni le temps qu'il ajoute à l'arrêt ne sont mesurés ; il n'est pas
+activé.
+
+**Ryubing 1.4.0.** L'amont a publié la 1.4.0 le 30 novembre à 1 h 30 UTC.
+Elle n'ajoute que onze changements à `475615f`, la version de la salle depuis
+le 10 septembre : l'outil de mise à jour, des traductions, la fenêtre
+« À propos », les Mac Intel, le choix de manette de l'interface, et un seul
+changement de l'émulation : `SoftFloat32.FPCompareLTFpscr` comparait « plus
+grand ou égal » au lieu de « plus grand » (un « plus petit que » rendait
+vrai à l'égalité). Aucun ne touche la mémoire où le deuxième arrêt a eu
+lieu : la 1.4.0 ne corrige pas ce défaut. Ce changement relève la version du
+cache des traductions du processeur (PPTC, de 7031 à 7032) : chaque jeu
+retraduit tout au premier lancement. `build.sh` prend maintenant l'amont, la
+version et le runtime .NET embarqué en variables ; le runtime reste épinglé à
+10.0.12, celui du moteur en service, pour qu'un essai ne change qu'une chose.
+
+Construite avec les quatre correctifs de la salle (empreinte `85a0aec6…`),
+elle a joué Smash à froid dans le banc, une phase de 200 s, puis la version
+en service dans les mêmes conditions. Images par seconde 57,49 contre 57,42,
+images perdues 446 contre 464, accrocs de plus de 25 ms 46 contre 55, pire
+accroc 1 849 contre 1 817 ms, arrêt sur le code 0 en 0,90 s des deux côtés,
+et aucune sortie gardée dans `plantages/` : une fin propre ne garde rien,
+par la vraie chaîne. Une phase de chaque côté, l'une après l'autre : c'est
+une tendance, pas une comparaison. La 1.4.0 n'est pas branchée sur la salle :
+elle ne corrige pas l'arrêt de la nuit, et elle ferait retraduire chaque jeu.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -38766,3 +38849,30 @@ qu'elle a retenu.
 **Jumeau négatif** : l'essai qui accompagne un essai positif et montre le cas
 où la règle ne doit pas agir. Le jumeau d'une correction doit faire revenir
 l'événement qu'elle corrige.
+
+**SIGABRT** : le signal qu'un programme s'envoie quand il s'abandonne lui-même
+(la fonction `abort()`), par exemple sur une erreur qu'il ne sait pas
+traiter. Un conteneur arrêté ainsi rend le code 134, soit 128 plus 6, le
+numéro du signal.
+
+**Sortie d'erreur** : le canal sur lequel un programme écrit ses messages
+d'erreur, à côté de sa sortie normale. Le runtime .NET, la bibliothèque C
+et les pilotes graphiques y écrivent ce qu'ils disent juste avant un arrêt.
+La salle la reçoit par `docker logs`.
+
+**Vidage de la mémoire** (core dump) : une copie de la mémoire d'un
+programme au moment de son arrêt, qu'un débogueur relit ensuite pour voir
+ce que faisait chaque fil. Pour Ryubing, plusieurs gigaoctets.
+
+**HostMapped** : le mode mémoire de Ryubing dans la salle. La mémoire de la
+console émulée est posée directement dans celle de la machine, et un accès à
+une adresse que l'émulateur ne connaît pas devient une exception
+(`InvalidMemoryRegionException`) au lieu d'une erreur du jeu.
+
+**apport** : le gestionnaire de plantages d'Ubuntu. Le noyau lui confie la
+mémoire d'un programme qui s'arrête sur un signal ; il ne sait pas la
+recueillir pour un processus de conteneur.
+
+**Programme à fichier unique** : un programme .NET livré en un seul
+exécutable, runtime compris, comme Ryubing. Le runtime y refuse le rapport
+de plantage JSON et n'accepte que le vidage complet de la mémoire.

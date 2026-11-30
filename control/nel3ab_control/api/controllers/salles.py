@@ -323,6 +323,7 @@ class SallesController:
                     # laisserait passer un fantôme si le registre traînait.
                     gens=presences.gens(numero) if ouverte and presences else [],
                     chef=presences.chef(numero) if ouverte and presences else None,
+                    chef_place=presences.chef_place(numero) if ouverte and presences else None,
                     sieges=(presences.sieges(numero) if presences else None) if ouverte else [],
                     regardent=presences.regardent(numero) if ouverte and presences else [],
                     # Une salle fermée ne tourne DEPUIS rien et n'a pas de
@@ -701,6 +702,8 @@ class Presences(Protocol):
 
     def chef(self, numero: int) -> str | None: ...
 
+    def chef_place(self, numero: int) -> int | None: ...
+
     def sieges(self, numero: int) -> list[SiegeVu] | None: ...
 
     def regardent(self, numero: int) -> list[str]: ...
@@ -730,6 +733,10 @@ class PresencesDuSalon:
     def chef(self, numero: int) -> str | None:
         chef = self._people.owner(numero)
         return (chef[1] or "quelqu'un") if chef else None
+
+    def chef_place(self, numero: int) -> int | None:
+        salle = self._suivie(numero)
+        return salle.place_du_chef(self._people) if salle else None
 
     def _suivie(self, numero: int) -> RoomController | None:
         if not self._people.live(numero):

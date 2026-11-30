@@ -172,7 +172,7 @@ salon-navigateur-rouge *args:
     trap 'rm -rf "$dossier"' EXIT
     python="$PWD/control/.venv/bin/python"
     site=$("$python" -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")
-    for commit in a32de82 2a98279 84b969f cb0909b 5fae6b0 323aa52 1dd7413 bb984ca; do
+    for commit in a32de82 2a98279 84b969f cb0909b 5fae6b0 323aa52 1dd7413 bb984ca 40bc7f9; do
         mkdir -p "$dossier/$commit"
         git archive "$commit" control consoles | tar -x -C "$dossier/$commit"
         (cd "$dossier/$commit/control" && PYTHONPATH="$PWD:$site" "$python" -S -c "import json, sys
@@ -193,6 +193,9 @@ salon-navigateur-rouge *args:
     # la prise, et une salle qui vient de s'ouvrir n'offre que « Regarder »
     # tant que ses places ne sont pas connues.
     node salon.mjs --pages "$dossier/bb984ca.json" --rouge-attendu accueil-prises,places-apres-ouverture {{args}}
+    # 40bc7f9, le 30 novembre 2026 au matin : l'accueil ne dit qui choisit le
+    # jeu que dans une phrase, et aucune couronne ne marque sa place.
+    node salon.mjs --pages "$dossier/40bc7f9.json" --rouge-attendu accueil-couronne {{args}}
 
 # Le contrôle négatif des étapes d'Aïn de cadre-navigateur: la page de la fin
 # du deuxième passage (24cdaa2, avant la relecture du 24 novembre 2026) doit

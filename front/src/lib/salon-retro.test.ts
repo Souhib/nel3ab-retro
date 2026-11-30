@@ -12,7 +12,9 @@
  * - `logo.svg`, le logo, qui lit ses couleurs dans les jetons de la page;
  * - `reglage.html`, le réglage des effets au pied de l'accueil;
  * - `mots.json`, les mots des pages du salon, tirés de `mots.ts`
- *   (`motsDuSalon`), que `mots.js` lit dans la page.
+ *   (`motsDuSalon`), que `mots.js` lit dans la page ;
+ * - `couronne.html`, la couronne de qui choisit le jeu (`couronneHTML`), que
+ *   l'accueil pose sur sa manette.
  *
  * Le même essai tient la page de la salle: son en-tête porte le même script
  * et la même icône (`front/index.html`), et la page construite aussi.
@@ -23,6 +25,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { couronneHTML } from "../retro/icones";
 import elisions from "../test/elisions.json";
 import { CLE, scriptEnTete } from "./effets";
 import { reglageSalonHTML } from "./effets-salon";
@@ -64,6 +67,7 @@ const COPIES: Record<string, () => string> = {
   "logo.svg": () => `${logoSVG({ unite: 2 })}\n`,
   "reglage.html": reglageSalonHTML,
   "mots.json": () => `${JSON.stringify(motsDuSalon(), null, 1)}\n`,
+  "couronne.html": () => `${couronneHTML()}\n`,
 };
 
 /** Le bloc du script des effets dans l'en-tête de `index.html`. */

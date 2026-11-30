@@ -191,6 +191,45 @@ async def test_a_closed_room_has_no_chief(app: FastAPI, client: httpx.AsyncClien
     app.state.people.arrived("sid-yassine", "yassine@example.com", "Yassine", 3)
 
     assert (await _salle(client, 3))["chef"] is None
+    assert (await _salle(client, 3))["chef_place"] is None
+
+
+async def test_the_list_puts_the_crown_on_the_pad_the_chief_holds(
+    app: FastAPI, client: httpx.AsyncClient, systeme: FauxSysteme
+) -> None:
+    """30 novembre 2026: l'accueil pose la couronne sur la manette du chef.
+
+    Nour arrive la première et prend la 3; un autre Nour, autre compte, la 1.
+    La couronne suit le compte, pas le pseudo.
+    """
+    systeme.demarrer(2)
+    people, rooms = app.state.people, app.state.salons.pour(2)
+    people.arrived("sid-nour", "nour@example.com", "Nour", 2)
+    people.arrived("sid-autre", "autre@example.com", "Nour", 2)
+    rooms.claim(3, "sid-nour", "Nour", login="nour@example.com")
+    rooms.claim(1, "sid-autre", "Nour", login="autre@example.com")
+
+    salle = await _salle(client, 2)
+
+    assert salle["chef"] == "Nour"
+    assert salle["chef_place"] == 3
+
+
+async def test_a_chief_who_only_watches_has_no_crowned_pad(
+    app: FastAPI, client: httpx.AsyncClient, systeme: FauxSysteme
+) -> None:
+    """Le jumeau: le chef regarde sans manette; Bo tient la 1, sans couronne."""
+    systeme.demarrer(2)
+    people, rooms = app.state.people, app.state.salons.pour(2)
+    people.arrived("sid-nour", "nour@example.com", "Nour", 2)
+    people.arrived("sid-bo", "bo@example.com", "Bo", 2)
+    rooms.watch("sid-nour")
+    rooms.claim(1, "sid-bo", "Bo", login="bo@example.com")
+
+    salle = await _salle(client, 2)
+
+    assert salle["chef"] == "Nour"
+    assert salle["chef_place"] is None
 
 
 async def test_a_room_of_anonymous_pages_has_no_chief(
@@ -204,6 +243,7 @@ async def test_a_room_of_anonymous_pages_has_no_chief(
     salle = await _salle(client, 2)
 
     assert salle["chef"] is None
+    assert salle["chef_place"] is None
     assert sorted(salle["gens"]) == ["Ami", "Bo"]
 
 

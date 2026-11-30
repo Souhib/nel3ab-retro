@@ -277,3 +277,18 @@ export function iconePixelSVG(nom: IconePixel): string {
     `<path fill="currentColor" d="${chemin(cases)}"/></svg>`
   );
 }
+
+/** Le trait de la couronne de qui choisit le jeu, sur un tracé de 24 sur 20
+ * (`Crown`, et l'accueil du salon par `couronneHTML`). */
+export const COURONNE_TRAIT = "M3 15 1 5l6 4 5-8 5 8 6-4-2 10H3Zm0 2h18v2H3Z";
+
+/** La couronne pour l'accueil du salon, qui n'a pas React : ses deux dessins,
+ * le trait et les pixels, comme `Crown` les pose ; la feuille des effets en
+ * montre un. Copiée dans `retro/couronne.html` par `salon-retro.test.ts`
+ * (30 novembre 2026). */
+export function couronneHTML(): string {
+  return (
+    '<svg class="rt-icone-trait" viewBox="0 0 24 20" fill="currentColor" aria-hidden="true" focusable="false">' +
+    `<path d="${COURONNE_TRAIT}"/></svg>${iconePixelSVG("couronne")}`
+  );
+}

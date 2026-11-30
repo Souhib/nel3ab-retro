@@ -519,6 +519,19 @@ class RoomController:
         }
         return held, pending
 
+    def place_du_chef(self, people: PeopleController) -> int | None:
+        """La manette que tient qui choisit le jeu, ou rien.
+
+        Par ses sessions, comme `Room.owner.seat`, jamais par son pseudo: deux
+        personnes au même pseudo n'ont pas la même manette, et l'accueil pose
+        la couronne sur la bonne (30 novembre 2026).
+        """
+        boss = people.owner(self.numero)
+        if boss is None:
+            return None
+        held, _ = self._tenues(people)
+        return held.get(boss[0] or boss[1])
+
     def regardent(self, people: PeopleController) -> list[str]:
         """Les pseudos de ceux qui regardent sans manette, une fois par personne.
 

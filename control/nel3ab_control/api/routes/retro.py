@@ -28,6 +28,9 @@ Une page marque l'endroit de chaque pièce:
   l'élément ``data-hote="logo"`` de la page et donne `nel3abAin.scene()`, puis
   les gestes d'arcade du socle sous `nel3abSalon`. Un script classique: la page
   n'a pas de module, et le paquet est une fonction appelée tout de suite;
+- ``<!--RETRO:COURONNE-->`` dans un ``<template>`` de l'accueil: la couronne
+  de qui choisit le jeu (`couronne.html`, ses deux dessins), que le script
+  pose sur la manette de ce joueur (30 novembre 2026);
 - ``<!--RETRO:MOTS-->`` dans son ``<head>``, après l'en-tête: les mots des
   pages du salon (`mots.json`, tirés de `front/src/lib/mots.ts`) et la
   fonction `nel3abMots(cle, trous)` qui les dit (`mots.js`);
@@ -66,6 +69,7 @@ MARQUES = {
     "<!--RETRO:LOGO-->": "logo.svg",
     "<!--RETRO:REGLAGE-->": "reglage.html",
     "<!--RETRO:AIN-->": "ain.js",
+    "<!--RETRO:COURONNE-->": "couronne.html",
 }
 
 #: Les marques qu'une page doit porter, faute de quoi elle s'afficherait sans

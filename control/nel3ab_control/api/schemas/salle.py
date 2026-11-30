@@ -132,6 +132,17 @@ class Salle(BaseModel):
             "personne n'a d'identité (tenir une manette y suffit alors)."
         ),
     )
+    chef_place: int | None = Field(
+        default=None,
+        ge=1,
+        le=4,
+        description=(
+            "La manette que tient qui choisit le jeu, pour que l'accueil y pose "
+            "sa couronne. Trouvée par ses sessions, pas par son pseudo: deux "
+            "personnes au même pseudo n'ont pas la même manette. Rien quand il "
+            "n'en tient pas, et partout où `chef` est rien."
+        ),
+    )
     sieges: list[SiegeVu] | None = Field(
         default=None,
         description=(

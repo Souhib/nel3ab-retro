@@ -246,7 +246,9 @@ async def test_une_salle_fermee_n_a_personne_meme_si_le_registre_le_croit(
 
     assert etat[0].gens == ["fantôme"], "la salle ouverte dit bien qui y est"
     assert [s.gens for s in etat[1:]] == [[], []], "une salle fermée n'a personne"
-    assert [(s.chef, s.sieges, s.regardent) for s in etat[1:]] == [(None, [], [])] * 2
+    assert [(s.chef, s.chef_place, s.sieges, s.regardent) for s in etat[1:]] == [
+        (None, None, [], [])
+    ] * 2
 
 
 async def test_sans_registre_la_liste_ne_dit_personne(reglages: Settings) -> None:
@@ -268,6 +270,9 @@ class Registre:
 
     def chef(self, numero: int) -> str | None:
         return next(iter(self._gens.get(numero, [])), None)
+
+    def chef_place(self, numero: int) -> int | None:
+        return 1 if self._gens.get(numero) else None
 
     def sieges(self, numero: int) -> list[SiegeVu] | None:
         return [SiegeVu(port=1, nom=nom, tenu=True) for nom in self._gens.get(numero, [])[:1]]

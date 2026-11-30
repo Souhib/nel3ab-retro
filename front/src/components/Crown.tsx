@@ -8,7 +8,7 @@
  * 23 novembre 2026) : le nom accessible dit ce que la couronne veut dire.
  * Dans un bouton qui le dit déjà (une place START), elle se tait (`muette`).
  */
-import { iconePixelSVG } from "../retro/icones";
+import { COURONNE_TRAIT, iconePixelSVG } from "../retro/icones";
 import { PLACES } from "../lib/mots";
 import "./signes.css";
 
@@ -26,7 +26,7 @@ export function Crown({ muette = false }: { muette?: boolean }) {
         fill="currentColor"
         aria-hidden="true"
       >
-        <path d="M3 15 1 5l6 4 5-8 5 8 6-4-2 10H3Zm0 2h18v2H3Z" />
+        <path d={COURONNE_TRAIT} />
       </svg>
       <span
         className="contents"

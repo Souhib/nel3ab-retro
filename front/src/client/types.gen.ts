@@ -1018,6 +1018,12 @@ export type Salle = {
      */
     chef?: string | null;
     /**
+     * Chef Place
+     *
+     * La manette que tient qui choisit le jeu, pour que l'accueil y pose sa couronne. Trouvée par ses sessions, pas par son pseudo: deux personnes au même pseudo n'ont pas la même manette. Rien quand il n'en tient pas, et partout où `chef` est rien.
+     */
+    chef_place?: number | null;
+    /**
      * Sieges
      *
      * Chaque manette, qui l'a annoncée et si le worker la dit tenue, tirés de ce que le salon suit déjà pour la salle, sans question de plus au worker. Vide pour une salle qui n'est pas ouverte. Rien pour une salle ouverte où personne n'est connecté au salon: il ne suit pas ses places, et une dernière lecture vieille de plusieurs minutes dirait des manettes tenues qui ne le sont plus.

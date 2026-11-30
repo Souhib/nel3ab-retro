@@ -933,6 +933,8 @@ export const SALON_ACCUEIL = {
   prendreLaPlace: "Prendre la place {place}",
   prendreLaPlaceDe: "Prendre la place {place} de la salle {n}",
   placeDe: "Place {place} : {nom}",
+  /** La place de qui choisit le jeu, sa couronne dite (30 novembre 2026). */
+  placeDuChoix: "Place {place} : {nom}, qui choisit le jeu",
   placeInconnue: "Place {place} : la salle ne la dit pas encore",
   redemarre: "Salle {n}, elle redémarre…",
   muette: "Salle {n}, elle ne répond pas.",

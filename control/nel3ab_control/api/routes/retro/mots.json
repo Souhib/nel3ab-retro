@@ -29,6 +29,7 @@
  "accueil.prendreLaPlace": "Prendre la place {place}",
  "accueil.prendreLaPlaceDe": "Prendre la place {place} de la salle {n}",
  "accueil.placeDe": "Place {place} : {nom}",
+ "accueil.placeDuChoix": "Place {place} : {nom}, qui choisit le jeu",
  "accueil.placeInconnue": "Place {place} : la salle ne la dit pas encore",
  "accueil.redemarre": "Salle {n}, elle redémarre…",
  "accueil.muette": "Salle {n}, elle ne répond pas.",

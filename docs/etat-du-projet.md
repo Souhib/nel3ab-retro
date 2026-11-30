@@ -97,6 +97,16 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   le geste d'arrivée avant que la salle l'ait posé (16 fois sur 100 sur un
   cœur chargé) ; corrigé dans l'essai seul, le binaire en service ne change
   pas.
+- **Le 30 novembre, le soir (branche `chantier/chronologie`, ADR D70) : la
+  boîte noire voit le disque, et `just chronologie` recoupe une plage.**
+  (Carnet : « la boîte noire voit le disque ».) Toutes les 2 s en partie : le
+  SSD, le NAS, TCP, et pour la salle son conteneur (disque, attente du disque
+  et de la mémoire, mémoire, fils endormis sur le disque) ; qui dort sur le
+  disque quand la machine l'attend ; la part du jeu en mémoire toutes les
+  5 minutes. 0,7 ms de plus par relevé, 1,7 Mo de plus par heure, sept jours
+  gardés. La chronologie dit, pour chaque moment difficile d'une salle, ce
+  que les relevés qui le chevauchent ont mesuré. Pas en service avant la
+  fusion et le redémarrage de la boîte noire.
 - **Le 30 novembre, l'après-midi (branche `chantier/vibration`, ADR D69) :
   l'image agrandie au bureau ne laisse plus une pastille sans geste.**
   (Carnet : « une pastille qui ne menait nulle part ».) La pastille d'un état
@@ -3622,6 +3632,7 @@ d'une option réfutée par une expérience.
 | Sujet | Prochaine preuve utile |
 |---|---|
 | Switch ralentie en cours de partie | Le 14 septembre 2026, Mario Tennis à quatre passe de 60 à 40 images/s en 45 minutes. Le fil de rendu de Ryujinx crée 600 à 1 000 objets GPU de 4 Kio par seconde, et `drm_buddy` du noyau 6.8 les range dans une liste triée dont la longueur suit la fragmentation de la VRAM (16,3 % du temps de rendu à 6 457 blocs libres, 3 % à 3 240). `RADV_PERFTEST=nosam` est écarté (57 img/s au témoin, 56 avec). Le noyau 7.0.0-31 remplace cette liste par un arbre. Installé le 14 septembre 2026 avec l'accord de Souhib (`linux-generic-hwe-24.04`) ; le 6.8.0-139 reste dans GRUB. Mesuré après redémarrage : 59 img/s sur le même banc (57 au témoin du 6.8), allocation de la VRAM ramenée à 1,79 % du fil de rendu. Reste à vérifier sur une vraie soirée à quatre que la cadence ne baisse plus au bout de 45 minutes. La boîte noire relèvera cette soirée : `just boite-noire <jour> <plage>` montre la cadence, le fil de rendu et les captures. Le pilote de fréquence est passé à `amd-pstate-epp`, et l'audio HDMI du GPU est signalé non opérationnel (inutilisé par les salles). Preuves : Carnet, « Mario Tennis à quatre ralentit en cours de partie » ; relevés dans `~/.local/state/nel3ab/diagnostics/2026-09-14-lenteur-tennis/`. |
+| Attente du disque pendant les parties | Le 30 novembre 2026, Smash a gelé 56 s pendant que la machine attendait le disque (SSD ou NAS : on ne savait pas) ; ce jour-là, les attentes de plusieurs secondes en partie tombaient à 1 h 42 (48 s), 1 h 59, 10 h 36, 12 h 16 et 16 h 05. Depuis D70, la boîte noire dit le SSD, le NAS et qui attend : lire le prochain gel avec `just chronologie`. Seuls 2,5 à 5 % du fichier de Smash étaient en mémoire. |
 | Sauvegardes « tout débloqué » GameCube et Wii, par salle | Elles vivent dans `salles/N/saves/<jeu>/debloquee` ; le 30 novembre 2026, celles de la salle 1 ont été copiées dans les salles 2 et 3. Un nouvel import doit être posé dans chaque salle (`tools/save-unlocked.py` dans chacune), ou devenir commun avec une copie au lancement. |
 | Lancement Switch refusé sans un mot | Une salle qui demande un jeu Switch pendant qu'une autre tient la Switch reste sur son menu (30 novembre 2026, Mario Kart 8 Deluxe en salle 2, Smash en salle 1 vide depuis 73 s). Le journal du worker le dit, la page non. Le menu des jeux pourrait dire quelle salle tient la Switch. |
 | Arrêts de Smash (code 134), 30 novembre 2026 | Le second arrêt est une lecture par le système de la console émulée (`nn::ro::detail::GetExceptionInfo`) d'une adresse que Ryubing ne connaît pas, refusée en mode HostMapped ; la cause du premier n'est pas établie. La prochaine fois, lire `plantages/<heure>-emulator.log` dans le dossier de la partie (sortie d'erreur du moteur) avec le journal de Ryubing de la même heure. Un abandon natif muet reste muet : seul un vidage complet de la mémoire le dirait, à mesurer d'abord (taille, durée de l'arrêt). Changer de mode mémoire ou de ramasse-miettes serait un essai à mesurer, pas un correctif. |
@@ -3651,7 +3662,7 @@ de `spikes/switch-room` sert désormais à la salle installée.
 
 | Changement | Vérification à rejouer |
 |---|---|
-| Lenteur signalée | `just boite-noire <jour> <plage>` avant de relancer quoi que ce soit ; les captures sont dans `~/.local/state/nel3ab/boite-noire/captures/`. |
+| Lenteur signalée | `just chronologie <jour> <plage>` d'abord : les moments difficiles de chaque salle et ce qui les accompagnait (`--page fichier.html` pour les courbes) ; puis `just boite-noire <jour> <plage>` pour les relevés par dix secondes, avant de relancer quoi que ce soit ; les captures sont dans `~/.local/state/nel3ab/boite-noire/captures/`. |
 | Documentation | `just docs`, qui construit aussi le répertoire servi sous `/docs`. |
 | Code commun | `just` : qualité Rust/Python/page (dont le doré des salles externes et le socle des moteurs depuis le 22 novembre 2026), GPU, clip audio, sauvegardes et capture Switch, Xbox 360, copie des sauvegardes, déploiement, puis cinq preuves dans un vrai navigateur. |
 | Adaptateur d'une salle externe | `just salles-dore` et `just moteurs-test`. Une migration garde `docker/dore/` inchangé ; `just salles-dore-ecrire` refuse tant qu'un autre fichier est modifié. Travailler dans un worktree, jamais dans l'arbre de production. |

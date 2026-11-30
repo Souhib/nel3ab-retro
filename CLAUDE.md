@@ -440,6 +440,13 @@ machine".
   full-strength pulse 120 times a second. Each stage looked right alone.
   Read what a stream carries when nothing happens, at every stage to the
   device, and floor it where the engine's value enters (ADR D67).
+- **A machine-wide wait is not the room's wait.** On 2026-11-30 the
+  machine's I/O pressure rose during a 56 s freeze, and Linux counts a
+  process waiting on the NAS's NFS mount the same as one waiting on the
+  SSD. Read the room's own cgroup (`io.pressure`, `io.stat`), which the
+  black box records since D70, before blaming the disk; and an observer's
+  loop over millions of items is a cost to measure (a Python count of
+  Smash's 3.6 million pages took 650 ms).
 - **A driver step gives back the browser it changed.** On 2026-11-30 two
   new steps changed settings the browser remembers for every page of a
   driver: one left the effects level at « sobre », and Aïn stayed silent in

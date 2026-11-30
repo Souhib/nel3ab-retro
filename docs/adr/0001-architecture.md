@@ -5630,3 +5630,85 @@ steps share, and a folded page first left the next step without its fiche.
 
 Not proven: « Passer en image légère » clicked from the line, which calls the
 same `takeHalf` as the fiche but no step clicks it there.
+
+### D70: The black box reads the disk, the NAS and the room's own container, and a chronology cross-checks a range, 2026-11-30
+
+The owner, 2026-11-30, after a 56 s freeze of Smash: « C'est possible de
+monitorer entièrement nel3ab en même temps que la machine ? » and « juste
+histoire de voir le problème le stocker l'analyser et le régler ».
+
+That freeze took an hour of manual cross-checking. The room's capture windows
+showed the picture falling to 16-40 images per second from 16:05:56 to
+16:06:51 (Paris). The black box showed the machine waiting on I/O, 100 to
+280 ms per 2 s reading instead of 2 to 4, and the engine computing 56-137 %
+of a core instead of 180-250. Nothing said which device or which process.
+Linux counts a process waiting on the NFS mount of the NAS as waiting on the
+disk, the engine's `/proc/<pid>/io` is refused to the black box and to a
+shell of the same account, and the SSD's own activity was not read.
+
+Every 2 s during a game, the reading now adds: each whole disk of
+`/sys/block` from `/proc/diskstats` (operations, throughput, the mean time of
+an operation completed in the reading, occupancy, mean queue; a latency is
+absent, not zero, when nothing completed); each NFS mount from
+`/proc/self/mountstats` (operations, bytes, mean round trip, queue and
+execution time per operation, timeouts, retransmissions); TCP segments and
+retransmissions; the page cache and used swap. For each engine, its
+container's `io.stat` per device (named through `/proc/diskstats`, since LVM
+counts a read twice), `io.pressure` and `memory.pressure` as milliseconds of
+waiting in the reading, its `memory.stat` (own memory, file cache, mapped
+files, refaults, major faults), and the names of its threads in state `D` at
+the reading. When the machine waited on I/O 40 ms or more in a reading, at
+most every 10 s, it lists every thread of the machine in state `D` by
+process, with its container or systemd unit (`wchan` reads 0 here and is not
+used). Every 5 minutes, the share of the game file in the page cache, by
+`mincore` on an untouched mapping of the file the engine was given, mapped
+to the host through the container's mounts.
+
+Measured costs, on lgf with Smash running and the reader at the service's
+`idle` priority: a reading takes 21.6 ms instead of 20.9 (medians of eight
+alternated rounds of 25 readings); the blocked-thread scan 64 ms (median of
+five, about 2 500 threads); the game residency 243 ms of kernel time for
+Smash's 3.6 million pages, hence every 5 minutes. A Python loop counting
+those pages first took 650 ms and was replaced by `bytes.translate`. A
+reading line grows from 5.1 to 6.0 KB, about 1.7 MB more per hour of play;
+the 7 days of retention set on 2026-09-14 stay, under 1 GB with captures.
+
+`just chronologie <day> <range> [--salle N] [--page file.html]` reads the
+readings, the pages' measurements, each room's worker journal (capture
+windows and events: game launched, seat taken or given back, closing,
+engine stopped, a Switch launch refused because another room holds it) and
+the Mesa cache entries of each Switch game by their time. A difficult moment
+is a run of 5 s capture windows under 95 % of the usual images, or with a
+hole of 250 ms or more, joined when less than 6 s apart; one starting less
+than 90 s after a launch is a start-up. For each moment it lists what the
+readings that OVERLAP it measured beyond measured thresholds: the room's and
+the machine's disk wait, the SSD, the NAS, who slept on the disk, a thread
+waiting for a core, throttling, direct reclaim, the GPU shared or saturated,
+loading, the .NET collector, shaders compiled, an engine computing under
+70 % of its day's median. They are observations, written « pendant », never
+« parce que »; a moment no reading overlaps says so. A hole a page received
+while the room produced normally is put on that page's link, unless the
+page was hidden for any part of its window; a page is named by its order of
+appearance, never by its account or nickname. `--page` writes a
+self-contained HTML page of aligned charts with the moments shaded and the
+events marked.
+
+Proofs: the reading's new fields against the fake machine of
+`test_releve.py`, each with its twin (a partition and a loop device are not
+disks; no completed read, no latency; under the threshold, no scan; one scan
+per 10 s; a game file too small or outside the mounts is not the game); two
+mutants caught (scan without threshold, zero latency). The readers against
+real excerpts of lgf (`diskstats`, `mountstats` with the LAN names replaced,
+the room's cgroup files, `net/snmp`). The chronology replays the freeze of
+2026-11-30 from its real readings and journal, reduced to the fields read:
+16:05:55 → 16:06:51, the machine's disk wait (3 880 ms) and the engine at
+118 % against 177 %, while the two short drops before it read as loading;
+the overlap rule and the hidden page each caught a mutant. Writing the
+daily reader's new columns, a loop variable named `cle` shadowed the
+function that bins readings; the chronology's test caught it.
+
+Not proven: which device and which process made the machine wait on
+2026-11-30; the next freeze will be read with these fields. The thresholds
+come from one machine and a few evenings. The NAS is mounted with `fsc`, so
+what it serves may also be written to the SSD; that path is not measured
+apart.

@@ -36708,6 +36708,77 @@ jour, l'étape de la couronne laissait le niveau d'effets à « sobre » pour la
 suite de l'accueil, et Aïn s'y taisait. Une étape qui change un réglage
 retenu le rend comme elle l'a trouvé, même quand elle échoue.
 
+### 30 novembre, le soir : la boîte noire voit le disque, et une commande recoupe tout
+
+Le gel de Smash de 16 h 05 (56 secondes d'image à 16-40 images par seconde)
+a demandé une heure de recoupements à la main, pour une conclusion
+incomplète : la machine attendait le disque, le moteur aussi, et rien ne
+disait quel disque ni qui. Le propriétaire a demandé de pouvoir tout suivre,
+nel3ab et la machine ensemble, le garder quelques jours et l'analyser.
+
+Trois choses manquaient, et elles sont maintenant relevées toutes les deux
+secondes pendant une partie.
+
+**Le SSD lui-même.** Combien d'opérations, combien d'octets, combien de
+temps prend une opération, combien de temps il est occupé. Une latence n'est
+écrite que si une opération s'est terminée pendant le relevé : zéro dirait
+« lu en zéro milliseconde », pas « rien lu ».
+
+**La salle vue de son conteneur.** Le noyau refuse à la boîte noire les
+compteurs de disque du processus de l'émulateur, mais pas ceux de son
+**cgroup**, le groupe qui contient tout le conteneur : ce qu'il a lu et
+écrit, combien de temps il a attendu le disque ou la mémoire, sa mémoire et
+son cache. C'est ce compteur qui avait dit, cet après-midi, 5,4 s d'attente
+pour la salle. S'y ajoutent les noms des fils de l'émulateur qui dorment sur
+le disque à l'instant du relevé (l'**état D**).
+
+**Qui attend, et où.** Linux compte un programme qui attend le NAS, à
+travers le réseau, comme s'il attendait le disque : l'attente de toute la
+machine mêlait les deux. Le NAS est relevé à part (ses opérations et leur
+aller-retour), et quand la machine attend le disque plus de 40 ms dans un
+relevé, la boîte noire liste tous les fils endormis dessus, par programme et
+par conteneur. Ce balayage lit environ 2 500 fils en 64 ms ; il ne se fait
+qu'au plus une fois toutes les dix secondes.
+
+Une quatrième mesure dit combien du fichier du jeu est en mémoire : ce qui
+n'y est pas se lit sur le disque pendant la partie. Smash n'en avait que
+5 % cet après-midi, puis 2,5 % une heure plus tard. Elle passe par
+`mincore`, qui demande au noyau quelles pages d'un fichier sont en cache sans
+en lire aucune. La première version comptait les 3,6 millions de pages dans
+une boucle Python : 650 ms. Comptées en C, il reste 243 ms, que le noyau
+passe à consulter son cache page par page ; d'où une fois toutes les cinq
+minutes, la part d'un fichier en mémoire bougeant en minutes.
+
+Le tout coûte 0,7 ms de plus par relevé (21,6 contre 20,9, huit tours
+alternés pendant la partie en cours), et environ 1,7 Mo de plus par heure de
+jeu. Les sept jours de conservation fixés en septembre restent : moins
+d'un gigaoctet avec les captures.
+
+**La chronologie.** `just chronologie 2026-11-30 16:00-16:10` reprend une
+plage et fait le recoupement de cet après-midi. Pour chaque salle, elle
+trouve les **moments difficiles** dans les fenêtres de capture (moins de
+95 % des images habituelles, ou un trou de 250 ms), et pour chacun dit ce
+que les relevés qui le chevauchent ont mesuré d'inhabituel : le disque de la
+salle et de la machine, le SSD, le NAS, qui dormait sur le disque, un fil
+qui attendait un cœur, la mémoire, la carte graphique partagée, un
+chargement, le ramasse-miettes, des shaders compilés, un moteur qui calcule
+moins que d'habitude. Elle écrit « pendant », jamais « parce que ». Un trou
+qu'une seule page a reçu alors que la salle produisait normalement est mis
+sur la liaison de cette page, sauf si la page était cachée : un onglet en
+arrière-plan écrivait cet après-midi un trou de 145 secondes. Les pages y
+sont « page 1 », « page 2 », jamais un pseudo. `--page fichier.html` écrit en
+plus les courbes, toutes sur la même horloge, les moments grisés.
+
+Rejouée sur le gel de cet après-midi, elle retrouve 16:05:55 → 16:06:51,
+« la machine a attendu le disque, SSD ou NAS, 3880 ms » et « le moteur a
+moins calculé que d'habitude (118 % contre 177 %) », et lit les deux accrocs
+d'avant comme des chargements. Écrire le lecteur du jour a aussi produit un
+vrai défaut, attrapé par l'essai : une variable `cle` y masquait la fonction
+du même nom, et le premier relevé portant un disque aurait arrêté la lecture.
+
+Ce qui reste à voir : quel disque et quel programme ont fait attendre la
+machine à 16 h 05. Le prochain gel le dira.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -39046,3 +39117,10 @@ par seconde.
 **navigator.vibrate** : la fonction qui fait vibrer un téléphone depuis une
 page web. Elle prend une durée et pas de force : toute vibration y est à
 pleine puissance. Les iPhone ne l'ont pas.
+
+**État D** : un fil qui dort sans pouvoir être réveillé, le plus souvent en
+attendant le disque ou un montage réseau. Un relevé qui le voit dit qui
+attend, à cet instant.
+
+**mincore** : un appel du noyau qui dit quelles pages d'un fichier projeté en
+mémoire sont dans son cache, sans les lire.

@@ -30,6 +30,7 @@ import contextlib
 import importlib
 import json
 import os
+import re
 import selectors
 import subprocess
 import sys
@@ -314,18 +315,75 @@ def stop_engine(engine: str, slot: Path, capture, snapshot) -> None:
             ).stdout
             with ouvrir_sans_lien(slot, "exit.json") as sortie:
                 sortie.write(status)
-            snapshot(slot)
-            # Docker's hour on each line: the engine dates its own from a
-            # stopwatch reset at launch (Logger.cs), and the file name gave
-            # the absolute hour only to the second (RYU-4, 2026-11-27).
-            with ouvrir_sans_lien(slot, "emulator.log") as log:
-                run(
-                    "docker",
-                    "logs",
-                    "--timestamps",
-                    engine,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                )
+            try:
+                snapshot(slot)
+                # Docker's hour on each line: the engine dates its own from a
+                # stopwatch reset at launch (Logger.cs), and the file name gave
+                # the absolute hour only to the second (RYU-4, 2026-11-27).
+                with ouvrir_sans_lien(slot, "emulator.log") as log:
+                    run(
+                        "docker",
+                        "logs",
+                        "--timestamps",
+                        engine,
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                    )
+            finally:
+                # Even when the save copy or the log above failed: the
+                # container is still there to give its output.
+                keep_crash(engine, slot, status)
         finally:
             run("docker", "rm", engine, stdout=subprocess.DEVNULL)
+
+
+#: Where a slot keeps the output of each game whose engine did not exit 0.
+#: `emulator.log` is rewritten at every game. On 2026-11-30, Smash stopped
+#: on code 134 twice in 22 minutes; the relaunch after each one rewrote it,
+#: and what the engine had written on its error output was lost. Ryubing's
+#: own log said nothing about the first stop.
+CRASHES = "plantages"
+
+#: Docker's StartedAt, to the second: "2026-11-30T01:09:12.408899179Z".
+STARTED = re.compile(r"(\d{4}-\d\d-\d\d)T(\d\d):(\d\d):(\d\d)")
+
+
+def keep_crash(engine: str, slot: Path, status: str) -> None:
+    """The engine's output and exit state, kept under its start hour, unless it exited 0.
+
+    A status Docker did not give, or that does not read, is kept too: only a
+    known 0 is a clean end. Never raises: it runs while the room stops,
+    sometimes on another error, which it must not replace. Its own failure
+    goes to the room's error output, which the worker's journal keeps.
+    """
+    try:
+        state = json.loads(status)
+    except ValueError:
+        state = None
+    if not isinstance(state, dict):
+        state = {}
+    # Only an integer 0: JSON's false would compare equal to it.
+    if type(state.get("ExitCode")) is int and state["ExitCode"] == 0:
+        return
+    started = state.get("StartedAt")
+    started = STARTED.match(started) if isinstance(started, str) else None
+    if started is None:
+        hour = time.strftime("%Y-%m-%dT%H-%M-%SZ", time.gmtime())
+    else:
+        hour = "{}T{}-{}-{}Z".format(*started.groups())
+    try:
+        with ouvrir_sans_lien(slot, CRASHES, f"{hour}-exit.json", neuf=True) as sortie:
+            sortie.write(status)
+        with ouvrir_sans_lien(slot, CRASHES, f"{hour}-emulator.log", neuf=True) as log:
+            run(
+                "docker",
+                "logs",
+                "--timestamps",
+                engine,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+    except (OSError, subprocess.CalledProcessError) as error:
+        # As the stopped orphans are told: one JSON line the worker's journal keeps.
+        sys.stderr.write(json.dumps({"sortie_non_gardee": engine, "raison": str(error)}) + "\n")
+        sys.stderr.flush()

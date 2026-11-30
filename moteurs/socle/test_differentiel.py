@@ -177,6 +177,8 @@ class MemeTexte(unittest.TestCase):
             "EngineWatch",
             "stop_orphans",
             "room_held",
+            # Le 30 novembre 2026: la sortie d'un moteur qui ne finit pas sur 0.
+            "keep_crash",
             # Le 22 novembre 2026: l'hôte ne suit aucun lien de l'emplacement.
             "descendre",
             "ouvrir_sans_lien",

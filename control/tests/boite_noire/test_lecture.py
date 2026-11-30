@@ -136,6 +136,7 @@ def test_un_fil_se_lit_avec_son_coeur_et_ses_preemptions() -> None:
         "nom": "tailscaled",
         "tics": 73 + 82,
         "coeur": 4,
+        "etat": "S",
         "preemptions": 316,
         "attentes": 31834,
     }
@@ -186,7 +187,7 @@ def test_le_bridage_se_lit_dans_cpu_stat() -> None:
 
 def test_la_salle_d_un_conteneur_dolphin_vient_de_son_nom() -> None:
     config = '{"Name": "/nel3ab-dolphin-2", "Config": {"Labels": {}}}'
-    assert lecture.conteneur(config) == {"nom": "nel3ab-dolphin-2", "salle": 2}
+    assert lecture.conteneur(config) == {"nom": "nel3ab-dolphin-2", "salle": 2, "montages": {}}
 
 
 def test_la_salle_d_un_conteneur_switch_vient_de_son_etiquette() -> None:
@@ -194,18 +195,24 @@ def test_la_salle_d_un_conteneur_switch_vient_de_son_etiquette() -> None:
         '{"Name": "/nel3ab-switch-room-switch-kjwatM", "Config": {"Labels": '
         '{"nel3ab.room-root": "/home/souhib/.local/state/nel3ab/salles/1"}}}'
     )
-    assert lecture.conteneur(config) == {"nom": "nel3ab-switch-room-switch-kjwatM", "salle": 1}
+    assert lecture.conteneur(config) == {
+        "nom": "nel3ab-switch-room-switch-kjwatM",
+        "salle": 1,
+        "montages": {},
+    }
 
 
 def test_un_conteneur_hors_salle_n_a_pas_de_salle() -> None:
     assert lecture.conteneur('{"Name": "/traefik", "Config": {"Labels": {}}}') == {
         "nom": "traefik",
         "salle": None,
+        "montages": {},
     }
     # Le jumeau du nom: « nel3ab-dolphin-2x » n'est pas la salle 2.
     assert lecture.conteneur('{"Name": "/nel3ab-dolphin-2x"}') == {
         "nom": "nel3ab-dolphin-2x",
         "salle": None,
+        "montages": {},
     }
     assert lecture.conteneur("pas du json") is None
     assert lecture.conteneur("[1, 2]") is None
@@ -264,3 +271,80 @@ def test_les_pages_sales_et_en_ecriture_se_lisent_en_mio() -> None:
     `Writeback` qui ne baisse pas le disent."""
     assert lecture.pages_sales_mio(_texte("meminfo_sale.txt")) == {"sales": 114, "ecriture": 0}
     assert lecture.pages_sales_mio(_texte("meminfo.txt")) == {}
+
+
+# -- 30 novembre 2026 : le disque, le NAS, le conteneur, TCP ---------------------
+
+
+def test_un_disque_se_lit_avec_son_numero_et_ses_compteurs() -> None:
+    disques = lecture.disques(_texte("diskstats.txt"))
+
+    assert disques["nvme0n1"]["numero"] == "259:0"
+    assert disques["nvme0n1"]["lectures"] == 10579859
+    assert disques["nvme0n1"]["secteurs_lus"] == 487929416
+    assert disques["nvme0n1"]["en_cours"] == 0
+    assert disques["dm-0"]["numero"] == "252:0"
+    # Les partitions et les boucles sont lues aussi: c'est `/sys/block` qui trie.
+    assert {"nvme0n1p3", "loop0"} <= set(disques)
+
+
+def test_une_ligne_de_diskstats_tronquee_est_sautee() -> None:
+    assert lecture.disques(" 259 0 nvme0n1 1 2 3\n") == {}
+
+
+def test_le_nas_se_lit_operation_par_operation_et_le_disque_local_non() -> None:
+    nfs = lecture.montages_nfs(_texte("mountstats.txt"))
+
+    # Le jumeau: la racine ext4, dans le même fichier, n'est pas un montage NFS.
+    assert list(nfs) == ["/mnt/nas"]
+    nas = nfs["/mnt/nas"]
+    assert nas["octets_lus"] == 110738266331
+    assert nas["octets_ecrits"] == 101011876809
+    # READ (1 489 538) + WRITE (775 247) + GETATTR (1 665 172) en font partie.
+    assert nas["ops"] > 1489538 + 775247 + 1665172
+    assert nas["delais"] >= 5991
+
+
+def test_le_cgroup_dit_ce_qu_il_a_lu_par_peripherique() -> None:
+    io = lecture.io_cgroup(_texte("cgroup_io_stat.txt"))
+
+    assert io["259:0"] == {"rbytes": 929120256, "wbytes": 198975488, "rios": 12902, "wios": 1967}
+    assert set(io) == {"259:0", "252:0"}
+
+
+def test_la_memoire_du_cgroup_garde_ce_qui_relit_le_disque() -> None:
+    memoire = lecture.memoire_cgroup(_texte("cgroup_memory_stat.txt"))
+
+    assert set(memoire) == set(lecture.MEMOIRE_CGROUP)
+    assert memoire["pgmajfault"] == 314
+
+
+def test_tcp_se_lit_par_les_noms_de_ses_colonnes() -> None:
+    assert lecture.tcp(_texte("net_snmp_tcp.txt")) == {
+        "envoyes": 1322223095,
+        "retransmis": 1808000,
+    }
+    # Le jumeau: une ligne de valeurs sans son en-tête ne se devine pas.
+    assert lecture.tcp("Tcp: 1 200 120000\n") == {}
+
+
+def test_l_etat_d_un_fil_suit_son_nom_meme_entre_parentheses() -> None:
+    assert lecture.etat_du_fil("12 ((.NET EventPipe)) D 1 2 3") == "D"
+    assert lecture.etat_du_fil(_texte("task_stat.txt")) == "S"
+    assert lecture.etat_du_fil("pas un stat") is None
+
+
+def test_les_montages_d_un_conteneur_disent_ou_est_son_fichier() -> None:
+    config = (
+        '{"Name": "/nel3ab-switch-room-switch-kjwatM", "MountPoints": {"/game/input.nsp": '
+        '{"Source": "/home/souhib/roms/switch/Jeu.nsp", "Destination": "/game/input.nsp"}}}'
+    )
+    lu = lecture.conteneur(config)
+    assert lu is not None
+    assert lu["montages"] == {"/game/input.nsp": "/home/souhib/roms/switch/Jeu.nsp"}
+
+
+def test_le_cache_et_le_swap_se_lisent_en_mio() -> None:
+    assert lecture.memoire_cache_mio(
+        "Cached:  2097152 kB\nSwapTotal: 1048576 kB\nSwapFree: 524288 kB\n"
+    ) == {"cache_mio": 2048, "swap_mio": 512}

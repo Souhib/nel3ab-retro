@@ -258,6 +258,9 @@ def fil(stat: str, status: str = "") -> dict[str, Any] | None:
         "nom": nom,
         "tics": tics,
         "coeur": coeur,
+        # L'état à l'instant de la lecture: « D » dort sur le disque, sans
+        # pouvoir être réveillé (30 novembre 2026).
+        "etat": champs[0][:1] if champs else "",
         "preemptions": int(forcees.group(1)) if forcees else 0,
         "attentes": int(rendues.group(1)) if rendues else 0,
     }
@@ -302,6 +305,169 @@ def cpu_stat(texte: str) -> dict[str, int]:
     return resultat
 
 
+def etat_du_fil(stat: str) -> str | None:
+    """L'état d'un fil (`R`, `S`, `D`…), troisième champ de son `stat`, après le nom."""
+    try:
+        return stat[stat.rindex(")") + 2 :].split()[0][:1] or None
+    except (ValueError, IndexError):
+        return None
+
+
+#: Ce qu'un disque entier compte dans `/proc/diskstats`, par rang après le nom.
+#: Les secteurs y font toujours 512 octets, quel que soit le disque.
+_DISKSTATS = {
+    "lectures": 0,
+    "secteurs_lus": 2,
+    "ms_lecture": 3,
+    "ecritures": 4,
+    "secteurs_ecrits": 6,
+    "ms_ecriture": 7,
+    "en_cours": 8,
+    "ms_occupe": 9,
+    "ms_pondere": 10,
+}
+
+
+def disques(texte: str) -> dict[str, dict[str, Any]]:
+    """Par périphérique, ses compteurs cumulés de `/proc/diskstats` et son numéro.
+
+    Le numéro (`259:0`) est celui qu'écrivent les `io.stat` des cgroups: c'est par
+    lui qu'un conteneur se rattache au disque qu'il a lu (30 novembre 2026).
+    """
+    resultat: dict[str, dict[str, Any]] = {}
+    for ligne in texte.splitlines():
+        champs = ligne.split()
+        if len(champs) < 14:
+            continue
+        try:
+            valeurs = [int(valeur) for valeur in champs[3:14]]
+        except ValueError:
+            continue
+        un: dict[str, Any] = {cle: valeurs[rang] for cle, rang in _DISKSTATS.items()}
+        un["numero"] = f"{champs[0]}:{champs[1]}"
+        resultat[champs[2]] = un
+    return resultat
+
+
+def io_cgroup(texte: str) -> dict[str, dict[str, int]]:
+    """Par numéro de périphérique, ce qu'un cgroup a lu et écrit (`io.stat`)."""
+    resultat: dict[str, dict[str, int]] = {}
+    for ligne in texte.splitlines():
+        champs = ligne.split()
+        if not champs or ":" not in champs[0]:
+            continue
+        compteurs: dict[str, int] = {}
+        for champ in champs[1:]:
+            cle, _, valeur = champ.partition("=")
+            if cle in ("rbytes", "wbytes", "rios", "wios") and valeur.isdigit():
+                compteurs[cle] = int(valeur)
+        if len(compteurs) == 4:
+            resultat[champs[0]] = compteurs
+    return resultat
+
+
+#: Ce qu'on garde du `memory.stat` d'un conteneur: sa mémoire propre, son cache
+#: de fichiers, ce qui en est projeté (l'émulateur, ses bibliothèques), et les
+#: deux compteurs qui disent qu'il relit le disque: les pages de fichier
+#: évincées puis relues, et les défauts de page lus sur le disque.
+MEMOIRE_CGROUP = ("anon", "file", "file_mapped", "workingset_refault_file", "pgmajfault")
+
+
+def memoire_cgroup(texte: str) -> dict[str, int]:
+    """Les compteurs de `MEMOIRE_CGROUP` présents dans un `memory.stat`."""
+    resultat: dict[str, int] = {}
+    for ligne in texte.splitlines():
+        champs = ligne.split()
+        if len(champs) == 2 and champs[0] in MEMOIRE_CGROUP and champs[1].isdigit():
+            resultat[champs[0]] = int(champs[1])
+    return resultat
+
+
+def montages_nfs(texte: str) -> dict[str, dict[str, int]]:
+    """Par montage NFS de `/proc/self/mountstats`, ses compteurs cumulés.
+
+    Chaque opération (`READ:`, `WRITE:`, `GETATTR:`…) écrit: nombre, transmissions,
+    délais dépassés, octets envoyés et reçus, puis le temps cumulé en file, en
+    aller-retour et d'exécution, en millisecondes. Ils s'additionnent sur toutes
+    les opérations; la ligne `bytes:` dit ce qui est passé sur le réseau
+    (5e et 6e champs: lus et écrits auprès du serveur). Le NAS est monté avec
+    `fsc`: ce qu'il sert peut aussi s'écrire sur le disque local.
+    """
+    resultat: dict[str, dict[str, int]] = {}
+    courant: dict[str, int] | None = None
+    for ligne in texte.splitlines():
+        if ligne.startswith("device "):
+            trouve = re.search(r" mounted on (\S+) with fstype nfs4?\b", ligne)
+            courant = None
+            if trouve:
+                courant = resultat.setdefault(
+                    trouve.group(1),
+                    {
+                        "ops": 0,
+                        "transmissions": 0,
+                        "delais": 0,
+                        "ms_file": 0,
+                        "ms_aller_retour": 0,
+                        "ms_execution": 0,
+                    },
+                )
+            continue
+        if courant is None:
+            continue
+        champs = ligne.split()
+        if not champs:
+            continue
+        if champs[0] == "bytes:" and len(champs) >= 7:
+            try:
+                courant["octets_lus"] = int(champs[5])
+                courant["octets_ecrits"] = int(champs[6])
+            except ValueError:
+                pass
+            continue
+        if champs[0].endswith(":") and champs[0][:-1].isupper() and len(champs) >= 9:
+            try:
+                nombres = [int(valeur) for valeur in champs[1:9]]
+            except ValueError:
+                continue
+            courant["ops"] += nombres[0]
+            courant["transmissions"] += nombres[1]
+            courant["delais"] += nombres[2]
+            courant["ms_file"] += nombres[5]
+            courant["ms_aller_retour"] += nombres[6]
+            courant["ms_execution"] += nombres[7]
+    return resultat
+
+
+def tcp(texte: str) -> dict[str, int]:
+    """Les segments TCP envoyés et retransmis depuis le démarrage (`/proc/net/snmp`)."""
+    lignes = [ligne.split() for ligne in texte.splitlines() if ligne.startswith("Tcp:")]
+    if len(lignes) < 2 or len(lignes[0]) != len(lignes[1]):
+        return {}
+    valeurs = dict(zip(lignes[0][1:], lignes[1][1:], strict=True))
+    try:
+        return {"envoyes": int(valeurs["OutSegs"]), "retransmis": int(valeurs["RetransSegs"])}
+    except (KeyError, ValueError):
+        return {}
+
+
+def memoire_cache_mio(meminfo: str) -> dict[str, int]:
+    """Le cache de fichiers (`Cached`) et le swap occupé, en Mio."""
+    resultat: dict[str, int] = {}
+    cache = re.search(r"^Cached:\s+(\d+)\s+kB", meminfo, re.M)
+    if cache:
+        resultat["cache_mio"] = int(cache.group(1)) // 1024
+    total = re.search(r"^SwapTotal:\s+(\d+)\s+kB", meminfo, re.M)
+    libre = re.search(r"^SwapFree:\s+(\d+)\s+kB", meminfo, re.M)
+    if total and libre:
+        resultat["swap_mio"] = (int(total.group(1)) - int(libre.group(1))) // 1024
+    return resultat
+
+
+def ligne_de_commande(texte: str) -> list[str]:
+    """Les arguments d'un `/proc/<pid>/cmdline`, séparés par des octets nuls."""
+    return [argument for argument in texte.split("\0") if argument]
+
+
 def conteneur(config: str) -> dict[str, Any] | None:
     """Le nom d'un conteneur et sa salle, d'après son `config.v2.json`.
 
@@ -320,6 +486,16 @@ def conteneur(config: str) -> dict[str, Any] | None:
     reglages = donnees.get("Config")
     etiquettes = reglages.get("Labels") if isinstance(reglages, dict) else None
     salle = None
+    # Où chaque chemin du conteneur se trouve sur la machine: par lui, le
+    # fichier du jeu que l'émulateur a reçu se retrouve (30 novembre 2026).
+    montages: dict[str, str] = {}
+    points = donnees.get("MountPoints")
+    if isinstance(points, dict):
+        for point in points.values():
+            if isinstance(point, dict):
+                source, cible = point.get("Source"), point.get("Destination")
+                if isinstance(source, str) and isinstance(cible, str) and source and cible:
+                    montages[cible] = source
     dolphin = re.fullmatch(r"nel3ab-dolphin-(\d+)", nom)
     if dolphin:
         salle = int(dolphin.group(1))
@@ -327,4 +503,4 @@ def conteneur(config: str) -> dict[str, Any] | None:
         racine = re.search(r"/salles/(\d+)(?:/|$)", str(etiquettes.get("nel3ab.room-root") or ""))
         if racine:
             salle = int(racine.group(1))
-    return {"nom": nom, "salle": salle}
+    return {"nom": nom, "salle": salle, "montages": montages}

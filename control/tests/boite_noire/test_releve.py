@@ -7,6 +7,7 @@ successifs, avec des compteurs qui avancent d'une quantité connue, prouvent les
 """
 
 import json
+import os
 from datetime import UTC
 from pathlib import Path
 from unittest.mock import Mock
@@ -22,6 +23,7 @@ from nel3ab_control.settings import Settings
 
 ECHANTILLONS = Path(__file__).parent / "echantillons"
 DOCKER_ID = "c0" * 32
+DOCKER_JELLYFIN = "d1" * 32
 RYUJINX, RENDU, AUTRE_FIL = 4242, 4250, 4251
 WORKER, TIERS, SOI = 900, 700, 1
 
@@ -31,9 +33,9 @@ def _ecrire(chemin: Path, texte: str) -> None:
     chemin.write_text(texte, encoding="utf-8")
 
 
-def _stat(pid: int, nom: str, tics: int, coeur: int = 0) -> str:
+def _stat(pid: int, nom: str, tics: int, coeur: int = 0, etat: str = "S") -> str:
     # utime au rang 11, stime au rang 12, cœur au rang 36 après la parenthèse.
-    champs = ["S"] + ["0"] * 10 + [str(tics), "0"] + ["0"] * 23 + [str(coeur)]
+    champs = [etat] + ["0"] * 10 + [str(tics), "0"] + ["0"] * 23 + [str(coeur)]
     return f"{pid} ({nom}) " + " ".join(champs) + "\n"
 
 
@@ -49,7 +51,19 @@ class Machine:
             cgroup=racine / "cgroup",
             docker=racine / "docker",
             kfd=racine / "kfd",
+            block=racine / "block",
         )
+        #: Ce que la machine attend le disque par pas, en microsecondes.
+        self.attente_io_us = 0
+        #: L'état du second fil de Ryujinx, `D` quand il dort sur le disque.
+        self.etat_autre_fil = "S"
+        #: Un fil de `bash` qui dort sur le disque, dans le conteneur de Jellyfin.
+        self.bash_bloque = False
+        # Le disque entier, son volume LVM, une boucle et une partition: seuls
+        # les deux premiers sont des disques pour `/sys/block`.
+        for nom in ("nvme0n1", "dm-0", "loop0"):
+            (self.r.block / nom).mkdir(parents=True)
+        _ecrire(self.r.block / "dm-0" / "dm" / "name", "ubuntu--vg-ubuntu--lv\n")
         self.kfd = self.r.kfd
         p = self.r.proc
         _ecrire(p / "cpuinfo", (ECHANTILLONS / "cpuinfo.txt").read_text())
@@ -64,11 +78,34 @@ class Machine:
         _ecrire(p / str(WORKER) / "comm", "nel3ab-worker\n")
         _ecrire(p / str(TIERS) / "comm", "bash\n")
         _ecrire(p / str(SOI) / "comm", "python3\n")
+        # Le jeu, monté dans le conteneur comme le fait la salle Switch: un
+        # fichier creux de 32 Mio, que personne n'a lu.
+        self.jeu = racine / "roms" / "Jeu.nsp"
+        self.jeu.parent.mkdir(parents=True)
+        with self.jeu.open("wb") as fichier:
+            fichier.truncate(32 * 1024 * 1024)
+        _ecrire(
+            p / str(RYUJINX) / "cmdline",
+            "/emulator/publish/Ryujinx\0--no-gui\0/game/input.nsp\0",
+        )
         _ecrire(
             self.r.docker / DOCKER_ID / "config.v2.json",
-            '{"Name": "/nel3ab-switch-room-switch-kjwatM", "Config": {"Labels": '
-            '{"nel3ab.room-root": "/home/souhib/.local/state/nel3ab/salles/1"}}}',
+            json.dumps(
+                {
+                    "Name": "/nel3ab-switch-room-switch-kjwatM",
+                    "Config": {
+                        "Labels": {"nel3ab.room-root": "/home/souhib/.local/state/nel3ab/salles/1"}
+                    },
+                    "MountPoints": {
+                        "/game/input.nsp": {
+                            "Source": str(self.jeu),
+                            "Destination": "/game/input.nsp",
+                        }
+                    },
+                }
+            ),
         )
+        _ecrire(self.r.docker / DOCKER_JELLYFIN / "config.v2.json", '{"Name": "/jellyfin"}')
         c = self.r.carte
         _ecrire(c / "gpu_busy_percent", "42\n")
         _ecrire(c / "pp_dpm_sclk", "0: 500Mhz \n1: 700Mhz *\n2: 2765Mhz \n")
@@ -105,6 +142,51 @@ class Machine:
             f"cpu0 {75 * pas} 0 0 {25 * pas} 0 0 0 0 0 0\n",
         )
         _ecrire(p / str(RYUJINX) / "stat", _stat(RYUJINX, "Ryujinx", 180 * pas))
+        _ecrire(p / "pressure" / "io", f"some avg10=0.00 total={1 + self.attente_io_us * pas}\n")
+        # Le disque: par pas d'une seconde, 100 lectures de 0,5 ms pour 1 Mio,
+        # 10 écritures de 3 ms pour 100 Kio, occupé 400 ms, file moyenne 0,8.
+        disque = (
+            f"{100 * pas} 0 {2048 * pas} {50 * pas} {10 * pas} 0 {200 * pas} {30 * pas} "
+            f"2 {400 * pas} {800 * pas} 0 0 0 0 0 0"
+        )
+        _ecrire(
+            p / "diskstats",
+            f" 259       0 nvme0n1 {disque}\n"
+            f" 259       3 nvme0n1p3 {disque}\n"
+            f" 252       0 dm-0 {disque}\n"
+            f"   7       0 loop0 {5 * pas} 0 {10 * pas} 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n",
+        )
+        # Le NAS: 20 opérations par pas, une retransmise, 30 Kio lus.
+        _ecrire(
+            p / "self" / "mountstats",
+            "device /dev/mapper/ubuntu--vg-ubuntu--lv mounted on / with fstype ext4\n"
+            "device nas.home:/Public mounted on /mnt/nas with fstype nfs statvers=1.1\n"
+            f"\tbytes:\t0 0 0 0 {1024 * 30 * pas} 0 0 0\n"
+            "\tper-op statistics\n"
+            f"\t        READ: {20 * pas} {21 * pas} 0 0 0 {4 * pas} {100 * pas} {120 * pas} 0\n",
+        )
+        _ecrire(
+            p / "net" / "snmp",
+            f"Tcp: RtoAlgorithm OutSegs RetransSegs\nTcp: 1 {1000 * pas} {5 * pas}\n",
+        )
+        conteneur = self.r.cgroup / f"system.slice/docker-{DOCKER_ID}.scope"
+        io = f"rbytes={1024 * 40 * pas} wbytes=0 rios={8 * pas} wios=0 dbytes=0 dios=0"
+        _ecrire(conteneur / "io.stat", f"259:0 {io}\n252:0 {io}\n")
+        _ecrire(
+            conteneur / "io.pressure",
+            f"some avg10=0.00 total={30000 * pas}\nfull avg10=0.00 total={25000 * pas}\n",
+        )
+        _ecrire(conteneur / "memory.pressure", "some avg10=0.00 total=0\nfull avg10=0.00 total=0\n")
+        _ecrire(
+            conteneur / "memory.stat",
+            f"anon {512 * 1_048_576}\nfile {256 * 1_048_576}\nfile_mapped {128 * 1_048_576}\n"
+            f"workingset_refault_file {7 * pas}\npgmajfault {3 * pas}\n",
+        )
+        _ecrire(
+            p / str(TIERS) / "task" / str(TIERS) / "stat",
+            _stat(TIERS, "bash", 0, etat="D" if self.bash_bloque else "S"),
+        )
+        _ecrire(p / str(TIERS) / "cgroup", f"0::/system.slice/docker-{DOCKER_JELLYFIN}.scope\n")
         _ecrire(
             p / str(RYUJINX) / "task" / str(RENDU) / "stat",
             _stat(RENDU, "GUI.RenderLoop", 93 * pas, 5),
@@ -115,7 +197,7 @@ class Machine:
         )
         _ecrire(
             p / str(RYUJINX) / "task" / str(AUTRE_FIL) / "stat",
-            _stat(AUTRE_FIL, "GPU.MainThread", 55 * pas, 2),
+            _stat(AUTRE_FIL, "GPU.MainThread", 55 * pas, 2, etat=self.etat_autre_fil),
         )
         _ecrire(p / str(RYUJINX) / "task" / str(AUTRE_FIL) / "status", "")
         _ecrire(p / str(RYUJINX) / "io", f"read_bytes: {1024 * 10 * pas}\nwrite_bytes: 0\n")
@@ -676,3 +758,208 @@ def test_un_pid_disparu_est_oublie(tmp_path: Path) -> None:
     shutil.rmtree(machine.r.proc / str(RYUJINX))
     horloge.t += 2.0
     assert releveur.moteur_en_cours() is False
+
+
+# -- 30 novembre 2026 : le disque, le NAS, le conteneur, qui attend, le jeu ------
+
+
+def test_le_disque_entier_se_releve_et_pas_ses_partitions_ni_ses_boucles(tmp_path: Path) -> None:
+    _, _, second = _deux_releves(tmp_path)
+
+    assert set(second["disques"]) == {"nvme0n1", "dm-0"}
+    assert second["disques"]["nvme0n1"] == {
+        "en_cours": 2,
+        "lectures_s": 100.0,
+        "ecritures_s": 10.0,
+        "lu_kio_s": 1024.0,
+        "ecrit_kio_s": 100.0,
+        "occupe_pct": 40.0,
+        "file": 0.8,
+        "lecture_ms": 0.5,
+        "ecriture_ms": 3.0,
+    }
+    assert second["disques"]["dm-0"]["lvm"] == "ubuntu--vg-ubuntu--lv"
+
+
+def test_un_disque_sans_lecture_n_a_pas_de_latence_de_lecture(tmp_path: Path) -> None:
+    """Le jumeau: zéro voudrait dire « lu en zéro milliseconde », pas « rien lu »."""
+    machine = Machine(tmp_path)
+    horloge = Horloge()
+    releveur = Releveur(machine.r, horloge=horloge, soi=SOI, tics_par_seconde=100)
+    releveur.prendre()
+    horloge.t += 1.0
+    second = releveur.prendre()
+
+    assert second["disques"]["nvme0n1"]["lectures_s"] == 0.0
+    assert "lecture_ms" not in second["disques"]["nvme0n1"]
+    assert "ecriture_ms" not in second["disques"]["nvme0n1"]
+
+
+def test_le_nas_et_tcp_se_relevent(tmp_path: Path) -> None:
+    _, _, second = _deux_releves(tmp_path)
+
+    assert second["nfs"] == {
+        "/mnt/nas": {
+            "ops_s": 20.0,
+            "lu_kio_s": 30.0,
+            "ecrit_kio_s": 0.0,
+            "file_ms": 0.2,
+            "aller_retour_ms": 5.0,
+            "execution_ms": 6.0,
+            "delais": 0,
+            "retransmissions": 1,
+        }
+    }
+    assert second["tcp"] == {"segments_s": 1000.0, "retransmis_s": 5.0}
+
+
+def test_le_conteneur_du_moteur_dit_son_disque_son_attente_et_sa_memoire(tmp_path: Path) -> None:
+    _, _, second = _deux_releves(tmp_path)
+    (moteur,) = second["moteurs"]
+
+    # Nommés par `/proc/diskstats`: le volume et le disque comptent chacun.
+    assert moteur["disque"]["nvme0n1"] == {
+        "lu_kio_s": 40.0,
+        "ecrit_kio_s": 0.0,
+        "lectures_s": 8.0,
+        "ecritures_s": 0.0,
+    }
+    assert set(moteur["disque"]) == {"nvme0n1", "dm-0"}
+    assert moteur["disque_attente_ms"] == {"some": 30.0, "full": 25.0}
+    assert moteur["memoire_attente_ms"] == {"some": 0.0, "full": 0.0}
+    assert moteur["memoire"] == {
+        "propre_mio": 512,
+        "cache_mio": 256,
+        "projete_mio": 128,
+        "relues": 7,
+        "defauts_majeurs": 3,
+    }
+
+
+def test_un_fil_du_moteur_qui_dort_sur_le_disque_se_nomme(tmp_path: Path) -> None:
+    machine = Machine(tmp_path)
+    horloge = Horloge()
+    releveur = Releveur(machine.r, horloge=horloge, soi=SOI, tics_par_seconde=100)
+    premier = releveur.prendre()
+    machine.etat_autre_fil = "D"
+    machine.avancer(1)
+    horloge.t += 1.0
+    second = releveur.prendre()
+
+    assert second["moteurs"][0]["fils_bloques"] == ["GPU.MainThread"]
+    # Le jumeau: endormi autrement (« S »), il ne s'y trouve pas.
+    assert "fils_bloques" not in premier["moteurs"][0]
+
+
+def _avec_attente(tmp_path: Path, attente_us: int, bash_bloque: bool = True) -> tuple:
+    machine = Machine(tmp_path)
+    machine.attente_io_us = attente_us
+    machine.bash_bloque = bash_bloque
+    machine.etat_autre_fil = "D"
+    horloge = Horloge()
+    releveur = Releveur(machine.r, horloge=horloge, soi=SOI, tics_par_seconde=100)
+    releveur.prendre()
+    return machine, horloge, releveur
+
+
+def test_une_attente_du_disque_fait_chercher_qui_attend(tmp_path: Path) -> None:
+    machine, horloge, releveur = _avec_attente(tmp_path, 50_000)
+    machine.avancer(1)
+    horloge.t += 2.0
+    second = releveur.prendre()
+
+    attente = second["en_attente_disque"]
+    assert attente["fils"] == 2
+    par_nom = {un["processus"]: un for un in attente["processus"]}
+    assert par_nom["bash"] == {
+        "processus": "bash",
+        "fils": ["bash"],
+        "nombre": 1,
+        "conteneur": "jellyfin",
+    }
+    assert par_nom["Ryujinx"]["conteneur"] == "nel3ab-switch-room-switch-kjwatM"
+    assert par_nom["Ryujinx"]["fils"] == ["GPU.MainThread"]
+    assert attente["balayage_ms"] >= 0
+
+
+def test_sous_le_seuil_personne_n_est_cherche(tmp_path: Path) -> None:
+    """Le jumeau: 30 ms d'attente en 2 s, la machine au repos en fait 2 à 4."""
+    machine, horloge, releveur = _avec_attente(tmp_path, 30_000)
+    machine.avancer(1)
+    horloge.t += 2.0
+
+    assert "en_attente_disque" not in releveur.prendre()
+
+
+def test_un_balayage_au_plus_toutes_les_dix_secondes(tmp_path: Path) -> None:
+    machine, horloge, releveur = _avec_attente(tmp_path, 50_000)
+    vus = []
+    for pas in range(1, 8):
+        machine.avancer(pas)
+        horloge.t += 2.0
+        vus.append("en_attente_disque" in releveur.prendre())
+    # À 102 s, puis à 112 s: les relevés de 104 à 110 s ne balaient pas.
+    assert vus == [True, False, False, False, False, True, False]
+
+
+def test_le_fichier_du_jeu_se_dit_en_memoire_sans_etre_lu(tmp_path: Path) -> None:
+    machine = Machine(tmp_path)
+    horloge = Horloge()
+    releveur = Releveur(machine.r, horloge=horloge, soi=SOI, tics_par_seconde=100)
+    premier = releveur.prendre()
+    # Personne ne l'a lu: rien en mémoire, et le relevé ne l'a pas lu non plus.
+    assert premier["moteurs"][0]["jeu"] == {"fichier": "Jeu.nsp", "en_memoire_pct": 0.0}
+    with machine.jeu.open("rb") as fichier:
+        os.posix_fadvise(fichier.fileno(), 0, 0, os.POSIX_FADV_RANDOM)
+        fichier.read(8 * 1024 * 1024)
+    machine.avancer(1)
+    horloge.t += releve.JEU_EN_MEMOIRE_S - 1
+    # Le jumeau de la cadence: juste avant l'échéance, pas de nouvelle lecture.
+    assert "jeu" not in releveur.prendre()["moteurs"][0]
+    machine.avancer(2)
+    horloge.t += 1.0
+    part = releveur.prendre()["moteurs"][0]["jeu"]["en_memoire_pct"]
+    assert 25.0 <= part < 35.0
+
+
+def test_un_fichier_hors_des_montages_ou_trop_petit_n_est_pas_le_jeu(tmp_path: Path) -> None:
+    assert releve.vers_l_hote("/emulator/publish/Ryujinx", {"/game/input.nsp": "/r/j.nsp"}) is None
+    assert releve.vers_l_hote("relatif", {"/": "/x"}) is None
+    assert releve.vers_l_hote("/game/input.nsp", {"/game/input.nsp": "/r/j.nsp"}) == Path(
+        "/r/j.nsp"
+    )
+    # Le montage le plus long l'emporte: un dossier monté dans un autre.
+    assert releve.vers_l_hote("/data/jeux/a.iso", {"/data": "/srv", "/data/jeux": "/roms"}) == Path(
+        "/roms/a.iso"
+    )
+    petit = tmp_path / "petit.sav"
+    petit.write_bytes(b"x" * 1024)
+    machine = Machine(tmp_path / "m")
+    _ecrire(
+        machine.r.proc / str(RYUJINX) / "cmdline",
+        "/emulator/publish/Ryujinx\0/game/input.nsp\0",
+    )
+    _ecrire(
+        machine.r.docker / DOCKER_ID / "config.v2.json",
+        json.dumps(
+            {
+                "Name": "/nel3ab-switch-room-switch-kjwatM",
+                "MountPoints": {
+                    "/game/input.nsp": {"Source": str(petit), "Destination": "/game/input.nsp"}
+                },
+            }
+        ),
+    )
+    releveur = Releveur(machine.r, horloge=Horloge(), soi=SOI, tics_par_seconde=100)
+    assert "jeu" not in releveur.prendre()["moteurs"][0]
+
+
+def test_la_part_en_memoire_d_un_fichier(tmp_path: Path) -> None:
+    lu = tmp_path / "lu.bin"
+    lu.write_bytes(os.urandom(64 * 1024))
+    lu.read_bytes()
+    assert releve.en_memoire_pct(lu) == 100.0
+    vide = tmp_path / "vide.bin"
+    vide.write_bytes(b"")
+    assert releve.en_memoire_pct(vide) is None
+    assert releve.en_memoire_pct(tmp_path / "absent.bin") is None

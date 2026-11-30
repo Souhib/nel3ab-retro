@@ -29,7 +29,10 @@ milliseconde trop tard n'existe plus. Chaque lecture manquée est une valeur
 absente, jamais une exception.
 """
 
+import ctypes
+import mmap
 import os
+import stat
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -77,6 +80,30 @@ IGNOREES = ("lo", "veth", "br-")
 #: celui des nouveaux. Voir `Releveur._scanner`.
 RELIRE_NOMS_S = 30.0
 
+#: Les périphériques de `/sys/block` qui ne sont pas des disques: les fichiers
+#: montés en boucle des snaps, la mémoire, les lecteurs optiques.
+PAS_DES_DISQUES = ("loop", "ram", "zram", "sr", "fd")
+
+#: À partir de combien de millisecondes d'attente du disque pendant un relevé on
+#: cherche QUI attend. Hors partie, la machine attend 2 à 4 ms par relevé de
+#: 2 s; pendant le gel du 30 novembre 2026 à 16:05:57, de 100 à 280 ms.
+SEUIL_BALAYAGE_MS = 40.0
+
+#: Au plus un balayage des fils de la machine toutes les dix secondes: il en lit
+#: environ 2 500, en 64 ms en priorité « idle » comme le service (médiane de cinq,
+#: 44 ms au premier plan; mesuré le 30 novembre 2026 sur lgf, partie en cours).
+BALAYAGE_ESPACE_S = 10.0
+
+#: Tous les combien de secondes demander quelle part du fichier du jeu est en
+#: mémoire. Le 30 novembre 2026, Smash n'y avait que 0,75 Go sur 14,6, puis 2,5 %
+#: une heure plus tard. Cette part bouge en minutes, et la demande coûte: 243 ms
+#: de noyau pour les 3,6 millions de pages de Smash (médiane de cinq, partie en
+#: cours, priorité « idle » comme le service), dans le relevé qui la porte.
+JEU_EN_MEMOIRE_S = 300.0
+
+#: Un fichier plus petit n'est pas le jeu: une sauvegarde, une configuration.
+TAILLE_MIN_JEU = 32 * 1024 * 1024
+
 
 @dataclass(frozen=True)
 class Racines:
@@ -91,6 +118,10 @@ class Racines:
     #: Un dossier par processus qui tient la carte par ROCm (`/dev/kfd`), nommé par
     #: son pid. Lisible par tous, root compris: c'est par lui qu'on voit ollama.
     kfd: Path = Path("/sys/class/kfd/kfd/proc")
+    #: Un dossier par périphérique de blocs entier: c'est lui qui dit, parmi les
+    #: lignes de `/proc/diskstats`, lesquelles sont des disques et pas des
+    #: partitions, et le nom LVM d'un `dm-N`.
+    block: Path = Path("/sys/block")
 
 
 @dataclass
@@ -112,6 +143,17 @@ class _Instant:
     pression_totale: dict[str, dict[str, int]] = field(default_factory=dict)
     #: Le `cpu.pressure` du cgroup de chaque moteur, en totaux.
     cgroups_pression: dict[int, dict[str, int]] = field(default_factory=dict)
+    #: Les disques entiers, leurs compteurs cumulés (`lecture.disques`).
+    disques: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: Les montages NFS, leurs compteurs cumulés (`lecture.montages_nfs`).
+    nfs: dict[str, dict[str, int]] = field(default_factory=dict)
+    tcp: dict[str, int] = field(default_factory=dict)
+    #: Pour chaque moteur, ce que son conteneur a lu et écrit, par périphérique,
+    #: son attente du disque et de la mémoire, et sa mémoire.
+    cgroups_io: dict[int, dict[str, dict[str, int]]] = field(default_factory=dict)
+    cgroups_io_pression: dict[int, dict[str, int]] = field(default_factory=dict)
+    cgroups_memoire: dict[int, dict[str, int]] = field(default_factory=dict)
+    cgroups_memoire_pression: dict[int, dict[str, int]] = field(default_factory=dict)
 
 
 def _lire(chemin: Path) -> str | None:
@@ -162,6 +204,12 @@ class Releveur:
         #: Le rôle de chaque pid vu, `None` pour ceux qui n'intéressent pas le relevé.
         self._roles: dict[int, str | None] = {}
         self._dernier_scan = float("-inf")
+        self._dernier_balayage = float("-inf")
+        #: Par pid de moteur, l'instant de la dernière lecture du fichier du jeu.
+        self._jeu_lu: dict[int, float] = {}
+        #: Les disques entiers et le nom LVM des `dm-N`, relus avec les noms.
+        self._disques_entiers: dict[str, str | None] | None = None
+        self._disques_lus = float("-inf")
 
     def moteur_en_cours(self) -> bool:
         """Un émulateur tourne-t-il? Sert à choisir le pas entre deux relevés."""
@@ -184,6 +232,7 @@ class Releveur:
             ligne["premier"] = True
         else:
             self._ecarts(ligne, precedent, instant)
+            self._qui_attend(ligne, precedent, instant)
         self._precedent = instant
         ligne.setdefault("boite_noire", {})["duree_ms"] = round((self._horloge() - debut) * 1000, 1)
         return ligne
@@ -231,8 +280,36 @@ class Releveur:
         nom_pere = (_lire(self._r.proc / str(pere) / "comm") or "").strip()
         return f"{nom_pere}/{nom}" if nom_pere == VOISINS[nom] else None
 
+    def _entiers(self) -> dict[str, str | None]:
+        """Les disques entiers de `/sys/block`, avec le nom LVM d'un `dm-N`.
+
+        Relus toutes les trente secondes, comme les noms des processus: un disque
+        ne se branche pas pendant une partie, mais un volume peut se monter.
+        """
+        maintenant = self._horloge()
+        if self._disques_entiers is None or maintenant - self._disques_lus >= RELIRE_NOMS_S:
+            self._disques_lus = maintenant
+            try:
+                noms = sorted(os.listdir(self._r.block))
+            except OSError:
+                noms = []
+            self._disques_entiers = {
+                nom: (_lire(self._r.block / nom / "dm" / "name") or "").strip() or None
+                for nom in noms
+                if not nom.startswith(PAS_DES_DISQUES)
+            }
+        return self._disques_entiers
+
     def _instant(self, t: float) -> _Instant:
         instant = _Instant(t=t, cpu=lecture.temps_cpu(_lire(self._r.proc / "stat") or ""))
+        entiers = self._entiers()
+        instant.disques = {
+            nom: valeurs
+            for nom, valeurs in lecture.disques(_lire(self._r.proc / "diskstats") or "").items()
+            if nom in entiers
+        }
+        instant.nfs = lecture.montages_nfs(_lire(self._r.proc / "self" / "mountstats") or "")
+        instant.tcp = lecture.tcp(_lire(self._r.proc / "net" / "snmp") or "")
         instant.reseau = {
             nom: valeurs
             for nom, valeurs in lecture.reseau(_lire(self._r.proc / "net/dev") or "").items()
@@ -266,6 +343,23 @@ class Releveur:
                 pression = lecture.pression_totale(_lire(dossier / "cpu.pressure") or "")
                 if pression:
                     instant.cgroups_pression[pid] = pression
+                # Le disque et la mémoire du conteneur seul. Son `/proc/<pid>/io` ne
+                # se lit pas (le noyau le refuse à la boîte noire comme à un shell
+                # du même compte), son cgroup si: le 30 novembre 2026, il disait
+                # 5,4 s d'attente du disque pour la salle, le gel compris.
+                io = lecture.io_cgroup(_lire(dossier / "io.stat") or "")
+                if io:
+                    instant.cgroups_io[pid] = io
+                for nom, cible in (
+                    ("io.pressure", instant.cgroups_io_pression),
+                    ("memory.pressure", instant.cgroups_memoire_pression),
+                ):
+                    totaux = lecture.pression_totale(_lire(dossier / nom) or "")
+                    if totaux:
+                        cible[pid] = totaux
+                memoire = lecture.memoire_cgroup(_lire(dossier / "memory.stat") or "")
+                if memoire:
+                    instant.cgroups_memoire[pid] = memoire
             disque = lecture.io_processus(_lire(base / "io") or "")
             if disque:
                 instant.disque[pid] = disque
@@ -315,6 +409,15 @@ class Releveur:
         sales = lecture.pages_sales_mio(meminfo)
         if sales:
             ligne["pages_sales_mio"] = sales
+        cache = lecture.memoire_cache_mio(meminfo)
+        if cache:
+            ligne["memoire"] = cache
+        if instant.disques:
+            ligne["disques"] = {
+                nom: {"en_cours": valeurs["en_cours"]}
+                | ({"lvm": lvm} if (lvm := self._entiers().get(nom)) else {})
+                for nom, valeurs in instant.disques.items()
+            }
         # Le noyau qui tourne. Le 26 novembre 2026, le 7.0.0-44 attendait un
         # redémarrage: deux phases de part et d'autre ne se distingueraient pas
         # sans ce champ, et `lire.comparer_phases` les refuse.
@@ -343,6 +446,31 @@ class Releveur:
                 if pid in objets:
                     moteur["objets_gpu"] = objets[pid]
                 moteur["nombre_fils"] = len(instant.fils.get(pid, {}))
+                # Les fils qui dormaient sur le disque à l'instant de la lecture.
+                # Un instantané: un fil qui attend 10 % du temps n'y est qu'un
+                # relevé sur dix; `disque_attente_ms` compte le temps.
+                bloques = sorted(
+                    {
+                        fil["nom"]
+                        for fil in instant.fils.get(pid, {}).values()
+                        if fil.get("etat") == "D"
+                    }
+                )
+                if bloques:
+                    moteur["fils_bloques"] = bloques
+                if pid in instant.cgroups_memoire:
+                    compteurs = instant.cgroups_memoire[pid]
+                    moteur["memoire"] = {
+                        cle: compteurs[nom] // 1_048_576
+                        for cle, nom in (
+                            ("propre_mio", "anon"),
+                            ("cache_mio", "file"),
+                            ("projete_mio", "file_mapped"),
+                        )
+                        if nom in compteurs
+                    }
+                conteneur = self._conteneur(infos["cgroup"]) if "cgroup" in infos else None
+                self._jeu(moteur, pid, conteneur)
                 moteurs.append(moteur)
             else:
                 role = entourage.setdefault(infos["role"], {"processus": 0})
@@ -445,6 +573,23 @@ class Releveur:
         }
         if avant.soi is not None and apres.soi is not None:
             ligne.setdefault("boite_noire", {})["cpu_pct"] = self._pct(apres.soi - avant.soi, duree)
+        for nom, disque in (ligne.get("disques") or {}).items():
+            if nom in avant.disques:
+                disque.update(_disque_ecarts(avant.disques[nom], apres.disques[nom], duree))
+        nfs = {
+            montage: _nfs_ecarts(avant.nfs[montage], compteurs, duree)
+            for montage, compteurs in apres.nfs.items()
+            if montage in avant.nfs
+        }
+        if nfs:
+            ligne["nfs"] = nfs
+        if avant.tcp and apres.tcp:
+            ligne["tcp"] = {
+                "segments_s": round((apres.tcp["envoyes"] - avant.tcp["envoyes"]) / duree, 1),
+                "retransmis_s": round(
+                    (apres.tcp["retransmis"] - avant.tcp["retransmis"]) / duree, 1
+                ),
+            }
         # Le temps volé, en écarts par relevé. Un compteur absent d'une des deux
         # lectures reste absent: zéro voudrait dire « rien ne s'est passé ».
         memoire = _ecarts_communs(avant.vmstat, apres.vmstat)
@@ -493,6 +638,7 @@ class Releveur:
                     round((apres.disque[pid][i] - avant.disque[pid][i]) / 1024 / duree, 1)
                     for i in (0, 1)
                 ]
+            self._conteneur_ecarts(moteur, pid, avant, apres, duree)
         for voisin in ligne["voisins_gpu"]["jellyfin_ffmpeg"]:
             pid = voisin["pid"]
             if pid in avant.processus:
@@ -506,6 +652,162 @@ class Releveur:
                 if etat["role"] == role and pid in avant.processus
             )
             infos["cpu_pct"] = self._pct(total, duree)
+
+    def _conteneur_ecarts(
+        self, moteur: dict[str, Any], pid: int, avant: _Instant, apres: _Instant, duree: float
+    ) -> None:
+        """Le disque et l'attente du conteneur d'un moteur, depuis le relevé précédent.
+
+        Par périphérique, nommé par `/proc/diskstats`: un conteneur sur LVM
+        compte ses lectures deux fois, une sur le volume et une sur le disque.
+        """
+        noms = {valeurs["numero"]: nom for nom, valeurs in apres.disques.items()}
+        a, b = avant.cgroups_io.get(pid, {}), apres.cgroups_io.get(pid, {})
+        disque = {
+            noms.get(numero, numero): {
+                "lu_kio_s": round((compteurs["rbytes"] - a[numero]["rbytes"]) / 1024 / duree, 1),
+                "ecrit_kio_s": round((compteurs["wbytes"] - a[numero]["wbytes"]) / 1024 / duree, 1),
+                "lectures_s": round((compteurs["rios"] - a[numero]["rios"]) / duree, 1),
+                "ecritures_s": round((compteurs["wios"] - a[numero]["wios"]) / duree, 1),
+            }
+            for numero, compteurs in b.items()
+            if numero in a
+        }
+        if disque:
+            moteur["disque"] = disque
+        for cle, totaux in (
+            ("disque_attente_ms", (avant.cgroups_io_pression, apres.cgroups_io_pression)),
+            (
+                "memoire_attente_ms",
+                (avant.cgroups_memoire_pression, apres.cgroups_memoire_pression),
+            ),
+        ):
+            attendu = _ecarts_communs(totaux[0].get(pid, {}), totaux[1].get(pid, {}))
+            if attendu:
+                moteur[cle] = {nom: round(valeur / 1000, 1) for nom, valeur in attendu.items()}
+        relu = _ecarts_communs(
+            avant.cgroups_memoire.get(pid, {}), apres.cgroups_memoire.get(pid, {})
+        )
+        if "workingset_refault_file" in relu and "pgmajfault" in relu:
+            moteur.setdefault("memoire", {}).update(
+                relues=relu["workingset_refault_file"], defauts_majeurs=relu["pgmajfault"]
+            )
+
+    # -- qui attend le disque ----------------------------------------------------
+
+    def _qui_attend(self, ligne: dict[str, Any], avant: _Instant, apres: _Instant) -> None:
+        """Quand la machine a attendu le disque, les fils qui dorment dessus, par processus.
+
+        L'attente de toute la machine mêle le SSD et le NAS: un processus qui
+        attend le NAS compte comme un qui attend le disque. Le 30 novembre 2026,
+        rien ne disait qui attendait pendant le gel de 16:05:57. Seulement au-delà
+        de `SEUIL_BALAYAGE_MS`, et au plus toutes les `BALAYAGE_ESPACE_S`.
+        """
+        attente = _ecarts_communs(
+            avant.pression_totale.get("io", {}), apres.pression_totale.get("io", {})
+        ).get("some")
+        if attente is None or attente / 1000 < SEUIL_BALAYAGE_MS:
+            return
+        maintenant = self._horloge()
+        if maintenant - self._dernier_balayage < BALAYAGE_ESPACE_S:
+            return
+        self._dernier_balayage = maintenant
+        ligne["en_attente_disque"] = self._bloques()
+
+    def _bloques(self) -> dict[str, Any]:
+        """Les fils en état `D` de toute la machine, rangés par processus.
+
+        `wchan`, qui dirait sur quoi chacun attend, se lit `0` ici: le noyau le
+        cache. Le processus, son conteneur ou son unité suffisent à dire qui.
+        """
+        debut = self._horloge()
+        groupes: dict[int, dict[str, Any]] = {}
+        total = 0
+        try:
+            pids = [nom for nom in os.listdir(self._r.proc) if nom.isdigit()]
+        except OSError:
+            return {}
+        for pid in pids:
+            base = self._r.proc / pid
+            try:
+                taches = os.listdir(base / "task")
+            except OSError:
+                continue
+            for tache in taches:
+                texte = _lire(base / "task" / tache / "stat")
+                if not texte or lecture.etat_du_fil(texte) != "D":
+                    continue
+                total += 1
+                groupe = groupes.get(int(pid))
+                if groupe is None:
+                    groupe = self._qui(base)
+                    groupes[int(pid)] = groupe
+                groupe["nombre"] += 1
+                nom = lecture.fil(texte)
+                if nom and nom["nom"] not in groupe["fils"] and len(groupe["fils"]) < 4:
+                    groupe["fils"].append(nom["nom"])
+        processus = sorted(groupes.values(), key=lambda un: -un["nombre"])[:12]
+        return {
+            "fils": total,
+            "processus": processus,
+            "balayage_ms": round((self._horloge() - debut) * 1000, 1),
+        }
+
+    def _qui(self, base: Path) -> dict[str, Any]:
+        """Un processus par son nom, et son conteneur ou son unité systemd."""
+        qui: dict[str, Any] = {
+            "processus": (_lire(base / "comm") or "").strip() or None,
+            "fils": [],
+            "nombre": 0,
+        }
+        chemin = lecture.cgroup_du_processus(_lire(base / "cgroup") or "")
+        if chemin:
+            conteneur = self._conteneur(chemin)
+            if conteneur:
+                qui["conteneur"] = conteneur["nom"]
+            else:
+                qui["unite"] = chemin.rstrip("/").rsplit("/", 1)[-1] or None
+        return qui
+
+    # -- le fichier du jeu -------------------------------------------------------
+
+    def _jeu(self, moteur: dict[str, Any], pid: int, conteneur: dict[str, Any] | None) -> None:
+        """La part du fichier du jeu en mémoire, une fois par `JEU_EN_MEMOIRE_S`.
+
+        Le fichier est l'argument de l'émulateur qui, ramené sur la machine par
+        les montages du conteneur, est un fichier de plus de `TAILLE_MIN_JEU`.
+        Ce qui n'est pas en mémoire se lit sur le disque pendant la partie.
+        """
+        maintenant = self._horloge()
+        if maintenant - self._jeu_lu.get(pid, float("-inf")) < JEU_EN_MEMOIRE_S:
+            return
+        self._jeu_lu[pid] = maintenant
+        for vieux in [vu for vu in self._jeu_lu if vu != pid and vu not in self._roles]:
+            del self._jeu_lu[vieux]
+        fichier = self._fichier_du_jeu(pid, conteneur)
+        if fichier is None:
+            return
+        part = en_memoire_pct(fichier)
+        if part is not None:
+            moteur["jeu"] = {"fichier": fichier.name, "en_memoire_pct": part}
+
+    def _fichier_du_jeu(self, pid: int, conteneur: dict[str, Any] | None) -> Path | None:
+        montages = (conteneur or {}).get("montages") or {}
+        if not montages:
+            return None
+        trouves: list[tuple[int, Path]] = []
+        arguments = lecture.ligne_de_commande(_lire(self._r.proc / str(pid) / "cmdline") or "")
+        for argument in arguments[1:]:
+            hote = vers_l_hote(argument, montages)
+            if hote is None:
+                continue
+            try:
+                etat = os.stat(hote)
+            except OSError:
+                continue
+            if stat.S_ISREG(etat.st_mode) and etat.st_size >= TAILLE_MIN_JEU:
+                trouves.append((etat.st_size, hote))
+        return max(trouves)[1] if trouves else None
 
     def _fils_ecarts(
         self,
@@ -546,3 +848,113 @@ class Releveur:
 def _ecarts_communs(avant: dict[str, int], apres: dict[str, int]) -> dict[str, int]:
     """L'écart de chaque compteur lu dans les deux relevés, et d'aucun autre."""
     return {cle: valeur - avant[cle] for cle, valeur in apres.items() if cle in avant}
+
+
+def _disque_ecarts(avant: dict[str, Any], apres: dict[str, Any], duree: float) -> dict[str, Any]:
+    """Ce qu'un disque a fait pendant un relevé.
+
+    La latence est le temps moyen d'une opération terminée pendant le relevé;
+    sans opération, elle est absente, pas nulle. L'occupation est la part du
+    temps où le disque avait au moins une opération en cours, et `file` le
+    nombre moyen d'opérations en cours.
+    """
+    d = {cle: apres[cle] - avant[cle] for cle in apres if cle != "numero" and cle in avant}
+    ecarts: dict[str, Any] = {
+        "lectures_s": round(d["lectures"] / duree, 1),
+        "ecritures_s": round(d["ecritures"] / duree, 1),
+        "lu_kio_s": round(d["secteurs_lus"] * 512 / 1024 / duree, 1),
+        "ecrit_kio_s": round(d["secteurs_ecrits"] * 512 / 1024 / duree, 1),
+        "occupe_pct": round(min(100.0, 100 * d["ms_occupe"] / (duree * 1000)), 1),
+        "file": round(d["ms_pondere"] / (duree * 1000), 2),
+    }
+    if d["lectures"] > 0:
+        ecarts["lecture_ms"] = round(d["ms_lecture"] / d["lectures"], 2)
+    if d["ecritures"] > 0:
+        ecarts["ecriture_ms"] = round(d["ms_ecriture"] / d["ecritures"], 2)
+    return ecarts
+
+
+def _nfs_ecarts(avant: dict[str, int], apres: dict[str, int], duree: float) -> dict[str, Any]:
+    """Ce qu'un montage NFS a fait pendant un relevé; les moyennes par opération
+    sont absentes quand aucune opération n'a eu lieu."""
+    d = _ecarts_communs(avant, apres)
+    ecarts: dict[str, Any] = {"ops_s": round(d.get("ops", 0) / duree, 1)}
+    if "octets_lus" in d and "octets_ecrits" in d:
+        ecarts["lu_kio_s"] = round(d["octets_lus"] / 1024 / duree, 1)
+        ecarts["ecrit_kio_s"] = round(d["octets_ecrits"] / 1024 / duree, 1)
+    if d.get("ops", 0) > 0:
+        for cle, nom in (
+            ("file_ms", "ms_file"),
+            ("aller_retour_ms", "ms_aller_retour"),
+            ("execution_ms", "ms_execution"),
+        ):
+            ecarts[cle] = round(d[nom] / d["ops"], 1)
+    ecarts["delais"] = d.get("delais", 0)
+    ecarts["retransmissions"] = max(0, d.get("transmissions", 0) - d.get("ops", 0))
+    return ecarts
+
+
+def vers_l_hote(chemin: str, montages: dict[str, str]) -> Path | None:
+    """Un chemin vu du conteneur, ramené sur la machine par son montage le plus long.
+
+    Rien quand aucun montage ne le contient: il est dans l'image du conteneur.
+    """
+    if not chemin.startswith("/"):
+        return None
+    for cible in sorted(montages, key=len, reverse=True):
+        racine = cible.rstrip("/") or "/"
+        if chemin == racine:
+            return Path(montages[cible])
+        if chemin.startswith(racine + "/"):
+            return Path(montages[cible]) / chemin[len(racine) + 1 :]
+    return None
+
+
+_libc = ctypes.CDLL(None, use_errno=True)
+_libc.mmap.restype = ctypes.c_void_p
+_libc.mmap.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_size_t,
+    ctypes.c_int,
+    ctypes.c_int,
+    ctypes.c_int,
+    ctypes.c_long,
+]
+_libc.munmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+_libc.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+_MAP_FAILED = ctypes.c_void_p(-1).value
+#: Le bit de présence de chaque octet du vecteur de `mincore`, les autres bits
+#: étant réservés. Compté par `bytes.translate`, en C: une boucle Python sur les
+#: 3,6 millions de pages de Smash prenait 650 ms (30 novembre 2026).
+_BIT_PRESENT = bytes(octet & 1 for octet in range(256))
+
+
+def en_memoire_pct(chemin: Path) -> float | None:
+    """La part d'un fichier dans le cache du noyau, en pour cent, sans le lire.
+
+    `mincore` sur une projection jamais touchée: aucune page n'est lue, aucune
+    n'entre en mémoire. Rien quand le fichier ne s'ouvre pas ou est vide.
+    """
+    try:
+        fd = os.open(chemin, os.O_RDONLY | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        taille = os.fstat(fd).st_size
+        if taille == 0:
+            return None
+        adresse = _libc.mmap(None, taille, mmap.PROT_READ, mmap.MAP_SHARED, fd, 0)
+        if adresse in (None, _MAP_FAILED):
+            return None
+        try:
+            page = mmap.PAGESIZE
+            pages = (taille + page - 1) // page
+            vecteur = (ctypes.c_ubyte * pages)()
+            if _libc.mincore(ctypes.c_void_p(adresse), ctypes.c_size_t(taille), vecteur) != 0:
+                return None
+            presentes = bytes(vecteur).translate(_BIT_PRESENT).count(1)
+        finally:
+            _libc.munmap(ctypes.c_void_p(adresse), ctypes.c_size_t(taille))
+        return round(100 * presentes / pages, 1)
+    finally:
+        os.close(fd)

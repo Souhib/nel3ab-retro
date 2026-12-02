@@ -1,0 +1,338 @@
+{
+ "commandes": [
+  {
+   "appel": "run",
+   "options": {
+    "capture_output": "True",
+    "check": "True",
+    "text": "True"
+   },
+   "argv": [
+    "docker",
+    "ps",
+    "--all",
+    "--filter",
+    "label=nel3ab.room-root=@TMP@/salles/1",
+    "--format",
+    "{{.Names}}"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "docker",
+    "run",
+    "-d",
+    "--name",
+    "nel3ab-switch-room-switch-k3y9q2xw-pads",
+    "--label",
+    "nel3ab.room-root=@TMP@/salles/1",
+    "--network",
+    "none",
+    "--cap-drop=ALL",
+    "--cap-add=CHOWN",
+    "--cap-add=FOWNER",
+    "--group-add",
+    "@GID@",
+    "--security-opt=no-new-privileges",
+    "--pids-limit=32",
+    "--device=/dev/uinput",
+    "-v",
+    "/dev/input:/dev/input",
+    "-v",
+    "@TMP@/salles/1/room-switch-k3y9q2xw:/run-data",
+    "-v",
+    "@DEPOT@/spikes/switch-room:/probe:ro",
+    "-e",
+    "HOST_UID=@UID@",
+    "-e",
+    "NEL3AB_PAD_LABEL=nel3ab room-switch-k3y9q2xw",
+    "-e",
+    "NEL3AB_PAD_LAYOUT=xbox",
+    "sha256:5a1e0000000000000000000000000000000000000000000000000000000000d0",
+    "python3",
+    "/probe/pads.py"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "docker",
+    "run",
+    "-d",
+    "--name",
+    "nel3ab-switch-room-switch-k3y9q2xw",
+    "--label",
+    "nel3ab.room-root=@TMP@/salles/1",
+    "--network",
+    "none",
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges",
+    "--pids-limit=512",
+    "--user",
+    "@UID@:@GID@",
+    "--group-add",
+    "44",
+    "--device=/dev/dri/renderD128",
+    "--shm-size=8g",
+    "-e",
+    "DISPLAY_BACKEND=wayland",
+    "-e",
+    "SWITCH_COMPOSITOR=sway",
+    "-e",
+    "SWITCH_REFRESH_HZ=120",
+    "-e",
+    "NEL3AB_SEATS_FILE=/pads/seats",
+    "-e",
+    "NEL3AB_CAPTURES_S=30",
+    "-v",
+    "@TMP@/moteurs/rpcs3:/emulator:ro",
+    "-v",
+    "@TMP@/state/bles01951/joueur-ami:/run-data",
+    "-v",
+    "@DEPOT@/spikes/switch-room:/probe:ro",
+    "-v",
+    "@TMP@/salles/1/room-switch-k3y9q2xw:/pads",
+    "-v",
+    "@TMP@/roms/jeu.iso:/game/input.iso:ro",
+    "-v",
+    "@DEPOT@/spikes/playstation:/playstation:ro",
+    "-v",
+    "@TMP@/firmware/dev_flash:/run-data/home/.config/rpcs3/dev_flash:ro",
+    "--device",
+    "/dev/input/event0",
+    "--device",
+    "/dev/input/event1",
+    "--device",
+    "/dev/input/event2",
+    "--device",
+    "/dev/input/event3",
+    "sha256:5a1e0000000000000000000000000000000000000000000000000000000000d0",
+    "bash",
+    "/probe/runtime.sh",
+    "bash",
+    "/playstation/rpcs3.sh",
+    "--no-gui",
+    "--fullscreen",
+    "--input-config",
+    "salle",
+    "/game/input.iso"
+   ]
+  },
+  {
+   "appel": "Popen",
+   "options": {
+    "stderr": "DEVNULL",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "/usr/bin/docker",
+    "wait",
+    "nel3ab-switch-room-switch-k3y9q2xw"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True"
+   },
+   "argv": [
+    "docker",
+    "exec",
+    "nel3ab-switch-room-switch-k3y9q2xw",
+    "python3",
+    "/probe/capture_control.py",
+    "stop"
+   ]
+  },
+  {
+   "appel": "Popen",
+   "options": {},
+   "argv": [
+    "/usr/bin/docker",
+    "exec",
+    "nel3ab-switch-room-switch-k3y9q2xw",
+    "python3",
+    "/probe/capture.py"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "False"
+   },
+   "argv": [
+    "/usr/bin/docker",
+    "exec",
+    "nel3ab-switch-room-switch-k3y9q2xw",
+    "python3",
+    "/probe/capture_control.py",
+    "stop"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "docker",
+    "stop",
+    "--timeout",
+    "40",
+    "nel3ab-switch-room-switch-k3y9q2xw"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "capture_output": "True",
+    "check": "True",
+    "text": "True"
+   },
+   "argv": [
+    "docker",
+    "inspect",
+    "-f",
+    "{{json .State}}",
+    "nel3ab-switch-room-switch-k3y9q2xw"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stderr": "STDOUT",
+    "stdout": "fichier:@TMP@/state/bles01951/joueur-ami/emulator.log"
+   },
+   "argv": [
+    "docker",
+    "logs",
+    "--timestamps",
+    "nel3ab-switch-room-switch-k3y9q2xw"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "docker",
+    "rm",
+    "nel3ab-switch-room-switch-k3y9q2xw"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "docker",
+    "stop",
+    "--timeout",
+    "5",
+    "nel3ab-switch-room-switch-k3y9q2xw-pads"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stderr": "STDOUT",
+    "stdout": "fichier:@TMP@/state/bles01951/joueur-ami/pads.log"
+   },
+   "argv": [
+    "docker",
+    "logs",
+    "nel3ab-switch-room-switch-k3y9q2xw-pads"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "docker",
+    "rm",
+    "nel3ab-switch-room-switch-k3y9q2xw-pads"
+   ]
+  }
+ ],
+ "erreur": null,
+ "sortie": 0,
+ "flux": {
+  "stdout": "",
+  "stderr": "{\"partage_rpcs3\": \"prive\", \"raison\": \"une autre salle écrit le partage et l'installation n'y est pas achevée\"}\n"
+ },
+ "arbre": [
+  "f 644 a0e6edca9daaed4c config.json",
+  "d 755 cwd/",
+  "d 755 firmware/",
+  "d 755 firmware/dev_flash/",
+  "d 755 firmware/dev_flash/sys/",
+  "d 755 firmware/dev_flash/sys/external/",
+  "f 644 e41efbcee3898725 firmware/dev_flash/sys/external/libsysutil.sprx",
+  "d 755 firmware/dev_flash/vsh/",
+  "d 755 firmware/dev_flash/vsh/etc/",
+  "f 644 80b3331cdbede3c1 firmware/dev_flash/vsh/etc/version.txt",
+  "d 755 home/",
+  "d 755 moteurs/",
+  "d 755 moteurs/rpcs3/",
+  "d 755 moteurs/rpcs3/usr/",
+  "d 755 moteurs/rpcs3/usr/bin/",
+  "f 644 7a24204135f141ef moteurs/rpcs3/usr/bin/rpcs3",
+  "d 755 roms/",
+  "f 644 fb3707b0eda59060 roms/jeu.iso",
+  "d 755 salles/",
+  "d 755 salles/1/",
+  "d 770 salles/1/room-switch-k3y9q2xw/",
+  "f 644 25e2eda0ec9763b5 salles/1/room-switch-k3y9q2xw/devices.json",
+  "f 644 e3b0c44298fc1c14 salles/1/salle-externe.lock",
+  "d 755 state/",
+  "d 755 state/bles01951/",
+  "d 755 state/bles01951/joueur-ami/",
+  "f 644 9e0d33c0a8aff950 state/bles01951/joueur-ami/display.json",
+  "f 644 8eb5c78a634595b0 state/bles01951/joueur-ami/emulator.log",
+  "f 644 4bc69646f1644ff9 state/bles01951/joueur-ami/exit.json",
+  "d 755 state/bles01951/joueur-ami/home/",
+  "d 755 state/bles01951/joueur-ami/home/.config/",
+  "d 755 state/bles01951/joueur-ami/home/.config/rpcs3/",
+  "d 755 state/bles01951/joueur-ami/home/.config/rpcs3/GuiConfigs/",
+  "f 644 4654c9982fbd5bf4 state/bles01951/joueur-ami/home/.config/rpcs3/GuiConfigs/CurrentSettings.ini",
+  "f 644 855966a2b79edac5 state/bles01951/joueur-ami/home/.config/rpcs3/config.yml",
+  "d 755 state/bles01951/joueur-ami/home/.config/rpcs3/dev_flash/",
+  "d 755 state/bles01951/joueur-ami/home/.config/rpcs3/input_configs/",
+  "d 755 state/bles01951/joueur-ami/home/.config/rpcs3/input_configs/global/",
+  "f 644 da9fd5711b721afe state/bles01951/joueur-ami/home/.config/rpcs3/input_configs/global/salle.yml",
+  "f 644 5f7cf50f9e572f30 state/bles01951/joueur-ami/pads.log",
+  "f 644 e3b0c44298fc1c14 state/bles01951/joueur-ami/running.lock",
+  "d 755 state/bles01951/partage-rpcs3/",
+  "d 755 state/bles01951/partage-rpcs3/cache/",
+  "d 755 state/bles01951/partage-rpcs3/cache/BLES01951/",
+  "f 644 eba8dcd606bd0014 state/bles01951/partage-rpcs3/cache/BLES01951/ppu.obj.gz",
+  "f 644 e3b0c44298fc1c14 state/bles01951/partage-rpcs3/ecrivain.lock",
+  "d 755 state/bles01951/partage-rpcs3/game/",
+  "d 755 state/bles01951/partage-rpcs3/game/BLES01951/",
+  "f 644 f7492d3290d1885a state/bles01951/partage-rpcs3/game/BLES01951/ICON0.PNG",
+  "f 644 47013baab227e125 state/bles01951/partage-rpcs3/game/BLES01951/PARAM.SFO",
+  "d 755 state/bles01951/partage-rpcs3/game/BLES01951/USRDIR/",
+  "d 755 state/bles01951/partage-rpcs3/game/BLES01951/USRDIR/data/",
+  "d 755 state/bles01951/partage-rpcs3/game/BLES01951/USRDIR/data/sim/",
+  "f 644 755388774f712e1e state/bles01951/partage-rpcs3/game/BLES01951/USRDIR/data/sim/data.cpk"
+ ]
+}

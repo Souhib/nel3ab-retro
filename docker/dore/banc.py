@@ -24,6 +24,7 @@ même chemin, `<dépôt>/core/crates/worker/../../../<script>`.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -94,6 +95,11 @@ class Scenario:
     environnement: Mapping[str, str] = field(default_factory=dict)
     #: False pour un script que le worker ne lance pas (la sonde de latence).
     par_le_worker: bool = True
+    #: Les fichiers, relatifs à la racine jetable, qu'une AUTRE salle tient sous
+    #: un verrou exclusif (flock) pendant tout le scénario: le partage d'un
+    #: titre PS3 que la salle d'à côté écrit (moteurs/rpcs3). Le banc les tient
+    #: lui-même, par une description de fichier que le script ne partage pas.
+    tenus: tuple[str, ...] = ()
 
 
 class AmorceCasseeError(RuntimeError):
@@ -165,25 +171,29 @@ def lancer(
                 }
             )
         )
-        fini = subprocess.run(  # noqa: S603 -- l'interpréteur système, l'amorce du dépôt
-            [
-                PYTHON,
-                str(AMORCE),
-                str(consigne),
-                str(chemin_du_script(depot, script, scenario.par_le_worker)),
-                str(rom),
-                scenario.titre,
-                scenario.emplacement,
-                str(runtime),
-            ],
-            cwd=racine / "cwd",
-            env=environnement(racine, scenario),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
+        with contextlib.ExitStack() as autre_salle:
+            for relatif in scenario.tenus:
+                verrou = autre_salle.enter_context((racine / relatif).open("a"))
+                fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fini = subprocess.run(  # noqa: S603 -- l'interpréteur système, l'amorce du dépôt
+                [
+                    PYTHON,
+                    str(AMORCE),
+                    str(consigne),
+                    str(chemin_du_script(depot, script, scenario.par_le_worker)),
+                    str(rom),
+                    scenario.titre,
+                    scenario.emplacement,
+                    str(runtime),
+                ],
+                cwd=racine / "cwd",
+                env=environnement(racine, scenario),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
         if not journal.exists():
             raise AmorceCasseeError(f"{scenario.nom}: aucun journal\n{fini.stderr}")
         brut = json.loads(journal.read_text())

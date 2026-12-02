@@ -22,11 +22,13 @@
 # depuis le 28 novembre 2026, ADR D60), les dossiers d'essai `test-switch2-*`,
 # les binaires des déploiements, et les ROM elles-mêmes (76 Go, qui se
 # récupèrent à leur source). Pour les salles PlayStation (2 décembre 2026):
-# l'installation qu'un jeu PS3 fait dans son emplacement (dev_hdd0/game, 4,7 Go
-# pour Naruto, refaite depuis le disque), le firmware copié dans chaque
-# emplacement PS3 (dev_flash, 195 Mo, recopié depuis la configuration), et les
-# caches de PCSX2 et de shadPS4. Leurs sauvegardes restent copiées: dev_hdd0/home
-# pour la PS3, les cartes mémoire pour la PS2, xdg/shadPS4/home pour la PS4.
+# le partage d'un titre PS3 entre ses salles (`<titre>/partage-rpcs3`:
+# l'installation que le jeu fait, 4,7 Go pour Naruto, la compilation de RPCS3 et
+# le cache de Mesa, refaits par la première partie), l'installation et le
+# firmware que gardent encore les emplacements PS3 d'avant ce partage
+# (dev_hdd0/game, dev_flash, 195 Mo), et les caches de PCSX2 et de shadPS4.
+# Leurs sauvegardes restent copiées: dev_hdd0/home pour la PS3, les cartes
+# mémoire pour la PS2, xdg/shadPS4/home pour la PS4.
 #
 # Les tubes nommés (`*.fifo`) sont enregistrés comme des tubes, sans être lus:
 # un lecteur qui en ouvre un reste bloqué tant que personne n'écrit dedans.
@@ -113,6 +115,7 @@ restic --retry-lock 30m backup --one-file-system --tag nel3ab --host lgf \
     --exclude '**/home/.config/rpcs3/dev_hdd0/game' \
     --exclude '**/home/.config/rpcs3/dev_flash' \
     --exclude '**/home/.config/rpcs3/dev_flash.copie' \
+    --exclude '**/partage-rpcs3' \
     --exclude '**/pcsx2/PCSX2/cache' \
     --exclude '**/xdg/shadPS4/cache' \
     --exclude "$HOME/.local/state/nel3ab/deployments/*/nel3ab-worker" \

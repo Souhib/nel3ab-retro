@@ -355,6 +355,20 @@ MUTANTS = (
         ),
     ),
     Mutant(
+        # La deuxième salle d'un titre écrirait le partage pendant que la
+        # première l'écrit: deux RPCS3 sur la même installation et les mêmes caches.
+        "ps3: le partage pris sans regarder le verrou",
+        "moteurs/rpcs3/adaptateur.py",
+        "    if tenir(racine, contexte.tenus):\n",
+        "    if tenir(racine, contexte.tenus) or True:\n",
+        "ps3-second-pendant",
+        "docker/ps3-room.py",
+        lambda releve: any(
+            a.endswith(":/run-data/home/.config/rpcs3/dev_hdd0/game")
+            for a in docker_run(releve, assistant=False)
+        ),
+    ),
+    Mutant(
         "ps2: contrôle du BIOS retiré",
         "moteurs/pcsx2/adaptateur.py",
         "    fichier_bios = bios(config)\n",

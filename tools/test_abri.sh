@@ -77,6 +77,14 @@ head -c 10000 /dev/urandom > "$ps2/cache/x"
 head -c 8000 /dev/urandom > "$ps2/memcards/Mcd001.ps2"
 head -c 10000 /dev/urandom > "$ps4/cache/x"
 head -c 8000 /dev/urandom > "$ps4/home/1000/savedata/CUSA20499/memory.dat"
+# Le partage d'un titre PS3 entre ses salles (moteurs/rpcs3): son installation,
+# ses caches et son verrou se refont; la sauvegarde de l'emplacement voisin reste.
+partage="$etat_dir/ps3/bles01951/partage-rpcs3"
+mkdir -p "$partage/game/BLES01951/USRDIR" "$partage/cache/BLES01951" "$partage/mesa_shader_cache/ab"
+head -c 10000 /dev/urandom > "$partage/game/BLES01951/USRDIR/data.cpk"
+head -c 10000 /dev/urandom > "$partage/cache/BLES01951/ppu.obj.gz"
+head -c 10000 /dev/urandom > "$partage/mesa_shader_cache/ab/cd"
+: > "$partage/ecrivain.lock"
 # Un tube que personne n'écrit: le lire bloquerait la copie pour toujours.
 mkfifo "$etat_dir/salles/1/rumble.fifo"
 
@@ -131,7 +139,10 @@ for f in .local/state/nel3ab/salles/1/.cache/mesa_shader_cache/x \
          .local/state/nel3ab/ps3/bles01951/neuve/home/.config/rpcs3/dev_hdd0/game/BLES01951/USRDIR/data.cpk \
          .local/state/nel3ab/ps3/bles01951/neuve/home/.config/rpcs3/dev_flash/vsh/etc/version.txt \
          .local/state/nel3ab/ps2/sles_549.45/neuve/pcsx2/PCSX2/cache/x \
-         .local/state/nel3ab/ps4/cusa20499/neuve/xdg/shadPS4/cache/x; do
+         .local/state/nel3ab/ps4/cusa20499/neuve/xdg/shadPS4/cache/x \
+         .local/state/nel3ab/ps3/bles01951/partage-rpcs3/game/BLES01951/USRDIR/data.cpk \
+         .local/state/nel3ab/ps3/bles01951/partage-rpcs3/cache/BLES01951/ppu.obj.gz \
+         .local/state/nel3ab/ps3/bles01951/partage-rpcs3/ecrivain.lock; do
     vrai "exclu: $f" [ ! -e "$r/$f" ]
 done
 vrai "le tube est restauré comme un tube" [ -p "$r/.local/state/nel3ab/salles/1/rumble.fifo" ]

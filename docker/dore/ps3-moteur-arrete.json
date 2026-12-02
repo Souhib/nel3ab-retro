@@ -105,6 +105,14 @@
     "@TMP@/roms/jeu.iso:/game/input.iso:ro",
     "-v",
     "@DEPOT@/spikes/playstation:/playstation:ro",
+    "-v",
+    "@TMP@/firmware/dev_flash:/run-data/home/.config/rpcs3/dev_flash:ro",
+    "-v",
+    "@TMP@/state/bles01951/partage-rpcs3/game:/run-data/home/.config/rpcs3/dev_hdd0/game",
+    "-v",
+    "@TMP@/state/bles01951/partage-rpcs3/cache:/run-data/home/.cache/rpcs3/cache",
+    "-v",
+    "@TMP@/state/bles01951/partage-rpcs3/mesa_shader_cache:/run-data/home/.cache/mesa_shader_cache",
     "--device",
     "/dev/input/event0",
     "--device",
@@ -290,7 +298,7 @@
  "sortie": 1,
  "flux": {
   "stdout": "",
-  "stderr": ""
+  "stderr": "{\"partage_rpcs3\": \"ecriture\", \"raison\": \"cette salle est la seule à écrire le partage du titre\"}\n"
  },
  "arbre": [
   "f 644 a0e6edca9daaed4c config.json",
@@ -323,22 +331,27 @@
   "f 644 8eb5c78a634595b0 state/bles01951/neuve/emulator.log",
   "f 644 4bc69646f1644ff9 state/bles01951/neuve/exit.json",
   "d 755 state/bles01951/neuve/home/",
+  "d 755 state/bles01951/neuve/home/.cache/",
+  "d 755 state/bles01951/neuve/home/.cache/mesa_shader_cache/",
+  "d 755 state/bles01951/neuve/home/.cache/rpcs3/",
+  "d 755 state/bles01951/neuve/home/.cache/rpcs3/cache/",
   "d 755 state/bles01951/neuve/home/.config/",
   "d 755 state/bles01951/neuve/home/.config/rpcs3/",
   "d 755 state/bles01951/neuve/home/.config/rpcs3/GuiConfigs/",
   "f 644 4654c9982fbd5bf4 state/bles01951/neuve/home/.config/rpcs3/GuiConfigs/CurrentSettings.ini",
   "f 644 855966a2b79edac5 state/bles01951/neuve/home/.config/rpcs3/config.yml",
   "d 755 state/bles01951/neuve/home/.config/rpcs3/dev_flash/",
-  "d 755 state/bles01951/neuve/home/.config/rpcs3/dev_flash/sys/",
-  "d 755 state/bles01951/neuve/home/.config/rpcs3/dev_flash/sys/external/",
-  "f 644 e41efbcee3898725 state/bles01951/neuve/home/.config/rpcs3/dev_flash/sys/external/libsysutil.sprx",
-  "d 755 state/bles01951/neuve/home/.config/rpcs3/dev_flash/vsh/",
-  "d 755 state/bles01951/neuve/home/.config/rpcs3/dev_flash/vsh/etc/",
-  "f 644 80b3331cdbede3c1 state/bles01951/neuve/home/.config/rpcs3/dev_flash/vsh/etc/version.txt",
+  "d 755 state/bles01951/neuve/home/.config/rpcs3/dev_hdd0/",
+  "d 755 state/bles01951/neuve/home/.config/rpcs3/dev_hdd0/game/",
   "d 755 state/bles01951/neuve/home/.config/rpcs3/input_configs/",
   "d 755 state/bles01951/neuve/home/.config/rpcs3/input_configs/global/",
   "f 644 da9fd5711b721afe state/bles01951/neuve/home/.config/rpcs3/input_configs/global/salle.yml",
   "f 644 5f7cf50f9e572f30 state/bles01951/neuve/pads.log",
-  "f 644 e3b0c44298fc1c14 state/bles01951/neuve/running.lock"
+  "f 644 e3b0c44298fc1c14 state/bles01951/neuve/running.lock",
+  "d 755 state/bles01951/partage-rpcs3/",
+  "d 755 state/bles01951/partage-rpcs3/cache/",
+  "f 644 e3b0c44298fc1c14 state/bles01951/partage-rpcs3/ecrivain.lock",
+  "d 755 state/bles01951/partage-rpcs3/game/",
+  "d 755 state/bles01951/partage-rpcs3/mesa_shader_cache/"
  ]
 }

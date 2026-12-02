@@ -36,7 +36,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 
@@ -72,6 +72,12 @@ class Contexte:
     emplacement: Path
     #: Le dossier runtime que le worker a créé pour cette salle.
     pads: Path
+    #: Ce que le moteur tient pour toute la salle, comme le socle tient
+    #: l'emplacement: le verrou d'écriture du partage PS3 (moteurs/rpcs3).
+    #: `principal` le ferme après `serve`, donc après l'arrêt des conteneurs.
+    tenus: contextlib.ExitStack = field(
+        default_factory=contextlib.ExitStack, compare=False, repr=False
+    )
 
 
 def charger_adaptateur(moteur: str) -> ModuleType:
@@ -122,9 +128,12 @@ def principal(
         raise ValueError(f"Invalid {console.label} title or save slot")
     config = module.choisir(json.loads(Path(environ[console.config_env]).read_text()), titre)
     slot = emplacement.chemin(config["state"], titre, choix)
-    with emplacement.tenu(slot):
+    # Ce que le moteur tient se rend ici, après `serve` et l'arrêt de ses
+    # conteneurs, même quand `serve` lève: l'exception qui remonte garderait
+    # sinon `contexte` en vie, et avec lui un verrou ouvert.
+    with emplacement.tenu(slot), contextlib.ExitStack() as tenus:
         contexte = Contexte(
-            console, lue, config, Path(rom).resolve(), titre, slot, Path(pads).resolve()
+            console, lue, config, Path(rom).resolve(), titre, slot, Path(pads).resolve(), tenus
         )
         # Tout contrôle et toute écriture du moteur AVANT la première copie: le
         # banc doré l'a vu, une copie faite plus tôt ne contient pas la même chose.

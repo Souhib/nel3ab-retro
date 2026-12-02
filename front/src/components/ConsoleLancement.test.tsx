@@ -206,6 +206,26 @@ describe("la feuille de l'effet « lancement »", () => {
     expect(horsEffet).toEqual([]);
   });
 
+  it("chaque pièce que la feuille nomme est dessinée", () => {
+    // L'autre sens : une règle dont la classe est mal écrite, ou dont la
+    // pièce a quitté le dessin, ne fait rien et ne se voit pas à l'écran.
+    const dessinees = new Set(
+      CONSOLES_DESSINEES.flatMap((code) => [
+        ...classesDe(formesDe(code, [1, 2, 3, 4])),
+        ...classesDe(formesDe(code, [])),
+      ]),
+    );
+    const orphelines = (feuille: string) =>
+      [...new Set(feuille.match(/\.lancement-[a-z0-9-]+/g) ?? [])]
+        .map((c) => c.slice(1))
+        .filter((c) => !dessinees.has(c));
+    expect(orphelines(css)).toEqual([]);
+    // Le jumeau : une pièce qu'aucun dessin ne porte est nommée.
+    expect(orphelines(".rt-lancement .lancement-ps5-disque { opacity: 0; }")).toEqual([
+      "lancement-ps5-disque",
+    ]);
+  });
+
   it("au repos, les pièces mobiles sont cachées : la pose finale", () => {
     for (const piece of [
       "lancement-gc-ouvert",

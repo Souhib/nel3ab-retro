@@ -787,7 +787,12 @@ moteurs-test:
 # lançait les passages et les mutants l'un après l'autre (6,1 à 6,3 s). Un autre
 # chantier pilotait un navigateur, charge moyenne 4 à 5,6: un plafond, pas une
 # mesure au repos. Avant la relecture, le banc (deux passages, neuf mutants)
-# prenait 3,8 s à une charge de 0,5.
+# prenait 3,8 s à une charge de 0,5. Le 2 décembre 2026, avec les 66 scénarios
+# PlayStation (122 scénarios, 142 lancements par passage, 19 mutants): 19,7 s
+# sur deux cœurs seulement (`taskset -c 10,11 nice -n 19`), pendant qu'un autre
+# service chargeait la machine (charge 2,3, pression processeur 18 % sur 10 s).
+# Un seul lancement, pas une comparaison: un plafond sur deux cœurs, pas le
+# temps de la machine entière.
 salles-dore:
     python3 docker/test_salles_dore.py
     cd control && uv run ruff check --config pyproject.toml ../docker/test_salles_dore.py ../docker/dore

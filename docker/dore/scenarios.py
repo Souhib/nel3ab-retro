@@ -333,7 +333,7 @@ def ps4_fichier(racine: Path) -> dict:
     return config
 
 
-# --- Les cas communs aux trois consoles -----------------------------------------------
+# --- Les cas communs à chaque console ------------------------------------------------
 
 
 def communs(modele: Scenario) -> list[Scenario]:

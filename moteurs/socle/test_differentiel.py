@@ -3,7 +3,7 @@
 `serve` existe en deux copies jusqu'à la bascule de la Switch. Deux gardes les
 tiennent égales:
 
-- chaque scénario doré des trois consoles, rejoué par `differentiel.py` dans un
+- chaque scénario doré des trois consoles en migration, rejoué par `differentiel.py` dans un
   interpréteur neuf avec le `serve` du socle, rend son doré;
 - les fonctions déplacées telles quelles ont le même arbre syntaxique dans les
   deux fichiers, ce qui couvre aussi les branches qu'aucun scénario ne prend;

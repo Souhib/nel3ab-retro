@@ -81,10 +81,61 @@ def test_un_vecteur_change_d_un_seul_cote_est_nomme() -> None:
 
 def test_une_forme_differente_d_un_seul_cote_est_vue(monkeypatch: pytest.MonkeyPatch) -> None:
     """La règle recopiée en 16 chiffres, celle d'avant le 22 novembre 2026, échoue ici."""
-    monkeypatch.setitem(consoles.FORMES_TITRE, "x360", consoles.FormeTitre(16))
+    monkeypatch.setitem(consoles.FORMES_TITRE, "x360", consoles.FormeTitre("H" * 16))
     vus = desaccords(VECTEURS)
     assert "x360 '534507D6': vecteur True, salon False" in vus
     assert "x360 '0100BDE00862A000': vecteur False, salon True" in vus
+
+
+def test_la_forme_ps3_recopiee_pour_la_ps2_est_vue(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Le jumeau des formes PlayStation: la PS2 qui prendrait la forme de la PS3."""
+    monkeypatch.setitem(consoles.FORMES_TITRE, "ps2", consoles.FORMES_TITRE["ps3"])
+    vus = desaccords(VECTEURS)
+    assert "ps2 'SLES_549.45': vecteur True, salon False" in vus
+    assert "ps2 'BLES01951': vecteur False, salon True" in vus
+
+
+@pytest.mark.parametrize(
+    ("motif", "titre", "attendu"),
+    [
+        ("LLLLDDDDD", "BLES01951", True),
+        ("LLLLDDDDD", "bles01951", True),
+        # Les classes sont ASCII: une lettre accentuée, une lettre ou un chiffre
+        # pleine chasse ne passent pas, là où `isalpha` et `isdigit` diraient oui.
+        ("LLLLDDDDD", "ÉLES01951", False),
+        ("LLLLDDDDD", "\uff22LES01951", False),
+        ("LLLLDDDDD", "BLES\uff101951", False),
+        ("LLLL_DDD.DD", "SLES_549.45", True),
+        # Un caractère hors classe est écrit tel quel: le point n'est pas « un
+        # caractère quelconque », et le tiret bas n'est pas un tiret.
+        ("LLLL_DDD.DD", "SLES_549045", False),
+        ("LLLL_DDD.DD", "SLES-549.45", False),
+        ("HHHHHHHHHHHHH000", "0100BDE00862A000", True),
+        ("HHHHHHHHHHHHH000", "0100BDE00862A800", False),
+        ("HHHHHHHH", "534507d6", True),
+        # La longueur entière, sans fin de ligne ni blanc.
+        ("LLLLDDDDD", "BLES01951\n", False),
+        ("LLLLDDDDD", "BLES0195", False),
+    ],
+)
+def test_une_forme_se_lit_caractere_par_caractere(motif: str, titre: str, attendu: bool) -> None:
+    assert consoles.FormeTitre(motif).accepte(titre) is attendu
+
+
+@pytest.mark.parametrize("motif", ["", "LLLL\n", "LLLLÉ"])
+def test_un_motif_qu_aucun_titre_ne_peut_suivre_est_refuse(motif: str) -> None:
+    """Un motif vide accepterait le titre vide; un motif hors ASCII ne se compare pas."""
+    with pytest.raises(ValueError, match="motif"):
+        consoles.FormeTitre(motif)
+
+
+def test_la_ps3_et_la_ps4_partagent_une_forme_et_seule_la_fiche_les_separe() -> None:
+    """Le fait qui oblige le salon à ranger les titres inscrits par (console, titre)."""
+    assert consoles.FORMES_TITRE["ps3"] == consoles.FORMES_TITRE["ps4"]
+    assert titre_valide("ps3", "CUSA20499") and titre_valide("ps4", "BLES01951")
+    # Le jumeau: la PS2 a sa propre forme, et la Xbox 360 la sienne.
+    assert not titre_valide("ps2", "BLES01951")
+    assert not titre_valide("x360", "BLES01951")
 
 
 def test_seule_une_console_inscrite_par_fiche_porte_un_titre() -> None:

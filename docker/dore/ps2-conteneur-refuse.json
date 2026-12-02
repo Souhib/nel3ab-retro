@@ -106,6 +106,8 @@
     "-v",
     "@DEPOT@/spikes/playstation:/playstation:ro",
     "-v",
+    "@TMP@/state/sles_549.45/neuve/bios:/bios",
+    "-v",
     "@TMP@/bios/scph-essai.bin:/bios/bios.bin:ro",
     "--device",
     "/dev/input/event0",
@@ -170,7 +172,7 @@
    ]
   }
  ],
- "erreur": "CalledProcessError: Command '['docker', 'run', '-d', '--name', 'nel3ab-switch-room-switch-k3y9q2xw', '--label', 'nel3ab.room-root=@TMP@/salles/1', '--network', 'none', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--pids-limit=512', '--user', '@UID@:@GID@', '--group-add', '44', '--device=/dev/dri/renderD128', '--shm-size=8g', '-e', 'DISPLAY_BACKEND=wayland', '-e', 'SWITCH_COMPOSITOR=sway', '-e', 'SWITCH_REFRESH_HZ=120', '-e', 'NEL3AB_SEATS_FILE=/pads/seats', '-e', 'NEL3AB_CAPTURES_S=30', '-v', '@TMP@/moteurs/pcsx2:/emulator:ro', '-v', '@TMP@/state/sles_549.45/neuve:/run-data', '-v', '@DEPOT@/spikes/switch-room:/probe:ro', '-v', '@TMP@/salles/1/room-switch-k3y9q2xw:/pads', '-v', '@TMP@/roms/jeu.iso:/game/input.iso:ro', '-v', '@DEPOT@/spikes/playstation:/playstation:ro', '-v', '@TMP@/bios/scph-essai.bin:/bios/bios.bin:ro', '--device', '/dev/input/event0', '--device', '/dev/input/event1', '--device', '/dev/input/event2', '--device', '/dev/input/event3', 'sha256:5a1e0000000000000000000000000000000000000000000000000000000000d0', 'bash', '/probe/runtime.sh', 'bash', '/playstation/pcsx2.sh', '-nogui', '-fullscreen', '-datapath', '/run-data/pcsx2', '-logfile', '/run-data/pcsx2-run.log', '--', '/game/input.iso']' returned non-zero exit status 125.",
+ "erreur": "CalledProcessError: Command '['docker', 'run', '-d', '--name', 'nel3ab-switch-room-switch-k3y9q2xw', '--label', 'nel3ab.room-root=@TMP@/salles/1', '--network', 'none', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--pids-limit=512', '--user', '@UID@:@GID@', '--group-add', '44', '--device=/dev/dri/renderD128', '--shm-size=8g', '-e', 'DISPLAY_BACKEND=wayland', '-e', 'SWITCH_COMPOSITOR=sway', '-e', 'SWITCH_REFRESH_HZ=120', '-e', 'NEL3AB_SEATS_FILE=/pads/seats', '-e', 'NEL3AB_CAPTURES_S=30', '-v', '@TMP@/moteurs/pcsx2:/emulator:ro', '-v', '@TMP@/state/sles_549.45/neuve:/run-data', '-v', '@DEPOT@/spikes/switch-room:/probe:ro', '-v', '@TMP@/salles/1/room-switch-k3y9q2xw:/pads', '-v', '@TMP@/roms/jeu.iso:/game/input.iso:ro', '-v', '@DEPOT@/spikes/playstation:/playstation:ro', '-v', '@TMP@/state/sles_549.45/neuve/bios:/bios', '-v', '@TMP@/bios/scph-essai.bin:/bios/bios.bin:ro', '--device', '/dev/input/event0', '--device', '/dev/input/event1', '--device', '/dev/input/event2', '--device', '/dev/input/event3', 'sha256:5a1e0000000000000000000000000000000000000000000000000000000000d0', 'bash', '/probe/runtime.sh', 'bash', '/playstation/pcsx2.sh', '-nogui', '-fullscreen', '-datapath', '/run-data/pcsx2', '-logfile', '/run-data/pcsx2-run.log', '--', '/game/input.iso']' returned non-zero exit status 125.",
  "sortie": 1,
  "flux": {
   "stdout": "",
@@ -197,11 +199,15 @@
   "d 755 state/",
   "d 755 state/sles_549.45/",
   "d 755 state/sles_549.45/neuve/",
+  "d 755 state/sles_549.45/neuve/bios/",
+  "f 644 e3b0c44298fc1c14 state/sles_549.45/neuve/bios/bios.bin",
+  "f 644 e3b0c44298fc1c14 state/sles_549.45/neuve/bios/bios.rom1",
+  "f 644 e3b0c44298fc1c14 state/sles_549.45/neuve/bios/bios.rom2",
   "f 644 5f7cf50f9e572f30 state/sles_549.45/neuve/pads.log",
   "d 755 state/sles_549.45/neuve/pcsx2/",
   "d 755 state/sles_549.45/neuve/pcsx2/PCSX2/",
   "d 755 state/sles_549.45/neuve/pcsx2/PCSX2/inis/",
-  "f 644 4149fb91f2bf4426 state/sles_549.45/neuve/pcsx2/PCSX2/inis/PCSX2.ini",
+  "f 644 499d546b61746886 state/sles_549.45/neuve/pcsx2/PCSX2/inis/PCSX2.ini",
   "f 644 e3b0c44298fc1c14 state/sles_549.45/neuve/running.lock"
  ]
 }

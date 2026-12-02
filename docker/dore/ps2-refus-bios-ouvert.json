@@ -1,6 +1,6 @@
 {
  "commandes": [],
- "erreur": "ValueError: @TMP@/bios/scph-essai.bin must be readable by its owner only (0600)",
+ "erreur": "ValueError: @TMP@/bios/scph-essai.bin must be readable by its owner only (0600 ou 0400)",
  "sortie": 1,
  "flux": {
   "stdout": "",

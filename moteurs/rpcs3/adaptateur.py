@@ -1,4 +1,4 @@
-"""RPCS3 pour la salle PlayStation 3: disque, firmware, réglages, manettes, copie.
+"""RPCS3 pour la salle PlayStation 3: disque, firmware, réglages, manettes, partage, copie.
 
 Né sur le socle (moteurs/socle/salle.py), sans ancien script: `docker/ps3-room.py`
 n'est qu'une enveloppe qui appelle `principal("ps3")`.
@@ -7,10 +7,11 @@ Les clés de la configuration (`NEL3AB_PS3_CONFIG`, ~/.config/nel3ab/ps3.json):
 
 - `image`: l'image Docker de la salle (lue par `serve`), celle de la Switch.
 - `engine`: le dossier extrait de l'AppImage de RPCS3, monté en /emulator.
-- `state`: la racine des emplacements, `<state>/<titre>/<emplacement>`.
+- `state`: la racine des emplacements, `<state>/<titre>/<emplacement>`, et du
+  partage de chaque titre, `<state>/<titre>/partage-rpcs3`.
 - `firmware`: le dossier `dev_flash` d'un firmware 4.93 déjà installé par
-  RPCS3 (`rpcs3 --headless --installfw PS3UPDAT.PUP`). Copié dans chaque
-  emplacement à son premier lancement.
+  RPCS3 (`rpcs3 --headless --installfw PS3UPDAT.PUP`). Monté en lecture seule
+  dans chaque salle, là où RPCS3 le cherche; jamais copié.
 - `refresh_hz`, `hold_front_buffer`: la cadence de Sway (`engine_environment`).
 - `captures_s`: une capture d'écran toutes les N secondes, 0 pour aucune.
 - `mangohud`: true pour mesurer les images par /usr/bin/mangohud (éteint).
@@ -30,18 +31,57 @@ tourné le 2 décembre 2026; l'Async Recompiler (multi-threaded) dans aucun de 1
 (84,5 minutes). Ce n'est pas une alternance: une tendance, qui borne le risque
 à moins de 27 % par partie, pas à zéro. Le fichier est réécrit à chaque
 lancement, pour qu'un réglage laissé dans l'emplacement ne puisse pas le défaire.
+
+LE PARTAGE D'UN TITRE (décision du propriétaire, 2 décembre 2026). Ce que chaque
+personne referait se garde une fois par titre, à côté de ses emplacements:
+l'installation que le jeu fait au premier lancement (dev_hdd0/game, 4,7 Go pour
+Naruto, environ 20 s de copie après une question à l'écran), la compilation de
+RPCS3 (home/.cache/rpcs3/cache: 179 modules en 95 s au premier lancement, labo
+j1 et j6) et le cache de Mesa. L'emplacement d'une personne ne garde que ses
+sauvegardes, ses réglages et ce que RPCS3 écrit pour lui seul (dev_flash2 et son
+registre, dev_hdd1, le reste de dev_hdd0). Rien n'est compilé à l'avance: la
+première vraie partie fait ce travail, comme le `Cache/` de Dolphin d'une salle
+(ADR D60). Ce n'est pas le préchauffage refusé le 28 novembre.
+
+Une seule salle écrit le partage d'un titre: celle qui tient son verrou
+(`ecrivain.lock`, flock), pris par le script de la salle et rendu par `principal`
+après l'arrêt de ses conteneurs. Elle monte les trois dossiers en écriture, aux
+chemins d'aujourd'hui. Une salle qui arrive pendant sa partie:
+
+- lit l'installation si elle est achevée (`INSTALLE`): le dossier du titre est à
+  elle, fait de liens vers `/partage-rpcs3/game`, monté en lecture seule. Pas
+  tout dev_hdd0/game en lecture seule: RPCS3 réécrit le PARAM.SFO du titre à
+  chaque démarrage (cellGameContentPermit), et sa source fait d'un échec une
+  erreur fatale (`ensure(temp.commit())`, 26c0f450). Ses caches restent ceux de
+  son emplacement: RPCS3 ouvre son cache SPU en écriture et s'en passe s'il ne
+  peut pas (« Failed to initialize SPU cache »), ce qui recompilerait pendant
+  le jeu à chaque partie;
+- se joue en privé, comme avant le partage, si l'installation n'est pas achevée,
+  si le titre n'a pas de marque connue, ou si l'emplacement a sa propre
+  installation. Elle le dit au journal du worker (`partage_rpcs3`).
+
+Limite connue, celle du verrou de l'emplacement: un script tué rend son verrou
+alors que son conteneur, sous dockerd, écrit encore. `room_held` arrête cet
+orphelin au prochain départ de la MÊME salle, pas d'une autre.
 """
 
 from __future__ import annotations
 
+import contextlib
+import errno
+import fcntl
 import json
+import os
 import re
 import shutil
+import stat
+import sys
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 from moteurs.socle import disque
-from moteurs.socle.emplacement import dossier_sans_lien, ouvrir_sans_lien, sans_lien
+from moteurs.socle.emplacement import descendre, dossier_sans_lien, ouvrir_sans_lien, sans_lien
 from moteurs.socle.lancement import (
     DEPOT,
     EngineLaunch,
@@ -66,6 +106,56 @@ SAUVEGARDES = (*RPCS3, "dev_hdd0", "home")
 #: La première ligne de dev_flash/vsh/etc/version.txt du firmware 4.93, celui
 #: que RPCS3 annonce « Firmware version: 4.93 » au labo.
 FIRMWARE = "release:04.9300:"
+#: Le point de montage du firmware dans l'emplacement. Lecture seule: RPCS3 n'y a
+#: rien écrit au labo (aucune des 1 145 entrées de ps3-jeu/slot plus récente que
+#: le 8 janvier 2026, date du firmware, après j1 à j7). dev_flash2 (son registre,
+#: xRegistry.sys, écrit le 2 décembre) et dev_flash3 sont d'autres dossiers, qui
+#: restent dans l'emplacement.
+DEV_FLASH = (*RPCS3, "dev_flash")
+
+#: Le dossier que les salles d'un titre partagent: `<state>/<titre>/partage-rpcs3`.
+#: À côté des emplacements du titre, jamais dedans: le nom n'est pas un
+#: emplacement (`emplacement.SLOT`), donc le worker ne le monte jamais comme
+#: celui d'une personne, la « partie neuve » ne l'archive pas, et le salon, qui
+#: ne lit que les `joueur-*`, ne le montre pas. Le nom du moteur, parce que
+#: son contenu est la disposition de RPCS3; il sert aussi d'exclusion à la copie
+#: chiffrée (tools/abri.sh: `**/partage-rpcs3`).
+PARTAGE = "partage-rpcs3"
+#: Le verrou d'écriture du partage, à sa racine, qu'aucun conteneur ne voit.
+VERROU = "ecrivain.lock"
+#: Chaque dossier du partage et l'endroit de l'emplacement qu'il remplace, les
+#: chemins où RPCS3 a écrit au labo: dev_hdd0/game (« VFS: Mounted path
+#: "/dev_hdd0" »), sa compilation (« SYS: Cache: /run-data/home/.cache/rpcs3/
+#: cache/BLES01951/... », et les modules du firmware à la racine de cache/), le
+#: cache de Mesa (XDG_CACHE_HOME=$HOME/.cache, runtime.sh). Tout dev_hdd0/game et
+#: pas le seul dossier du titre: le jeu installe dans `_GDATA_<n>` puis le
+#: renomme, ce qui doit rester dans un même montage.
+PARTAGES = {
+    "game": (*RPCS3, "dev_hdd0", "game"),
+    "cache": ("home", ".cache", "rpcs3", "cache"),
+    "mesa_shader_cache": ("home", ".cache", "mesa_shader_cache"),
+}
+#: Là où une salle lectrice voit dev_hdd0/game du partage, en lecture seule.
+LECTURE = "/partage-rpcs3/game"
+#: Ce qu'un jeu écrit en DERNIER quand son installation est finie, par titre du
+#: disque, relatif à dev_hdd0/game/<titre>. Naruto (BLES01951), labo j2: le jeu
+#: crée son dossier et son PARAM.SFO dès le début (cellGameContentPermit, 56,3 s),
+#: écrit ses trois .cpk sous un nom provisoire puis les renomme, et crée
+#: USRDIR/installlog.log, vide, en dernier (1:02,68); il le relit à chaque
+#: démarrage (j3 à j7). PARAM.SFO seul ne prouve donc rien. Un titre absent d'ici
+#: se joue en privé pendant qu'une autre salle tient le partage.
+INSTALLE = {"BLES01951": ("USRDIR", "installlog.log")}
+#: Les entrées du dossier d'un titre qu'une salle lectrice relie, au plus. Un
+#: dossier de jeu PS3 tient son PARAM.SFO, ses images et sons (ICON0.PNG,
+#: ICON1.PAM, PIC0.PNG, PIC1.PNG, SND0.AT3) et quelques dossiers (USRDIR,
+#: TROPDIR, LICDIR): une dizaine; celui de Naruto en tient 4 (labo). Au-delà, ce
+#: n'est pas un dossier de jeu connu, et un conteneur ne fait pas écrire à l'hôte
+#: un nombre de liens sans borne.
+ENTREES_MAX = 64
+#: Un dossier ouvert sans rien créer ni suivre aucun lien.
+DOSSIER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+#: Ce qui veut dire « absent » pour une lecture sans lien: manquant, lien, pas un dossier.
+ABSENT = (errno.ENOENT, errno.ELOOP, errno.ENOTDIR)
 
 #: essais/ps3-jeu/plans/config-async.yml, tel quel.
 CONFIG_YML = "Video:\n  Renderer: Vulkan\n  Shader Mode: Async Recompiler (multi-threaded)\n"
@@ -203,29 +293,213 @@ def firmware(config: dict) -> Path:
     return dossier
 
 
-def installer_firmware(source: Path, slot: Path) -> None:
-    """Le firmware dans l'emplacement: copié s'il manque, gardé s'il est le même.
+def dans_le_conteneur(chemin: tuple[str, ...]) -> str:
+    """Un chemin de l'emplacement tel que le conteneur le voit (`serve`: slot:/run-data)."""
+    return "/".join(("/run-data", *chemin))
 
-    La copie se fait sous un nom provisoire puis prend sa place d'un coup: un
-    lancement interrompu en pleine copie ne laisse jamais un dev_flash à moitié
-    là. Aucun conteneur ne tourne encore: rien ne peut poser un lien entre le
-    contrôle de `sans_lien` et la copie (même raisonnement que `backup`).
+
+def creer_sans_lien(racine: Path, *parties: str) -> Path:
+    """`dossier_sans_lien`, avec un lien sur le chemin refusé sous son nom.
+
+    `descendre` ouvre chaque niveau avec O_DIRECTORY et O_NOFOLLOW: le noyau
+    répond alors ENOTDIR à un lien, pas ELOOP, et le refus ne disait pas qu'il
+    s'agissait d'un lien. `sans_lien` le nomme d'abord; `descendre` refuse
+    toujours un lien posé entre les deux.
     """
-    dossier = dossier_sans_lien(slot, *RPCS3)
-    cible = sans_lien(slot, *RPCS3, "dev_flash")
-    if cible.exists():
-        version = sans_lien(slot, *RPCS3, "dev_flash", "vsh", "etc", "version.txt")
-        lue = version_du_firmware(version) if version.is_file() else "aucune version"
-        if lue != FIRMWARE:
-            raise ValueError(
-                f"the slot's PlayStation 3 firmware {cible} is {lue!r}, not {FIRMWARE!r}"
-            )
+    sans_lien(racine, *parties)
+    return dossier_sans_lien(racine, *parties)
+
+
+def ouvrir_dossier(racine: Path, *parties: str) -> int | None:
+    """Le descripteur de `racine/parties`, sans rien créer ni suivre aucun lien.
+
+    None si un niveau manque, est un lien ou n'est pas un dossier: une salle qui
+    écrit le partage peut y poser un lien vers l'hôte, que l'hôte ne suit pas
+    (ADR D36). Toute autre erreur remonte.
+    """
+    try:
+        fd = os.open(racine, DOSSIER)
+    except OSError as erreur:
+        if erreur.errno in ABSENT:
+            return None
+        raise
+    for partie in parties:
+        try:
+            suivant = os.open(partie, DOSSIER, dir_fd=fd)
+        except OSError as erreur:
+            os.close(fd)
+            if erreur.errno in ABSENT:
+                return None
+            raise
+        os.close(fd)
+        fd = suivant
+    return fd
+
+
+def fichier_ordinaire(racine: Path, *chemin: str) -> bool:
+    *parties, nom = chemin
+    fd = ouvrir_dossier(racine, *parties)
+    if fd is None:
+        return False
+    try:
+        return stat.S_ISREG(os.stat(nom, dir_fd=fd, follow_symlinks=False).st_mode)
+    except FileNotFoundError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def installe(partage: Path, titre: str) -> bool:
+    """L'installation du titre est achevée dans le partage: son PARAM.SFO, et ce
+    que le jeu écrit en dernier (`INSTALLE`), tous deux des fichiers ordinaires."""
+    marque = INSTALLE.get(titre)
+    return marque is not None and all(
+        fichier_ordinaire(partage, "game", titre, *chemin) for chemin in (("PARAM.SFO",), marque)
+    )
+
+
+def tenir(partage: Path, tenus: contextlib.ExitStack) -> bool:
+    """Le verrou d'écriture du partage, tenu jusqu'à la fin de la salle, ou False.
+
+    Le fichier s'ouvre sans suivre de lien (`ouvrir_sans_lien`, O_CLOEXEC: un
+    processus lancé ensuite ne le garde pas après son exec). Tenu, il passe à
+    `tenus`, que `principal` ferme après l'arrêt des conteneurs; le noyau le rend
+    aussi quand le script meurt.
+    """
+    with contextlib.ExitStack() as essai:
+        verrou = essai.enter_context(ouvrir_sans_lien(partage, VERROU))
+        try:
+            fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        tenus.enter_context(essai.pop_all())
+    return True
+
+
+def lire_en_partage(slot: Path, partage: Path, titre: str) -> str | None:
+    """Le dossier du titre dans l'emplacement, un lien par entrée de l'installation.
+
+    Chaque lien vise `/partage-rpcs3/game/<titre>/<entrée>`, un chemin du
+    conteneur: l'hôte ne le suit jamais, et le conteneur le résout dans son
+    propre montage en lecture seule. RPCS3 remplace le lien de PARAM.SFO par son
+    propre fichier en le réécrivant (renommage par-dessus), dans l'emplacement.
+    Rend None une fois les liens posés, ou la raison de jouer en privé sans rien
+    écrire: une installation propre à l'emplacement (un vrai dossier dans celui
+    du titre) n'est ni remplacée ni effacée.
+    """
+    source = ouvrir_dossier(partage, "game", titre)
+    if source is None:
+        return "l'installation a quitté le partage pendant la préparation"
+    try:
+        noms = os.listdir(source)
+    finally:
+        os.close(source)
+    if len(noms) > ENTREES_MAX:
+        return (
+            f"le dossier du titre dans le partage tient {len(noms)} entrées, "
+            f"plus que les {ENTREES_MAX} d'un dossier de jeu"
+        )
+    chemin = (*PARTAGES["game"], titre)
+    sans_lien(slot, *chemin)
+    if (propre := ouvrir_dossier(slot, *chemin)) is not None:
+        try:
+            if any(
+                stat.S_ISDIR(os.stat(nom, dir_fd=propre, follow_symlinks=False).st_mode)
+                for nom in os.listdir(propre)
+            ):
+                return "l'emplacement a sa propre installation de ce titre"
+        finally:
+            os.close(propre)
+    dossier = descendre(slot, chemin)
+    try:
+        for nom in noms:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(nom, dir_fd=dossier)
+            os.symlink(f"{LECTURE}/{titre}/{nom}", nom, dir_fd=dossier)
+    finally:
+        os.close(dossier)
+    return None
+
+
+def defaire_la_lecture(slot: Path, titre: str) -> None:
+    """Retire le dossier du titre qu'une lecture d'hier a composé, et lui seul.
+
+    Sans le montage de `/partage-rpcs3`, ses liens ne mènent nulle part et le jeu
+    ne pourrait pas s'installer dans l'emplacement. Un dossier qui contient un
+    vrai sous-dossier, ou aucun lien vers le partage, est une installation propre
+    à l'emplacement: il reste tel quel.
+    """
+    parent = ouvrir_dossier(slot, *PARTAGES["game"])
+    if parent is None:
         return
-    provisoire = sans_lien(slot, *RPCS3, "dev_flash.copie")
-    if provisoire.exists():
-        shutil.rmtree(provisoire)
-    shutil.copytree(source, provisoire, symlinks=True)
-    provisoire.rename(dossier / "dev_flash")
+    try:
+        try:
+            dossier = os.open(titre, DOSSIER, dir_fd=parent)
+        except OSError as erreur:
+            if erreur.errno in ABSENT:
+                return
+            raise
+        try:
+            entrees = {
+                nom: os.stat(nom, dir_fd=dossier, follow_symlinks=False).st_mode
+                for nom in os.listdir(dossier)
+            }
+            lus = [
+                os.readlink(nom, dir_fd=dossier)
+                for nom, mode in entrees.items()
+                if stat.S_ISLNK(mode)
+            ]
+            if any(stat.S_ISDIR(mode) for mode in entrees.values()) or not any(
+                lu.startswith(f"{LECTURE}/") for lu in lus
+            ):
+                return
+            for nom in entrees:
+                os.unlink(nom, dir_fd=dossier)
+        finally:
+            os.close(dossier)
+        os.rmdir(titre, dir_fd=parent)
+    finally:
+        os.close(parent)
+
+
+class Partage(NamedTuple):
+    """Ce que la salle fait du partage de son titre, et pourquoi."""
+
+    mode: str
+    raison: str
+    montages: list[str]
+
+
+def partager(contexte: Contexte) -> Partage:
+    """Écrire le partage, le lire, ou jouer en privé: le verrou et l'installation décident."""
+    slot, titre = contexte.emplacement, contexte.titre.upper()
+    racine = creer_sans_lien(slot.parent, PARTAGE)
+    if tenir(racine, contexte.tenus):
+        montages = []
+        for nom, chemin in PARTAGES.items():
+            creer_sans_lien(racine, nom)
+            # Le point de montage, créé par l'hôte: Docker le créerait sinon
+            # sous root dans l'emplacement, et RPCS3 ne pourrait plus écrire son
+            # journal dans home/.cache/rpcs3.
+            creer_sans_lien(slot, *chemin)
+            montages += ["-v", f"{racine / nom}:{dans_le_conteneur(chemin)}"]
+        return Partage(
+            "ecriture", "cette salle est la seule à écrire le partage du titre", montages
+        )
+    if not installe(racine, titre):
+        defaire_la_lecture(slot, titre)
+        return Partage(
+            "prive",
+            "une autre salle écrit le partage et l'installation n'y est pas achevée",
+            [],
+        )
+    if (refus := lire_en_partage(slot, racine, titre)) is not None:
+        return Partage("prive", refus, [])
+    return Partage(
+        "lecture",
+        "une autre salle écrit le partage: son installation achevée est lue",
+        ["-v", f"{racine / 'game'}:{LECTURE}:ro"],
+    )
 
 
 def ecrire(slot: Path, chemin: tuple[str, ...], texte: str) -> None:
@@ -247,7 +521,8 @@ def preparer(contexte: Contexte) -> EngineLaunch:
         *(["-e", "NEL3AB_SWAY_X11=1"] if contexte.fiche.display == "x11" else []),
         *mangohud(config),
     ]
-    installer_firmware(source, slot)
+    creer_sans_lien(slot, *DEV_FLASH)
+    partage = partager(contexte)
     ecrire(slot, (*RPCS3, "config.yml"), CONFIG_YML)
     ecrire(slot, (*RPCS3, "GuiConfigs", "CurrentSettings.ini"), CURRENT_SETTINGS)
     ecrire(
@@ -255,6 +530,12 @@ def preparer(contexte: Contexte) -> EngineLaunch:
         (*RPCS3, "input_configs", "global", "salle.yml"),
         salle_yml(contexte.pads.name, contexte.console.players),
     )
+    # Une ligne pour le journal du worker, qui garde la sortie d'erreur de la salle.
+    sys.stderr.write(
+        json.dumps({"partage_rpcs3": partage.mode, "raison": partage.raison}, ensure_ascii=False)
+        + "\n"
+    )
+    sys.stderr.flush()
     command = [
         "bash",
         "/playstation/rpcs3.sh",
@@ -266,7 +547,13 @@ def preparer(contexte: Contexte) -> EngineLaunch:
     ]
     return EngineLaunch(
         environment,
-        ["-v", f"{TOOLS}:/playstation:ro"],
+        [
+            "-v",
+            f"{TOOLS}:/playstation:ro",
+            "-v",
+            f"{source.resolve()}:{dans_le_conteneur(DEV_FLASH)}:ro",
+            *partage.montages,
+        ],
         command,
         contexte.console.players,
         contexte.fiche.pad_layout,

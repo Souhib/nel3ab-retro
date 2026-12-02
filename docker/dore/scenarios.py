@@ -275,6 +275,27 @@ def ps3_deja_joue(racine: Path) -> dict:
     return config
 
 
+#: Le verrou du partage de Naruto, que tient la salle qui l'écrit.
+VERROU_NARUTO = f"state/{NARUTO}/partage-rpcs3/ecrivain.lock"
+
+
+def ps3_partage(racine: Path, achevee: bool = True) -> dict:
+    """Le partage de Naruto tel qu'une première salle l'a laissé (labo j2): le
+    dossier du titre et son PARAM.SFO, une image, les données, puis
+    USRDIR/installlog.log, que le jeu écrit en dernier. Sans lui, l'installation
+    a été interrompue ou se poursuit dans l'autre salle."""
+    config = ps3(racine)
+    jeu = racine / "state" / NARUTO / "partage-rpcs3/game/BLES01951"
+    ecrire(jeu / "PARAM.SFO", b"PSF\x00 de l'installation")
+    ecrire(jeu / "ICON0.PNG", b"icone")
+    ecrire(jeu / "USRDIR/data/sim/data.cpk", b"installation du jeu")
+    if achevee:
+        ecrire(jeu / "USRDIR/installlog.log", b"")
+    ecrire(racine / "state" / NARUTO / "partage-rpcs3/cache/BLES01951/ppu.obj.gz", b"compile")
+    ecrire(racine / VERROU_NARUTO, b"")
+    return config
+
+
 # --- PlayStation 4 (shadPS4) ----------------------------------------------------------
 
 
@@ -511,6 +532,24 @@ SCENARIOS_PS3 = [
     replace(P3, nom="ps3-joueur", emplacement="joueur-ami"),
     replace(P3, nom="ps3-mangohud", preparer=lambda r: ps3(r, mangohud=True)),
     replace(P3, nom="ps3-deja-joue", preparer=ps3_deja_joue),
+    # Le partage d'un titre: la deuxième personne après la partie de la première
+    # écrit le partage à son tour; pendant, elle lit l'installation achevée, ou
+    # joue en privé si elle ne l'est pas.
+    replace(P3, nom="ps3-second-apres", emplacement="joueur-ami", preparer=ps3_partage),
+    replace(
+        P3,
+        nom="ps3-second-pendant",
+        emplacement="joueur-ami",
+        preparer=ps3_partage,
+        tenus=(VERROU_NARUTO,),
+    ),
+    replace(
+        P3,
+        nom="ps3-second-inacheve",
+        emplacement="joueur-ami",
+        preparer=lambda r: ps3_partage(r, achevee=False),
+        tenus=(VERROU_NARUTO,),
+    ),
     *communs(P3),
     replace(P3, nom="ps3-refus-titre", titre=SWITCH),
     replace(P3, nom="ps3-refus-titre-ps2", titre=BUDOKAI),

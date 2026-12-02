@@ -40,6 +40,12 @@ FORMES = ("internal", "external")
 JAQUETTES = ("banner", "wii-save", "sidecar")
 SUPPORTS = ("disc", "cartridge", "card")
 INSCRIPTIONS = ("dolphin-header", "sidecar", "none")
+#: Ce qu'un jeu peut être d'autre qu'un fichier à extension. « god » décrit les
+#: jeux Games on Demand de la Xbox 360, que rien ne lit encore. « folder » dit
+#: qu'un jeu est un DOSSIER, inscrit par une fiche posée à côté de lui
+#: (`<dossier>.nel3ab.json`): un jeu PS4 extrait (ADR D7 de l'intégration
+#: PlayStation, 2 décembre 2026).
+CONTENANTS = ("god", "folder")
 
 #: L'appareil que la trame Pro présente à chaque place, comme le worker
 #: (`InputFrame::device`).
@@ -84,6 +90,17 @@ class Console:
     extensions: tuple[str, ...]
     experimental: bool
     playable: bool
+    #: Ce que liste le champ « containers », vide quand il n'y est pas.
+    containers: tuple[str, ...] = ()
+
+    @property
+    def jeux_en_dossier(self) -> bool:
+        """Vrai quand un jeu de cette console peut être un dossier (« folder »).
+
+        Seulement pour elle: ailleurs, un dossier n'est jamais un jeu, même avec
+        une fiche à côté.
+        """
+        return "folder" in self.containers
 
 
 @dataclass(frozen=True)
@@ -214,6 +231,20 @@ def _console(entree: object, ou: str) -> Console:
     extensions = _textes(entree, "extensions", ou)
     if any(it != it.lower() or "." in it for it in extensions):
         raise ManifesteInvalideError(f"{ou}: une extension s'écrit en minuscules, sans point")
+    contenants = _textes(entree, "containers", ou) if "containers" in entree else ()
+    if any(it not in CONTENANTS for it in contenants) or len(set(contenants)) != len(contenants):
+        raise ManifesteInvalideError(
+            f"{ou}: « containers » liste, une fois chacun, des valeurs de {CONTENANTS}"
+        )
+    inscription = _parmi(entree, "registration", INSCRIPTIONS, ou)
+    if "folder" in contenants and inscription != "sidecar":
+        # Un dossier sans fiche n'est jamais un jeu: sa mise à jour voisine
+        # (`<TITRE>-UPDATE`) et son contenu additionnel en sont aussi.
+        raise ManifesteInvalideError(f"{ou}: un jeu en dossier ne s'inscrit que par une fiche")
+    if not extensions and "folder" not in contenants:
+        raise ManifesteInvalideError(
+            f"{ou}: ni extension ni dossier, aucun jeu de cette console ne serait listé"
+        )
     entree_ = _parmi(entree, "input", ENTREES, ou)
     if entree_ == "pro" and appareils != [APPAREIL_PRO]:
         raise ManifesteInvalideError(f"{ou}: la trame Pro présente l'appareil 4 et lui seul")
@@ -238,10 +269,11 @@ def _console(entree: object, ou: str) -> Console:
         art=_parmi(entree, "art", JAQUETTES, ou),
         media=_parmi(entree, "media", SUPPORTS, ou),
         folder=_texte(entree, "folder", ou),
-        registration=_parmi(entree, "registration", INSCRIPTIONS, ou),
+        registration=inscription,
         extensions=extensions,
         experimental=_booleen(entree, "experimental", ou),
         playable=_booleen(entree, "playable", ou),
+        containers=contenants,
     )
 
 
@@ -288,25 +320,41 @@ def lire(chemin: Path = MANIFESTE) -> Manifeste:
     return Manifeste(engines=moteurs, consoles=consoles)
 
 
-#: Les chiffres d'un identifiant de titre. Écrits un par un, en ASCII: `\d` et
-#: `str.isdigit` acceptent aussi les chiffres pleine chasse, et `int(titre, 16)`
-#: accepte `0x`, un signe, un tiret bas et des blancs (voir les vecteurs).
+#: Les classes de caractères d'un motif de titre, écrites une par une en ASCII:
+#: `\d` et `str.isdigit` acceptent aussi les chiffres pleine chasse, `str.isalpha`
+#: une lettre accentuée, et `int(titre, 16)` accepte `0x`, un signe, un tiret bas
+#: et des blancs (voir les vecteurs).
 HEXADECIMAL = frozenset("0123456789abcdefABCDEF")
+LETTRES = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
+CHIFFRES = frozenset("0123456789")
+
+#: Ce que veut dire chaque lettre de classe d'un motif. Tout autre caractère du
+#: motif s'écrit tel quel dans le titre.
+CLASSES: dict[str, frozenset[str]] = {"H": HEXADECIMAL, "L": LETTRES, "D": CHIFFRES}
 
 
 @dataclass(frozen=True)
 class FormeTitre:
-    """La forme d'un identifiant de titre: tant de chiffres hexadécimaux, et une fin imposée."""
+    """La forme d'un identifiant de titre, lue caractère par caractère.
 
-    chiffres: int
-    #: Ce par quoi le titre doit finir, ou rien.
-    fin: str = ""
+    Chaque caractère du `motif` dit ce qu'on attend à la même place du titre:
+    `H` un chiffre hexadécimal, `L` une lettre, `D` un chiffre, tous ASCII, et
+    tout autre caractère lui-même. La longueur est celle du motif: ni blanc ni
+    fin de ligne de plus. Une forme seulement hexadécimale ne suffisait plus le
+    2 décembre 2026: un titre PS2 porte un tiret bas et un point
+    (`SLES_549.45`), un titre PS3 ou PS4 quatre lettres (`BLES01951`).
+    """
+
+    motif: str
+
+    def __post_init__(self) -> None:
+        if not self.motif or not self.motif.isascii() or not self.motif.isprintable():
+            raise ValueError(f"motif de titre impossible: {self.motif!r}")
 
     def accepte(self, titre: str) -> bool:
-        return (
-            len(titre) == self.chiffres
-            and all(caractere in HEXADECIMAL for caractere in titre)
-            and titre.endswith(self.fin)
+        return len(titre) == len(self.motif) and all(
+            caractere in CLASSES[attendu] if attendu in CLASSES else caractere == attendu
+            for caractere, attendu in zip(titre, self.motif, strict=True)
         )
 
 
@@ -321,13 +369,24 @@ class FormeTitre:
 #: répond lui-même. Le préfixe `0400` d'un jeu Switch 2 n'est pas une forme de
 #: titre: le worker le vérifie à la lecture d'une fiche (`emulator::switch`).
 #:
+#: Une PS2 écrit le BOOT2 de son SYSTEM.CNF, `SLES_549.45`, la forme que l'import
+#: lit déjà (`identifier._iso9660`). Une PS3 et une PS4 écrivent quatre lettres et
+#: cinq chiffres, `BLES01951` lu dans le PARAM.SFO du disque, `CUSA20499` dans le
+#: `sce_sys/param.sfo` du dossier: la MÊME forme, que seule la fiche sépare. Un
+#: titre seul ne désigne donc plus une seule console, et le salon range les
+#: titres inscrits par console et titre (`rangement.Bibliotheque.inscrits`). Les
+#: préfixes (BLES, BLUS, CUSA...) ne sont pas listés: aucune liste n'a été vérifiée.
+#:
 #: Avant le 22 novembre 2026, la forme était recopiée dans le catalogue, les
 #: sauvegardes et le rangement, en 16 chiffres partout: le titre d'un jeu Xbox 360
 #: (`534507d6`) était jeté par le catalogue et ignoré par la recherche de doublons.
 FORMES_TITRE: dict[str, FormeTitre] = {
-    "switch": FormeTitre(16, "000"),
-    "switch2": FormeTitre(16, "000"),
-    "x360": FormeTitre(8),
+    "switch": FormeTitre("HHHHHHHHHHHHH000"),
+    "switch2": FormeTitre("HHHHHHHHHHHHH000"),
+    "x360": FormeTitre("HHHHHHHH"),
+    "ps2": FormeTitre("LLLL_DDD.DD"),
+    "ps3": FormeTitre("LLLLDDDDD"),
+    "ps4": FormeTitre("LLLLDDDDD"),
 }
 
 

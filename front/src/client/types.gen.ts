@@ -118,7 +118,7 @@ export type CatalogueGame = {
     /**
      * Title Id
      *
-     * L'identifiant du titre d'un jeu inscrit par fiche, à la forme de sa console (16 chiffres pour la Switch, 8 pour la Xbox 360), en minuscules: le nom de ses dossiers de sauvegarde.
+     * L'identifiant du titre d'un jeu inscrit par fiche, à la forme de sa console (16 chiffres pour la Switch, 8 pour la Xbox 360, sles_549.45 pour la PS2, quatre lettres et cinq chiffres pour la PS3 et la PS4), en minuscules: le nom de ses dossiers de sauvegarde. Le même titre peut désigner un jeu PS3 et un jeu PS4: seule la console les sépare.
      */
     title_id?: string | null;
 };
@@ -346,7 +346,7 @@ export type Game = {
     /**
      * Console
      *
-     * Quelle console ce disque demande, lue sur le disque ou sur sa fiche: « gc », « wii », « switch », « switch2 », « x360 » (consoles/consoles.json), ou « ? » quand le disque n'a pas répondu. La page s'en sert pour ne pas proposer un choix qui ne déciderait rien: un jeu Wii n'a pas de carte mémoire, donc pas deux emplacements de sauvegarde. « ? » n'est pas « gc »: proposer un choix qui ne fait rien est pire que ne pas le proposer.
+     * Quelle console ce disque demande, lue sur le disque ou sur sa fiche: « gc », « wii », « switch », « switch2 », « x360 », « ps2 », « ps3 », « ps4 » (consoles/consoles.json), ou « ? » quand le disque n'a pas répondu. La page s'en sert pour ne pas proposer un choix qui ne déciderait rien: un jeu Wii n'a pas de carte mémoire, donc pas deux emplacements de sauvegarde. « ? » n'est pas « gc »: proposer un choix qui ne fait rien est pire que ne pas le proposer.
      */
     console?: string;
     /**

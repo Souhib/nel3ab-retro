@@ -366,6 +366,12 @@ def test_l_entourage_suit_le_serveur_x_de_la_salle_xbox_360(
         ("eden-cli", "switch2"),
         # Xenia Edge, registered on 2026-11-21 when the Xbox 360 became playable.
         ("xenia_edge", "x360"),
+        # The PlayStation engines, registered on 2026-12-02: shadPS4 renames its
+        # main thread during the game, so both names must protect it.
+        ("pcsx2-qt", "ps2"),
+        ("rpcs3", "ps3"),
+        ("shadps4", "ps4"),
+        ("shadPS4:Main", "ps4"),
     ],
 )
 def test_an_adapter_engine_is_an_active_game_and_never_reads_the_gpu_allocator(

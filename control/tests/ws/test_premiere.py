@@ -152,3 +152,23 @@ async def test_sans_identite_ou_depuis_un_banc_le_salon_ne_sait_pas(
         await banc.disconnect()
     assert app.state.parties.lire("alice@example.com") == []
     assert not (tmp_path / "parties").exists()
+
+
+async def test_chaque_ligne_du_journal_dit_la_console_du_jeu(
+    served: tuple[str, FastAPI], tmp_path: Path
+) -> None:
+    """La boîte noire y lit le plafond d'une console à 30 images par seconde (la
+    PS3, 2 décembre 2026): le jeu seul ne dit pas sa console."""
+    url, _app = served
+    page = await _page(url, ALICE, [])
+    try:
+        await page.emit("qualite", {"quoi": "proposé"})
+        await asyncio.sleep(0.3)
+    finally:
+        await page.disconnect()
+    await asyncio.sleep(0.2)
+
+    written = sorted((tmp_path / "sessions").glob("*.jsonl"))[0]
+    lines = [json.loads(line) for line in written.read_text(encoding="utf-8").splitlines()]
+    (dite,) = [line for line in lines if line["quoi"] == "qualité"]
+    assert (dite["salle"]["jeu"], dite["salle"]["console"]) == ("Super Smash Bros Melee", "gc")

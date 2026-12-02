@@ -164,11 +164,57 @@ export function estimer(b) {
     const a = 16 * secteur + debut;
     if (b[a] === 1 && egal(b, a + 1, "CD001")) {
       const systeme = texte(b, a + 8, 32);
+      const racine = entreesRacine(b, a, secteur, debut);
+      if (secteur === 2048 && texte(b, a + 40, 32) === "PS3VOLUME") {
+        // La racine du disque de Naruto est au secteur 290, au-delà de `LU`:
+        // le volume seul fait l'estimation. Quand la racine est lue, elle doit
+        // porter PS3_DISC.SFB, comme le serveur l'exige.
+        if (racine === null) return r("ps3", "iso", "volume PS3VOLUME: le serveur lit PS3_DISC.SFB");
+        if (racine.has("PS3_DISC.SFB;1")) return r("ps3", "iso", "PS3VOLUME et PS3_DISC.SFB");
+      }
       if (systeme !== "PLAYSTATION") return r(null, "iso9660", `système « ${systeme} »`);
-      return r("ps1", secteur === 2352 ? "bin" : "iso", "« PLAYSTATION »: le serveur lit SYSTEM.CNF");
+      const format = secteur === 2352 ? "bin" : "iso";
+      // PS1 ou PS2, c'est BOOT ou BOOT2 dans SYSTEM.CNF. Celui de Budokai
+      // Tenkaichi 3 est au secteur 307, au-delà de `LU`: le serveur le lira.
+      const cnf = racine?.get("SYSTEM.CNF;1");
+      const lu = cnf === undefined ? null : texteBrut(b, cnf * secteur + debut, 2048);
+      if (lu === null) return r(null, format, "« PLAYSTATION »: le serveur lit SYSTEM.CNF");
+      const boot = /BOOT(2?)\s*=\s*cdrom0?:\\?\\?([A-Za-z0-9_.]+)/.exec(lu);
+      if (boot === null) return r("ps1", format, "« PLAYSTATION », SYSTEM.CNF sans BOOT");
+      return r(boot[1] ? "ps2" : "ps1", format, "SYSTEM.CNF lu");
     }
   }
+  if (egal(b, 0, "\u007fCNT")) return r("ps4", "pkg", "« \\x7FCNT » à 0: un paquet PS4");
   return r(null, "inconnu", "aucune signature reconnue au début du fichier");
+}
+
+/**
+ * Les entrées de la racine d'un disque ISO 9660, par nom et secteur, ou null
+ * quand la racine n'est pas dans ce que la page a lu. Un seul secteur, comme le
+ * serveur pour une image brute.
+ */
+function entreesRacine(b, pvd, secteur, debut) {
+  const lba = le32(b, pvd + 158);
+  if (lba === null) return null;
+  const a = lba * secteur + debut;
+  if (a + 2048 > b.length) return null;
+  const entrees = new Map();
+  let i = 0;
+  while (i + 33 < 2048 && b[a + i]) {
+    const longueur = b[a + i];
+    const nom = texte(b, a + i + 33, b[a + i + 32]).toUpperCase();
+    entrees.set(nom, le32(b, a + i + 2));
+    i += longueur;
+  }
+  return entrees;
+}
+
+/** Des octets en texte ASCII, ou null s'ils ne sont pas tous lus. */
+function texteBrut(b, a, n) {
+  if (a < 0 || a >= b.length) return null;
+  let s = "";
+  for (let i = a; i < Math.min(a + n, b.length); i += 1) s += String.fromCharCode(b[i]);
+  return s;
 }
 
 function lireNoms(b, debut, longueur) {
@@ -886,20 +932,34 @@ export async function changerImage(cle, octets, demander = fetch) {
  * menu d'une salle à son prochain démarrage. */
 // ── La rangée de jeux ────────────────────────────────────────────────────
 
-/** Les consoles à cartouche ; les autres se rangent en boîte de disque. */
-const CARTOUCHES = new Set(["switch", "switch2"]);
+/**
+ * Les consoles à cartouche, posées dans la page par `importer.py` d'après le
+ * support du manifeste (`media` « card »). Les autres se rangent en boîte de
+ * disque. Sans page ou avec un texte illisible: aucune.
+ */
+export function cartesConsoles(page = globalThis.document) {
+  const brut = page?.getElementById?.("cartes-consoles")?.textContent;
+  if (!brut) return [];
+  try {
+    const lues = JSON.parse(brut);
+    return Array.isArray(lues) ? lues.filter((code) => typeof code === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 /**
  * La rangée de la bibliothèque (plan salon, salon-importer#0) : un élément
  * par jeu de `/api/catalogue`, dans l'ordre du catalogue, avec le nom de sa
  * console et son support. Aucun jeu n'est laissé de côté : la rangée défile.
  */
-export function rayonDe(jeux, noms = {}) {
+export function rayonDe(jeux, noms = {}, cartes = []) {
+  const cartouches = new Set(cartes ?? []);
   return (jeux ?? []).map((jeu) => ({
     cle: jeu.key,
     titre: jeu.name,
     console: noms[jeu.console] ?? jeu.console,
-    support: CARTOUCHES.has(jeu.console) ? "cartouche" : "boite",
+    support: cartouches.has(jeu.console) ? "cartouche" : "boite",
   }));
 }
 
@@ -942,7 +1002,7 @@ async function remplirRayon(racine, pile) {
     return null;
   }
   const { games } = await reponse.json();
-  const jeux = rayonDe(games, nomsConsoles());
+  const jeux = rayonDe(games, nomsConsoles(), cartesConsoles());
   const libre = document.createElement("li");
   libre.className = "rayon-libre";
   libre.dataset.ancre = "place-libre";

@@ -135,6 +135,22 @@ class Settings(BaseSettings):
             "carnet de jeu ne montrait aucune sauvegarde Xbox 360."
         ),
     )
+    ps2_config: Path = Field(
+        default=Path.home() / ".config/nel3ab/ps2.json",
+        description=(
+            "Pareil pour l'adaptateur PlayStation 2, même tant que la console n'est "
+            "pas jouable: le carnet lit la configuration de CHAQUE adaptateur du "
+            "manifeste, et une console sans réglage le ferait répondre une erreur."
+        ),
+    )
+    ps3_config: Path = Field(
+        default=Path.home() / ".config/nel3ab/ps3.json",
+        description="Pareil pour l'adaptateur PlayStation 3.",
+    )
+    ps4_config: Path = Field(
+        default=Path.home() / ".config/nel3ab/ps4.json",
+        description="Pareil pour l'adaptateur PlayStation 4.",
+    )
     boite_noire_dir: Path = Field(
         default=Path.home() / ".local/state/nel3ab/boite-noire",
         description=(
@@ -207,6 +223,19 @@ class Settings(BaseSettings):
             "captures de cadence sur sept avec une médiane de 30,0, une toutes les "
             "cinq minutes, et la seule vraie chute du jour (15 à 17 images par seconde "
             "de 15:32:33 à 15:36:53) est tombée dans un de ces silences."
+        ),
+    )
+    boite_noire_plafonds_console: dict[str, float] = Field(
+        default={"ps3": 30.0},
+        description=(
+            "Les consoles dont les jeux sont plafonnés sous 60 images par seconde: leur "
+            "code et leur plafond, pour tous leurs jeux qui ne sont pas dans "
+            "`boite_noire_plafonds` (qui l'emporte). La PS3 à 30: Naruto Shippuden "
+            "Ultimate Ninja Storm 3 Full Burst a tenu 29,9 à 30 images par seconde dans "
+            "le labo le 2 décembre 2026 (compteur de RPCS3, pas les images reçues par "
+            "une page, jamais mesurées dans une vraie salle PS3), et sans ce plafond la "
+            "règle de 50 referait l'erreur du 11 novembre. Ce que ça coûte: un jeu PS3 "
+            "à 60 qui tombe à 30 n'est pas capturé, sauf s'il est dans la table des jeux."
         ),
     )
     boite_noire_part_plafond: float = Field(
@@ -302,8 +331,9 @@ class Settings(BaseSettings):
             "Les dossiers de jeux, séparés par deux-points, sous la MÊME forme que "
             "`NEL3AB_ROM_DIR` du worker: c'est la même liste, lue par deux services. "
             "L'import y range un jeu dans le dossier dont le NOM est celui de sa "
-            "console (`gc`, `wii`, `switch`, `switch2`, `xbox360`). Le défaut est "
-            "celui du worker, GameCube et Wii seulement."
+            "console (`gc`, `wii`, `switch`, `switch2`, `xbox360`, `ps2`, `ps3`, `ps4`: "
+            "le champ `folder` du manifeste). Le défaut est celui du worker, GameCube "
+            "et Wii seulement."
         ),
     )
     importeurs: list[str] = Field(

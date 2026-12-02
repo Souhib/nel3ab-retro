@@ -17,11 +17,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from nel3ab_control import catalogue
 from nel3ab_control import consoles as manifeste
+from nel3ab_control.consoles import titre_valide
 from nel3ab_control.imports import archives
 from nel3ab_control.imports.destinations import EXTENSIONS, console, destination, dossiers
 from nel3ab_control.imports.empreinte import empreinte_rapide, lecteur_fd
-from nel3ab_control.imports.identifier import Identification, identifier
+from nel3ab_control.imports.identifier import Identification, icone_ps3, identifier
 from nel3ab_control.imports.quarantaine import (
     DONNEES,
     Element,
@@ -31,11 +33,15 @@ from nel3ab_control.imports.quarantaine import (
 )
 from nel3ab_control.imports.rangement import (
     Bibliotheque,
+    Fiche,
     Inscrit,
     Refus,
+    fiche_inscrite,
     fiche_switch,
     fiche_xbox360,
+    nettoyer,
     nom_canonique,
+    nom_sans_etiquettes,
     nom_switch,
     nom_xbox360,
 )
@@ -80,15 +86,16 @@ class Regles:
     cle_switch: CleEntete | SansCle
     #: Les noms de jeux du catalogue des salles, refusés comme noms nouveaux.
     connus: frozenset[str] = frozenset()
-    #: Du même catalogue: titre inscrit par fiche, en minuscules, et son fichier.
-    titres_connus: Mapping[str, str] = field(default_factory=dict)
+    #: Du même catalogue: console et titre inscrit par fiche, en minuscules, et
+    #: son fichier. Par console ET titre: la PS3 et la PS4 partagent leur forme.
+    titres_connus: Mapping[tuple[str, str], str] = field(default_factory=dict)
 
 
 def decider(
     trouve: Identification,
     rom_dir: str,
     switch: Lecture | None = None,
-    inscrits: Mapping[str, Inscrit] | None = None,
+    inscrits: Mapping[tuple[str, str], Inscrit] | None = None,
 ) -> Decision:
     """Ranger, garder en quarantaine, ou demander: d'après les octets seulement.
 
@@ -111,9 +118,9 @@ def decider(
             f"{trouvee.libelle} reconnue, pas encore jouable: la salle n'a pas {manque}.",
         )
     if trouvee.inscription == "sidecar":
-        par_l_import = FICHE_ECRITE_PAR_L_IMPORT.get(trouvee.code)
-        if par_l_import is not None:
-            return par_l_import(trouve, rom_dir, switch, inscrits or {})
+        decideur = DECIDEURS.get(trouvee.code)
+        if decideur is not None:
+            return decideur(trouve, rom_dir, switch, inscrits or {})
         return Decision(
             "a-confirmer",
             f"{trouvee.libelle}: l'identifiant de titre et le nom s'inscrivent à la main "
@@ -181,7 +188,10 @@ def _xbox360(trouve: Identification, rom_dir: str) -> Decision:
 
 
 def _switch(
-    trouve: Identification, rom_dir: str, lu: Lecture | None, inscrits: Mapping[str, Inscrit]
+    trouve: Identification,
+    rom_dir: str,
+    lu: Lecture | None,
+    inscrits: Mapping[tuple[str, str], Inscrit],
 ) -> Decision:
     if trouve.format in ("nsz", "xcz"):
         return Decision(
@@ -207,11 +217,11 @@ def _switch(
     return _switch_lu(lu, rom_dir, inscrits)
 
 
-def _switch_lu(lu: Contenu, rom_dir: str, inscrits: Mapping[str, Inscrit]) -> Decision:
+def _switch_lu(lu: Contenu, rom_dir: str, inscrits: Mapping[tuple[str, str], Inscrit]) -> Decision:
     """Un contenu dont les en-têtes ont été lus: le ranger, ou dire à quel jeu il va."""
     base = f"{lu.base:016X}"
     titre = f"{lu.titre:016X}"
-    inscrit = inscrits.get(base.lower())
+    inscrit = inscrits.get(("switch", base.lower()))
     jeu = (
         f"de « {inscrit.nom or inscrit.jeu.nom} » ({base})"
         if inscrit
@@ -243,17 +253,112 @@ def _switch_lu(lu: Contenu, rom_dir: str, inscrits: Mapping[str, Inscrit]) -> De
     return Decision("range", VISIBLE, dossier)
 
 
-#: Les consoles inscrites par fiche dont l'import écrit lui-même la fiche, et ce
-#: qui décide pour chacune. Une autre console inscrite par fiche attend une
-#: fiche écrite à la main. La page de dépôt lit cette table, par `rangees`, pour
-#: dire ce qui se range tout de suite: sa phrase écrite à la main l'a oublié
-#: pour la Xbox 360 le 21 novembre 2026.
-FICHE_ECRITE_PAR_L_IMPORT: dict[
-    str, Callable[[Identification, str, Lecture | None, Mapping[str, Inscrit]], Decision]
-] = {
+def _pas_de_dossier(dossier: str) -> Decision:
+    return Decision(
+        "a-confirmer",
+        f"Le salon ne connaît pas de dossier « {dossier} » où ranger ce jeu "
+        "(réglage NEL3AB_ROM_DIR du salon).",
+    )
+
+
+def _ps2(trouve: Identification, rom_dir: str) -> Decision:
+    """Une image ISO dont le SYSTEM.CNF donne le titre: la ranger avec sa fiche.
+
+    Le titre est le BOOT2 du disque (`SLES_549.45`), la forme de la PS2
+    (`consoles.FORMES_TITRE`). Une image en secteurs bruts de 2 352 octets (BIN)
+    n'est pas listée: la salle range une ISO.
+    """
+    if trouve.format != "iso":
+        return Decision(
+            "pas-jouable",
+            f"Le format {trouve.format.upper()} n'est pas celui que la salle PS2 range: "
+            "convertis-le en ISO, puis renvoie-le.",
+        )
+    if "a-verifier" in trouve.drapeaux or not titre_valide("ps2", trouve.identifiant):
+        return Decision(
+            "a-confirmer",
+            "Disque PS2 reconnu, mais son SYSTEM.CNF ne donne pas de titre lisible. "
+            "L'inscription <fichier>.nel3ab.json s'écrit donc à la main.",
+        )
+    dossier = destination("ps2", rom_dir)
+    if dossier is None or not dossier.is_dir():
+        return _pas_de_dossier("ps2")
+    return Decision("range", VISIBLE, dossier)
+
+
+def _ps3(trouve: Identification, rom_dir: str) -> Decision:
+    """Un disque PS3 déchiffré, jeu sur disque (DG), au titre lisible: le ranger.
+
+    Un disque chiffré attend: RPCS3 ne le lit qu'avec la clé du disque, que la
+    salle n'a pas (ADR D9 de l'intégration PlayStation, 2 décembre 2026). Un
+    PARAM.SFO d'une autre catégorie n'est pas un jeu sur disque.
+    """
+    if trouve.format != "iso":
+        return Decision(
+            "pas-jouable", f"Le format {trouve.format} n'est pas une image de disque PS3."
+        )
+    if "chiffre" in trouve.drapeaux:
+        return Decision(
+            "a-confirmer",
+            "Disque PS3 chiffré: RPCS3 ne le lit qu'avec la clé du disque, que la salle "
+            "n'a pas. Il manque une image déchiffrée.",
+        )
+    categorie = trouve.details.get("categorie", "")
+    if categorie and categorie != "DG":
+        return Decision(
+            "pas-jouable",
+            f"Le PARAM.SFO dit la catégorie {categorie}, pas DG: ce n'est pas un jeu sur "
+            "disque, que la salle PS3 lance.",
+        )
+    if "a-verifier" in trouve.drapeaux or not titre_valide("ps3", trouve.identifiant):
+        return Decision(
+            "a-confirmer",
+            "Disque PS3 reconnu, mais son PARAM.SFO ou son chiffrement ne se lisent pas. "
+            "L'inscription <fichier>.nel3ab.json s'écrit donc à la main, après un "
+            "lancement d'essai.",
+        )
+    dossier = destination("ps3", rom_dir)
+    if dossier is None or not dossier.is_dir():
+        return _pas_de_dossier("ps3")
+    return Decision("range", VISIBLE, dossier)
+
+
+def _ps4(trouve: Identification) -> Decision:
+    """Un paquet PS4 n'est jamais rangé, quoi que dise son en-tête.
+
+    La salle lance un dossier extrait (D7). Le jeu, sa mise à jour et son
+    contenu additionnel arrivent en paquets que l'import ne sait pas extraire, et
+    un dossier extrait dépasse les 64 fichiers qu'une archive peut porter
+    (Cuphead en a 543): il s'inscrit par une commande du salon.
+    """
+    return Decision(
+        "pas-jouable",
+        f"Un paquet PS4 ({trouve.format.upper()}) n'est pas ce que la salle lance: elle "
+        "lance un dossier extrait. Extrais-le, pose le dossier dans le dossier ps4 des "
+        "jeux, puis inscris-le avec « python -m nel3ab_control.imports.inscrire <dossier> ».",
+    )
+
+
+Decideur = Callable[
+    [Identification, str, Lecture | None, Mapping[tuple[str, str], Inscrit]], Decision
+]
+
+#: Ce qui décide pour chaque console inscrite par fiche. Une autre console
+#: inscrite par fiche attend une fiche écrite à la main.
+DECIDEURS: dict[str, Decideur] = {
     "switch": lambda trouve, rom_dir, lu, inscrits: _switch(trouve, rom_dir, lu, inscrits),
     "x360": lambda trouve, rom_dir, _lu, _inscrits: _xbox360(trouve, rom_dir),
+    "ps2": lambda trouve, rom_dir, _lu, _inscrits: _ps2(trouve, rom_dir),
+    "ps3": lambda trouve, rom_dir, _lu, _inscrits: _ps3(trouve, rom_dir),
+    "ps4": lambda trouve, _rom_dir, _lu, _inscrits: _ps4(trouve),
 }
+
+#: Les consoles dont l'import écrit lui-même la fiche, et range donc un jeu dès
+#: son dépôt. La page de dépôt le lit, par `rangees`, pour dire ce qui se range
+#: tout de suite: sa phrase écrite à la main a oublié la Xbox 360 le 21 novembre
+#: 2026. Séparé de `DECIDEURS` le 2 décembre 2026: la PS4 a son décideur, qui ne
+#: range jamais, et la page aurait dit qu'un jeu PS4 se range tout de suite.
+FICHE_ECRITE_PAR_L_IMPORT = frozenset({"switch", "x360", "ps2", "ps3"})
 
 
 def rangees(source: manifeste.Manifeste = manifeste.CONSOLES) -> list[str]:
@@ -317,7 +422,9 @@ def _remplir(element: Element, trouve: Identification) -> None:
     element.details = dict(trouve.details)
 
 
-def _remplir_switch(element: Element, lu: Contenu, inscrits: Mapping[str, Inscrit]) -> None:
+def _remplir_switch(
+    element: Element, lu: Contenu, inscrits: Mapping[tuple[str, str], Inscrit]
+) -> None:
     """Ce que les en-têtes NCA ont prouvé, par-dessus la proposition du ticket."""
     element.identifiant = f"{lu.titre:016X}"
     element.details["contenu"] = lu.sorte
@@ -331,8 +438,60 @@ def _remplir_switch(element: Element, lu: Contenu, inscrits: Mapping[str, Inscri
         # Le nom du fichier, et pas un titre lu: celui du jeu est dans sa
         # partie Control, chiffrée avec une autre clé (voir `nom_switch`).
         element.titre = nom_switch(element.nom, lu.titre)
-    elif inscrit := inscrits.get(f"{lu.base:016x}"):
+    elif inscrit := inscrits.get(("switch", f"{lu.base:016x}")):
         element.titre = inscrit.nom or inscrit.jeu.nom
+
+
+def _xbox360_nomme(annonce: str, trouve: Identification) -> tuple[str, Fiche]:
+    titre = nom_xbox360(annonce, trouve.identifiant)
+    return titre, fiche_xbox360(titre, trouve.identifiant)
+
+
+def _ps2_nomme(annonce: str, trouve: Identification) -> tuple[str, Fiche]:
+    """Le nom annoncé sans ses étiquettes: un disque PS2 ne porte pas son nom."""
+    nom = nom_sans_etiquettes(annonce, trouve.identifiant)
+    return nom, fiche_inscrite(
+        "ps2",
+        nom,
+        trouve.identifiant,
+        "import: titre lu dans le SYSTEM.CNF du disque, sans lancement d'essai",
+    )
+
+
+def _ps3_nomme(annonce: str, trouve: Identification) -> tuple[str, Fiche]:
+    """Le TITLE du PARAM.SFO: le fichier le prend nettoyé, la fiche tel quel (D9)."""
+    fichier = nettoyer(trouve.titre) or nom_sans_etiquettes(annonce, trouve.identifiant)
+    return fichier, fiche_inscrite(
+        "ps3",
+        trouve.titre or fichier,
+        trouve.identifiant,
+        "import: titre lu dans le PARAM.SFO du disque, sans lancement d'essai",
+    )
+
+
+#: Le nom de fichier et la fiche de chaque console dont l'import écrit la
+#: fiche, la Switch à part: son titre vient des en-têtes NCA.
+NOMS_ET_FICHES: dict[str, Callable[[str, Identification], tuple[str, Fiche]]] = {
+    "x360": _xbox360_nomme,
+    "ps2": _ps2_nomme,
+    "ps3": _ps3_nomme,
+}
+
+
+def _icone_ps3(fd: int) -> bytes | None:
+    """L'ICON0.PNG du disque, si le worker la montrerait; sinon rien, sans refus.
+
+    Une image absente ou refusée laisse le jeu sans image, avec le cadre de la
+    cartouche: ce n'est pas une raison de ne pas ranger le jeu.
+    """
+    octets = icone_ps3(lecteur_fd(fd), os.fstat(fd).st_size)
+    if octets is None:
+        return None
+    try:
+        catalogue.controler_png(octets)
+    except catalogue.ImageRefuseeError:
+        return None
+    return octets
 
 
 def _placer(
@@ -349,7 +508,7 @@ def _placer(
         dossiers(regles.rom_dir), regles.verrou, regles.connus, regles.titres_connus
     )
     switch = None
-    inscrits: dict[str, Inscrit] = {}
+    inscrits: dict[tuple[str, str], Inscrit] = {}
     if trouve.console == "switch" and trouve.format in ("nsp", "xci"):
         taille = os.fstat(fd).st_size
         switch = lire_contenu(lecteur_fd(fd), taille, trouve.format, regles.cle_switch)
@@ -362,13 +521,26 @@ def _placer(
     if decision.etat != "range" or decision.dossier is None:
         return
     fiche = None
+    image = None
+    nommer = NOMS_ET_FICHES.get(trouve.console or "")
     if isinstance(switch, Contenu):
         nom = element.titre + EXTENSIONS[trouve.format]
         fiche = fiche_switch(element.titre, switch.titre)
-    elif trouve.console == "x360":
-        titre = nom_xbox360(element.nom, trouve.identifiant)
-        nom = titre + EXTENSIONS[trouve.format]
-        fiche = fiche_xbox360(titre, trouve.identifiant)
+    elif nommer is not None:
+        try:
+            base, fiche = nommer(element.nom, trouve)
+        except ValueError as erreur:
+            # Un nom que le worker refuserait (un TITLE de plus de 200 octets):
+            # rien n'est rangé, et l'envoi le dit au lieu de finir en erreur.
+            element.etat = "a-confirmer"
+            element.message = (
+                f"La fiche ne s'écrit pas: {erreur}. L'inscription <fichier>.nel3ab.json "
+                "s'écrit donc à la main."
+            )
+            return
+        nom = base + EXTENSIONS[trouve.format]
+        if trouve.console == "ps3":
+            image = _icone_ps3(fd)
     else:
         nom = nom_canonique(
             trouve.titre,
@@ -384,7 +556,7 @@ def _placer(
     )
     try:
         element.destination = bibliotheque.ranger(
-            fd, decision.dossier, nom, sha256=element.sha256, jeu=jeu, fiche=fiche
+            fd, decision.dossier, nom, sha256=element.sha256, jeu=jeu, fiche=fiche, image=image
         )
     except Refus as refus:
         element.etat = "doublon" if refus.etat == "doublon" else "refuse"

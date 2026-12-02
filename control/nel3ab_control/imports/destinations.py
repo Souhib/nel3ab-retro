@@ -9,9 +9,9 @@ que le manifeste dit en ce que l'import demande.
 
 Il ajoute une seule chose, que le manifeste ne porte pas exprès: les consoles
 que l'identifiant RECONNAÎT sans que la salle les connaisse (NES, Game Boy,
-PlayStation…). Elles n'ont qu'un nom, ni dossier ni moteur, et restent donc en
-quarantaine. Le jour où l'une entre au manifeste, son entrée d'ici devient
-inutile et le manifeste l'emporte.
+première PlayStation…). Elles n'ont qu'un nom, ni dossier ni moteur, et restent
+donc en quarantaine. Le jour où l'une entre au manifeste, son entrée d'ici est
+retirée: la PS2 l'a quittée le 2 décembre 2026, en entrant au manifeste.
 
 # Le dossier se choisit par son nom
 
@@ -44,6 +44,9 @@ class Console:
     #: `dolphin-header`: le disque suffit. `sidecar`: il faut une inscription
     #: écrite à côté du jeu (`<fichier>.nel3ab.json`). `none`: rien ne l'inscrit.
     inscription: str = "none"
+    #: Vrai quand ses jeux sont des dossiers (« folder » au manifeste, la PS4):
+    #: aucun envoi ne s'y range, un dossier s'inscrit par `imports.inscrire`.
+    en_dossier: bool = False
 
 
 #: L'extension qu'un fichier rangé reçoit, d'après son format lu et jamais
@@ -71,7 +74,6 @@ RECONNUES = {
     "ds": "Nintendo DS",
     "md": "Mega Drive",
     "ps1": "PlayStation",
-    "ps2": "PlayStation 2",
 }
 
 
@@ -84,11 +86,17 @@ def _depuis(entree: manifeste.Console) -> Console:
         formats=frozenset(e for e in entree.extensions if e in EXTENSIONS),
         experimentale=entree.experimental,
         inscription=entree.registration,
+        en_dossier=entree.jeux_en_dossier,
     )
 
 
-def console(code: str | None, source: manifeste.Manifeste = manifeste.CONSOLES) -> Console | None:
-    """La console de ce code: celle du manifeste d'abord, sinon un simple nom."""
+def console(code: str | None, source: manifeste.Manifeste | None = None) -> Console | None:
+    """La console de ce code: celle du manifeste d'abord, sinon un simple nom.
+
+    Le manifeste est lu à l'appel, pas à l'import de ce module: un essai qui rend
+    la PS2 jouable dans `consoles.CONSOLES` la voit ici.
+    """
+    source = manifeste.CONSOLES if source is None else source
     entree = source.console(code or "")
     if entree is not None:
         return _depuis(entree)

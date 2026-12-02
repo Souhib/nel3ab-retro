@@ -285,6 +285,13 @@ class RoomController:
         _games, running = self._known
         return running.name if running else None
 
+    def known_console(self) -> str | None:
+        """La console du jeu qui tourne, d'après la même réponse que `known_game`."""
+        if self._known is None:
+            return None
+        _games, running = self._known
+        return running.console if running else None
+
     def seats(self) -> list[Seat]:
         """Every pad, with the name of whoever claims it.
 

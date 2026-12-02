@@ -21,6 +21,7 @@ from fastapi.responses import HTMLResponse
 
 from nel3ab_control.api.routes import retro
 from nel3ab_control.api.routes.accueil import faces, regie
+from nel3ab_control.consoles import CONSOLES
 from nel3ab_control.imports.destinations import noms
 from nel3ab_control.imports.traitement import rangees
 
@@ -62,6 +63,10 @@ def assembler() -> str:
     phrase = retro.mot("depot.rangees", consoles=enumerer(rangees()))
     page = page.replace("/*__RANGEES__*/", html.escape(phrase))
     page = page.replace("/*__CONSOLES__*/", noms_en_json(noms()))
+    # Les consoles à cartouche, d'après le support du manifeste: la rangée les
+    # range en cartouche. Le module en gardait sa copie jusqu'au 2 décembre 2026.
+    cartes = [one.code for one in CONSOLES.consoles if one.media == "card"]
+    page = page.replace("/*__CARTES__*/", json.dumps(cartes).replace("<", "\\u003c"))
     page = retro.garnir(page.replace("/*__POLICES__*/", faces()).replace("/*__REGIE__*/", regie()))
     module = SCRIPT.read_text(encoding="utf-8")
     retro.verifier_cles(module)

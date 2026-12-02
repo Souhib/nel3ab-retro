@@ -18,6 +18,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from nel3ab_control import consoles as manifeste
 from nel3ab_control.api.routes import retro
 from nel3ab_control.api.routes.accueil import regie
 from nel3ab_control.imports.empreinte import empreinte_rapide
@@ -180,13 +181,26 @@ ACCORDS = {
     "jeu.nds": f.nds(),
     "jeu.md": f.mega_drive(),
     "ps1.bin": f.iso9660(systeme="PLAYSTATION", boot="BOOT = cdrom:\\SLUS_005.94;1", brut=True),
+    # Une PS2 dont le SYSTEM.CNF tient dans le début lu: la page le lit aussi.
+    # Jusqu'au 2 décembre 2026, elle disait « ps1 » pour tout disque PLAYSTATION.
+    "ps2.iso": f.iso9660(systeme="PLAYSTATION", boot="BOOT2 = cdrom0:\\SLES_549.45;1"),
+    "ps3.iso": f.disque_ps3(),
+    # Le jumeau: le volume PS3 sans PS3_DISC.SFB n'est pas un disque PS3.
+    "ps3-sans-sfb.iso": f.disque_ps3(sfb=False),
+    "jeu.pkg": f.paquet_ps4(),
     "autre.iso": f.iso9660(systeme="LINUX", boot=None),
     "texte.iso": f.texte(),
 }
 
 #: Là où la page ne peut PAS savoir, et le dit sans console: le serveur lira.
 #: Chaque écart est voulu, et l'essai vérifie qu'il ne dit pas autre chose.
-ECARTS = {"jeu.gcz": (None, "gcz"), "jeu.xiso": (None, "xiso")}
+ECARTS = {
+    "jeu.gcz": (None, "gcz"),
+    "jeu.xiso": (None, "xiso"),
+    # Le SYSTEM.CNF de Budokai Tenkaichi 3 est au secteur 307 (0x99800), au-delà
+    # de ce que la page lit (`LU`): PS1 ou PS2, c'est le serveur qui le dira.
+    "ps2-loin.iso": (None, "iso"),
+}
 
 
 @AVEC_NODE
@@ -210,6 +224,9 @@ def test_ce_que_la_page_ne_peut_pas_lire_elle_le_laisse_au_serveur(tmp_path: Pat
     fichiers = {
         "jeu.gcz": f.gcz(f.entete_disque(wii=False)),
         "jeu.xiso": xiso.lire(0, xiso.taille),
+        "ps2-loin.iso": f.iso9660(
+            systeme="PLAYSTATION", boot="BOOT2 = cdrom0:\\SLES_549.45;1", lba_cnf=307
+        ),
     }
     chemins = [ecrire(tmp_path, nom, octets) for nom, octets in fichiers.items()]
 
@@ -375,9 +392,14 @@ async def test_la_page_dit_ce_qui_se_range_d_apres_le_manifeste(client: httpx.As
     page = " ".join((await client.get("/importer")).text.split())
 
     assert "GameCube, Wii et jeux Switch" not in page
-    assert "Les jeux GameCube, Wii, Switch et Xbox 360 sont rangés tout de suite" in page
+    assert (
+        "Les jeux GameCube, Wii, Switch, Xbox 360 et PlayStation 3 sont rangés tout de suite"
+        in page
+    )
     # Le jumeau: la Switch 2 s'inscrit encore à la main, elle reste de côté.
     assert "Switch 2 sont" not in page and "Switch 2 et" not in page
+    # Ni la PS2, pas encore jouable, ni la PS4, dont un paquet n'est jamais rangé.
+    assert "PlayStation 2," not in page and "PlayStation 4 sont" not in page
 
 
 async def test_la_page_porte_les_noms_du_manifeste_et_le_module_n_en_recopie_aucun(
@@ -622,7 +644,9 @@ async def test_la_rangee_montre_chaque_jeu_du_catalogue_en_boite_ou_en_cartouche
         {"key": "zelda.nsp", "name": "Tears of the Kingdom", "console": "switch", "art": True},
         {"key": "sonic.iso", "name": "Sonic Generations", "console": "x360", "art": False},
     ]
-    dit = await _rayon({"jeux": jeux, "noms": {"gc": "GameCube", "switch": "Switch"}})
+    dit = await _rayon(
+        {"jeux": jeux, "noms": {"gc": "GameCube", "switch": "Switch"}, "cartes": ["switch"]}
+    )
     assert dit["rayon"] == [
         {"cle": "ww.iso", "titre": "The Wind Waker", "console": "GameCube", "support": "boite"},
         {
@@ -640,6 +664,30 @@ async def test_la_rangee_montre_chaque_jeu_du_catalogue_en_boite_ou_en_cartouche
         f"{n}.iso" for n in range(30)
     ]
     assert (await _rayon({"jeux": None}))["rayon"] == []
+
+
+@AVEC_NODE
+async def test_la_cartouche_suit_le_support_du_manifeste(client: httpx.AsyncClient) -> None:
+    """La liste des consoles à cartouche était recopiée dans le module (« switch »,
+    « switch2 »). Elle vient du manifeste (`media`), posée dans la page."""
+    page = (await client.get("/importer")).text
+    prise = re.search(
+        r'<script type="application/json" id="cartes-consoles">(.*?)</script>', page, re.DOTALL
+    )
+    assert prise is not None
+    cartes = json.loads(prise.group(1))
+    assert cartes == [one.code for one in manifeste.CONSOLES.consoles if one.media == "card"]
+    assert 'new Set(["switch", "switch2"])' not in MODULE.read_text(encoding="utf-8")
+    jeux = [
+        {"key": "a.iso", "name": "A", "console": "ps3", "art": False},
+        {"key": "b.nsp", "name": "B", "console": "switch", "art": False},
+    ]
+    assert [j["support"] for j in (await _rayon({"jeux": jeux, "cartes": cartes}))["rayon"]] == [
+        "boite",
+        "cartouche",
+    ]
+    # Le jumeau: sans la liste de la page, aucune console n'a de cartouche.
+    assert [j["support"] for j in (await _rayon({"jeux": jeux}))["rayon"]] == ["boite", "boite"]
 
 
 @AVEC_NODE

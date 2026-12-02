@@ -24,10 +24,13 @@ def _mesure(
     jeu: str | None = "Mario Tennis Aces",
     banc: bool = False,
     gel_ms: float | None = None,
+    console: str | None = None,
 ) -> dict[str, Any]:
     etat: dict[str, Any] = {"jeu": jeu, "présents": 4, "places": {}}
     if salle is not None:
         etat["numéro"] = salle
+    if console is not None:
+        etat["console"] = console
     return {
         "quand": (DEBUT + timedelta(seconds=secondes)).isoformat(timespec="milliseconds"),
         "quoi": "mesures",
@@ -574,6 +577,63 @@ def test_apres_un_changement_de_jeu_trois_mesures_lentes_du_nouveau_suffisent() 
     assert declencheur.evaluer(DEBUT + timedelta(seconds=25)) == [
         Chute(salle=1, mediane=40.0, mesures=3, pages=1, jeu="Mario Tennis Aces")
     ]
+
+
+# --- Le seuil suit le plafond de la console ----------------------------------
+#
+# Un jeu PS3 tourne souvent à 30 images par seconde: Naruto Shippuden Ultimate
+# Ninja Storm 3 Full Burst a tenu 29,9 à 30 dans le labo le 2 décembre 2026. Au
+# seuil de 50, chaque salle PS3 referait l'erreur du 11 novembre: une capture de
+# « chute » toutes les cinq minutes, et la vraie chute perdue dans leur silence.
+# Le plafond de la console s'applique à tous ses jeux; celui d'un jeu l'emporte.
+
+NARUTO = "NARUTO SHIPPUDEN: Ultimate Ninja STORM 3 Full Burst"
+PLAFONDS_CONSOLE = {"ps3": 30.0}
+
+
+def _rejouer_console(
+    declencheur: Declencheur, cadences: list[int], jeu: str, console: str | None
+) -> list[tuple[int, Chute]]:
+    chutes: list[tuple[int, Chute]] = []
+    for rang, cadence in enumerate(cadences):
+        declencheur.lire(_mesure(rang * 10, cadence, jeu=jeu, console=console))
+        for chute in declencheur.evaluer(DEBUT + timedelta(seconds=rang * 10 + 1)):
+            chutes.append((rang, chute))
+    return chutes
+
+
+def test_un_jeu_ps3_a_trente_ne_chute_pas() -> None:
+    declencheur = Declencheur(plafonds_console=PLAFONDS_CONSOLE)
+    assert _rejouer_console(declencheur, [30] * 40, NARUTO, "ps3") == []
+
+
+def test_le_meme_trente_chute_pour_une_autre_console() -> None:
+    """Le jumeau: le plafond est celui de la PS3, pas un seuil abaissé pour tous."""
+    declencheur = Declencheur(plafonds_console=PLAFONDS_CONSOLE)
+    chutes = _rejouer_console(declencheur, [30] * 3, "Sonic the Hedgehog", "x360")
+    assert [(rang, chute.mediane, chute.cause) for rang, chute in chutes] == [(2, 30.0, "cadence")]
+
+
+def test_une_vraie_chute_d_un_jeu_ps3_est_prise() -> None:
+    """Le second jumeau: sous les neuf dixièmes de trente, la salle PS3 chute."""
+    declencheur = Declencheur(plafonds_console=PLAFONDS_CONSOLE)
+    chutes = _rejouer_console(declencheur, [30, 30, 30, 20, 18, 19], NARUTO, "ps3")
+    # À la cinquième mesure, la fenêtre de trente secondes tient 30, 20 et 18.
+    assert [(rang, chute.mediane) for rang, chute in chutes] == [(4, 20.0)]
+
+
+def test_une_ligne_sans_console_garde_le_seuil_ordinaire() -> None:
+    """Une ligne d'un salon d'avant le 2 décembre 2026 ne dit pas sa console."""
+    declencheur = Declencheur(plafonds_console=PLAFONDS_CONSOLE)
+    chutes = _rejouer_console(declencheur, [30] * 3, NARUTO, None)
+    assert [chute.mediane for _, chute in chutes] == [30.0]
+
+
+def test_le_plafond_du_jeu_l_emporte_sur_celui_de_sa_console() -> None:
+    """Un jeu PS3 à 60, inscrit dans la table des jeux, chute à 40."""
+    declencheur = Declencheur(plafonds={"Jeu PS3 à 60": 60.0}, plafonds_console=PLAFONDS_CONSOLE)
+    chutes = _rejouer_console(declencheur, [40] * 3, "Jeu PS3 à 60", "ps3")
+    assert [chute.mediane for _, chute in chutes] == [40.0]
 
 
 def _figee(secondes: float, attente: float, arrivees: list[float] | None = None) -> dict[str, Any]:

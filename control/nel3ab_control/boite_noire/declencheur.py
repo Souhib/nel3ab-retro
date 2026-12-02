@@ -28,6 +28,14 @@ Un jeu de la table `plafonds` chute donc sous une PART de son plafond, 0,9 par
 défaut, soit 27 pour un plafond de 30. La page arrondit sa cadence à l'entier et
 la comparaison est stricte: la salle chute à une médiane de 26,5 ou moins.
 
+Une console entière peut avoir son plafond (`plafonds_console`): un jeu PS3
+tourne souvent à 30, comme Naruto Shippuden Ultimate Ninja Storm 3 Full Burst
+dans le labo le 2 décembre 2026 (29,9 à 30). Le salon écrit la console du jeu
+dans chaque ligne depuis ce jour-là. Le plafond d'un jeu l'emporte sur celui de
+sa console, et une ligne sans console garde le seuil ordinaire. Ce que ça coûte:
+un jeu PS3 à 60 qui tombe à 30 n'est plus capturé, sauf s'il est dans la table
+des jeux.
+
 La cadence se juge sur les mesures du jeu EN COURS. Quand une salle passe de
 Zelda à un jeu à 60, les 30 encore dans la fenêtre sont ceux de Zelda, et les
 compter ferait chuter le nouveau jeu avant sa première image lente.
@@ -181,6 +189,9 @@ class _Mesure:
     vues: float | None = None
     pire: float | None = None
     attente: float | None = None
+    #: Le code de la console du jeu, que le salon écrit depuis le 2 décembre
+    #: 2026; rien sur une ligne plus ancienne.
+    console: str | None = None
 
 
 @dataclass
@@ -243,10 +254,12 @@ class Declencheur:
         plafonds: Mapping[str, float] | None = None,
         part_plafond: float = 0.9,
         pause_gel: timedelta = timedelta(minutes=1),
+        plafonds_console: Mapping[str, float] | None = None,
     ) -> None:
         self._seuil = seuil
         self._seuil_gel = seuil_gel_ms
         self._plafonds = dict(plafonds or {})
+        self._plafonds_console = dict(plafonds_console or {})
         self._part_plafond = part_plafond
         self._fenetre = fenetre
         self._pause = pause
@@ -313,6 +326,7 @@ class Declencheur:
             vues=_nombre(vu.get("vues")),
             pire=pire,
             attente=attente,
+            console=salle["console"] if isinstance(salle.get("console"), str) else None,
         )
         precedente = self._derniere_de.get(visite)
         if precedente is not None and self._meme_gel(precedente, mesure):
@@ -420,7 +434,7 @@ class Declencheur:
                 mesures.popleft()
             if not mesures:
                 continue
-            jeu = mesures[-1].jeu
+            jeu, console = mesures[-1].jeu, mesures[-1].console
             demarrage = self._demarrage_a_dire(numero, mesures)
             if demarrage is not None:
                 chutes.append(demarrage)
@@ -439,7 +453,7 @@ class Declencheur:
             if (
                 cadence is not None
                 and len(du_jeu) >= self._minimum
-                and cadence < self._seuil_de(jeu)
+                and cadence < self._seuil_de(jeu, console)
             ):
                 cause, gel, portee = "cadence", None, "salle"
                 jugees = du_jeu
@@ -505,9 +519,14 @@ class Declencheur:
             gel_ms=max(m.gel_ms for m in nouvelles),
         )
 
-    def _seuil_de(self, jeu: str) -> float:
-        """Sous quelle médiane ce jeu chute: une part de son plafond s'il en a un."""
+    def _seuil_de(self, jeu: str, console: str | None = None) -> float:
+        """Sous quelle médiane ce jeu chute: une part de son plafond s'il en a un.
+
+        Le plafond du jeu d'abord, puis celui de sa console, puis le seuil.
+        """
         plafond = self._plafonds.get(jeu)
+        if plafond is None and console is not None:
+            plafond = self._plafonds_console.get(console)
         if plafond is None:
             return self._seuil
         # Arrondi: 0,9 fois 30 doit valoir 27 et pas 27,000000000000004, sinon une

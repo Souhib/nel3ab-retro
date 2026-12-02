@@ -7,8 +7,11 @@ cinq consoles, un `.nsp` peut être une mise à jour plutôt qu'un jeu, et un
 fichier renommé à la main garde son ancien contenu. Chaque format pose ici des
 mots connus à des endroits connus, vérifiés le 20 novembre 2026 sur les vingt
 fichiers réels de la bibliothèque et dans les sources de Dolphin et de
-switchbrew (voir l'audit d'import). L'identifiant ne reçoit donc PAS le nom du
-fichier: il ne pourrait que le croire.
+switchbrew (voir l'audit d'import). Ceux des PlayStation l'ont été le
+2 décembre 2026 sur les copies du labo: le SYSTEM.CNF de Budokai Tenkaichi 3
+(PS2), le PS3_DISC.SFB, le PARAM.SFO, l'ICON0.PNG et la table des zones en clair
+du disque de Naruto (PS3), l'en-tête des quatre paquets de Cuphead (PS4).
+L'identifiant ne reçoit donc PAS le nom du fichier: il ne pourrait que le croire.
 
 # Pourquoi un lecteur et pas 64 Kio
 
@@ -34,6 +37,8 @@ import struct
 import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
+
+from nel3ab_control.consoles import titre_valide
 
 #: Lit `longueur` octets à `decalage`, ou moins en fin de fichier.
 Lecteur = Callable[[int, int], bytes]
@@ -536,6 +541,233 @@ def _mega_drive(lu: _Lecture) -> Identification | None:
     return Identification("md", "md", titre, preuve="« SEGA » à 0x100")
 
 
+# ── PlayStation 3 et PlayStation 4 ────────────────────────────────────────
+
+#: Ce qu'on lit au plus d'un PARAM.SFO. Celui de Naruto pèse 1 092 octets et
+#: celui de Cuphead 1 704 (2 décembre 2026): 64 Kio bornent une table abîmée.
+SFO_MAX = 0x10000
+
+#: Ce qu'on lit au plus de l'ICON0.PNG d'un disque PS3: la borne d'une image
+#: que le worker sert (`ART_MAX_BYTES`, un Mio). Celle de Naruto pèse 112 052 octets.
+ICONE_MAX = 1024 * 1024
+
+#: Le plus d'entrées qu'un répertoire ISO 9660 peut faire lire ici, et le plus
+#: de zones en clair que la table du secteur 0 d'un disque PS3 peut annoncer.
+#: Le disque de Naruto en a deux, et sa racine cinq entrées.
+ENTREES_REPERTOIRE = 1024
+ZONES_MAX = 64
+
+
+def param_sfo(octets: bytes) -> dict[str, str | int] | None:
+    """Les champs d'un PARAM.SFO (PS3 et PS4), ou rien s'il ne se lit pas.
+
+    L'en-tête « \\0PSF », version 0x101, porte le début de la table des clés,
+    celui de la table des données et le nombre d'entrées; chaque entrée de
+    l'index (16 octets) donne sa clé, sa forme (0x0204 texte terminé par un
+    zéro, 0x0004 texte, 0x0404 entier sur quatre octets) et sa place. Chaque
+    décalage est vérifié dans le tampon: un fichier abîmé rend rien.
+    """
+    if len(octets) < 20 or len(octets) > SFO_MAX or octets[:4] != b"\0PSF":
+        return None
+    version, cles, donnees, nombre = struct.unpack_from("<IIII", octets, 4)
+    if version != 0x101 or nombre > 256 or 20 + 16 * nombre > len(octets):
+        return None
+    champs: dict[str, str | int] = {}
+    for rang in range(nombre):
+        a_cle, forme, longueur, _place, a_donnee = struct.unpack_from(
+            "<HHIII", octets, 20 + 16 * rang
+        )
+        debut_cle = cles + a_cle
+        fin_cle = octets.find(b"\0", debut_cle)
+        debut = donnees + a_donnee
+        if debut_cle >= len(octets) or fin_cle < 0 or debut + longueur > len(octets):
+            return None
+        cle = octets[debut_cle:fin_cle]
+        if not cle or not cle.isascii():
+            return None
+        brut = octets[debut : debut + longueur]
+        if forme == 0x0404 and longueur == 4:
+            champs[cle.decode()] = struct.unpack("<I", brut)[0]
+        elif forme in (0x0204, 0x0004):
+            champs[cle.decode()] = brut.split(b"\0", 1)[0].decode("utf-8", "replace")
+        else:
+            return None
+    return champs
+
+
+def _repertoire(lu: _Lecture, lba: int, taille: int) -> dict[bytes, tuple[int, int, bool]]:
+    """Les entrées d'un répertoire ISO 9660 en secteurs de 2048 octets.
+
+    Par nom en majuscules (`PARAM.SFO;1`), avec leur secteur, leur taille et
+    « dossier ». Un enregistrement ne traverse pas une fin de secteur: un zéro
+    y fait passer au secteur suivant. Borné en taille et en entrées.
+    """
+    donnees = lu.octets(lba * 2048, min(taille, 0x10000))
+    trouvees: dict[bytes, tuple[int, int, bool]] = {}
+    a = 0
+    while a + 33 < len(donnees) and len(trouvees) < ENTREES_REPERTOIRE:
+        longueur = donnees[a]
+        if longueur == 0:
+            a = (a // 2048 + 1) * 2048
+            continue
+        if longueur < 34 or a + longueur > len(donnees):
+            break
+        nom = donnees[a + 33 : a + 33 + donnees[a + 32]].upper()
+        secteur, octets = struct.unpack_from("<I4xI", donnees, a + 2)
+        trouvees[nom] = (secteur, octets, bool(donnees[a + 25] & 0x02))
+        a += longueur
+    return trouvees
+
+
+def _zones_en_clair(lu: _Lecture) -> list[tuple[int, int]] | None:
+    """Les zones que le secteur 0 d'un disque PS3 dit en clair, en secteurs inclus.
+
+    Leur nombre sur quatre octets, quatre octets réservés, puis le début et la
+    fin de chacune, en gros-boutiste. Le disque de Naruto en a deux:
+    0 à 2 207 et 3 684 096 à 3 815 199 (2 décembre 2026).
+    """
+    nombre = lu.entier(0, ">I")
+    if nombre is None or not 1 <= nombre <= ZONES_MAX:
+        return None
+    table = lu.octets(8, 8 * nombre)
+    if not table:
+        return None
+    zones = [struct.unpack_from(">II", table, 8 * rang) for rang in range(nombre)]
+    return zones if all(debut <= fin for debut, fin in zones) else None
+
+
+def _chiffrement(lu: _Lecture, usrdir: tuple[int, int, bool] | None) -> str:
+    """« non », « oui » ou « inconnu »: l'image est-elle encore chiffrée ?
+
+    Sur un disque PS3, tout ce qui sort des zones en clair du secteur 0 est
+    chiffré. Un EBOOT.BIN posé hors d'elles qui commence par « SCE\\0 » prouve
+    donc une image déchiffrée, comme celle de Naruto (secteur 4 941); d'autres
+    octets, une image chiffrée, que RPCS3 ne lit qu'avec la clé du disque. Dans
+    une zone en clair, ou sans table ni EBOOT.BIN, rien n'est prouvé.
+    """
+    zones = _zones_en_clair(lu)
+    if zones is None or usrdir is None or not usrdir[2]:
+        return "inconnu"
+    eboot = _repertoire(lu, usrdir[0], usrdir[1]).get(b"EBOOT.BIN;1")
+    if eboot is None or any(debut <= eboot[0] <= fin for debut, fin in zones):
+        return "inconnu"
+    tete = lu.octets(eboot[0] * 2048, 4)
+    if not tete:
+        return "inconnu"
+    return "non" if tete == b"SCE\0" else "oui"
+
+
+def _jeu_ps3(
+    lu: _Lecture, racine: dict[bytes, tuple[int, int, bool]]
+) -> dict[bytes, tuple[int, int, bool]] | None:
+    """Le répertoire PS3_GAME d'un disque PS3, ou rien."""
+    jeu = racine.get(b"PS3_GAME")
+    if jeu is None or not jeu[2]:
+        return None
+    return _repertoire(lu, jeu[0], jeu[1])
+
+
+def _ps3(lu: _Lecture, racine: dict[bytes, tuple[int, int, bool]], preuve: str) -> Identification:
+    """Un disque PS3: le PARAM.SFO de PS3_GAME donne son titre et son identifiant.
+
+    Vérifié le 2 décembre 2026 sur le disque de Naruto: descripteur sans
+    système, volume PS3VOLUME, PS3_DISC.SFB à la racine, PS3_GAME/PARAM.SFO
+    (TITLE_ID BLES01951, CATEGORY DG) et PS3_GAME/ICON0.PNG.
+    """
+    preuve += ", volume PS3VOLUME et PS3_DISC.SFB à la racine"
+    jeu = _jeu_ps3(lu, racine) or {}
+    sfo_trouve = jeu.get(b"PARAM.SFO;1")
+    champs = None
+    if sfo_trouve is not None and 0 < sfo_trouve[1] <= SFO_MAX:
+        champs = param_sfo(lu.octets(sfo_trouve[0] * 2048, sfo_trouve[1]))
+    chiffrement = _chiffrement(lu, jeu.get(b"USRDIR"))
+    drapeaux: set[str] = set()
+    if chiffrement == "oui":
+        drapeaux.add("chiffre")
+    elif chiffrement == "inconnu":
+        drapeaux.add("a-verifier")
+    titre_id = champs.get("TITLE_ID") if champs else None
+    if not champs or not isinstance(titre_id, str) or not titre_valide("ps3", titre_id):
+        return Identification(
+            "ps3",
+            "iso",
+            drapeaux=frozenset(drapeaux | {"a-verifier"}),
+            preuve=f"{preuve}, PARAM.SFO illisible ou sans TITLE_ID",
+            details={"chiffrement": chiffrement},
+        )
+    titre = champs.get("TITLE")
+    categorie = champs.get("CATEGORY")
+    version = champs.get("VERSION")
+    return Identification(
+        "ps3",
+        "iso",
+        " ".join("".join(c for c in titre if c.isprintable()).split())
+        if isinstance(titre, str)
+        else "",
+        titre_id,
+        frozenset(drapeaux),
+        f"{preuve}, puis PS3_GAME/PARAM.SFO",
+        {
+            "categorie": categorie if isinstance(categorie, str) else "",
+            "version": version if isinstance(version, str) else "",
+            "chiffrement": chiffrement,
+        },
+    )
+
+
+def icone_ps3(lire: Lecteur, taille: int) -> bytes | None:
+    """L'ICON0.PNG d'un disque PS3, bornée à `ICONE_MAX`, ou rien.
+
+    Lue au rangement, pour l'image posée à côté du jeu: l'identifiant ne la garde
+    pas, ses `details` vont à la page.
+    """
+    lu = _Lecture(lire, max(taille, 0))
+    pvd = lu.octets(16 * 2048, 2048)
+    if pvd[:6] != b"\x01CD001" or _texte(pvd[40:72]) != "PS3VOLUME":
+        return None
+    try:
+        racine = _repertoire(lu, *struct.unpack_from("<I4xI", pvd, 158))
+        icone = (_jeu_ps3(lu, racine) or {}).get(b"ICON0.PNG;1")
+    except (struct.error, ValueError, OverflowError, IndexError):
+        return None
+    if icone is None or icone[2] or not 0 < icone[1] <= ICONE_MAX:
+        return None
+    return lu.octets(icone[0] * 2048, icone[1]) or None
+
+
+#: L'identifiant d'un contenu PS4, comme « UP8062-CUSA20499_00-CUPHEAD000000000 »:
+#: éditeur, titre, numéro, puis seize lettres ou chiffres. En ASCII.
+CONTENU_PS4 = re.compile(rb"[A-Z]{2}[0-9]{4}-([A-Z]{4}[0-9]{5})_[0-9]{2}-[A-Z0-9]{16}")
+
+
+def _paquet_ps4(lu: _Lecture) -> Identification | None:
+    """Un paquet PS4 (PKG): « \\x7fCNT » à 0, l'identifiant du contenu à 0x40.
+
+    Vérifié le 2 décembre 2026 sur les quatre paquets de Cuphead (jeu, mise à
+    jour, contenu additionnel). Un paquet n'est jamais rangé: la salle lance un
+    dossier extrait.
+    """
+    if not lu.egal(0, b"\x7fCNT"):
+        return None
+    brut = lu.octets(0x40, 36)
+    trouve = CONTENU_PS4.fullmatch(brut) if brut else None
+    preuve = "« \\x7FCNT » à 0"
+    if trouve is None:
+        return Identification(
+            "ps4",
+            "pkg",
+            drapeaux=frozenset({"a-verifier"}),
+            preuve=f"{preuve}, identifiant du contenu illisible à 0x40",
+        )
+    return Identification(
+        "ps4",
+        "pkg",
+        identifiant=trouve.group(1).decode(),
+        preuve=f"{preuve}, identifiant du contenu à 0x40",
+        details={"content_id": brut.decode()},
+    )
+
+
 def _iso9660(lu: _Lecture) -> Identification | None:
     """Un disque ISO 9660, en secteurs de 2048 octets ou bruts de 2352."""
     for taille_secteur, debut in ((2048, 0), (2352, 24), (2352, 16)):
@@ -556,6 +788,10 @@ def _iso9660(lu: _Lecture) -> Identification | None:
     systeme = _texte(pvd[8:40])
     volume = _texte(pvd[40:72])
     preuve = f"« CD001 » au secteur 16 ({taille_secteur} octets), système « {systeme} »"
+    if volume == "PS3VOLUME" and taille_secteur == 2048:
+        racine_ps3 = _repertoire(lu, *struct.unpack_from("<I4xI", pvd, 158))
+        if b"PS3_DISC.SFB;1" in racine_ps3:
+            return _ps3(lu, racine_ps3, preuve)
     if systeme != "PLAYSTATION":
         return Identification(None, "iso9660", volume, preuve=preuve)
     racine = secteur(*struct.unpack_from("<I4xI", pvd, 158))
@@ -628,6 +864,7 @@ def _cue(lu: _Lecture) -> Identification | None:
 #: Nintendo bruts. L'image Xbox passe AVANT l'ISO 9660: un disque Xbox 360
 #: complet commence par une partition vidéo qui en porte un.
 ESSAIS = (
+    _paquet_ps4,
     _rvz_wia,
     _gcz,
     _ciso,

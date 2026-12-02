@@ -418,18 +418,21 @@ class Catalogue:
 
     #: Clé de dossier Dolphin -> (titre, console, clé du jeu), pour GameCube et Wii.
     dolphin: dict[str, tuple[str, str, str | None]]
-    #: Identifiant de titre -> (titre, console, clé du jeu), pour les jeux inscrits.
-    inscrits: dict[str, tuple[str, str, str | None]]
+    #: (Console, identifiant de titre) -> (titre, console, clé du jeu), pour les
+    #: jeux inscrits. Par console ET titre: une PS3 et une PS4 écrivent la même
+    #: forme (`BLES01951`, `CUSA20499`), et un titre seul relierait la sauvegarde
+    #: d'une console au jeu de l'autre (2 décembre 2026).
+    inscrits: dict[tuple[str, str], tuple[str, str, str | None]]
 
     @staticmethod
     def de(jeux: Iterable[JeuJoue]) -> "Catalogue":
         dolphin: dict[str, tuple[str, str, str | None]] = {}
-        inscrits: dict[str, tuple[str, str, str | None]] = {}
+        inscrits: dict[tuple[str, str], tuple[str, str, str | None]] = {}
         for jeu in jeux:
             if jeu.cle and jeu.console in ("gc", "wii"):
                 dolphin[cle(jeu.cle)] = (jeu.titre, jeu.console, jeu.cle)
             if jeu.titre_id:
-                inscrits[jeu.titre_id] = (jeu.titre, jeu.console, jeu.cle)
+                inscrits[(jeu.console, jeu.titre_id)] = (jeu.titre, jeu.console, jeu.cle)
         return Catalogue(dolphin=dolphin, inscrits=inscrits)
 
 
@@ -455,8 +458,9 @@ def emplacement(trouvee: Trouvee, mesure: Mesure, catalogue: Catalogue) -> Empla
         )
     # Un emplacement Switch porte l'identifiant du titre; le catalogue le
     # publie pour chaque jeu inscrit. Sans lui (worker plus ancien, jeu retiré
-    # de la bibliothèque), la carte garde l'identifiant, dite « pas relié ».
-    inscrit = catalogue.inscrits.get(trouvee.jeu.lower())
+    # de la bibliothèque), la carte garde l'identifiant, dite « pas relié ». La
+    # famille de l'emplacement est le code de sa console: elle choisit le jeu.
+    inscrit = catalogue.inscrits.get((trouvee.famille, trouvee.jeu.lower()))
     return Emplacement(
         titre=inscrit[0] if inscrit else trouvee.jeu.upper(),
         console=console_vue(inscrit[1] if inscrit else trouvee.famille),

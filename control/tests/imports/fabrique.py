@@ -291,10 +291,12 @@ def mega_drive() -> bytes:
     return bytes(tampon)
 
 
-def iso9660(*, systeme: str, boot: str | None, brut: bool = False) -> bytes:
+def iso9660(*, systeme: str, boot: str | None, brut: bool = False, lba_cnf: int = 19) -> bytes:
     """Un disque ISO 9660: descripteur au secteur 16, racine, et SYSTEM.CNF.
 
     En secteurs de 2048 octets, ou bruts de 2352 en mode 2 (données à +24).
+    `lba_cnf` place SYSTEM.CNF: au secteur 307 sur le disque de Budokai
+    Tenkaichi 3 (2 décembre 2026), bien après ce que la page lit.
     """
     taille_secteur = 2352 if brut else 2048
     debut = 24 if brut else 0
@@ -306,7 +308,7 @@ def iso9660(*, systeme: str, boot: str | None, brut: bool = False) -> bytes:
     poser(pvd, 40, b"ESSAI_DISQUE".ljust(32, b" "))
     racine = bytearray(2048)
     enregistrements = b""
-    for nom, lba in ((b"\0", 18), (b"\1", 18)) + (((b"SYSTEM.CNF;1", 19),) if boot else ()):
+    for nom, lba in ((b"\0", 18), (b"\1", 18)) + (((b"SYSTEM.CNF;1", lba_cnf),) if boot else ()):
         longueur = 33 + len(nom) + (len(nom) + 1) % 2
         rec = bytearray(longueur)
         rec[0] = longueur
@@ -320,15 +322,143 @@ def iso9660(*, systeme: str, boot: str | None, brut: bool = False) -> bytes:
     secteurs[16] = bytes(pvd)
     secteurs[18] = bytes(racine)
     if boot:
-        secteurs[19] = boot.encode().ljust(64, b"\n")
-    tampon = bytearray(20 * taille_secteur)
+        secteurs[lba_cnf] = boot.encode().ljust(64, b"\n")
+    nombre = max(20, lba_cnf + 1)
+    tampon = bytearray(nombre * taille_secteur)
     if brut:
         # Chaque secteur brut commence par sa synchronisation et son mode.
-        for lba in range(20):
+        for lba in range(nombre):
             poser(tampon, lba * taille_secteur, b"\0" + b"\xff" * 10 + b"\0")
             tampon[lba * taille_secteur + 15] = 2
     for lba, donnees in secteurs.items():
         poser(tampon, lba * taille_secteur + debut, donnees)
+    return bytes(tampon)
+
+
+def param_sfo(champs: dict[str, str | int]) -> bytes:
+    """Un PARAM.SFO (PS3 et PS4): en-tête, index, table des clés, table des données.
+
+    Les textes en UTF-8 terminés par un zéro (format 0x0204), les nombres sur
+    quatre octets (0x0404), dans l'ordre des clés comme Sony les range.
+    """
+    cles = b""
+    donnees = b""
+    index = b""
+    for cle, valeur in sorted(champs.items()):
+        if isinstance(valeur, int):
+            octets, forme = valeur.to_bytes(4, "little"), 0x0404
+            longueur = place = 4
+        else:
+            octets, forme = valeur.encode() + b"\0", 0x0204
+            longueur = len(octets)
+            place = (longueur + 3) // 4 * 4
+        index += struct.pack("<HHIII", len(cles), forme, longueur, place, len(donnees))
+        cles += cle.encode() + b"\0"
+        donnees += octets.ljust(place, b"\0")
+    cles = cles.ljust((len(cles) + 3) // 4 * 4, b"\0")
+    table_cles = 20 + len(index)
+    table_donnees = table_cles + len(cles)
+    entete = b"\0PSF" + struct.pack("<IIII", 0x101, table_cles, table_donnees, len(champs))
+    return entete + index + cles + donnees
+
+
+#: Le PARAM.SFO d'un disque PS3, celui de Naruto lu le 2 décembre 2026.
+SFO_PS3 = {
+    "CATEGORY": "DG",
+    "TITLE": "NARUTO SHIPPUDEN: Ultimate Ninja STORM 3 Full Burst",
+    "TITLE_ID": "BLES01951",
+    "VERSION": "01.00",
+    "BOOTABLE": 1,
+}
+
+#: Une image PNG de 320 sur 176, la taille de l'ICON0.PNG du même disque.
+ICONE = (
+    b"\x89PNG\r\n\x1a\n"
+    + b"\x00\x00\x00\x0dIHDR"
+    + struct.pack(">II", 320, 176)
+    + b"\x08\x06\x00\x00\x00"
+    + b"\0" * 4
+    + b"IEND"
+)
+
+
+def _enregistrement(nom: bytes, lba: int, taille: int, dossier: bool) -> bytes:
+    longueur = 33 + len(nom) + (len(nom) + 1) % 2
+    rec = bytearray(longueur)
+    rec[0] = longueur
+    poser(rec, 2, le32(lba))
+    poser(rec, 10, le32(taille))
+    rec[25] = 2 if dossier else 0
+    rec[32] = len(nom)
+    poser(rec, 33, nom)
+    return bytes(rec)
+
+
+def _repertoire(soi: int, parent: int, entrees: list[tuple[bytes, int, int, bool]]) -> bytes:
+    recs = _enregistrement(b"\0", soi, 2048, True) + _enregistrement(b"\1", parent, 2048, True)
+    for nom, lba, taille, dossier in entrees:
+        recs += _enregistrement(nom, lba, taille, dossier)
+    return recs.ljust(2048, b"\0")
+
+
+def disque_ps3(
+    *,
+    sfo: bytes | None = None,
+    sfb: bool = True,
+    volume: str = "PS3VOLUME",
+    eboot: bytes = b"SCE\0\0\0\0\x02",
+    eboot_lba: int = 26,
+    regions: tuple[tuple[int, int], ...] = ((0, 24), (30, 31)),
+    icone: bytes | None = ICONE,
+) -> bytes:
+    """Un disque PS3 déchiffré, fait comme celui de Naruto, en 32 secteurs.
+
+    Le secteur 0 porte la table des zones en clair (leur nombre, puis début et
+    fin de chacune). Sur un disque chiffré, le reste est chiffré: un EBOOT.BIN
+    qui commence par « SCE\\0 » hors de ces zones prouve que l'image ne l'est
+    plus. Le descripteur n'a pas de système, et le volume s'appelle PS3VOLUME.
+    """
+    sfo = param_sfo(SFO_PS3) if sfo is None else sfo
+    secteurs: dict[int, bytes] = {}
+    zero = be32(len(regions)) + b"\0" * 4
+    for debut, fin in regions:
+        zero += be32(debut) + be32(fin)
+    secteurs[0] = zero
+    secteurs[1] = b"PlayStation3\0\0\0\0BLES-01951      "
+    pvd = bytearray(2048)
+    pvd[0] = 1
+    poser(pvd, 1, b"CD001")
+    poser(pvd, 8, b" " * 32)
+    poser(pvd, 40, volume.encode().ljust(32, b" "))
+    racine = [(b"PS3_GAME", 20, 2048, True)]
+    if sfb:
+        racine.insert(0, (b"PS3_DISC.SFB;1", 19, 64, False))
+    secteurs[18] = _repertoire(18, 18, racine)
+    poser(pvd, 156, secteurs[18][:34])
+    secteurs[16] = bytes(pvd)
+    secteurs[19] = b".SFB" + b"\0" * 60
+    jeu = [(b"USRDIR", 21, 2048, True)]
+    if sfo:
+        jeu.insert(0, (b"PARAM.SFO;1", 22, len(sfo), False))
+        secteurs[22] = sfo
+    if icone is not None:
+        jeu.insert(0, (b"ICON0.PNG;1", 23, len(icone), False))
+        secteurs[23] = icone
+    secteurs[20] = _repertoire(20, 18, jeu)
+    secteurs[21] = _repertoire(21, 20, [(b"EBOOT.BIN;1", eboot_lba, len(eboot), False)])
+    secteurs[eboot_lba] = eboot
+    tampon = bytearray(max(32, eboot_lba + 1) * 2048)
+    for lba, donnees in secteurs.items():
+        poser(tampon, lba * 2048, donnees)
+    return bytes(tampon)
+
+
+def paquet_ps4(content_id: bytes = b"UP8062-CUSA20499_00-CUPHEAD000000000") -> bytes:
+    """L'en-tête d'un paquet PS4: « \\x7fCNT » à 0, l'identifiant du contenu à 0x40."""
+    tampon = bytearray(0x1000)
+    poser(tampon, 0, b"\x7fCNT")
+    poser(tampon, 0x40, content_id)
+    poser(tampon, 0x74, be32(0x1A))
     return bytes(tampon)
 
 

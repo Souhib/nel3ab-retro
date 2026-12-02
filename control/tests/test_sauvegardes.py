@@ -8,6 +8,7 @@ jusqu'au 22 novembre 2026, et rien ne le disait.
 """
 
 import dataclasses
+import importlib
 import json
 from pathlib import Path
 
@@ -21,10 +22,22 @@ EXTERNES = [one for one in CONSOLES.consoles if one.form == "external"]
 
 
 def test_chaque_console_d_adaptateur_a_sa_partie_et_son_reglage(settings: Settings) -> None:
-    assert [one.code for one in EXTERNES] == ["switch", "switch2", "x360"]
+    assert [one.code for one in EXTERNES] == ["switch", "switch2", "x360", "ps2", "ps3", "ps4"]
     assert set(PARTIE) == {"dolphin"} | {one.code for one in EXTERNES}
     assert set(racines(settings)) == {one.code for one in EXTERNES}
     assert settings.configuration_adaptateur("NEL3AB_XBOX360_CONFIG") == settings.xbox360_config
+    # La PS2 aussi, bien qu'elle ne soit pas jouable: sans son réglage, le
+    # carnet entier répondrait une erreur (`racines` lève `LookupError`).
+    assert settings.configuration_adaptateur("NEL3AB_PS2_CONFIG") == settings.ps2_config
+    assert settings.configuration_adaptateur("NEL3AB_PS3_CONFIG") == settings.ps3_config
+    assert settings.configuration_adaptateur("NEL3AB_PS4_CONFIG") == settings.ps4_config
+
+
+def test_la_partie_ps3_est_le_dossier_des_utilisateurs_sans_l_installation() -> None:
+    """D10: dev_hdd0/home garde les parties et les trophées; dev_hdd0/game garde
+    les 4,7 Go que Naruto installe dans chaque emplacement, qui ne sont pas une partie."""
+    assert PARTIE["ps3"] == Path("home/.config/rpcs3/dev_hdd0/home")
+    assert not Path("home/.config/rpcs3/dev_hdd0/game").is_relative_to(PARTIE["ps3"])
 
 
 def test_une_console_ajoutee_au_manifeste_sans_son_reglage_se_voit(settings: Settings) -> None:
@@ -65,3 +78,72 @@ def test_la_racine_vient_de_la_configuration_et_seulement_d_un_chemin_absolu(
     # Les jumeaux: un chemin relatif, et une configuration absente.
     assert trouvees["switch"] is None
     assert trouvees["switch2"] is None
+
+
+# ---- `PARTIE` contre ce que l'adaptateur copie vraiment ----
+#
+# `PARTIE` recopie, pour chaque console servie par le socle, le dossier que
+# `backup` de son adaptateur garde (`moteurs/<moteur>/adaptateur.py`). Rien ne
+# liait les deux copies: un adaptateur qui sauvegarde ailleurs laisserait le
+# carnet mesurer un dossier vide. Ces essais chargent le vrai module.
+
+DEPOT = Path(__file__).resolve().parents[2]
+
+#: Les consoles servies par le socle (D27): un module `adaptateur.py` par moteur.
+#: Les deux Switch sauvegardent dans leur propre script (`docker/switch-room.py`).
+SOCLE = ["x360", "ps2", "ps3", "ps4"]
+
+
+def copie_de_backup(code: str, slot: Path, monkeypatch: pytest.MonkeyPatch) -> set[Path]:
+    """Les fichiers que `backup` de l'adaptateur de `code` a copiés, relatifs à sa copie."""
+    console = CONSOLES.console(code)
+    assert console is not None
+    monkeypatch.syspath_prepend(str(DEPOT))
+    module = importlib.import_module(f"moteurs.{console.engine}.adaptateur")
+    copie = module.backup(slot)
+    if copie is None:
+        return set()
+    return {chemin.relative_to(copie) for chemin in Path(copie).rglob("*") if chemin.is_file()}
+
+
+def ecart(code: str, partie: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str | None:
+    """Ce qui sépare `partie` de ce que copie l'adaptateur, ou rien.
+
+    Un fichier sous `partie` doit se retrouver dans la copie, au même chemin
+    relatif sous un dossier de la copie; un fichier voisin, hors de `partie`,
+    ne doit pas y être.
+    """
+    slot = tmp_path / code
+    dedans = slot / partie / "joueur" / "PARTIE.DAT"
+    dehors = slot / partie.parent / "pas-la-partie" / "DEHORS.DAT"
+    for fichier in (dedans, dehors):
+        fichier.parent.mkdir(parents=True, exist_ok=True)
+        fichier.write_bytes(b"x")
+    copies = copie_de_backup(code, slot, monkeypatch)
+    attendu = Path("joueur/PARTIE.DAT")
+    if not any(chemin.parts[-2:] == attendu.parts for chemin in copies):
+        return f"{code}: {partie} n'est pas copié ({sorted(map(str, copies))})"
+    if any(chemin.name == "DEHORS.DAT" for chemin in copies):
+        return f"{code}: la copie prend plus que {partie}"
+    return None
+
+
+@pytest.mark.parametrize("code", SOCLE)
+def test_la_partie_mesuree_est_celle_que_l_adaptateur_copie(
+    code: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert ecart(code, PARTIE[code], tmp_path, monkeypatch) is None
+
+
+def test_une_partie_qui_vise_un_autre_dossier_est_nommee(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le jumeau: la partie Xbox 360 déplacée sous le cache de Xenia."""
+    vu = ecart("x360", Path("xenia/cache_host"), tmp_path, monkeypatch)
+    assert vu is not None
+    assert vu.startswith("x360: xenia/cache_host n'est pas copié")
+
+
+def test_les_consoles_du_socle_sont_les_externes_sans_script_switch() -> None:
+    """La liste écrite ici suit le manifeste: chaque console externe hors des deux Switch."""
+    assert [one.code for one in EXTERNES if one.code not in ("switch", "switch2")] == SOCLE

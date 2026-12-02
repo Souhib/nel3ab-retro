@@ -97,7 +97,7 @@ def unite(tmp_path: Path, *ajouts: str) -> str:
     )
 
 
-def test_une_salle_sans_ajout_importe_les_trois_adaptateurs(tmp_path: Path) -> None:
+def test_une_salle_sans_ajout_importe_chaque_adaptateur(tmp_path: Path) -> None:
     fini = salles(unite(tmp_path), tmp_path)
 
     assert fini.returncode == 0, fini.stdout + fini.stderr

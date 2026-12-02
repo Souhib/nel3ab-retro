@@ -65,3 +65,40 @@ export const xboxLabels: Record<SwitchTarget, string> = {
   PLUS: "Start",
   MINUS: "Back",
 };
+
+/** Les mêmes commandes, nommées comme sur la manette d'une salle PS2 ou PS3
+ * (décisions D11 et D12 du 2 décembre 2026).
+ *
+ * La trame range ses quatre boutons par PLACE, comme une Xbox : A en bas est
+ * la Croix, B à droite le Rond, X à gauche le Carré, Y en haut le Triangle.
+ * PLUS est Start, MOINS Select. La croix directionnelle s'y appelle
+ * « flèches » : dans une salle PlayStation, la Croix est le bouton du bas, et
+ * « Ta manette » ne doit pas dire la même chose des deux. Les symboles ✕ ○ □ △
+ * ne s'écrivent pas : la police de la page n'en a aucun, le pavé tactile et
+ * les dessins les dessinent (`GLYPHS` de `padmap`). */
+export const playstationLabels: Record<SwitchTarget, string> = {
+  ...labels,
+  A: "Croix",
+  B: "Rond",
+  X: "Carré",
+  Y: "Triangle",
+  L: "L1 · épaule gauche",
+  R: "R1 · épaule droite",
+  ZL: "L2 · gâchette gauche",
+  ZR: "R2 · gâchette droite",
+  PLUS: "Start",
+  MINUS: "Select",
+  UP: "Flèches · haut",
+  DOWN: "Flèches · bas",
+  LEFT: "Flèches · gauche",
+  RIGHT: "Flèches · droite",
+};
+
+/** Ceux d'une salle PS4 : PLUS est Options, et MOINS le clic du pavé tactile,
+ * la touche que shadPS4 met par défaut sur Back (D11). Share n'a pas de
+ * bouton dans la trame. */
+export const ps4Labels: Record<SwitchTarget, string> = {
+  ...playstationLabels,
+  PLUS: "Options",
+  MINUS: "Pavé tactile · clic",
+};

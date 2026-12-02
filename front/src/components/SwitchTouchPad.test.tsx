@@ -82,6 +82,56 @@ it("dans une salle Switch, le pavé garde ZL et + , et range A à droite", () =>
   expect(b?.y).toBeGreaterThan(x?.y ?? Infinity);
 });
 
+it("dans une salle PlayStation, le pavé dessine ✕ ○ □ △ et dit L1, L2, Sel et Start", () => {
+  // D12 du 2 décembre 2026 : les symboles sont DESSINÉS, la police de la page
+  // n'en a aucun ; la touche se nomme par son étiquette d'accessibilité.
+  const { container } = render(
+    <SwitchTouchPad source={new SwitchInput()} console="ps3" bar={0} onFeuille={vi.fn()} />,
+  );
+  const at = pieces(container);
+  expect(at.get("L")?.text).toBe("L1");
+  expect(at.get("ZL")?.text).toBe("L2");
+  expect(at.get("MINUS")?.text).toBe("Sel");
+  expect(at.get("PLUS")?.text).toBe("Start");
+  expect(container.textContent).not.toMatch(/ZL|ZR|[+−]|LB|LT|Back/);
+  const symboles = { A: "Croix", B: "Rond", X: "Carré", Y: "Triangle" };
+  for (const [key, nom] of Object.entries(symboles)) {
+    const touche = at.get(key);
+    expect(touche?.text, key).toBe("");
+    expect(touche?.el.getAttribute("aria-label"), key).toBe(nom);
+    const trace = touche?.el.querySelector("svg[aria-hidden='true'] path");
+    expect(trace?.getAttribute("d") ?? "aucun tracé", key).toMatch(/^M /);
+  }
+  // A, la Croix, en bas ; Y, le Triangle, en haut, comme sur la manette.
+  expect(at.get("A")?.y).toBeGreaterThan(at.get("Y")?.y ?? Infinity);
+});
+
+it("le jumeau : les pavés Switch et Xbox écrivent leurs lettres et ne dessinent aucun symbole", () => {
+  for (const console of ["switch", "x360"]) {
+    const { container, unmount } = render(
+      <SwitchTouchPad source={new SwitchInput()} console={console} bar={0} onFeuille={vi.fn()} />,
+    );
+    const at = pieces(container);
+    for (const key of ["A", "B", "X", "Y"]) {
+      expect(at.get(key)?.text, `${console} ${key}`).toBe(key);
+      expect(at.get(key)?.el.querySelector("svg"), `${console} ${key}`).toBeNull();
+    }
+    unmount();
+  }
+});
+
+it("dans une salle PS4, MOINS est le clic du pavé tactile et PLUS Options", () => {
+  const { container } = render(
+    <SwitchTouchPad source={new SwitchInput()} console="ps4" bar={0} onFeuille={vi.fn()} />,
+  );
+  const at = pieces(container);
+  expect(at.get("MINUS")?.text).toBe("Pavé");
+  expect(at.get("MINUS")?.el.getAttribute("aria-label")).toBe("Pavé tactile · clic");
+  expect(at.get("PLUS")?.text).toBe("Opt");
+  expect(at.get("PLUS")?.el.getAttribute("aria-label")).toBe("Options");
+  expect(container.textContent).not.toMatch(/Sel|Share/);
+});
+
 it("taper LB écrit L sur la trame, et le relâcher l'efface", () => {
   const source = new SwitchInput();
   const { container } = render(

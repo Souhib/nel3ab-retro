@@ -9,7 +9,8 @@
  * manette branchée, elle construit une manette simulée où seule cette commande
  * est pressée, et la fait lire par la fonction que la boucle d'entrée appelle
  * vraiment : `readPad` pour une salle Dolphin, `readSwitch` pour une salle
- * Switch ou Xbox 360. Ce qui sort de la lecture est ce que la salle recevrait.
+ * Switch, Xbox 360 ou PlayStation. Ce qui sort de la lecture est ce que la
+ * salle recevrait.
  *
  * C'est la leçon du 11 septembre 2026 : l'essai attendait le même code faux
  * que l'aide, et le X de la page arrivait Y dans chaque jeu. Une table écrite
@@ -50,8 +51,7 @@ import {
   type SwitchTarget,
 } from "../media/switch";
 import { lisible, nommerDolphin, type Lecture, type Ligne } from "./aide-clavier";
-import { inscription } from "./faces";
-import { labels as switchLabels, xboxLabels } from "./switch-labels";
+import { inscription, motDeLaCroix, type ProFace } from "./faces";
 
 /** Deux périodes d'écho (`media/input.ts`, ECHO_EVERY_MS = 1000). */
 export const ECHO_FRAIS_MS = 2000;
@@ -196,19 +196,22 @@ export function verificationDolphin(
   });
 }
 
-/** La vue de la manette pour une salle Switch, Switch 2 ou Xbox 360. */
+/** La vue de la manette pour une salle Switch, Switch 2, Xbox 360 ou
+ * PlayStation, nommée par la face de la salle (`faceProDe`). Dans une salle
+ * PlayStation, la Croix pressée dit « Croix », et la croix directionnelle
+ * « flèches » (D12 du 2 décembre 2026). */
 export function verificationPro(
   manette: ManetteLue,
   profil: SwitchProfile,
-  xbox: boolean,
+  face: ProFace,
 ): Ligne[] {
-  const noms = xbox ? xboxLabels : switchLabels;
+  const noms = face.names;
   const dit = (cible: SwitchTarget) => {
-    if (CROIX_PRO.includes(cible)) return "croix";
+    if (CROIX_PRO.includes(cible)) return motDeLaCroix(face);
     // Les sens des sticks sont en minuscules (`lx+`), les boutons en capitales.
     const axe = SWITCH_AXES.find((a) => cible.startsWith(a));
     if (axe) return axe.startsWith("l") ? "stick gauche" : "stick droit";
-    return lisible(inscription(noms[cible]));
+    return lisible(inscription(noms[cible] ?? cible));
   };
   return commandesDe(manette).map((commande) => {
     const presse = sansDoublon(

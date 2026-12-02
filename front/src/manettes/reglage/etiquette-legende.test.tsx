@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InputState } from "../../media/input";
 import { InputStream } from "../../media/input";
 import { SwitchInput } from "../../media/switch";
+import { XBOX_FACE } from "../../lib/faces";
 import type { EntreeDolphin, TrameDolphin } from "./Dolphin";
 import type { TramePro } from "./Pro";
 import { Reglage } from "./Reglage";
@@ -59,7 +60,7 @@ function pro(place: TramePro["place"], etiquette?: TramePro["etiquette"]) {
   const trame: TramePro = {
     genre: "pro",
     console: "Xbox 360",
-    xbox: true,
+    face: XBOX_FACE,
     manette: "manette Xbox 360",
     source: new SwitchInput(),
     input: { switchActive: () => true, surReglage: () => rien },

@@ -83,6 +83,13 @@ const chaines: Chaine[] = sources.flatMap(({ fichier, source }) =>
   chainesDe(fichier, source, fichier in FICHIERS_TECHNIQUES, fichier === "lib/mots.ts"),
 );
 
+/** Les moteurs du manifeste où l'image légère n'a pas été mesurée : tous
+ * sauf Dolphin, lus dans le fichier plutôt que recopiés (le 2 décembre 2026,
+ * la liste écrite ici s'arrêtait à Xenia). */
+const AUTRES_MOTEURS: readonly string[] = manifest.engines
+  .map((one) => one.name)
+  .filter((nom) => nom !== "dolphin");
+
 /** Les noms et les notes du manifeste des consoles: ils s'affichent dans le
  * menu et la bibliothèque, et le worker ne les lit pas. */
 const DU_MANIFESTE: Chaine[] = manifest.consoles.flatMap((une) =>
@@ -111,6 +118,10 @@ describe("les mots d'atelier", () => {
       ["Ryubing est lent", "Ryubing"],
       ["Eden tourne", "Eden"],
       ["Dolphin relit la trame", "Dolphin"],
+      // Les moteurs des trois PlayStation, le 2 décembre 2026.
+      ["PCSX2 demande un BIOS", "PCSX2"],
+      ["RPCS3 compile les modules", "RPCS3"],
+      ["shadPS4 relance le jeu", "shadPS4"],
     ] as const;
     for (const [texte, mot] of refuses)
       expect(
@@ -127,6 +138,10 @@ describe("les mots d'atelier", () => {
       "un salonnier",
       "Édenté",
       "La salle ne répond pas.",
+      // Le nom des consoles passe : c'est celui de l'étagère.
+      "PlayStation 2 à l'essai",
+      "une PS3 et une PS4",
+      "manette PlayStation 4",
     ])
       expect(fautes(texte), texte).toEqual([]);
   });
@@ -345,7 +360,7 @@ describe("un chiffre mesuré ne s'écrit qu'à côté de sa mesure", () => {
 
   it("le dit dans une salle GameCube et Wii, et sans chiffre ailleurs", () => {
     expect(prixImageLegere("dolphin")).toContain("2,6 fois");
-    for (const moteur of ["ryubing", "eden", "xenia", null, undefined])
+    for (const moteur of [...AUTRES_MOTEURS, null, undefined])
       expect(prixImageLegere(moteur), String(moteur)).not.toMatch(/[0-9]/);
   });
 });
@@ -448,8 +463,8 @@ describe("les mots du lexique", () => {
 
   it("ne donne le chiffre mesuré de l'image légère qu'aux consoles où on l'a mesuré", () => {
     expect(prixImageLegere("dolphin")).toBe("environ 2,6 fois moins de débit");
-    // Le jumeau: la Switch et la Xbox 360 n'ont pas été mesurées.
-    for (const moteur of ["ryubing", "eden", "xenia", null, undefined])
+    // Le jumeau: la Switch, la Xbox 360 et les PlayStation n'ont pas été mesurées.
+    for (const moteur of [...AUTRES_MOTEURS, null, undefined])
       expect(prixImageLegere(moteur)).not.toMatch(/\d/);
   });
 

@@ -6,6 +6,7 @@ import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InputStream, type InputState } from "../../media/input";
 import { SwitchInput } from "../../media/switch";
+import { XBOX_FACE } from "../../lib/faces";
 import type { EntreeDolphin, TrameDolphin } from "./Dolphin";
 import type { TramePro } from "./Pro";
 import { Reglage } from "./Reglage";
@@ -189,7 +190,7 @@ describe("la trame Pro pendant un changement", () => {
     const trame: TramePro = {
       genre: "pro",
       console: "Xbox 360",
-      xbox: true,
+      face: XBOX_FACE,
       manette: "manette Xbox 360",
       source,
       input: { switchActive: () => true, surReglage: () => rien },

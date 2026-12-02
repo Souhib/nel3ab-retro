@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aideDolphin, aidePro, type Ligne } from "./aide-clavier";
+import { faceProDe } from "./faces";
 import { activiteDolphin, activitePro } from "../media/activite";
 import { BUTTON, DEFAULT_KEYS, standardProfile, type PadReading } from "../media/pad";
 import { defaultSwitchProfile, emptySwitch } from "../media/switch";
@@ -71,28 +72,30 @@ describe("la vue de la manette, salle Dolphin", () => {
   });
 });
 
-describe("la vue de la manette, salle Switch ou Xbox 360", () => {
+describe("la vue de la manette, salle Switch, Xbox 360 ou PlayStation", () => {
   const profil = defaultSwitchProfile();
+  const SWITCH = faceProDe("switch");
+  const XBOX_360 = faceProDe("x360");
 
   it("l'indice 0 presse A et l'indice 2 presse X", () => {
-    const lignes = verificationPro(XBOX, profil, false);
+    const lignes = verificationPro(XBOX, profil, SWITCH);
     expect(lignes).toHaveLength(15);
     expect(ligne(lignes, /^A /).commandes).toEqual(["A"]);
     expect(ligne(lignes, /^X /).commandes).toEqual(["X"]);
   });
 
   it("l'indice 2 ne presse jamais Y (incident du 11 septembre 2026)", () => {
-    for (const xbox of [false, true]) {
-      const lignes = verificationPro(XBOX, profil, xbox);
+    for (const face of [SWITCH, XBOX_360, faceProDe("ps3")]) {
+      const lignes = verificationPro(XBOX, profil, face);
       expect(ligne(lignes, /^X /).commandes).not.toContain("Y");
     }
   });
 
   it("nomme pour une salle Xbox 360 : Start et LB", () => {
-    const lignes = verificationPro(XBOX, profil, true);
+    const lignes = verificationPro(XBOX, profil, XBOX_360);
     expect(ligne(lignes, /^Menu/).fait).toBe("Start");
     expect(ligne(lignes, /^LB/).fait).toBe("LB");
-    expect(ligne(verificationPro(XBOX, profil, false), /^Menu/).fait).toBe("bouton +");
+    expect(ligne(verificationPro(XBOX, profil, SWITCH), /^Menu/).fait).toBe("bouton +");
   });
 
   it("suit l'appareil réglé dans le profil, pas une table recopiée", () => {
@@ -102,13 +105,29 @@ describe("la vue de la manette, salle Switch ou Xbox 360", () => {
       buttons: { Y: { button: 2 }, X: { button: 3 } },
       sticks: {},
     };
-    const lignes = verificationPro(XBOX, regle, true);
+    const lignes = verificationPro(XBOX, regle, XBOX_360);
     expect(ligne(lignes, /^X /).commandes).toEqual(["Y"]);
     expect(ligne(lignes, /^stick gauche/).fait).toBe(RIEN);
   });
 
+  it("nomme pour une salle PlayStation : Croix, L1 et Start, et les flèches pour la croix", () => {
+    // D12 du 2 décembre 2026 : ✕ et la croix directionnelle ne se lisent pas
+    // pareil. Une Croix pressée dit « Croix », la croix « flèches ».
+    const lignes = verificationPro(XBOX, profil, faceProDe("ps3"));
+    expect(ligne(lignes, /^A /).fait).toBe("Croix");
+    expect(ligne(lignes, /^B /).fait).toBe("Rond");
+    expect(ligne(lignes, /^LB/).fait).toBe("L1");
+    expect(ligne(lignes, /^Menu/).fait).toBe("Start");
+    expect(ligne(lignes, /^croix/).fait).toBe("flèches");
+    expect(ligne(lignes, /^A /).fait).not.toBe(ligne(lignes, /^croix/).fait);
+    const dits = lignes.map((l) => l.fait).join(" | ");
+    expect(dits).not.toMatch(/\bLB\b|\bZL\b|bouton [+−]|\bcroix\b/);
+    // Une salle PS4 : PLUS est Options.
+    expect(ligne(verificationPro(XBOX, profil, faceProDe("ps4")), /^Menu/).fait).toBe("Options");
+  });
+
   it("dit les sticks et la croix par leur nom", () => {
-    const lignes = verificationPro(XBOX, profil, false);
+    const lignes = verificationPro(XBOX, profil, SWITCH);
     expect(ligne(lignes, /^stick gauche/).fait).toBe("stick gauche");
     expect(ligne(lignes, /^stick droit/).fait).toBe("stick droit");
     expect(ligne(lignes, /^croix/).fait).toBe("croix");
@@ -220,7 +239,7 @@ describe("quand une ligne s'allume", () => {
   });
 
   it("dans une salle Pro, chaque ligne a sa case, et le stick gauche s'allume par son sens", () => {
-    const pro = aidePro(defaultSwitchProfile().keys, true, nom);
+    const pro = aidePro(defaultSwitchProfile().keys, faceProDe("x360"), nom);
     expect(pro.length).toBeGreaterThan(0);
     expect(pro.every((l) => suivie(l, activitePro(null)))).toBe(true);
     const gauche = pro.findIndex((l) => l.commandes.includes("lx+"));

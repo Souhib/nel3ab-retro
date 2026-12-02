@@ -11,7 +11,7 @@
 // and overhang. Everything else must stay entirely on the shell.
 //
 // Since 23 November 2026 (chantier manettes, écran « cartes-padmap ») la
-// planche a deux groupes, dix manettes et trois tailles chacune. Le pilote
+// planche a deux groupes, douze manettes et trois tailles chacune. Le pilote
 // vérifie aussi :
 // - les comptes d'inscriptions affichés égalent ceux qu'il mesure, et la plus
 //   petite inscription visible fait au moins 9 px ; à 120 px des inscriptions
@@ -54,7 +54,8 @@ try {
     await page.evaluate(() => window.dispatchEvent(new Event("planche:mesurer")));
   }
 
-  // 1. Deux groupes, dix manettes, trois tailles chacune.
+  // 1. Deux groupes, douze manettes, trois tailles chacune. Les deux plans des
+  // salles PlayStation entrent le 2 décembre 2026.
   const forme = await page.evaluate(() => ({
     groupes: [...document.querySelectorAll("[data-groupe]")].map((g) => g.dataset.groupe),
     manettes: [...document.querySelectorAll("[data-manette]")].map((m) => ({
@@ -65,8 +66,8 @@ try {
     dessins: document.querySelectorAll("svg[data-padmap]").length,
   }));
   if (forme.groupes.join(",") !== "jeu,tenue") faute("forme", `groupes ${forme.groupes}`);
-  if (forme.manettes.length !== 10) faute("forme", `${forme.manettes.length} manettes, 10 voulues`);
-  if (forme.dessins !== 30) faute("forme", `${forme.dessins} dessins, 30 voulus`);
+  if (forme.manettes.length !== 12) faute("forme", `${forme.manettes.length} manettes, 12 voulues`);
+  if (forme.dessins !== 36) faute("forme", `${forme.dessins} dessins, 36 voulus`);
   for (const m of forme.manettes) {
     if (m.tailles.join(",") !== "grande,170,120") faute("forme", `${m.id} : tailles ${m.tailles}`);
   }

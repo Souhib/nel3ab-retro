@@ -6,6 +6,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SwitchInput } from "../../media/switch";
+import { SWITCH_FACE } from "../../lib/faces";
 import { Reglage } from "./Reglage";
 import type { TramePro } from "./Pro";
 
@@ -40,7 +41,7 @@ function monter() {
   const trame: TramePro = {
     genre: "pro",
     console: "Switch",
-    xbox: false,
+    face: SWITCH_FACE,
     manette: "manette Pro",
     source,
     input: { switchActive: () => true, surReglage: () => rien },

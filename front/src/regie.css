@@ -485,6 +485,16 @@
   --manette-xbox-y: #f4d23c;
   --manette-xbox-guide: #1b1d22;
   --manette-xbox-guide-encre: #f2f4f8;
+  /* Les symboles d'une DualShock, sur les touches d'une salle PlayStation
+     (D12 du 2 décembre 2026) : le bleu de la Croix, le rouge du Rond, le
+     rose du Carré, le vert du Triangle. Ils sont dessinés sur les touches
+     de la DualSense (`--manette-dualshock-touche`) et sur le fond fixe des
+     touches en couleur du pavé tactile ; `lib/manettes-couleurs.test.ts`
+     demande 3:1 au moins sur les deux. */
+  --manette-playstation-croix: #8fb3ff;
+  --manette-playstation-rond: #ff6b74;
+  --manette-playstation-carre: #f293d2;
+  --manette-playstation-triangle: #45d1a6;
   --manette-wiimote-viseur: #24262d;
   --manette-wiimote-secousse: #9aa1ae;
   --manette-guitare-verte: #2fb24a;

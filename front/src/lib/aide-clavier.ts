@@ -16,9 +16,10 @@
  * relira la carte pour vérifier.
  *
  * Deux trames, deux profils: la trame Dolphin pour la GameCube et la Wii, la
- * trame Pro pour la Switch et la Xbox 360. Le nom des commandes suit ce que
- * la place présente au jeu: « Start » sur une GameCube, « + » sur une Switch,
- * « Start » et « LB » sur une Xbox.
+ * trame Pro pour la Switch, la Xbox 360 et les PlayStation. Le nom des
+ * commandes suit ce que la place présente au jeu: « Start » sur une GameCube,
+ * « + » sur une Switch, « Start » et « LB » sur une Xbox, « L1 » et « Croix »
+ * sur une PlayStation.
  *
  * # Une trame, trois lectures
  *
@@ -39,10 +40,9 @@
  */
 import { controlsFor, type ControlKey, type KeyProfile } from "../media/pad";
 import type { SwitchTarget } from "../media/switch";
-import { inscription } from "./faces";
+import { inscription, motDeLaCroix, type ProFace } from "./faces";
 import { EMULATED, GAMECUBE } from "./padmap";
 import type { Pad } from "./saves";
-import { labels as switchLabels, xboxLabels } from "./switch-labels";
 
 /** Une ligne de la carte: les touches, ce qu'elles font dans le jeu, et les
  * commandes de la trame qu'elles pressent. `commandes` sert à la vue des
@@ -167,13 +167,16 @@ export function aideDolphin(
   return lignes.filter((ligne): ligne is Ligne => ligne !== null);
 }
 
-/** Pour la trame Pro: Switch, Switch 2 et Xbox 360, nommée selon la salle. */
+/** Pour la trame Pro: Switch, Switch 2, Xbox 360 et PlayStation, nommée
+ * selon la face de la salle (`faceProDe`). Jusqu'au 2 décembre 2026, un
+ * drapeau `xbox` choisissait entre deux tables, et une salle PlayStation
+ * aurait dit ZL et « bouton + ». */
 export function aidePro(
   keys: Partial<Record<SwitchTarget, string>>,
-  xbox: boolean,
+  face: ProFace,
   nom: Nom,
 ): Ligne[] {
-  const noms = xbox ? xboxLabels : switchLabels;
+  const noms = face.names;
   const gauche = ["ly+", "lx-", "ly-", "lx+"] as const;
   const droit = ["ry+", "rx-", "ry-", "rx+"] as const;
   const croix = ["UP", "LEFT", "DOWN", "RIGHT"] as const;
@@ -189,7 +192,11 @@ export function aidePro(
     const code = keys[cible];
     lignes.push(
       code
-        ? { touches: nom(code), fait: lisible(inscription(noms[cible])), commandes: [cible] }
+        ? {
+            touches: nom(code),
+            fait: lisible(inscription(noms[cible] ?? cible)),
+            commandes: [cible],
+          }
         : null,
     );
   }
@@ -197,7 +204,7 @@ export function aidePro(
     stick(
       croix.map((cible) => keys[cible]),
       nom,
-      "croix",
+      motDeLaCroix(face),
       croix,
     ),
   );

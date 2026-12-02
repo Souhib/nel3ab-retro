@@ -5,8 +5,8 @@
  *
  * `Pave` mesure sa boîte, demande à `placePad` (lib/faces) un rectangle par
  * pièce, et les pose en position absolue. `TouchPad` (GameCube, Wii) et
- * `SwitchTouchPad` (Switch, Switch 2, Xbox 360) ne diffèrent que par la trame
- * qu'ils écrivent et la face qu'ils montrent.
+ * `SwitchTouchPad` (Switch, Switch 2, Xbox 360, PlayStation) ne diffèrent que
+ * par la trame qu'ils écrivent et la face qu'ils montrent.
  *
  * Les versions d'avant le 22 novembre 2026 posaient leurs groupes en CSS, aux
  * coins. Mesuré ce jour-là sur un iPhone tenu droit : START et « cacher »
@@ -415,7 +415,16 @@ export function Pave<K extends string>({
       onLostPointerCapture={() => release(touche.key)}
       onContextMenu={(event) => event.preventDefault()}
     >
-      {touche.label}
+      {touche.glyph === undefined ? (
+        touche.label
+      ) : (
+        // Le symbole d'une PlayStation, DESSINÉ : aucune police de la page ne
+        // porte ✕ ○ □ △ (D12). Le repère est celui de `GLYPHS` (`padmap`),
+        // centré sur l'origine ; le trait prend la couleur de la lettre.
+        <svg className="n3-pave-symbole" viewBox="-2.6 -2.6 5.2 5.2" aria-hidden="true">
+          <path d={touche.glyph} />
+        </svg>
+      )}
     </button>
   );
 

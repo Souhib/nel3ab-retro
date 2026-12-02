@@ -175,7 +175,7 @@ import { ToutesLesTouches } from "./manettes/ToutesLesTouches";
 import type { TrameDolphin } from "./manettes/reglage/Dolphin";
 import type { TramePro } from "./manettes/reglage/Pro";
 import type { Bande as BandeDuReglage } from "./manettes/reglage/Reglage";
-import { deviceLabel } from "./lib/faces";
+import { faceProDe } from "./lib/faces";
 import { cn } from "./lib/cn";
 import { aideDeLaSalle, appareilDe } from "./lib/appareil";
 import { clavierEnPause, useFocusJeu } from "./lib/focus-jeu";
@@ -1333,7 +1333,7 @@ function Room({
   const lignesClavier = !shot
     ? []
     : usesProInput(room?.game?.console)
-      ? aidePro(session?.input.switch.profile.keys ?? {}, room?.game?.console === "x360", nomTouche)
+      ? aidePro(session?.input.switch.profile.keys ?? {}, faceProDe(room?.game?.console), nomTouche)
       : // L'appareil que la place présente au jeu: dans une salle Wii, la même
         // trame se lit Wiimote ou guitare (`lib/aide-clavier`).
         aideDolphin(shot.input.keys, nomTouche, {
@@ -2114,7 +2114,7 @@ function Room({
       axes: branchee?.axes.length ?? 4,
     };
     return usesProInput(consoleDuJeu)
-      ? verificationPro(manette, session.input.switch.profile, consoleDuJeu === "x360")
+      ? verificationPro(manette, session.input.switch.profile, faceProDe(consoleDuJeu))
       : verificationDolphin(manette, shot.input.profile, { console: consoleDuJeu, pad });
   };
   /** Ce que la vue des touches relit toutes les 50 ms : l'activité de la
@@ -2376,20 +2376,20 @@ function Room({
   /** Ton nom dans la salle, pour l'étiquette de « Ta manette » (D7). */
   const tonNom = maPlace ? { nom: maPlace.nom ?? name, lettres: maPlace.lettres } : null;
   /** La trame que règle « Touches et manettes » : la trame Pro pour une
-   * Switch ou une Xbox 360, la trame Dolphin sinon. Rien sans session. */
+   * Switch, une Xbox 360 ou une PlayStation, la trame Dolphin sinon. Rien
+   * sans session. La face de la salle choisit le dessin, les mots et le nom
+   * de la manette ; jusqu'au 2 décembre 2026, trois `=== "x360"` donnaient à
+   * toute autre salle Pro « manette Pro » et la manette Switch. */
+  const faceDuReglage = faceProDe(jeuDesTouches?.console);
   const trameDuReglage: TrameDolphin | TramePro | null =
     !shot || !session
       ? null
       : configuringSwitch
         ? {
             genre: "pro",
-            console:
-              consoleName(jeuDesTouches?.console) ??
-              (jeuDesTouches?.console === "x360" ? "Xbox 360" : "Switch"),
-            xbox: jeuDesTouches?.console === "x360",
-            manette:
-              deviceLabel(4, jeuDesTouches?.console) ??
-              (jeuDesTouches?.console === "x360" ? "manette Xbox 360" : "manette Pro"),
+            console: consoleName(jeuDesTouches?.console) ?? faceDuReglage.console,
+            face: faceDuReglage,
+            manette: faceDuReglage.name,
             source: session.input.switch,
             input: session.input,
             guide: jeuDesTouches?.guide,

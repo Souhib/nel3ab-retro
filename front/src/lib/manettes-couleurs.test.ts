@@ -141,13 +141,16 @@ const PAGE = {
 };
 
 describe("l'appui des manettes dessinées", () => {
-  it("lit les dix plans, et chacun a ses matières", () => {
-    // La précondition : une lecture vide passerait sur rien.
+  it("lit les douze plans, et chacun a ses matières", () => {
+    // La précondition : une lecture vide passerait sur rien. Les deux plans
+    // des salles PlayStation entrent le 2 décembre 2026.
     expect(IDS.sort()).toEqual(
       [
         "dualshock",
         "gamecube",
         "guitar",
+        "playstation",
+        "playstation4",
         "standard",
         "switch-pro",
         "switch-pro-pad",
@@ -168,6 +171,8 @@ describe("l'appui des manettes dessinées", () => {
     "dualshock",
     "gamecube",
     "guitar",
+    "playstation",
+    "playstation4",
     "standard",
     "switch-pro",
     "switch-pro-pad",
@@ -210,6 +215,41 @@ describe("l'appui des manettes dessinées", () => {
     );
     expect(mutant).not.toBe(PADMAP);
     expect(pire(mutant, "xbox", 1)).toBeLessThan(3);
+  });
+});
+
+describe("les symboles d'une salle PlayStation (D12)", () => {
+  /** Le fond fixe des touches en couleur du pavé tactile
+   * (`manette-tactile.css`, `[data-encre]`), posé sur le noir de la bande. */
+  const PAVE = "#16181d";
+  const symboles = (plan: string) =>
+    MAPS[plan]!.parts.filter((one) => ["A", "B", "X", "Y"].includes(one.key));
+
+  it("se lisent à 3:1 sur leur touche dessinée et sur la touche du pavé tactile", () => {
+    for (const plan of ["playstation", "playstation4"]) {
+      const lus = symboles(plan);
+      // La précondition : les quatre symboles ont une encre à eux.
+      expect(lus.map((one) => one.ink).filter(Boolean), plan).toHaveLength(4);
+      const p = proprietes(PADMAP, plan, null);
+      const touche = resoudre("var(--pad-cap)", p);
+      for (const one of lus) {
+        const encre = resoudre(one.ink!, new Map());
+        expect(contraste(encre, touche), `${plan} ${one.key}`).toBeGreaterThanOrEqual(3);
+        expect(contraste(encre, PAVE), `${plan} ${one.key}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+    // Le jumeau : une encre de la couleur de la touche tomberait sous 3:1.
+    expect(contraste(resoudre("var(--manette-dualshock-touche)", new Map()), PAVE)).toBeLessThan(3);
+  });
+
+  it("le jumeau : la DualSense qu'on tient garde ses symboles gris", () => {
+    // Le plan physique ne change pas : ses symboles sont gris comme sur la
+    // vraie, seul le plan de la salle prend les couleurs d'une DualShock.
+    const tenue = MAPS["dualshock"]!.parts.filter((one) =>
+      ["b0", "b1", "b2", "b3"].includes(one.key),
+    );
+    expect(tenue).toHaveLength(4);
+    for (const one of tenue) expect(one.ink, one.key).toBeUndefined();
   });
 });
 

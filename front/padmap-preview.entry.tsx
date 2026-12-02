@@ -23,7 +23,15 @@ import { useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./src/index.css";
 import { PadMapView } from "./src/components/PadMap";
-import { EMULATED, type PadMap, PHYSICAL, SWITCH_PRO, XBOX_360 } from "./src/lib/padmap";
+import {
+  EMULATED,
+  type PadMap,
+  PHYSICAL,
+  PLAYSTATION,
+  PLAYSTATION_4,
+  SWITCH_PRO,
+  XBOX_360,
+} from "./src/lib/padmap";
 import { appliquerInscriptions } from "./src/manettes/reglage/inscriptions";
 
 /** Où sert chaque manette. Les groupes viennent des listes du réglage
@@ -36,6 +44,9 @@ const OU: Record<string, string> = {
   "wiimote-only": "salles Wii, jeux à Wiimote seule",
   "switch-pro": "salle Switch : la manette Pro que la console reçoit",
   xbox360: "salle Xbox 360, dessinée comme la Xbox actuelle : la 360 n'est pas encore relevée",
+  playstation:
+    "salles PS2 et PS3, dessinées comme la DualSense : les DualShock 2 et 3 ne sont pas encore relevées",
+  playstation4: "salle PS4 : MOINS est le clic du pavé tactile, dessiné sur la DualSense",
   standard: "toute manette que le navigateur ne reconnaît pas",
   dualshock: "une manette PlayStation reconnue par le navigateur",
   xbox: "une manette Xbox reconnue par le navigateur",
@@ -43,7 +54,11 @@ const OU: Record<string, string> = {
 };
 
 const GROUPES: { id: string; titre: string; plans: readonly PadMap[] }[] = [
-  { id: "jeu", titre: "Ce que le jeu reçoit", plans: [...EMULATED, SWITCH_PRO, XBOX_360] },
+  {
+    id: "jeu",
+    titre: "Ce que le jeu reçoit",
+    plans: [...EMULATED, SWITCH_PRO, XBOX_360, PLAYSTATION, PLAYSTATION_4],
+  },
   { id: "tenue", titre: "Ta manette", plans: PHYSICAL },
 ];
 

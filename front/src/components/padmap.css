@@ -72,7 +72,10 @@
   --pad-cap: var(--manette-xbox-touche);
   --pad-ink: var(--manette-xbox-encre);
 }
-[data-padmap="dualshock"] {
+/* Les salles PlayStation dessinent la DualSense (D12 du 2 décembre 2026). */
+[data-padmap="dualshock"],
+[data-padmap="playstation"],
+[data-padmap="playstation4"] {
   --pad-shell: var(--manette-dualshock-coque);
   --pad-plate: var(--manette-dualshock-plaque);
   --pad-well: var(--manette-dualshock-logement);
@@ -125,7 +128,9 @@
 [data-padmap="wiimote"],
 [data-padmap="wiimote-only"],
 [data-padmap="guitar"],
-[data-padmap="dualshock"] {
+[data-padmap="dualshock"],
+[data-padmap="playstation"],
+[data-padmap="playstation4"] {
   --pad-anneau: var(--manette-anneau-sombre);
 }
 

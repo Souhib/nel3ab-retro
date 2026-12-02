@@ -8,15 +8,21 @@
 import { describe, expect, it } from "vitest";
 
 import { CONTROLS } from "../media/pad";
+import { SWITCH_BUTTONS } from "../media/switch";
 import {
+  DUALSHOCK,
   EMULATED,
   GAMECUBE,
   GUITAR,
   MAPS,
   mirrorX,
   PHYSICAL,
+  PLAYSTATION,
+  PLAYSTATION_4,
+  SWITCH_PRO,
   type PadMap,
   WIIMOTE,
+  XBOX_360,
 } from "./padmap";
 
 /** La boîte d'une pièce, dans le repère du plan. */
@@ -141,6 +147,59 @@ describe("les plans des manettes émulées", () => {
       "guitar",
       "wiimote-only",
     ]);
+  });
+});
+
+/** Les clés d'un plan de trame Pro qui ne sont pas des boutons de la trame,
+ * et les boutons de la trame qu'il ne dessine pas. */
+function horsTrame(map: PadMap): { inconnues: string[]; manquantes: string[] } {
+  const cles = map.parts.map((one) => one.key);
+  const trame = new Set<string>(SWITCH_BUTTONS);
+  return {
+    inconnues: cles.filter((cle) => !trame.has(cle)),
+    manquantes: SWITCH_BUTTONS.filter((bouton) => !cles.includes(bouton)),
+  };
+}
+
+describe("les plans de la trame Pro", () => {
+  const PRO: readonly PadMap[] = [SWITCH_PRO, XBOX_360, PLAYSTATION, PLAYSTATION_4];
+
+  it("ne nomment que les seize boutons de la trame, chacun une fois", () => {
+    // Une pièce à une clé à elle (« PS », « CROSS », « TOUCHPAD ») ne
+    // s'allumerait jamais : la boucle d'affichage n'allume que les boutons
+    // que la trame porte (`paintPro`). Aucun essai ne lisait les clés de ces
+    // plans avant le 2 décembre 2026.
+    for (const map of PRO) {
+      expect(horsTrame(map), map.id).toEqual({ inconnues: [], manquantes: [] });
+      expect(new Set(map.parts.map((one) => one.key)).size, map.id).toBe(SWITCH_BUTTONS.length);
+    }
+  });
+
+  it("le jumeau : une clé hors de la trame, ou un bouton oublié, est nommé", () => {
+    const croix = {
+      ...PLAYSTATION,
+      parts: [...PLAYSTATION.parts, { ...PLAYSTATION.parts[0]!, key: "PS" }],
+    };
+    expect(horsTrame(croix).inconnues).toEqual(["PS"]);
+    const sansMoins = {
+      ...PLAYSTATION_4,
+      parts: PLAYSTATION_4.parts.filter((one) => one.key !== "MINUS"),
+    };
+    expect(horsTrame(sansMoins).manquantes).toEqual(["MINUS"]);
+    // Le plan qu'on tient parle en indices, pas en trame : tout y est inconnu.
+    expect(horsTrame(DUALSHOCK).inconnues.length).toBe(DUALSHOCK.parts.length);
+  });
+
+  it("met MOINS sur le pavé tactile d'une PS4, et sur Select ailleurs", () => {
+    // D11 : MOINS est le clic du pavé (shadPS4), Select sur PS2 et PS3, à la
+    // place du bouton Create de la DualSense.
+    const moins = (map: PadMap) => map.parts.find((one) => one.key === "MINUS");
+    const create = DUALSHOCK.parts.find((one) => one.key === "b8");
+    expect(moins(PLAYSTATION)?.x).toBe(create?.x);
+    expect(moins(PLAYSTATION_4)?.x).toBe(50);
+    expect(moins(PLAYSTATION_4)?.d).toMatch(/^M 32\.4 7\.4 /);
+    // Ni l'une ni l'autre ne dessine le bouton PS (b16) : la trame ne le porte pas.
+    expect(PLAYSTATION_4.parts.some((one) => one.x === 50 && one.y === 31.4)).toBe(false);
   });
 });
 

@@ -14,6 +14,9 @@ import { CONSOLE_CODES } from "./consoles";
 import {
   DOLPHIN_FACE,
   FACES,
+  PS2_FACE,
+  PS3_FACE,
+  PS4_FACE,
   SIZES,
   SWITCH_FACE,
   XBOX_FACE,
@@ -21,26 +24,45 @@ import {
   deviceLabel,
   diamondOf,
   faceOf,
+  faceProDe,
   gapBetween,
   inscription,
   missingFaces,
+  motDeLaCroix,
   placePad,
   unitsFor,
   type Face,
   type Piece,
+  type ProFace,
   type Rect,
 } from "./faces";
 import { encombrement, fente, FENTE } from "./faces";
 import { place } from "./fit";
-import { GAMECUBE, SWITCH_PRO, XBOX_360, mirrorX, type PadMap } from "./padmap";
-import { labels as switchLabels, xboxLabels } from "./switch-labels";
+import {
+  GAMECUBE,
+  GLYPHS,
+  PLAYSTATION,
+  PLAYSTATION_4,
+  SWITCH_PRO,
+  XBOX_360,
+  mirrorX,
+  type PadMap,
+} from "./padmap";
+import { labels as switchLabels, playstationLabels, ps4Labels, xboxLabels } from "./switch-labels";
 
 /** Les touches simples d'une face, par nom de trame. */
 /** Les touches d'une manette Pro dont le pavé dit un nom à voix haute. */
 const PARLEES = ["L", "LS", "MINUS", "PLUS", "R", "RS", "ZL", "ZR"];
+/** Les mêmes, et les quatre boutons d'une PlayStation, dessinés sans lettre :
+ * leur nom n'est plus écrit, il est dit. */
+const PARLEES_PS = [...PARLEES, "A", "B", "X", "Y"].sort();
 
-function keysOf(face: Face): Map<string, { label: string; spoken?: string }> {
-  const found = new Map<string, { label: string; spoken?: string }>();
+/** Les faces Pro, chacune une fois : celles que la page pose dans une salle. */
+const FACES_PRO: readonly ProFace[] = [SWITCH_FACE, XBOX_FACE, PS2_FACE, PS3_FACE, PS4_FACE];
+
+type Lue = { label: string; spoken?: string; glyph?: string; ink?: string };
+function keysOf(face: Face): Map<string, Lue> {
+  const found = new Map<string, Lue>();
   for (const cote of [face.left, face.right]) {
     for (const row of cote.rows) for (const one of row) found.set(one.key, one);
     for (const groupe of [cote.upper, cote.lower]) {
@@ -73,7 +95,9 @@ describe("une face par console", () => {
   it("refuse une console qu'aucune face ne décrit, même un nom d'objet JavaScript", () => {
     // Le jumeau négatif: une console ajoutée au manifeste sans face doit
     // rougir l'essai d'au-dessus, et non tomber en silence sur une autre.
-    expect(missingFaces([...CONSOLE_CODES, "ps2"])).toEqual(["ps2"]);
+    // « zzz » et non « ps2 » depuis le 2 décembre 2026 : la PS2 est entrée
+    // au manifeste, et un code qu'aucune couche n'emploiera reste inconnu.
+    expect(missingFaces([...CONSOLE_CODES, "zzz"])).toEqual(["zzz"]);
     expect(faceOf("?")).toBeNull();
     expect(faceOf(undefined)).toBeNull();
     expect(faceOf("toString")).toBeNull();
@@ -134,6 +158,139 @@ describe("les noms des touches", () => {
       "Y",
       "Z",
     ]);
+  });
+});
+
+describe("une salle PlayStation (D11, D12)", () => {
+  it("une salle PS2 ou PS3 dit L1, L2, Select et Start, avec les noms du configurateur", () => {
+    for (const code of ["ps2", "ps3"]) {
+      const face = faceOf(code);
+      if (face?.frame !== "pro") throw new Error(`la salle ${code} n'a pas de face Pro`);
+      const keys = keysOf(face);
+      expect(keys.get("L")?.label, code).toBe("L1");
+      expect(keys.get("ZL")?.label, code).toBe("L2");
+      expect(keys.get("R")?.label, code).toBe("R1");
+      expect(keys.get("ZR")?.label, code).toBe("R2");
+      expect(keys.get("LS")?.label, code).toBe("L3");
+      expect(keys.get("RS")?.label, code).toBe("R3");
+      expect(keys.get("PLUS")?.label, code).toBe("Start");
+      // « Select » fait six caractères : l'inscription courte, le nom entier dit.
+      expect(keys.get("MINUS")?.label, code).toBe("Sel");
+      expect(keys.get("MINUS")?.spoken, code).toBe("Select");
+      expect(face.names, code).toBe(playstationLabels);
+      const said = [...keys.values()].map((one) => `${one.label} ${one.spoken ?? ""}`).join(" ");
+      expect(said, code).not.toMatch(/ZL|ZR|[+−]|LB|LT|RB|RT|Back|Options/);
+    }
+    expect(deviceLabel(4, "ps2")).toBe("manette PlayStation 2");
+    expect(deviceLabel(4, "ps3")).toBe("manette PlayStation 3");
+  });
+
+  it("une salle PS4 dit Options et le clic du pavé tactile, jamais Select", () => {
+    const face = faceOf("ps4");
+    if (face?.frame !== "pro") throw new Error("la salle PS4 n'a pas de face Pro");
+    const keys = keysOf(face);
+    expect(face.names).toBe(ps4Labels);
+    expect(keys.get("PLUS")?.label).toBe("Opt");
+    expect(keys.get("PLUS")?.spoken).toBe("Options");
+    // MOINS est le clic du pavé tactile, la touche que shadPS4 y met par défaut
+    // (manifeste, `input` de la PS4) : Share n'a pas de bouton.
+    expect(keys.get("MINUS")?.label).toBe("Pavé");
+    expect(keys.get("MINUS")?.spoken).toBe("Pavé tactile · clic");
+    expect(keys.get("L")?.label).toBe("L1");
+    expect(deviceLabel(4, "ps4")).toBe("manette PlayStation 4");
+    const said = [...keys.values()].map((one) => `${one.label} ${one.spoken ?? ""}`).join(" ");
+    expect(said).not.toMatch(/Select|Share|ZL|[+−]|LB|Back/);
+  });
+
+  it("parle ses quatre boutons, dessinés sans lettre, et ses huit touches de rangée", () => {
+    for (const face of [PS2_FACE, PS3_FACE, PS4_FACE]) {
+      const keys = keysOf(face);
+      const parlees = [...keys].filter(([, one]) => one.spoken !== undefined);
+      expect(parlees.map(([key]) => key).sort(), face.title).toEqual(PARLEES_PS);
+      for (const [key, one] of parlees) expect(one.spoken, key).toBe(face.names[key]);
+    }
+    expect(PS3_FACE.names.A).toBe("Croix");
+    expect(PS3_FACE.names.B).toBe("Rond");
+    expect(PS3_FACE.names.X).toBe("Carré");
+    expect(PS3_FACE.names.Y).toBe("Triangle");
+  });
+
+  it("dessine △ en haut, □ à gauche, ○ à droite et ✕ en bas, aux couleurs d'une DualShock", () => {
+    // Les quatre boutons sont rangés par place, comme sur une Xbox : A en bas
+    // est la Croix, B à droite le Rond (D11).
+    expect(diamondOf(PLAYSTATION)).toEqual({ top: "Y", left: "X", right: "B", bottom: "A" });
+    expect(diamondOf(PLAYSTATION_4)).toEqual({ top: "Y", left: "X", right: "B", bottom: "A" });
+    const symboles = { A: "croix", B: "rond", X: "carre", Y: "triangle" } as const;
+    for (const face of [PS2_FACE, PS3_FACE, PS4_FACE]) {
+      expect(cellsOf(face), face.title).toEqual(cellsOf(XBOX_FACE));
+      const keys = keysOf(face);
+      for (const [key, symbole] of Object.entries(symboles)) {
+        const one = keys.get(key);
+        // Dessinés, jamais écrits : la police Pixelify n'a ni ✕ ni △, et un
+        // caractère absent rend un carré vide sans rien dire (D12).
+        expect(one?.glyph, `${face.title} ${key}`).toBe(GLYPHS[symbole]);
+        expect(one?.label, `${face.title} ${key}`).toBe("");
+        expect(one?.ink, `${face.title} ${key}`).toBe(`var(--manette-playstation-${symbole})`);
+      }
+    }
+  });
+
+  it("le jumeau : les boutons Switch et Xbox gardent leur lettre écrite, sans symbole ni nom dit", () => {
+    for (const face of [SWITCH_FACE, XBOX_FACE]) {
+      const keys = keysOf(face);
+      for (const key of ["A", "B", "X", "Y"]) {
+        expect(keys.get(key)?.label, `${face.title} ${key}`).toBe(key);
+        expect(keys.get(key)?.glyph, `${face.title} ${key}`).toBeUndefined();
+        expect(keys.get(key)?.spoken, `${face.title} ${key}`).toBeUndefined();
+      }
+    }
+  });
+
+  it("appelle la croix directionnelle « flèches » là où ✕ s'appelle Croix", () => {
+    // Le D-pad se dit « croix » dans une salle Switch ou Xbox. Dans une salle
+    // PlayStation, ✕ s'appelle Croix : la croix directionnelle y devient
+    // « flèches », sinon « Ta manette » dirait la même chose des deux (D12).
+    for (const face of [PS2_FACE, PS3_FACE, PS4_FACE]) {
+      expect(motDeLaCroix(face), face.title).toBe("flèches");
+      expect(inscription(face.names.A ?? "").toLowerCase()).not.toBe(motDeLaCroix(face));
+    }
+    // Le jumeau : la Switch et la Xbox gardent « croix ».
+    expect(motDeLaCroix(SWITCH_FACE)).toBe("croix");
+    expect(motDeLaCroix(XBOX_FACE)).toBe("croix");
+  });
+
+  it("range chaque salle Pro dans sa famille : Switch, Xbox ou PlayStation", () => {
+    const familles = Object.fromEntries(
+      manifest.consoles
+        .filter((one) => one.input === "pro")
+        .map((one) => [one.code, faceProDe(one.code).famille]),
+    );
+    expect(familles).toEqual({
+      switch: "switch",
+      switch2: "switch",
+      x360: "xbox",
+      ps2: "playstation",
+      ps3: "playstation",
+      ps4: "playstation",
+    });
+  });
+
+  it("donne à chaque console Pro du manifeste sa propre face, et la Switch à un code inconnu", () => {
+    for (const one of manifest.consoles.filter((c) => c.input === "pro"))
+      expect(faceProDe(one.code), one.code).toBe(faceOf(one.code));
+    // Le repli d'avant, gardé en un seul endroit pour un code hors du
+    // manifeste : l'essai d'au-dessus prouve qu'aucune console Pro n'y tombe.
+    expect(faceProDe("zzz")).toBe(SWITCH_FACE);
+    expect(faceProDe(undefined)).toBe(SWITCH_FACE);
+    expect(faceProDe("ps3")).not.toBe(SWITCH_FACE);
+  });
+
+  it("dessine la manette de la salle d'après le plan de sa famille", () => {
+    expect(SWITCH_FACE.map).toBe(SWITCH_PRO);
+    expect(XBOX_FACE.map).toBe(XBOX_360);
+    expect(PS2_FACE.map).toBe(PLAYSTATION);
+    expect(PS3_FACE.map).toBe(PLAYSTATION);
+    expect(PS4_FACE.map).toBe(PLAYSTATION_4);
   });
 });
 
@@ -472,9 +629,9 @@ describe("la place des touches", () => {
   });
 
   it("une boîte trop petite donne une pose dégradée qui dit sa faute", () => {
-    // 240 sur 240: aucune des trois faces n'y tient. La pose est rendue quand
+    // 240 sur 240: aucune des faces n'y tient. La pose est rendue quand
     // même, et elle le dit, au lieu de choisir en silence la moins mauvaise.
-    for (const face of [DOLPHIN_FACE, SWITCH_FACE, XBOX_FACE]) {
+    for (const face of [DOLPHIN_FACE, ...FACES_PRO]) {
       const box = { width: 240, height: 240 };
       const pose = placePad<string>(face, box, { left: 0, right: 0 });
       // La faute des TOUCHES, pas celle des gestes: c'est elle qui compte ici.
@@ -545,13 +702,24 @@ describe("la place des touches", () => {
 
 describe("les inscriptions des touches Pro", () => {
   it("chaque inscription est le début du nom du configurateur, sauf les clics de stick", () => {
-    for (const face of [SWITCH_FACE, XBOX_FACE]) {
+    // Trois façons d'écrire une touche, et chacune se vérifie : l'inscription
+    // du nom (« LB »), sa forme courte que la face déclare quand le nom ne
+    // tient pas sur 44 px (« Sel » de « Select », même début), ou un symbole
+    // dessiné sans rien d'écrit (✕ ○ □ △).
+    for (const face of FACES_PRO) {
       let compared = 0;
       for (const [key, one] of keysOf(face)) {
         const name = face.names[key];
         if (name === undefined) throw new Error(`${face.title}: ${key} n'a pas de nom`);
         if (key === "LS" || key === "RS") continue;
-        expect(one.label, `${face.title} ${key}`).toBe(inscription(name));
+        const ou = `${face.title} ${key}`;
+        const courte = face.courtes[key as keyof ProFace["courtes"]];
+        if (one.glyph !== undefined) expect(one.label, ou).toBe("");
+        else if (courte !== undefined) {
+          expect(one.label, ou).toBe(courte);
+          expect(inscription(name).toLowerCase().startsWith(courte.toLowerCase()), ou).toBe(true);
+          expect(courte.length, ou).toBeLessThan(inscription(name).length);
+        } else expect(one.label, ou).toBe(inscription(name));
         compared += 1;
       }
       // Les huit touches des rangées sans les deux clics, et les quatre boutons.
@@ -559,20 +727,39 @@ describe("les inscriptions des touches Pro", () => {
     }
     expect(inscription("LB · bouton d'épaule gauche")).toBe("LB");
     expect(inscription("Back")).toBe("Back");
+    // Le jumeau : la Switch et la Xbox n'ont aucune forme courte ; leurs
+    // inscriptions sont celles d'avant le 2 décembre 2026.
+    expect(SWITCH_FACE.courtes).toEqual({});
+    expect(XBOX_FACE.courtes).toEqual({});
+    expect(PS3_FACE.courtes).toEqual({ MINUS: "Sel" });
+    expect(PS4_FACE.courtes).toEqual({ MINUS: "Pavé", PLUS: "Opt" });
   });
 
   it("les clics de stick ont une inscription courte, propre à chaque manette", () => {
     const at = (face: Face, key: string) => keysOf(face).get(key)?.label;
     expect([at(SWITCH_FACE, "LS"), at(SWITCH_FACE, "RS")]).toEqual(["L3", "R3"]);
     expect([at(XBOX_FACE, "LS"), at(XBOX_FACE, "RS")]).toEqual(["LS", "RS"]);
+    expect([at(PS4_FACE, "LS"), at(PS4_FACE, "RS")]).toEqual(["L3", "R3"]);
   });
 
   it("aucune inscription ne dépasse cinq caractères", () => {
     // Le garde-fou de la dérivation: un nom sans « · » serait écrit en entier
-    // sur une touche de 44 px. « Start » en fait cinq.
-    for (const face of [DOLPHIN_FACE, SWITCH_FACE, XBOX_FACE])
+    // sur une touche de 44 px. « Start » en fait cinq ; « Select » (6) et
+    // « Options » (7) ont leur forme courte.
+    for (const face of [DOLPHIN_FACE, ...FACES_PRO])
       for (const [key, one] of keysOf(face))
         expect(one.label.length, `${face.title} ${key}`).toBeLessThanOrEqual(5);
+  });
+
+  it("les faces Switch et Xbox écrivent les mêmes touches qu'avant les PlayStation", () => {
+    // Le jumeau du changement de `proFace` et `diamond`, partagés par toutes
+    // les salles Pro : chaque inscription, dans l'ordre de la pose.
+    const ecrit = (face: ProFace) =>
+      [...face.left.rows.flat(), ...face.right.rows.flat()].map((one) => one.label).join(" ");
+    expect(ecrit(SWITCH_FACE)).toBe("ZL L − L3 R ZR R3 +");
+    expect(ecrit(XBOX_FACE)).toBe("LT LB Back LS RB RT RS Start");
+    expect(ecrit(PS3_FACE)).toBe("L2 L1 Sel L3 R1 R2 R3 Start");
+    expect(ecrit(PS4_FACE)).toBe("L2 L1 Pavé L3 R1 R2 R3 Opt");
   });
 });
 
@@ -639,12 +826,44 @@ describe("la place qu'une manette demande au cadre", () => {
     expect(encombrement(DOLPHIN_FACE).largeur(374)).toBe(156);
   });
 
-  it("donne la même place à la manette Switch et à celle de la Xbox 360", () => {
+  it("donne la même place à la manette Switch, à celle de la Xbox 360 et aux PlayStation", () => {
+    // `lib/cadre` réserve la place de TOUTE salle Pro d'après la face Switch :
+    // une face qui en demanderait plus serait posée hors de sa boîte.
     const sw = encombrement(SWITCH_FACE);
-    const xb = encombrement(XBOX_FACE);
-    for (let w = 320; w <= 1024; w += 32) expect(xb.hauteur(w)).toBe(sw.hauteur(w));
     expect(sw.hauteur(390)).not.toBeNull();
-    for (let h = 200; h <= 900; h += 50) expect(xb.largeur(h)).toBe(sw.largeur(h));
+    for (const face of [XBOX_FACE, PS2_FACE, PS3_FACE, PS4_FACE]) {
+      const autre = encombrement(face);
+      for (let w = 320; w <= 1024; w += 32)
+        expect(autre.hauteur(w), face.title).toBe(sw.hauteur(w));
+      for (let h = 200; h <= 900; h += 50) expect(autre.largeur(h), face.title).toBe(sw.largeur(h));
+    }
+  });
+
+  it("pose une face PlayStation pièce pour pièce comme la Xbox, aux tailles d'écrans réels", () => {
+    // Le balayage de 1 267 tailles ne passe que sur trois faces : il dure. Les
+    // faces PlayStation ont la même pose que la Xbox, rectangle pour
+    // rectangle, ce qui leur donne ses résultats. Le jumeau : la GameCube,
+    // d'une autre forme, ne l'a pas.
+    const rects = (
+      face: ProFace | typeof DOLPHIN_FACE,
+      box: { width: number; height: number },
+      bands: { left: number; right: number },
+    ) => placePad<string>(face, box, bands).pieces.map((one) => [one.kind, one.rect]);
+    let vues = 0;
+    for (const [width, height] of REAL)
+      for (const picture of PICTURES) {
+        const box = { width, height };
+        const bands = bandsFor(box, picture);
+        for (const face of [PS2_FACE, PS3_FACE, PS4_FACE])
+          expect(rects(face, box, bands), `${face.title} ${width}x${height}`).toEqual(
+            rects(XBOX_FACE, box, bands),
+          );
+        vues += 1;
+      }
+    expect(vues).toBe(REAL.length * PICTURES.length);
+    expect(rects(DOLPHIN_FACE, { width: 390, height: 844 }, { left: 0, right: 0 })).not.toEqual(
+      rects(XBOX_FACE, { width: 390, height: 844 }, { left: 0, right: 0 }),
+    );
   });
 
   it("rétrécit les sticks pour rester dans les bandes quand on le lui demande", () => {

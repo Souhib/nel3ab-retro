@@ -1,10 +1,11 @@
 /**
- * La manette Pro à l'écran : salles Switch, Switch 2 et Xbox 360.
+ * La manette Pro à l'écran : salles Switch, Switch 2, Xbox 360 et PlayStation.
  *
- * La même trame pour les trois, et une face par console (`lib/faces`) : une
+ * La même trame pour toutes, et une face par console (`lib/faces`) : une
  * salle Xbox 360 écrit LB, LT, Back et Start et range A en bas, comme son
- * configurateur. Avant le 22 novembre 2026, ce pavé parlait Switch partout et
- * rangeait sa croix en grille, « gauche » à droite de « haut ».
+ * configurateur ; une salle PlayStation dessine ✕ ○ □ △ et écrit L1, L2,
+ * Start (2 décembre 2026). Avant le 22 novembre 2026, ce pavé parlait Switch
+ * partout et rangeait sa croix en grille, « gauche » à droite de « haut ».
  *
  * La place des touches vient du même calcul que la manette GameCube (`Pave`).
  * La capture du pointeur relâche chaque appui même quand le doigt sort de la
@@ -12,7 +13,7 @@
  */
 import { useEffect } from "react";
 import type { SwitchAxis, SwitchButton, SwitchInput } from "../media/switch";
-import { SWITCH_FACE, faceOf } from "../lib/faces";
+import { faceProDe } from "../lib/faces";
 import { Pave, type BoiteDuCadre } from "./TouchPad";
 
 export function SwitchTouchPad({
@@ -60,8 +61,7 @@ export function SwitchTouchPad({
       document.removeEventListener("visibilitychange", release);
     };
   }, [source]);
-  const found = faceOf(code);
-  const face = found?.frame === "pro" ? found : SWITCH_FACE;
+  const face = faceProDe(code);
   const axes = (side: "l" | "r"): [SwitchAxis, SwitchAxis] =>
     side === "l" ? ["lx", "ly"] : ["rx", "ry"];
   return (

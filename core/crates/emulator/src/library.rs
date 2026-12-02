@@ -168,10 +168,13 @@ pub fn scan(dir: &Path) -> Vec<Rom> {
     };
     let mut roms: Vec<Rom> = entries
         .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
         .filter_map(|entry| {
+            // Le type de l'entrée elle-même: un lien reste un lien, jamais
+            // suivi. `registered` refuse aussi un lien, de son côté.
+            let kind = entry.file_type().ok()?;
             let path = entry.path();
-            let extension = path.extension()?.to_str()?.to_lowercase();
+            // Un dossier n'entre que par sa fiche, et seulement pour une
+            // console à jeux en dossier (la PS4, 2 décembre 2026).
             if let Some(game) = crate::switch::registered(&path) {
                 return Some(Rom {
                     name: game.name,
@@ -179,7 +182,25 @@ pub fn scan(dir: &Path) -> Vec<Rom> {
                     path,
                 });
             }
+            // Le reste est pour Dolphin, qui ne lance qu'un fichier ordinaire:
+            // ni un dossier sans fiche, ni un lien.
+            if !kind.is_file() {
+                return None;
+            }
+            let extension = path.extension()?.to_str()?.to_lowercase();
             if !PLAYABLE.contains(&extension.as_str()) {
+                return None;
+            }
+            // Une fiche à côté dit que ce disque n'est pas pour Dolphin, même
+            // refusée: l'`.iso` est partagé avec la Xbox 360, la PS2 et la PS3.
+            // Le donner à Dolphin en ferait un jeu « ? », et `dolphin-tool`
+            // le relirait à chaque démarrage tant qu'il ne le reconnaît pas:
+            // un disque muet n'est jamais gardé en cache (`disc::disc_of`).
+            if crate::switch::has_sidecar(&path) {
+                tracing::warn!(
+                    rom = %path.display(),
+                    "la fiche de ce jeu est refusée: il n'entre pas au catalogue"
+                );
                 return None;
             }
             let stem = path.file_stem()?.to_string_lossy().into_owned();
@@ -775,6 +796,100 @@ mod tests {
         let found = scan(dir.path());
 
         assert!(found.is_empty(), "found {found:?}");
+    }
+
+    fn sidecar(dir: &Path, name: &str, console: &str, title: &str) {
+        std::fs::write(
+            dir.join(format!("{name}.nel3ab.json")),
+            format!(r#"{{"console":"{console}","name":"Cuphead","title":"{title}"}}"#),
+        )
+        .unwrap();
+    }
+
+    /// Un dossier PS4 suivi de sa fiche est un jeu, listé sous le nom de sa
+    /// fiche et retenu par le nom du dossier (décidé le 2 décembre 2026). Ses
+    /// voisins ne le sont pas: sa mise à jour `<TITRE>-UPDATE` et le dossier
+    /// des contenus additionnels n'ont pas de fiche, un dossier sans fiche
+    /// n'est jamais un jeu, et un lien vers le dossier inscrit n'est pas suivi.
+    #[test]
+    fn a_registered_playstation_4_folder_is_a_game_and_its_neighbours_are_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("CUSA20499");
+        std::fs::create_dir(&game).unwrap();
+        std::fs::write(game.join("eboot.bin"), b"fixture").unwrap();
+        sidecar(dir.path(), "CUSA20499", "ps4", "CUSA20499");
+        std::fs::create_dir(dir.path().join("CUSA20499-UPDATE")).unwrap();
+        std::fs::create_dir_all(dir.path().join("addcont/CUSA20499")).unwrap();
+        std::fs::create_dir(dir.path().join("CUSA11111")).unwrap();
+        std::os::unix::fs::symlink(&game, dir.path().join("CUSA00001")).unwrap();
+        sidecar(dir.path(), "CUSA00001", "ps4", "CUSA00001");
+
+        let found = scan(dir.path());
+
+        assert_eq!(
+            found,
+            [Rom {
+                path: game,
+                name: "Cuphead".to_owned(),
+                file: "CUSA20499".to_owned(),
+            }]
+        );
+    }
+
+    /// Un lien vers un disque n'est pas un jeu, et le disque visé le reste dans
+    /// son propre dossier: le jumeau prouve que la cible est bien un jeu.
+    #[test]
+    fn a_link_to_a_disc_is_not_a_game() {
+        let home = tempfile::tempdir().unwrap();
+        let games = home.path().join("jeux");
+        let other = home.path().join("autre");
+        std::fs::create_dir_all(&games).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        touch(&games, "Melee.rvz");
+        std::os::unix::fs::symlink(games.join("Melee.rvz"), other.join("Lien.rvz")).unwrap();
+
+        assert!(scan(&other).is_empty());
+        assert_eq!(scan(&games).len(), 1);
+    }
+
+    /// Un dossier n'est un jeu que pour une console qui liste « folder »: la
+    /// fiche d'une PS3 ou d'une Xbox 360 à côté d'un dossier n'inscrit rien, et
+    /// un `.iso` suivi d'une fiche PS4 non plus (aucune extension ne porte un
+    /// jeu PS4).
+    #[test]
+    fn a_folder_or_a_file_needs_the_storage_its_console_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("BLES01951")).unwrap();
+        sidecar(dir.path(), "BLES01951", "ps3", "BLES01951");
+        std::fs::create_dir(dir.path().join("Halo 3.iso")).unwrap();
+        sidecar(dir.path(), "Halo 3.iso", "x360", "4D5307E6");
+        touch(dir.path(), "Cuphead.iso");
+        sidecar(dir.path(), "Cuphead.iso", "ps4", "CUSA20499");
+
+        let found = scan(dir.path());
+
+        assert!(found.is_empty(), "found {found:?}");
+    }
+
+    /// Un disque suivi d'une fiche refusée n'est plus donné à Dolphin: une
+    /// fiche dit que ce disque n'est pas pour lui. Avant le 2 décembre 2026,
+    /// une fiche PS3 au titre mal formé aurait fait d'un disque PS3 un jeu
+    /// « ? » que Dolphin tenterait de lancer, et que `dolphin-tool` relirait à
+    /// chaque démarrage de salle s'il ne le reconnaît pas (lu dans le code,
+    /// jamais observé: aucun disque PS3 n'est encore passé dans une salle).
+    /// Le jumeau: le même disque sans fiche reste sur le chemin de Dolphin.
+    #[test]
+    fn a_disc_whose_sidecar_is_refused_is_hidden_rather_than_handed_to_dolphin() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(dir.path(), "Naruto.iso");
+        sidecar(dir.path(), "Naruto.iso", "ps3", "SLES_549.45");
+        touch(dir.path(), "Abime.iso");
+        std::fs::write(dir.path().join("Abime.iso.nel3ab.json"), b"{pas du json").unwrap();
+        touch(dir.path(), "Melee.iso");
+
+        let names: Vec<String> = scan(dir.path()).into_iter().map(|rom| rom.file).collect();
+
+        assert_eq!(names, ["Melee.iso"]);
     }
 
     /// A capital in an extension is still that extension. Real libraries have

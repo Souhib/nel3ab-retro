@@ -18,6 +18,6 @@ allow-panic-in-tests = true
 # catches genuine un-backticked identifiers such as `InputFrame`.
 doc-valid-idents = [
     "GameCube", "DualSense", "DataChannel", "WebRTC", "VAAPI", "NV12",
-    "RDNA2", "RDNA4", "OpenAPI", "TypeScript", "FastAPI",
+    "RDNA2", "RDNA4", "OpenAPI", "TypeScript", "FastAPI", "PlayStation",
     ".."
 ]

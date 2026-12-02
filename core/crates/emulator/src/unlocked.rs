@@ -277,61 +277,80 @@ mod tests {
             serde_json::json!({"state":root.path().join("hybrid")}).to_string(),
         )?;
         assert_eq!(state_root(&config), Some(root.path().join("hybrid")));
-        let consoles = [
-            crate::Console::GameCube,
-            crate::Console::Wii,
-            crate::Console::Switch,
-            crate::Console::Switch2,
-            crate::Console::Unknown,
-            crate::Console::Xbox360,
+        // Chaque console avec un titre de SA forme. Jusqu'au 2 décembre 2026,
+        // ce tableau donnait un titre Switch à toutes: la Xbox 360 rendait
+        // `None` à cause de la forme de son titre, et le message disait « non
+        // jouable ». Un essai qui passe pour une autre raison que la sienne.
+        // Les consoles par leur code: celle que le crate ne connaît pas fait
+        // échouer l'essai sur son nom.
+        let titles = [
+            ("gc", "-"),
+            ("wii", "0001000452534245"),
+            ("switch", "0100BDE00862A000"),
+            ("switch2", "0400486024DEC000"),
+            ("x360", "534507D6"),
+            ("ps2", "SLES_549.45"),
+            ("ps3", "BLES01951"),
+            ("ps4", "CUSA20499"),
         ];
-        let roms: Vec<_> = consoles
-            .iter()
-            .enumerate()
-            .map(|(n, _)| crate::Rom {
+        let mut discs = Vec::new();
+        for (code, title) in titles {
+            discs.push(crate::Disc {
+                console: crate::Console::from_code(code).ok_or(code)?,
+                title: Some(title.into()),
+            });
+        }
+        discs.push(crate::Disc {
+            console: crate::Console::Unknown,
+            title: None,
+        });
+        let roms: Vec<_> = (0..discs.len())
+            .map(|n| crate::Rom {
                 path: root.path().join(format!("game{n}.iso")),
                 file: format!("game{n}.iso"),
                 name: format!("game{n}"),
             })
             .collect();
-        let discs: Vec<_> = consoles
-            .into_iter()
-            .map(|console| crate::Disc {
-                console,
-                title: Some("0400486024dec000".into()),
-            })
-            .collect();
-        // Une racine pour chaque adaptateur, Xbox 360 compris: elle ne doit
-        // rien ouvrir pour une console qu'on ne lance pas.
-        let roots = |console: crate::Console| match console {
-            crate::Console::Switch => Some(root.path().join("hybrid")),
-            crate::Console::Switch2 => Some(root.path().join("nx2")),
-            crate::Console::Xbox360 => Some(root.path().join("x360")),
-            _ => None,
-        };
+        // Une racine pour chaque adaptateur, PS2 comprise: elle ne doit rien
+        // ouvrir pour une console qu'on ne lance pas.
+        let roots =
+            |console: crate::Console| console.adapter().map(|_| root.path().join(console.code()));
         let paths = directories(&roms, &discs, root.path(), &roots);
+        let below = |path: &str| Some(root.path().join(path));
         assert_eq!(
-            paths[0],
-            Some(root.path().join("saves/game0-iso/debloquee"))
+            paths,
+            [
+                below("saves/game0-iso/debloquee"),
+                below("saves/game1-iso/debloquee"),
+                below("switch/0100bde00862a000/debloquee"),
+                below("switch2/0400486024dec000/debloquee"),
+                below("x360/534507d6/debloquee"),
+                None,
+                below("ps3/bles01951/debloquee"),
+                below("ps4/cusa20499/debloquee"),
+                None,
+            ],
+            "la PS2 (non jouable) et le disque muet n'ont pas d'import"
         );
-        assert_eq!(
-            paths[1],
-            Some(root.path().join("saves/game1-iso/debloquee"))
-        );
-        assert_eq!(
-            paths[2],
-            Some(root.path().join("hybrid/0400486024dec000/debloquee"))
-        );
-        assert_eq!(
-            paths[3],
-            Some(root.path().join("nx2/0400486024dec000/debloquee"))
-        );
-        assert!(paths[4].is_none());
-        assert!(
-            paths[5].is_none(),
-            "une console non jouable n'a pas d'import"
-        );
+        // Les jumeaux: sans racine, rien; un titre d'une autre forme, rien.
         assert!(directories(&roms, &discs, root.path(), &|_| None)[2].is_none());
+        // Les consoles qui ont un import ci-dessus, et seulement elles: la PS2
+        // rend déjà `None`, et son jumeau ne prouverait rien.
+        for index in [2, 3, 4, 6, 7] {
+            assert!(paths[index].is_some(), "{}", titles[index].0);
+            let mut foreign = discs.clone();
+            foreign[index].title = Some(if titles[index].0 == "x360" {
+                "0100bde00862a000".into()
+            } else {
+                "534507d6".into()
+            });
+            assert_eq!(
+                directories(&roms, &foreign, root.path(), &roots)[index],
+                None,
+                "{} avec un titre d'une autre famille",
+                titles[index].0
+            );
+        }
         Ok(())
     }
 

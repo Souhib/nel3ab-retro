@@ -4,6 +4,10 @@
 //! Registration records the base title: verified at boot for a hand-written
 //! file, or read from the decrypted NCA header by the lobby's import
 //! (`control/nel3ab_control/imports/switch_nca.py`).
+//!
+//! Toute console inscrite par fiche passe ici: la Xbox 360 depuis le
+//! 21 novembre 2026, la PS2, la PS3 et la PS4 depuis le 2 décembre 2026. Le jeu
+//! PS4 est un dossier, suivi de sa fiche `<dossier>.nel3ab.json`.
 use std::{
     io::{Cursor, Read},
     path::Path,
@@ -27,17 +31,38 @@ pub struct Game {
 }
 
 /// Read only explicit registrations, refusing malformed and oversized files.
+///
+/// Un jeu est un fichier ordinaire, ou un DOSSIER pour une console dont le
+/// manifeste liste le conteneur « folder » (la PS4, décidé le 2 décembre
+/// 2026). Le chemin est lu sans suivre de lien: un lien n'est jamais un jeu,
+/// ni ici ni au balayage, qui lit le type de chaque entrée sans le suivre.
 #[must_use]
 pub fn registered(path: &Path) -> Option<Game> {
-    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-    // Les extensions des consoles inscrites par fiche, lues dans leurs
-    // capacités et donc dans le manifeste (ADR D22). Regardées AVANT d'ouvrir
-    // la fiche: un disque Dolphin ne paie pas la lecture d'un fichier voisin.
+    let kind = std::fs::symlink_metadata(path).ok()?.file_type();
+    let extension = path
+        .extension()
+        .and_then(|it| it.to_str())
+        .map(str::to_ascii_lowercase);
+    // Ce que ce chemin peut être pour une console: un fichier porte une de ses
+    // extensions, un dossier demande une console à jeux en dossier.
+    let fits = |console: &Console| {
+        if kind.is_dir() {
+            console.folder_games()
+        } else {
+            kind.is_file()
+                && extension
+                    .as_deref()
+                    .is_some_and(|it| console.extensions().contains(&it))
+        }
+    };
+    // Les consoles inscrites par fiche, lues dans leurs capacités et donc dans
+    // le manifeste (ADR D22). Regardées AVANT d'ouvrir la fiche: un disque
+    // Dolphin ne paie pas la lecture d'un fichier voisin.
     let by_sidecar = |console: &Console| console.registration() == Registration::Sidecar;
     if !Console::KNOWN
         .iter()
         .filter(|console| by_sidecar(console))
-        .any(|console| console.extensions().contains(&extension.as_str()))
+        .any(fits)
     {
         return None;
     }
@@ -56,14 +81,18 @@ pub fn registered(path: &Path) -> Option<Game> {
     let name = value.get("name")?.as_str()?.trim();
     let title = value.get("title")?.as_str()?;
     // La console nommée par la fiche doit être inscrite par fiche ET porter
-    // cette extension: un `.xci` déclaré Switch 2 reste refusé, comme un `.iso`
-    // déclaré GameCube, que Dolphin lit par son en-tête.
+    // cette extension, ou ce dossier: un `.xci` déclaré Switch 2 reste refusé,
+    // comme un `.iso` déclaré GameCube, que Dolphin lit par son en-tête, ou un
+    // `.iso` déclaré PS4, dont les jeux sont des dossiers.
     let console = Console::from_code(value.get("console")?.as_str()?)
         .filter(by_sidecar)
-        .filter(|console| console.extensions().contains(&extension.as_str()))?;
+        .filter(fits)?;
     // La famille de titres de la Switch 2: une règle de l'identifiant de titre,
     // pas une description de la console, donc écrite ici.
     if console == Console::Switch2 && !title.starts_with("0400") {
+        return None;
+    }
+    if console == Console::PlayStation4 && overlay(path) {
         return None;
     }
     if name.is_empty() || name.len() > 200 || !console.valid_title(title) {
@@ -76,6 +105,32 @@ pub fn registered(path: &Path) -> Option<Game> {
         maker: text(&value, "maker", 128),
         about: text(&value, "about", 1024),
     })
+}
+
+/// Vrai quand quelque chose porte le nom de la fiche de `path`, valable ou
+/// non, sans suivre de lien.
+#[must_use]
+pub(crate) fn has_sidecar(path: &Path) -> bool {
+    let mut sidecar = path.as_os_str().to_os_string();
+    sidecar.push(".nel3ab.json");
+    std::fs::symlink_metadata(sidecar).is_ok()
+}
+
+/// Vrai pour un dossier que shadPS4 empile sur un jeu, jamais un jeu.
+///
+/// shadPS4 v.0.21.0 cherche à côté du dossier d'un jeu ses voisins
+/// `<jeu>-UPDATE`, `<jeu>-patch` et `<jeu>-mods`, et les pose par-dessus
+/// (`src/core/file_sys/fs.cpp`, `BaseGameFromOverlay`). Il compare la casse
+/// exacte; la règle ici l'ignore, ce qui refuse aussi `-update`: un titre n'a
+/// pas de tiret, donc aucun dossier nommé par son titre n'est refusé en plus.
+fn overlay(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .map(|it| it.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    ["-update", "-patch", "-mods"]
+        .iter()
+        .any(|suffix| name.ends_with(suffix))
 }
 
 fn text(value: &serde_json::Value, key: &str, max: usize) -> String {
@@ -154,14 +209,28 @@ mod tests {
         for (extension, console, title, expected) in [
             // La Xbox 360 s'inscrit par fiche depuis le 21 novembre 2026: un
             // disque entier, et un titre de 8 chiffres.
-            ("iso", "x360", "534507D6", Some(Console::Xbox360)),
+            ("iso", "x360", "534507D6", Some("x360")),
             ("iso", "x360", "0100BDE00862A000", None),
             ("iso", "x360", "534507G6", None),
             ("xex", "x360", "534507D6", None),
             ("xci", "x360", "534507D6", None),
             ("iso", "gc", "534507D6", None),
             ("xci", "switch", "534507D6", None),
-            ("xci", "switch", "0100BDE00862A000", Some(Console::Switch)),
+            ("xci", "switch", "0100BDE00862A000", Some("switch")),
+            // La PS2 et la PS3 partagent l'`.iso` avec la GameCube, la Wii et la
+            // Xbox 360 (2 décembre 2026): la fiche décide, avec le titre de sa
+            // propre famille.
+            ("iso", "ps2", "SLES_549.45", Some("ps2")),
+            ("ISO", "ps2", "SLES_549.45", Some("ps2")),
+            ("iso", "ps3", "BLES01951", Some("ps3")),
+            ("iso", "ps3", "SLES_549.45", None),
+            ("iso", "ps2", "BLES01951", None),
+            ("iso", "x360", "BLES01951", None),
+            ("iso", "gc", "BLES01951", None),
+            ("bin", "ps2", "SLES_549.45", None),
+            ("pkg", "ps3", "BLES01951", None),
+            // Un jeu PS4 est un dossier: aucune extension ne le porte.
+            ("iso", "ps4", "CUSA20499", None),
         ] {
             let path = dir.path().join(format!("game.{extension}"));
             std::fs::write(&path, b"registration fixture").unwrap();
@@ -173,11 +242,97 @@ mod tests {
             )
             .unwrap();
             assert_eq!(
-                registered(&path).map(|game| game.console),
+                registered(&path).map(|game| game.console.code()),
                 expected,
                 "{extension}, {console}, {title}"
             );
         }
+    }
+
+    /// Écrit la fiche `<nom>.nel3ab.json` à côté de `path`, quoi qu'il soit.
+    fn sidecar_beside(path: &Path, console: &str, title: &str) {
+        let mut sidecar = path.as_os_str().to_os_string();
+        sidecar.push(".nel3ab.json");
+        std::fs::write(
+            sidecar,
+            format!(r#"{{"console":"{console}","name":"Cuphead","title":"{title}"}}"#),
+        )
+        .unwrap();
+    }
+
+    /// Un jeu PS4 est un dossier extrait, nommé par son titre, suivi de sa
+    /// fiche `<dossier>.nel3ab.json` (décidé le 2 décembre 2026). Seule une
+    /// console qui liste le conteneur « folder » au manifeste peut avoir un
+    /// jeu en dossier, et la même fiche à côté d'un fichier n'inscrit rien.
+    #[test]
+    fn a_folder_registers_only_for_a_console_that_lists_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::create_dir(&path).unwrap();
+            path
+        };
+        let game = folder("CUSA20499");
+        sidecar_beside(&game, "ps4", "CUSA20499");
+        assert_eq!(registered(&game).map(|g| g.console.code()), Some("ps4"));
+        assert_eq!(registered(&game).map(|g| g.title), Some("cusa20499".into()));
+
+        // La même fiche à côté d'un FICHIER du même nom: rien.
+        let file = dir.path().join("CUSA99999");
+        std::fs::write(&file, b"not a folder").unwrap();
+        sidecar_beside(&file, "ps4", "CUSA99999");
+        assert_eq!(registered(&file), None);
+
+        // Un dossier ne s'inscrit pas pour une console qui ne liste pas
+        // « folder », même nommé comme un disque.
+        let x360 = folder("Halo 3.iso");
+        sidecar_beside(&x360, "x360", "4D5307E6");
+        assert_eq!(registered(&x360), None);
+        let ps3 = folder("BLES01951");
+        sidecar_beside(&ps3, "ps3", "BLES01951");
+        assert_eq!(registered(&ps3), None);
+
+        // Un lien vers un dossier inscrit n'est pas suivi.
+        let link = dir.path().join("CUSA00001");
+        std::os::unix::fs::symlink(&game, &link).unwrap();
+        sidecar_beside(&link, "ps4", "CUSA00001");
+        assert_eq!(registered(&link), None);
+
+        // Une fiche sans son jeu n'inscrit rien, dossier ou disque: ce qu'est
+        // le chemin se lit avant la fiche.
+        let absent = dir.path().join("CUSA22222");
+        sidecar_beside(&absent, "ps4", "CUSA22222");
+        assert_eq!(registered(&absent), None);
+        let absent = dir.path().join("Sonic.iso");
+        sidecar_beside(&absent, "x360", "534507D6");
+        assert_eq!(registered(&absent), None);
+        std::fs::write(&absent, b"disc fixture").unwrap();
+        assert_eq!(registered(&absent).map(|g| g.console.code()), Some("x360"));
+    }
+
+    /// shadPS4 empile sur un jeu ses dossiers voisins `<jeu>-UPDATE`,
+    /// `<jeu>-patch` et `<jeu>-mods` (`src/core/file_sys/fs.cpp`, v.0.21.0):
+    /// ce sont des couches, jamais un jeu, même suivies d'une fiche copiée.
+    #[test]
+    fn a_playstation_4_overlay_folder_is_never_a_game() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "CUSA20499-UPDATE",
+            "CUSA20499-patch",
+            "CUSA20499-mods",
+            "CUSA20499-update",
+        ] {
+            let path = dir.path().join(name);
+            std::fs::create_dir(&path).unwrap();
+            sidecar_beside(&path, "ps4", "CUSA20499");
+            assert_eq!(registered(&path), None, "{name}");
+        }
+        // Le jumeau: un dossier dont le nom contient un tiret ailleurs reste un
+        // jeu, la règle lit la fin du nom.
+        let path = dir.path().join("CUSA20499-UPDATE-copie");
+        std::fs::create_dir(&path).unwrap();
+        sidecar_beside(&path, "ps4", "CUSA20499");
+        assert_eq!(registered(&path).map(|g| g.console.code()), Some("ps4"));
     }
 
     /// La fiche qu'écrit l'import d'un disque Xbox 360 (`rangement.fiche_xbox360`),

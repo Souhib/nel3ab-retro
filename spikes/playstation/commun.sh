@@ -1,0 +1,103 @@
+# Ce que les trois lanceurs PlayStation font autour de leur moteur, DANS le conteneur.
+# Lu par `source` depuis pcsx2.sh, rpcs3.sh et shadps4.sh, jamais lancé seul.
+#
+# Cinq choses, pour qu'une partie se relise après coup et qu'une salle ne reste
+# jamais figée:
+#  - l'ordre des manettes: SDL suit l'ordre de SDL_JOYSTICK_DEVICE, quels que
+#    soient les numéros d'événement (labo du 2 décembre 2026: la liste permutée
+#    P3:P1:P4:P2 a donné SDL-0..3 = P3, P1, P4, P2, pour PCSX2 et shadPS4);
+#  - le journal propre du moteur, rangé sous son heure avant chaque départ:
+#    chaque moteur le réécrit en démarrant, et le 30 novembre 2026 deux relances
+#    de Smash ont effacé ce que la précédente avait écrit;
+#  - des captures d'écran à intervalle fixe si la salle en demande, en PNG, avec
+#    les erreurs de grim gardées (le 21 novembre 2026, grim refusait le JPEG en
+#    silence);
+#  - un reçu par départ (recu.py): exécutable, réglages, affichage, manettes;
+#  - un garde (garde.py) qui horodate la sortie et arrête un moteur qui ouvre
+#    une boîte qu'aucun joueur ne peut fermer. Il sort alors sur 154.
+#
+# `exec` garde le numéro de processus du lanceur pour le moteur: supervise.py
+# ferme la fenêtre de CE processus par Sway, et la boîte noire le reconnaît à
+# son nom.
+pads_dir=${NEL3AB_PADS_DIR:-/pads}
+run_data=${NEL3AB_RUN_DATA:-/run-data}
+ici=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# Les journaux d'un moteur gardés dans l'emplacement: 0,4 à 2,4 Mo chacun au
+# labo (RPCS3.log 1,7 à 2,4 Mo, shad_log.txt 0,4 à 1,1 Mo), donc 20 Mo au plus.
+# Huit départs couvrent une soirée et ses relances.
+garder=8
+mkdir -p "$run_data/captures" "$run_data/journaux"
+
+# SDL_JOYSTICK_DEVICE dans l'ordre des places, que seul le conteneur connaît:
+# pads.py écrit devices.json après le départ de la salle.
+manettes_sdl() {
+    SDL_JOYSTICK_DEVICE=$(python3 -c 'import json, sys; print(":".join(json.load(open(sys.argv[1]))))' "$pads_dir/devices.json")
+    export SDL_JOYSTICK_DEVICE
+    export SDL_JOYSTICK_DISABLE_UDEV=1
+}
+
+# Un moteur Qt sous Xwayland: runtime.sh exporte QT_QPA_PLATFORM=wayland après
+# l'environnement du conteneur, seul le lanceur peut le changer (labo: `env
+# QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11` devant RPCS3 et PCSX2).
+qt_x11() {
+    if [ "${NEL3AB_SWAY_X11:-0}" = 1 ]; then
+        : "${DISPLAY:?Xwayland demandé: DISPLAY doit venir de supervise.py (NEL3AB_SWAY_X11=1)}"
+        export QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11
+    fi
+}
+
+# Range le journal d'hier sous l'heure de sa dernière écriture, et ne garde que
+# les $garder plus récents de ce nom. Les nanosecondes: deux départs dans la
+# même seconde ne s'écrasent pas.
+tourner() {
+    local journal=$1 nom anciens
+    [ -f "$journal" ] || return 0
+    nom=$(basename "$journal")
+    mv -- "$journal" "$run_data/journaux/$(date -u -r "$journal" +%Y%m%dT%H%M%S.%NZ)-$nom"
+    mapfile -t anciens < <(find "$run_data/journaux" -maxdepth 1 -type f -name "*-$nom" | sort)
+    if [ "${#anciens[@]}" -gt "$garder" ]; then
+        rm -f -- "${anciens[@]:0:${#anciens[@]}-$garder}"
+    fi
+}
+
+captures() {
+    local intervalle=${NEL3AB_CAPTURES_S:-0}
+    if [ "$intervalle" -gt 0 ]; then
+        (
+            while sleep "$intervalle"; do
+                grim -t png -l 3 "$run_data/captures/$(date -u +%Y%m%dT%H%M%SZ).png" \
+                    2>> "$run_data/captures/grim.log" || true
+            done
+        ) &
+    fi
+}
+
+# Le reçu ne doit jamais empêcher une partie: son erreur va dans l'emplacement.
+recu() {
+    python3 "$ici/recu.py" "$run_data/demarrages.jsonl" "$@" 2>> "$run_data/demarrages.err" || true
+}
+
+# lancer <journal horodaté> [options du garde]... -- <moteur> <arguments>...
+lancer() {
+    local horodate=$1 garde=() fifo
+    shift
+    while [ "$1" != -- ]; do
+        garde+=("$1")
+        shift
+    done
+    shift
+    fifo=$(mktemp -u "${XDG_RUNTIME_DIR:-/tmp}/moteur-sortie.XXXXXX")
+    mkfifo "$fifo"
+    rm -f "$run_data/garde.json"
+    python3 "$ici/garde.py" --journal "$run_data/$horodate" --pid $$ \
+        --etat "$run_data/garde.json" "${garde[@]}" < "$fifo" &
+    if [ "${NEL3AB_MANGOHUD:-0}" = 1 ]; then
+        # Par le lanceur officiel de l'image, qui précharge la bibliothèque pour
+        # tout le processus: MANGOHUD=1 seul a fait planter RPCS3 (labo, j1 et
+        # j4). La configuration de la salle: une ligne toutes les 100 ms.
+        mkdir -p "$run_data/performance"
+        export MANGOHUD_CONFIG="no_display,autostart_log=1,log_interval=100,output_folder=$run_data/performance"
+        exec "${NEL3AB_MANGOHUD_LANCEUR:-/usr/bin/mangohud}" "$@" > "$fifo" 2>&1
+    fi
+    exec "$@" > "$fifo" 2>&1
+}

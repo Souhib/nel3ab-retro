@@ -205,6 +205,51 @@ def engine_environment(config: dict) -> list[str]:
     ]
 
 
+def jeu_dans_le_conteneur(rom: Path) -> str:
+    """Le chemin du jeu dans le conteneur, celui que `serve` monte.
+
+    `serve` monte la ROM à `/game/input` suivi de son suffixe, tel quel: un
+    dossier PS4 nommé `CUSA20499` arrive à `/game/input`, un dossier nommé
+    `Cuphead.v1.04` à `/game/input.04`. La commande du moteur et la mise à jour
+    que shadPS4 cherche à côté (`<chemin>-UPDATE`, fs.cpp de la v.0.21.0) se
+    calculent ici, par la même expression: `test_options.py` vérifie que celle
+    de `serve` n'a pas changé, puisque `serve` ne peut pas appeler ce helper
+    (il reste égal à celui de switch-room.py).
+    """
+    return f"/game/input{rom.suffix}"
+
+
+def captures_s(config: dict) -> int:
+    """L'intervalle des captures d'écran du lanceur, 0 pour aucune.
+
+    La règle de la Xbox 360 (moteurs/xenia): 10 s au moins, pour qu'une capture
+    ne pèse pas sur la partie, et 10 minutes au plus, au-delà desquelles une
+    partie courte n'en aurait aucune.
+    """
+    captures = config.get("captures_s", 0)
+    if type(captures) is not int or not (captures == 0 or 10 <= captures <= 600):
+        raise ValueError(f"captures_s must be 0 or 10 to 600 seconds, not {captures!r}")
+    return captures
+
+
+def mangohud(config: dict) -> list[str]:
+    """Le seul drapeau qui fait passer le moteur par `/usr/bin/mangohud`, dans son lanceur.
+
+    Jamais `MANGOHUD=1` dans l'environnement du conteneur: le 2 décembre 2026,
+    RPCS3 a planté à environ 1 s dans deux essais sur deux ainsi (j1, j4), la
+    bibliothèque chargée une première fois, retirée, puis exécutée à son ancienne
+    adresse. Par le lanceur officiel de l'image, qui la précharge pour tout le
+    processus, aucun plantage en trois essais (j5 à j7). Et jamais LD_PRELOAD
+    dans le conteneur: supervise.py ne retire que MANGOHUD* de l'environnement de
+    Sway, qui chargerait la bibliothèque aussi. Éteint par défaut: c'est un coût
+    de mesure, à garder hors d'une partie ordinaire.
+    """
+    voulu = config.get("mangohud", False)
+    if type(voulu) is not bool:
+        raise ValueError(f"mangohud must be true or false, not {voulu!r}")
+    return ["-e", "NEL3AB_MANGOHUD=1"] if voulu else []
+
+
 class EngineLaunch(NamedTuple):
     """Only the engine-specific arguments; the room owns the shared lifecycle."""
 

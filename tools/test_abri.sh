@@ -63,6 +63,20 @@ head -c 10000 /dev/urandom > "$HOME/.local/share/nel3ab/nx2-lab/hors-champ"
 mkdir -p "$etat_dir/diagnostics/banc"
 head -c 10000 /dev/urandom > "$etat_dir/diagnostics/banc/perf.data"
 chmod 000 "$etat_dir/diagnostics/banc/perf.data"
+# Les salles PlayStation: ce qui se refait est exclu, chaque sauvegarde reste.
+ps3="$etat_dir/ps3/bles01951/neuve/home/.config/rpcs3"
+ps2="$etat_dir/ps2/sles_549.45/neuve/pcsx2/PCSX2"
+ps4="$etat_dir/ps4/cusa20499/neuve/xdg/shadPS4"
+mkdir -p "$ps3/dev_hdd0/game/BLES01951/USRDIR" "$ps3/dev_flash/vsh/etc" \
+    "$ps3/dev_hdd0/home/00000001/savedata/BLES01764-NARUTO_STORM3-" \
+    "$ps2/cache" "$ps2/memcards" "$ps4/cache" "$ps4/home/1000/savedata/CUSA20499"
+head -c 10000 /dev/urandom > "$ps3/dev_hdd0/game/BLES01951/USRDIR/data.cpk"
+head -c 1000 /dev/urandom > "$ps3/dev_flash/vsh/etc/version.txt"
+head -c 8000 /dev/urandom > "$ps3/dev_hdd0/home/00000001/savedata/BLES01764-NARUTO_STORM3-/STORM3.S"
+head -c 10000 /dev/urandom > "$ps2/cache/x"
+head -c 8000 /dev/urandom > "$ps2/memcards/Mcd001.ps2"
+head -c 10000 /dev/urandom > "$ps4/cache/x"
+head -c 8000 /dev/urandom > "$ps4/home/1000/savedata/CUSA20499/memory.dat"
 # Un tube que personne n'écrit: le lire bloquerait la copie pour toujours.
 mkfifo "$etat_dir/salles/1/rumble.fifo"
 
@@ -99,6 +113,9 @@ for f in .local/state/nel3ab/personal-saves/jeu-a/carte.gci \
          ".local/state/nel3ab/salles/1/GC/EUR/Card A/01-GALE-SuperSmashBros0110290334.gci" \
          .local/state/nel3ab/people.json .config/nel3ab/switch.json \
          .local/state/nel3ab/deployments/20260101T000000Z/manifest.json \
+         .local/state/nel3ab/ps3/bles01951/neuve/home/.config/rpcs3/dev_hdd0/home/00000001/savedata/BLES01764-NARUTO_STORM3-/STORM3.S \
+         .local/state/nel3ab/ps2/sles_549.45/neuve/pcsx2/PCSX2/memcards/Mcd001.ps2 \
+         .local/state/nel3ab/ps4/cusa20499/neuve/xdg/shadPS4/home/1000/savedata/CUSA20499/memory.dat \
          .local/share/nel3ab/switch/template/system/prod.keys.absent; do
     vrai "restauré à l'identique: $f" cmp -s "$HOME/$f" "$r/$f"
 done
@@ -110,7 +127,11 @@ for f in .local/state/nel3ab/salles/1/.cache/mesa_shader_cache/x \
          .local/state/nel3ab/switch2/0400bb/cache/x \
          .local/state/nel3ab/deployments/20260101T000000Z/nel3ab-worker \
          .local/share/nel3ab/nx2-lab/hors-champ \
-         .local/state/nel3ab/diagnostics/banc/perf.data; do
+         .local/state/nel3ab/diagnostics/banc/perf.data \
+         .local/state/nel3ab/ps3/bles01951/neuve/home/.config/rpcs3/dev_hdd0/game/BLES01951/USRDIR/data.cpk \
+         .local/state/nel3ab/ps3/bles01951/neuve/home/.config/rpcs3/dev_flash/vsh/etc/version.txt \
+         .local/state/nel3ab/ps2/sles_549.45/neuve/pcsx2/PCSX2/cache/x \
+         .local/state/nel3ab/ps4/cusa20499/neuve/xdg/shadPS4/cache/x; do
     vrai "exclu: $f" [ ! -e "$r/$f" ]
 done
 vrai "le tube est restauré comme un tube" [ -p "$r/.local/state/nel3ab/salles/1/rumble.fifo" ]

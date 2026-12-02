@@ -1,0 +1,153 @@
+{
+ "commandes": [
+  {
+   "appel": "run",
+   "options": {
+    "capture_output": "True",
+    "check": "True",
+    "text": "True"
+   },
+   "argv": [
+    "docker",
+    "ps",
+    "--all",
+    "--filter",
+    "label=nel3ab.room-root=@TMP@/salles/1",
+    "--format",
+    "{{.Names}}"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "docker",
+    "run",
+    "-d",
+    "--name",
+    "nel3ab-switch-room-switch-k3y9q2xw-pads",
+    "--label",
+    "nel3ab.room-root=@TMP@/salles/1",
+    "--network",
+    "none",
+    "--cap-drop=ALL",
+    "--cap-add=CHOWN",
+    "--cap-add=FOWNER",
+    "--group-add",
+    "@GID@",
+    "--security-opt=no-new-privileges",
+    "--pids-limit=32",
+    "--device=/dev/uinput",
+    "-v",
+    "/dev/input:/dev/input",
+    "-v",
+    "@TMP@/salles/1/room-switch-k3y9q2xw:/run-data",
+    "-v",
+    "@DEPOT@/spikes/switch-room:/probe:ro",
+    "-e",
+    "HOST_UID=@UID@",
+    "-e",
+    "NEL3AB_PAD_LABEL=nel3ab room-switch-k3y9q2xw",
+    "-e",
+    "NEL3AB_PAD_LAYOUT=xbox",
+    "sha256:5a1e0000000000000000000000000000000000000000000000000000000000d0",
+    "python3",
+    "/probe/pads.py"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "docker",
+    "stop",
+    "--timeout",
+    "5",
+    "nel3ab-switch-room-switch-k3y9q2xw-pads"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stderr": "STDOUT",
+    "stdout": "fichier:@TMP@/state/bles01951/neuve/pads.log"
+   },
+   "argv": [
+    "docker",
+    "logs",
+    "nel3ab-switch-room-switch-k3y9q2xw-pads"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "docker",
+    "rm",
+    "nel3ab-switch-room-switch-k3y9q2xw-pads"
+   ]
+  }
+ ],
+ "erreur": "RuntimeError: Virtual controller helper did not create four devices",
+ "sortie": 1,
+ "flux": {
+  "stdout": "",
+  "stderr": ""
+ },
+ "arbre": [
+  "f 644 a0e6edca9daaed4c config.json",
+  "d 755 cwd/",
+  "d 755 firmware/",
+  "d 755 firmware/dev_flash/",
+  "d 755 firmware/dev_flash/sys/",
+  "d 755 firmware/dev_flash/sys/external/",
+  "f 644 e41efbcee3898725 firmware/dev_flash/sys/external/libsysutil.sprx",
+  "d 755 firmware/dev_flash/vsh/",
+  "d 755 firmware/dev_flash/vsh/etc/",
+  "f 644 80b3331cdbede3c1 firmware/dev_flash/vsh/etc/version.txt",
+  "d 755 home/",
+  "d 755 moteurs/",
+  "d 755 moteurs/rpcs3/",
+  "d 755 moteurs/rpcs3/usr/",
+  "d 755 moteurs/rpcs3/usr/bin/",
+  "f 644 7a24204135f141ef moteurs/rpcs3/usr/bin/rpcs3",
+  "d 755 roms/",
+  "f 644 fb3707b0eda59060 roms/jeu.iso",
+  "d 755 salles/",
+  "d 755 salles/1/",
+  "d 770 salles/1/room-switch-k3y9q2xw/",
+  "f 644 83e1a0fe11aff5ee salles/1/room-switch-k3y9q2xw/devices.json",
+  "f 644 e3b0c44298fc1c14 salles/1/salle-externe.lock",
+  "d 755 state/",
+  "d 755 state/bles01951/",
+  "d 755 state/bles01951/neuve/",
+  "d 755 state/bles01951/neuve/home/",
+  "d 755 state/bles01951/neuve/home/.config/",
+  "d 755 state/bles01951/neuve/home/.config/rpcs3/",
+  "d 755 state/bles01951/neuve/home/.config/rpcs3/GuiConfigs/",
+  "f 644 4654c9982fbd5bf4 state/bles01951/neuve/home/.config/rpcs3/GuiConfigs/CurrentSettings.ini",
+  "f 644 855966a2b79edac5 state/bles01951/neuve/home/.config/rpcs3/config.yml",
+  "d 755 state/bles01951/neuve/home/.config/rpcs3/dev_flash/",
+  "d 755 state/bles01951/neuve/home/.config/rpcs3/dev_flash/sys/",
+  "d 755 state/bles01951/neuve/home/.config/rpcs3/dev_flash/sys/external/",
+  "f 644 e41efbcee3898725 state/bles01951/neuve/home/.config/rpcs3/dev_flash/sys/external/libsysutil.sprx",
+  "d 755 state/bles01951/neuve/home/.config/rpcs3/dev_flash/vsh/",
+  "d 755 state/bles01951/neuve/home/.config/rpcs3/dev_flash/vsh/etc/",
+  "f 644 80b3331cdbede3c1 state/bles01951/neuve/home/.config/rpcs3/dev_flash/vsh/etc/version.txt",
+  "d 755 state/bles01951/neuve/home/.config/rpcs3/input_configs/",
+  "d 755 state/bles01951/neuve/home/.config/rpcs3/input_configs/global/",
+  "f 644 da9fd5711b721afe state/bles01951/neuve/home/.config/rpcs3/input_configs/global/salle.yml",
+  "f 644 5f7cf50f9e572f30 state/bles01951/neuve/pads.log",
+  "f 644 e3b0c44298fc1c14 state/bles01951/neuve/running.lock"
+ ]
+}

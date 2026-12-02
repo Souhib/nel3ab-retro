@@ -1,8 +1,8 @@
 """La fiche d'un moteur, `moteurs/<nom>/moteur.json`, lue et validée.
 
-Cinq champs seulement, chacun avec ce qui le lit. Un champ que rien ne lit
-pourrait être faux sans qu'aucun essai n'échoue; les autres (sauvegardes,
-caches, versions...) arriveront avec leur premier lecteur.
+Cinq champs exigés et un facultatif, chacun avec ce qui le lit. Un champ que
+rien ne lit pourrait être faux sans qu'aucun essai n'échoue; les autres
+(sauvegardes, caches...) arriveront avec leur premier lecteur.
 
 - `name`: le nom du dossier, et un moteur du manifeste. Lu par C1.
 - `executable`: chemin dans le dossier du moteur; son nom est le processus de
@@ -12,6 +12,11 @@ caches, versions...) arriveront avec leur premier lecteur.
 - `pad_layout`: `switch` (X et Y échangés) ou `xbox` (pads.py). Lu par C3 et
   l'adaptateur.
 - `why`: une raison par champ qui s'écarte du cas commun. Lu par `lire`, ici.
+- `paquet`, facultatif: la version épinglée du moteur, l'adresse de son
+  archive, l'empreinte sha256 de l'archive et celle de l'exécutable. Lu par
+  `moteurs/installer.py`, qui refuse d'installer un dossier dont l'exécutable
+  n'a pas cette empreinte. Absent tant qu'aucune version n'est choisie (PCSX2,
+  le 2 décembre 2026).
 
 `lire` refuse une fiche mal formée. Elle ne compare RIEN au manifeste des
 consoles: une salle ne le lit jamais (ADR D22, règle 6). Que l'exécutable donne
@@ -25,6 +30,11 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 CLES = ("name", "executable", "display", "pad_layout", "why")
+#: Les clés qu'une fiche peut porter en plus.
+FACULTATIVES = ("paquet",)
+#: Ce que décrit un paquet épinglé, chaque clé exigée.
+PAQUET = ("version", "source", "archive_sha256", "executable_sha256")
+SHA256 = r"[0-9a-f]{64}"
 AFFICHAGES = ("wayland", "x11")
 DISPOSITIONS = ("switch", "xbox")
 NOM = r"[a-z][a-z0-9-]{0,31}"
@@ -45,6 +55,7 @@ class Fiche:
     display: str
     pad_layout: str
     why: Mapping[str, str]
+    paquet: Mapping[str, str] | None = None
 
     @property
     def process(self) -> str:
@@ -64,12 +75,36 @@ def relatif(valeur: object) -> PurePosixPath:
     return PurePosixPath(valeur)
 
 
+def paquet(brut: object) -> dict[str, str]:
+    """Un paquet épinglé: chaque clé présente, chaque empreinte en sha256 minuscule.
+
+    Les minuscules seulement: `hashlib` les écrit ainsi, et une comparaison de
+    textes ne doit pas dépendre de la casse que quelqu'un a recopiée.
+    """
+    if not isinstance(brut, dict):
+        raise FicheInvalideError("paquet est un objet JSON")
+    manquantes = [cle for cle in PAQUET if cle not in brut]
+    inconnues = sorted(set(brut) - set(PAQUET))
+    if manquantes or inconnues:
+        raise FicheInvalideError(
+            f"paquet: clés manquantes {manquantes}, clés inconnues {inconnues}"
+        )
+    for cle in ("archive_sha256", "executable_sha256"):
+        if not isinstance(brut[cle], str) or not re.fullmatch(SHA256, brut[cle]):
+            raise FicheInvalideError(f"paquet.{cle} doit être un sha256 en minuscules")
+    if not isinstance(brut["source"], str) or not brut["source"].startswith("https://"):
+        raise FicheInvalideError("paquet.source doit être une adresse https://")
+    if not isinstance(brut["version"], str) or not brut["version"].strip():
+        raise FicheInvalideError("paquet.version doit nommer une version")
+    return dict(brut)
+
+
 def depuis(brut: object, dossier: str) -> Fiche:
     """Une fiche déjà décodée, trouvée dans `moteurs/<dossier>/`."""
     if not isinstance(brut, dict):
         raise FicheInvalideError("une fiche est un objet JSON")
     manquantes = [cle for cle in CLES if cle not in brut]
-    inconnues = sorted(set(brut) - set(CLES))
+    inconnues = sorted(set(brut) - set(CLES) - set(FACULTATIVES))
     if manquantes or inconnues:
         raise FicheInvalideError(f"clés manquantes {manquantes}, clés inconnues {inconnues}")
     name = brut["name"]
@@ -84,14 +119,15 @@ def depuis(brut: object, dossier: str) -> Fiche:
     if not isinstance(why, dict):
         raise FicheInvalideError("why associe un champ à sa raison")
     for champ, raison in why.items():
-        if champ not in CLES or champ in ("name", "why"):
+        if champ not in (*CLES, *FACULTATIVES) or champ in ("name", "why"):
             raise FicheInvalideError(f"why parle d'un champ que la fiche n'a pas: {champ!r}")
         if not isinstance(raison, str) or not raison.strip():
             raise FicheInvalideError(f"why.{champ} doit dire sa raison")
     # Xwayland s'écarte de la règle des salles: la raison est exigée par la machine.
     if brut["display"] == "x11" and "display" not in why:
         raise FicheInvalideError("display x11 demande sa raison dans why.display")
-    return Fiche(name, executable, brut["display"], brut["pad_layout"], dict(why))
+    epingle = paquet(brut["paquet"]) if "paquet" in brut else None
+    return Fiche(name, executable, brut["display"], brut["pad_layout"], dict(why), epingle)
 
 
 def lire(chemin: Path) -> Fiche:

@@ -13,7 +13,8 @@ faux moteur cassé exprès pour chaque contrôle.
   une enveloppe qui appelle `principal("<code>")` au chemin `form.script`.
   Attrape une console sans moteur, une enveloppe qui lance une autre console.
 - C8: le lanceur du conteneur nomme le même exécutable que la fiche (pour
-  Xenia, la valeur par défaut de `NEL3AB_XENIA` dans xenia.sh). Attrape la
+  Xenia, la valeur par défaut de `NEL3AB_XENIA` dans xenia.sh; pour les trois
+  PlayStation, celle de `NEL3AB_<MOTEUR>` dans spikes/playstation). Attrape la
   troisième copie du nom qui dériverait seule.
 - C12: `EN_MIGRATION` ne nomme que des moteurs encore servis par un ancien
   adaptateur. Attrape une entrée périmée, qui laisserait un moteur « non
@@ -44,6 +45,12 @@ EN_MIGRATION: dict[str, str] = {
 #: motif qui le lit. Ryubing et Eden le reçoivent de leur adaptateur.
 LANCEURS: dict[str, tuple[str, re.Pattern[str]]] = {
     "xenia": ("spikes/xbox360/xenia.sh", re.compile(r"\$\{NEL3AB_XENIA:-/emulator/([^}]+)\}")),
+    "pcsx2": ("spikes/playstation/pcsx2.sh", re.compile(r"\$\{NEL3AB_PCSX2:-/emulator/([^}]+)\}")),
+    "rpcs3": ("spikes/playstation/rpcs3.sh", re.compile(r"\$\{NEL3AB_RPCS3:-/emulator/([^}]+)\}")),
+    "shadps4": (
+        "spikes/playstation/shadps4.sh",
+        re.compile(r"\$\{NEL3AB_SHADPS4:-/emulator/([^}]+)\}"),
+    ),
 }
 
 

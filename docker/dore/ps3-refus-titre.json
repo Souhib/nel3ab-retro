@@ -1,0 +1,32 @@
+{
+ "commandes": [],
+ "erreur": "ValueError: Invalid PlayStation 3 title or save slot",
+ "sortie": 1,
+ "flux": {
+  "stdout": "",
+  "stderr": ""
+ },
+ "arbre": [
+  "f 644 a0e6edca9daaed4c config.json",
+  "d 755 cwd/",
+  "d 755 firmware/",
+  "d 755 firmware/dev_flash/",
+  "d 755 firmware/dev_flash/sys/",
+  "d 755 firmware/dev_flash/sys/external/",
+  "f 644 e41efbcee3898725 firmware/dev_flash/sys/external/libsysutil.sprx",
+  "d 755 firmware/dev_flash/vsh/",
+  "d 755 firmware/dev_flash/vsh/etc/",
+  "f 644 80b3331cdbede3c1 firmware/dev_flash/vsh/etc/version.txt",
+  "d 755 home/",
+  "d 755 moteurs/",
+  "d 755 moteurs/rpcs3/",
+  "d 755 moteurs/rpcs3/usr/",
+  "d 755 moteurs/rpcs3/usr/bin/",
+  "f 644 7a24204135f141ef moteurs/rpcs3/usr/bin/rpcs3",
+  "d 755 roms/",
+  "f 644 fb3707b0eda59060 roms/jeu.iso",
+  "d 755 salles/",
+  "d 755 salles/1/",
+  "d 755 salles/1/room-switch-k3y9q2xw/"
+ ]
+}

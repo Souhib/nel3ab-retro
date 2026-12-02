@@ -1,0 +1,11 @@
+{
+  "name": "pcsx2",
+  "executable": "usr/bin/pcsx2-qt",
+  "display": "wayland",
+  "pad_layout": "xbox",
+  "why": {
+    "executable": "Le chemin de l'exécutable dans l'AppImage Qt de PCSX2, le même dans la v2.8.2 et la v2.9.206 essayées au labo. Lancé directement, le noyau le nomme « pcsx2-qt » (41 relevés du 2 décembre 2026). Aucun paquet n'est épinglé : la version se choisit après l'essai d'un jeu avec le BIOS du propriétaire.",
+    "display": "Wayland natif : la fenêtre de rendu passe en plein écran par la règle de Sway (labo, Big Picture). Une boîte d'erreur y est aussi en plein écran, que le garde du lanceur arrête ; sous Xwayland elle flottait sur un écran gris.",
+    "pad_layout": "PCSX2 lit les manettes par SDL : Croix sur FaceSouth (A), Rond sur FaceEast (B), Carré sur FaceWest (X), Triangle sur FaceNorth (Y), la place Xbox (PCSX2.ini de la salle)."
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "rpcs3",
+  "executable": "usr/bin/rpcs3",
+  "display": "wayland",
+  "pad_layout": "xbox",
+  "paquet": {
+    "version": "0.0.44-20683-26c0f450",
+    "source": "https://github.com/RPCS3/rpcs3-binaries-linux/releases/download/build-26c0f450b42c28a9fe745fdfe8ff4246543a36c5/rpcs3-v0.0.44-20683-26c0f450_linux64.AppImage",
+    "archive_sha256": "25fab3765de1439149494921db6bf0bc228aff56ddb45ee89bdacd776fef1ce1",
+    "executable_sha256": "259d1c9ad100cf5043137fab8db2c0e61af9838b9140572f1727b1b9f180af8b"
+  },
+  "why": {
+    "executable": "Lancé directement, pas par l'AppRun de l'AppImage : le noyau nomme alors le processus « rpcs3 », le nom que la boîte noire cherche (manifeste). Le RUNPATH $ORIGIN/../lib donne ses bibliothèques, et ldd dans l'image de la salle n'en a trouvé aucune manquante (labo du 2 décembre 2026).",
+    "display": "Wayland natif : fenêtre xdg_shell mise en plein écran par la règle de Sway, et la partie de Naruto à deux (essais j2 à j7, labo du 2 décembre 2026). Xwayland a aussi marché pour les programmes d'essai, sans avantage mesuré.",
+    "pad_layout": "RPCS3 lit chaque manette virtuelle par evdev, à son nom, avec Croix sur A, Rond sur B, Carré sur X et Triangle sur Y (input_configs/global/salle.yml) : la place Xbox, sans l'échange de X et Y que fait la disposition switch.",
+    "paquet": "L'AppImage du 1er décembre 2026 essayée au labo le 2 décembre : son empreinte est celle que GitHub publie. L'empreinte de l'exécutable est celle de usr/bin/rpcs3 extrait de cette AppImage, relevée le même jour."
+  }
+}

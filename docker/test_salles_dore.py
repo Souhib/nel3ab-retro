@@ -178,6 +178,11 @@ ECOUTE = "    selector.register(sys.stdin, selectors.EVENT_READ)\n"
 OUBLI = '        (slot / "display.json").unlink(missing_ok=True)\n'
 
 
+def fichier(releve: dict, fin: str) -> list[str]:
+    """Les lignes de l'arbre d'un relevé dont le chemin finit par `fin` (empreinte comprise)."""
+    return [ligne for ligne in releve["arbre"] if ligne.endswith(fin)]
+
+
 def ecran_d_hier_garde(releve: dict) -> bool:
     return any(ligne.endswith("/neuve/display.json") for ligne in releve["arbre"])
 
@@ -326,6 +331,72 @@ MUTANTS = (
         # ce que le worker verrait.
         lambda releve: releve["erreur"] == "ModuleNotFoundError: No module named 'moteurs'",
     ),
+    # Les consoles PlayStation, nées sur le socle (2 décembre 2026).
+    Mutant(
+        "ps3: le mode de shaders par défaut",
+        "moteurs/rpcs3/adaptateur.py",
+        '"Video:\\n  Renderer: Vulkan\\n  Shader Mode: Async Recompiler (multi-threaded)\\n"',
+        '"Video:\\n  Renderer: Vulkan\\n"',
+        "ps3-defaut",
+        "docker/ps3-room.py",
+        lambda releve: (
+            fichier(releve, "/config.yml") != fichier(banc.lire_dore("ps3-defaut"), "/config.yml")
+        ),
+    ),
+    Mutant(
+        "ps3: la copie prend dev_hdd0/game",
+        "moteurs/rpcs3/adaptateur.py",
+        'SAUVEGARDES = (*RPCS3, "dev_hdd0", "home")\n',
+        'SAUVEGARDES = (*RPCS3, "dev_hdd0")\n',
+        "ps3-deja-joue",
+        "docker/ps3-room.py",
+        lambda releve: any(
+            "/game/BLES01951/" in ligne and "/backups/" in ligne for ligne in releve["arbre"]
+        ),
+    ),
+    Mutant(
+        "ps2: contrôle du BIOS retiré",
+        "moteurs/pcsx2/adaptateur.py",
+        "    fichier_bios = bios(config)\n",
+        '    fichier_bios = Path(config["bios"])\n',
+        "ps2-refus-bios-absent",
+        "docker/ps2-room.py",
+        lambda releve: any(c["argv"][:2] == ["docker", "run"] for c in releve["commandes"]),
+    ),
+    Mutant(
+        "ps4: mise à jour non montée",
+        "moteurs/shadps4/adaptateur.py",
+        '        mounts += ["-v", f"{mise_a_jour.resolve()}:{jeu}-UPDATE:ro"]\n',
+        "        pass\n",
+        "ps4-mise-a-jour",
+        "docker/ps4-room.py",
+        lambda releve: (
+            not any(a.endswith("-UPDATE:ro") for a in docker_run(releve, assistant=False))
+        ),
+    ),
+    Mutant(
+        "ps4: la mise à jour d'un dossier pointé montée sans son suffixe",
+        "moteurs/shadps4/adaptateur.py",
+        '        mounts += ["-v", f"{mise_a_jour.resolve()}:{jeu}-UPDATE:ro"]\n',
+        '        mounts += ["-v", f"{mise_a_jour.resolve()}:/game/input-UPDATE:ro"]\n',
+        "ps4-dossier-pointe",
+        "docker/ps4-room.py",
+        lambda releve: any(
+            a.endswith(":/game/input-UPDATE:ro") for a in docker_run(releve, assistant=False)
+        ),
+    ),
+    Mutant(
+        # Une variable d'un seul moteur posée dans l'environnement que toutes les
+        # salles du socle partagent: le canari de la Xbox 360 la reçoit aussi.
+        "socle: XDG_DATA_HOME de shadPS4 dans engine_environment",
+        "moteurs/socle/lancement.py",
+        '        "-e",\n        "NEL3AB_SEATS_FILE=/pads/seats",\n',
+        '        "-e",\n        "NEL3AB_SEATS_FILE=/pads/seats",\n'
+        '        "-e",\n        "XDG_DATA_HOME=/run-data/xdg",\n',
+        "x360-captures",
+        "docker/xbox360-room-socle.py",
+        lambda releve: "XDG_DATA_HOME=/run-data/xdg" in docker_run(releve, assistant=False),
+    ),
 )
 #: Les mutants dont la différence attendue est justement une erreur d'import.
 IMPORT_ATTENDU = {"canari x360: l'enveloppe cherche le socle au mauvais endroit"}
@@ -338,7 +409,15 @@ TROIS_PLACES = next(m for m in MUTANTS if m.nom == "switch: trois places au lieu
 #: Un scénario normal par console, par chacun de ses scripts, et la sonde.
 LANCES = [
     (nom, script)
-    for nom in ("switch-neuve", "switch2-defaut", "x360-captures", "sonde")
+    for nom in (
+        "switch-neuve",
+        "switch2-defaut",
+        "x360-captures",
+        "sonde",
+        "ps2-defaut",
+        "ps3-defaut",
+        "ps4-defaut",
+    )
     for script in scenarios.SCRIPTS[nom]
 ]
 
@@ -418,6 +497,9 @@ class Dore(unittest.TestCase):
             ("switch-neuve", "/emulator/publish/Ryujinx", 4),
             ("switch2-defaut", "/emulator/usr/bin/eden-cli", 1),
             ("x360-captures", "/xbox360/xenia.sh", 4),
+            ("ps2-defaut", "/playstation/pcsx2.sh", 4),
+            ("ps3-defaut", "/playstation/rpcs3.sh", 4),
+            ("ps4-defaut", "/playstation/shadps4.sh", 4),
         ):
             with self.subTest(scenario=nom):
                 releve = RELEVES[nom, scenarios.SCRIPTS[nom][0]]

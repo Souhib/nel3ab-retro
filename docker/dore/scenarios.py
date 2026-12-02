@@ -1,5 +1,11 @@
 """Les scénarios du banc doré, console par console.
 
+Les trois consoles PlayStation (2 décembre 2026) sont nées sur le socle: leur
+seul script est l'enveloppe `docker/ps<n>-room.py`, et leur doré fige ce que le
+socle et leur module de moteur font aujourd'hui. Leurs préparations écrivent un
+vrai disque (ISO 9660 avec SYSTEM.CNF ou PS3_GAME/PARAM.SFO) ou un vrai dossier
+de jeu PS4, par `images.py`: le `b"image du jeu"` du banc serait refusé.
+
 Chaque scénario dit ce que la salle trouve en arrivant: la configuration, le
 moteur, la ROM, les emplacements déjà joués, et ce que Docker répondra. Le doré
 enregistre ce que le script en fait AUJOURD'HUI, y compris ses tolérances:
@@ -22,6 +28,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
+import images
 from banc import Scenario
 
 #: Une clé d'essai pour les profils Xbox 360. La vraie est hors du dépôt.
@@ -33,6 +40,11 @@ SWITCH = "0100abcdef012000"
 SWITCH2 = "0400123456789000"
 ZELDA = "0400486024dec000"
 SONIC = "534507d6"
+BUDOKAI = "sles_549.45"
+NARUTO = "bles01951"
+CUPHEAD = "cusa20499"
+#: 4 Mio, la taille d'une ROM de BIOS de PS2, en fichier creux: rien n'est écrit.
+TAILLE_BIOS = 4 * 1024 * 1024
 #: Une valeur à retirer de la configuration de base.
 ABSENT = object()
 
@@ -180,12 +192,153 @@ def xbox360_ecran_d_hier(racine: Path) -> dict:
     return config
 
 
-# --- Les cas communs aux trois consoles -----------------------------------------------
+# --- PlayStation 2 (PCSX2) ------------------------------------------------------------
+
+
+def ps2(racine: Path, ouvert: bool = False, rom: bytes | None = None, **changes) -> dict:
+    ecrire(racine / "moteurs/pcsx2/usr/bin/pcsx2-qt", b"faux moteur")
+    bios = racine / "bios/scph-essai.bin"
+    bios.parent.mkdir(parents=True)
+    with bios.open("wb") as fichier:
+        fichier.truncate(TAILLE_BIOS)
+    bios.chmod(0o644 if ouvert else 0o600)
+    contenu = images.iso({"SYSTEM.CNF": images.system_cnf("SLES_549.45")}) if rom is None else rom
+    ecrire(racine / "roms/jeu.iso", contenu)
+    return configuration(
+        {
+            "image": IMAGE,
+            "engine": str(racine / "moteurs/pcsx2"),
+            "state": str(racine / "state"),
+            "bios": str(bios),
+            "refresh_hz": 120,
+            "captures_s": 30,
+        },
+        changes,
+    )
+
+
+# --- PlayStation 3 (RPCS3) ------------------------------------------------------------
+
+
+def disque_ps3(titre: str = "BLES01951", eboot: bytes = b"SCE\x00\x00\x00\x00\x02") -> bytes:
+    return images.iso(
+        {
+            "PS3_DISC.SFB": b".SFB",
+            "PS3_GAME/PARAM.SFO": images.psf({"TITLE_ID": titre, "CATEGORY": "DG"}),
+            "PS3_GAME/USRDIR/EBOOT.BIN": eboot + bytes(60),
+        }
+    )
+
+
+def ps3(racine: Path, rom: bytes | None = None, **changes) -> dict:
+    ecrire(racine / "moteurs/rpcs3/usr/bin/rpcs3", b"faux moteur")
+    firmware = racine / "firmware/dev_flash"
+    ecrire(firmware / "vsh/etc/version.txt", b"release:04.9300:\nbuild:68500,20260108:\n")
+    ecrire(firmware / "sys/external/libsysutil.sprx", b"module du firmware")
+    ecrire(racine / "roms/jeu.iso", disque_ps3() if rom is None else rom)
+    return configuration(
+        {
+            "image": IMAGE,
+            "engine": str(racine / "moteurs/rpcs3"),
+            "state": str(racine / "state"),
+            "firmware": str(firmware),
+            "refresh_hz": 120,
+            "captures_s": 30,
+        },
+        changes,
+    )
+
+
+def ps3_deja_joue(racine: Path) -> dict:
+    """Un emplacement déjà joué: son firmware, une sauvegarde rangée sous le titre de
+    la famille, les 4,7 Go installés par le jeu et ses caches. La copie ne prend que
+    la sauvegarde."""
+    config = ps3(racine)
+    rpcs3 = racine / "state" / NARUTO / "neuve/home/.config/rpcs3"
+    ecrire(rpcs3 / "dev_flash/vsh/etc/version.txt", b"release:04.9300:\n")
+    ecrire(rpcs3 / "dev_hdd0/home/00000001/savedata/BLES01764-NARUTO_STORM3-/STORM3.S", b"partie")
+    ecrire(rpcs3 / "dev_hdd0/game/BLES01951/USRDIR/data.cpk", b"installation du jeu")
+    ecrire(rpcs3.parent.parent / ".cache/rpcs3/cache/BLES01951/ppu.obj", b"cache")
+    ecrire(rpcs3 / "config.yml", b"Video:\n  Renderer: Vulkan\n")
+    return config
+
+
+# --- PlayStation 4 (shadPS4) ----------------------------------------------------------
+
+
+def jeu_ps4(dossier: Path, titre: str = "CUSA20499", categorie: str = "gd") -> None:
+    ecrire(dossier / "eboot.bin", b"\x7fELF faux")
+    ecrire(
+        dossier / "sce_sys/param.sfo",
+        images.psf({"TITLE_ID": titre, "CATEGORY": categorie, "APP_VER": "01.00"}),
+    )
+
+
+def ps4(racine: Path, nom: str = "CUSA20499", **changes) -> dict:
+    ecrire(racine / "moteurs/shadps4/usr/bin/shadps4", b"faux moteur")
+    (racine / "addcont").mkdir()
+    jeu_ps4(racine / "roms" / nom)
+    return configuration(
+        {
+            "image": IMAGE,
+            "engine": str(racine / "moteurs/shadps4"),
+            "state": str(racine / "state"),
+            "addcont": str(racine / "addcont"),
+            "refresh_hz": 120,
+            "captures_s": 30,
+        },
+        changes,
+    )
+
+
+def ps4_mise_a_jour(racine: Path) -> dict:
+    config = ps4(racine)
+    jeu_ps4(racine / "roms/CUSA20499-UPDATE", categorie="gp")
+    return config
+
+
+def ps4_contenu(racine: Path) -> dict:
+    """Le contenu de Cuphead, et celui d'un autre titre que la salle ne doit pas monter."""
+    config = ps4(racine)
+    ecrire(racine / "addcont/CUSA20499/CUPHEADDLC000000/sce_sys/param.sfo", b"contenu")
+    ecrire(racine / "addcont/CUSA00001/AUTRE/sce_sys/param.sfo", b"autre titre")
+    return config
+
+
+def ps4_dossier_pointe(racine: Path) -> dict:
+    """Un dossier nommé avec un point: serve le monte avec son suffixe, et la mise à
+    jour doit suivre au même chemin plus « -UPDATE »."""
+    config = ps4(racine, nom="Cuphead.v1.04")
+    jeu_ps4(racine / "roms/Cuphead.v1.04-UPDATE", categorie="gp")
+    return config
+
+
+def ps4_sans_eboot(racine: Path) -> dict:
+    config = ps4(racine)
+    (racine / "roms/CUSA20499/eboot.bin").unlink()
+    return config
+
+
+def ps4_mise_a_jour_seule(racine: Path) -> dict:
+    """Le dossier d'une mise à jour (catégorie gp) donné comme un jeu."""
+    config = ps4(racine)
+    jeu_ps4(racine / "roms/CUSA20499", categorie="gp")
+    return config
+
+
+def ps4_fichier(racine: Path) -> dict:
+    """Un fichier à la place du dossier du jeu."""
+    config = ps4(racine, nom="ailleurs")
+    ecrire(racine / "roms/CUSA20499", b"un fichier, pas un dossier")
+    return config
+
+
+# --- Les cas communs à chaque console ------------------------------------------------
 
 
 def communs(modele: Scenario) -> list[Scenario]:
     """Moteur arrêté ou planté, manettes incomplètes ou absentes, capture qui meurt,
-    conteneur refusé."""
+    conteneur refusé, orphelins: les mêmes pour chaque console."""
     console = modele.nom
     return [
         replace(modele, nom=f"{console}-moteur-arrete", arret_apres=1),
@@ -296,6 +449,102 @@ SCENARIOS_X360 = [
     replace(XB, nom="x360-refus-cle-ouverte", preparer=lambda r: xbox360(r, ouverte=True)),
 ]
 
+P2 = Scenario("ps2", "NEL3AB_PS2_CONFIG", ps2, BUDOKAI, rom="jeu.iso")
+P3 = Scenario("ps3", "NEL3AB_PS3_CONFIG", ps3, NARUTO, rom="jeu.iso")
+P4 = Scenario("ps4", "NEL3AB_PS4_CONFIG", ps4, CUPHEAD, rom="CUSA20499")
+
+SCENARIOS_PS2 = [
+    replace(P2, nom="ps2-defaut"),
+    replace(P2, nom="ps2-majuscules", titre=BUDOKAI.upper()),
+    replace(P2, nom="ps2-joueur", emplacement="joueur-ami"),
+    *communs(P2),
+    # Le titre d'un disque PS3, puis la forme de PCSX2: aucun n'est un titre PS2.
+    replace(P2, nom="ps2-refus-titre", titre=NARUTO),
+    replace(P2, nom="ps2-refus-titre-pcsx2", titre="sles-54945"),
+    replace(P2, nom="ps2-refus-emplacement", emplacement="joueur-../x"),
+    replace(P2, nom="ps2-refus-extension", rom="jeu.bin"),
+    replace(
+        P2,
+        nom="ps2-refus-moteur-absent",
+        preparer=lambda r: ps2(r, engine=str(r / "moteurs/absent")),
+    ),
+    replace(P2, nom="ps2-refus-refresh-0", preparer=lambda r: ps2(r, refresh_hz=0)),
+    replace(P2, nom="ps2-refus-captures", preparer=lambda r: ps2(r, captures_s=5)),
+    replace(
+        P2,
+        nom="ps2-refus-bios-absent",
+        preparer=lambda r: ps2(r, bios=str(r / "bios/absent.bin")),
+    ),
+    replace(P2, nom="ps2-refus-bios-ouvert", preparer=lambda r: ps2(r, ouvert=True)),
+    replace(P2, nom="ps2-refus-image-vide", preparer=lambda r: ps2(r, rom=b"")),
+    replace(
+        P2,
+        nom="ps2-refus-disque-ps1",
+        preparer=lambda r: ps2(r, rom=images.iso({"SYSTEM.CNF": b"BOOT = cdrom:\\X;1\r\n"})),
+    ),
+]
+
+SCENARIOS_PS3 = [
+    replace(P3, nom="ps3-defaut"),
+    replace(P3, nom="ps3-majuscules", titre=NARUTO.upper()),
+    replace(P3, nom="ps3-joueur", emplacement="joueur-ami"),
+    replace(P3, nom="ps3-mangohud", preparer=lambda r: ps3(r, mangohud=True)),
+    replace(P3, nom="ps3-deja-joue", preparer=ps3_deja_joue),
+    *communs(P3),
+    replace(P3, nom="ps3-refus-titre", titre=SWITCH),
+    replace(P3, nom="ps3-refus-titre-ps2", titre=BUDOKAI),
+    replace(P3, nom="ps3-refus-emplacement", emplacement="joueur-../x"),
+    replace(P3, nom="ps3-refus-extension", rom="jeu.pkg"),
+    replace(
+        P3,
+        nom="ps3-refus-moteur-absent",
+        preparer=lambda r: ps3(r, engine=str(r / "moteurs/absent")),
+    ),
+    replace(P3, nom="ps3-refus-refresh-0", preparer=lambda r: ps3(r, refresh_hz=0)),
+    replace(P3, nom="ps3-refus-captures", preparer=lambda r: ps3(r, captures_s=5)),
+    replace(
+        P3,
+        nom="ps3-refus-firmware-absent",
+        preparer=lambda r: ps3(r, firmware=str(r / "firmware/absent")),
+    ),
+    replace(
+        P3,
+        nom="ps3-refus-disque-chiffre",
+        preparer=lambda r: ps3(r, rom=disque_ps3(eboot=b"\x8e\x11\x02\xf0")),
+    ),
+    replace(
+        P3, nom="ps3-refus-autre-disque", preparer=lambda r: ps3(r, rom=disque_ps3("BLUS30001"))
+    ),
+]
+
+SCENARIOS_PS4 = [
+    replace(P4, nom="ps4-defaut"),
+    replace(P4, nom="ps4-majuscules", titre=CUPHEAD.upper()),
+    replace(P4, nom="ps4-joueur", emplacement="joueur-ami"),
+    replace(P4, nom="ps4-mise-a-jour", preparer=ps4_mise_a_jour),
+    replace(P4, nom="ps4-contenu", preparer=ps4_contenu),
+    replace(P4, nom="ps4-dossier-pointe", preparer=ps4_dossier_pointe, rom="Cuphead.v1.04"),
+    *communs(P4),
+    replace(P4, nom="ps4-refus-titre", titre=SWITCH),
+    replace(P4, nom="ps4-refus-titre-ps2", titre=BUDOKAI),
+    replace(P4, nom="ps4-refus-emplacement", emplacement="joueur-../x"),
+    replace(P4, nom="ps4-refus-fichier", preparer=ps4_fichier),
+    replace(P4, nom="ps4-refus-sans-eboot", preparer=ps4_sans_eboot),
+    replace(P4, nom="ps4-refus-mise-a-jour-seule", preparer=ps4_mise_a_jour_seule),
+    replace(
+        P4,
+        nom="ps4-refus-moteur-absent",
+        preparer=lambda r: ps4(r, engine=str(r / "moteurs/absent")),
+    ),
+    replace(P4, nom="ps4-refus-refresh-0", preparer=lambda r: ps4(r, refresh_hz=0)),
+    replace(P4, nom="ps4-refus-captures", preparer=lambda r: ps4(r, captures_s=5)),
+    replace(
+        P4,
+        nom="ps4-refus-contenu-absent",
+        preparer=lambda r: ps4(r, addcont=str(r / "absent")),
+    ),
+]
+
 #: Chaque scénario, et les scripts qui doivent tous rendre son doré.
 SCRIPTS: dict[str, tuple[str, ...]] = {
     **{s.nom: ("docker/switch-room.py",) for s in SCENARIOS_SWITCH},
@@ -303,6 +552,20 @@ SCRIPTS: dict[str, tuple[str, ...]] = {
     **{s.nom: ("docker/switch2-room.py",) for s in SCENARIOS_SWITCH2},
     # Le canari doit rendre exactement le doré de l'ancien script.
     **{s.nom: ("docker/xbox360-room.py", "docker/xbox360-room-socle.py") for s in SCENARIOS_X360},
+    **{s.nom: ("docker/ps2-room.py",) for s in SCENARIOS_PS2},
+    **{s.nom: ("docker/ps3-room.py",) for s in SCENARIOS_PS3},
+    **{s.nom: ("docker/ps4-room.py",) for s in SCENARIOS_PS4},
 }
 
-TOUS = {s.nom: s for s in [*SCENARIOS_SWITCH, SONDE, *SCENARIOS_SWITCH2, *SCENARIOS_X360]}
+TOUS = {
+    s.nom: s
+    for s in [
+        *SCENARIOS_SWITCH,
+        SONDE,
+        *SCENARIOS_SWITCH2,
+        *SCENARIOS_X360,
+        *SCENARIOS_PS2,
+        *SCENARIOS_PS3,
+        *SCENARIOS_PS4,
+    ]
+}

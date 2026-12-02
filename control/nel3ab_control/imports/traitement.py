@@ -527,7 +527,17 @@ def _placer(
         nom = element.titre + EXTENSIONS[trouve.format]
         fiche = fiche_switch(element.titre, switch.titre)
     elif nommer is not None:
-        base, fiche = nommer(element.nom, trouve)
+        try:
+            base, fiche = nommer(element.nom, trouve)
+        except ValueError as erreur:
+            # Un nom que le worker refuserait (un TITLE de plus de 200 octets):
+            # rien n'est rangé, et l'envoi le dit au lieu de finir en erreur.
+            element.etat = "a-confirmer"
+            element.message = (
+                f"La fiche ne s'écrit pas: {erreur}. L'inscription <fichier>.nel3ab.json "
+                "s'écrit donc à la main."
+            )
+            return
         nom = base + EXTENSIONS[trouve.format]
         if trouve.console == "ps3":
             image = _icone_ps3(fd)

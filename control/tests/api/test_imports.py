@@ -1267,3 +1267,19 @@ async def test_un_paquet_ps4_reste_de_cote(
     )
     assert "nel3ab_control.imports.inscrire" in element["message"]
     assert not list(ps4.iterdir())
+
+
+async def test_un_titre_ps3_trop_long_pour_une_fiche_attend_sans_rien_ranger(
+    app: FastAPI, client: httpx.AsyncClient, imports: ImportsController, roms: Path
+) -> None:
+    """Un PARAM.SFO peut annoncer un TITLE que le worker refuserait (plus de 200
+    octets): le traitement le dit, au lieu de lever au milieu du rangement."""
+    ps3 = dossier_de(app, roms, "ps3")
+    sfo = f.param_sfo({**f.SFO_PS3, "TITLE": "é" * 150})
+
+    fini = await deposer(client, imports, f.disque_ps3(sfo=sfo), NARUTO)
+
+    [element] = fini["elements"]
+    assert element["etat"] == "a-confirmer"
+    assert "fiche" in element["message"]
+    assert not list(ps3.iterdir())

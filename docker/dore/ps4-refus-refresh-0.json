@@ -1,0 +1,32 @@
+{
+ "commandes": [],
+ "erreur": "ValueError: refresh_hz must be a whole number from 30 to 240, not 0",
+ "sortie": 1,
+ "flux": {
+  "stdout": "",
+  "stderr": ""
+ },
+ "arbre": [
+  "d 755 addcont/",
+  "f 644 88d2cbfa22b2e18d config.json",
+  "d 755 cwd/",
+  "d 755 home/",
+  "d 755 moteurs/",
+  "d 755 moteurs/shadps4/",
+  "d 755 moteurs/shadps4/usr/",
+  "d 755 moteurs/shadps4/usr/bin/",
+  "f 644 7a24204135f141ef moteurs/shadps4/usr/bin/shadps4",
+  "d 755 roms/",
+  "d 755 roms/CUSA20499/",
+  "f 644 f4157e1046024d59 roms/CUSA20499/eboot.bin",
+  "d 755 roms/CUSA20499/sce_sys/",
+  "f 644 ce05d2e610e070c6 roms/CUSA20499/sce_sys/param.sfo",
+  "d 755 salles/",
+  "d 755 salles/1/",
+  "d 755 salles/1/room-switch-k3y9q2xw/",
+  "d 755 state/",
+  "d 755 state/cusa20499/",
+  "d 755 state/cusa20499/neuve/",
+  "f 644 e3b0c44298fc1c14 state/cusa20499/neuve/running.lock"
+ ]
+}

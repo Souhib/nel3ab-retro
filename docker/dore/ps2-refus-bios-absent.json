@@ -1,0 +1,30 @@
+{
+ "commandes": [],
+ "erreur": "ValueError: PlayStation 2 BIOS @TMP@/bios/absent.bin does not exist",
+ "sortie": 1,
+ "flux": {
+  "stdout": "",
+  "stderr": ""
+ },
+ "arbre": [
+  "d 755 bios/",
+  "f 600 bb9f8df61474d25e bios/scph-essai.bin",
+  "f 644 371878016ccbdeeb config.json",
+  "d 755 cwd/",
+  "d 755 home/",
+  "d 755 moteurs/",
+  "d 755 moteurs/pcsx2/",
+  "d 755 moteurs/pcsx2/usr/",
+  "d 755 moteurs/pcsx2/usr/bin/",
+  "f 644 7a24204135f141ef moteurs/pcsx2/usr/bin/pcsx2-qt",
+  "d 755 roms/",
+  "f 644 c27fc2e8cd0a4651 roms/jeu.iso",
+  "d 755 salles/",
+  "d 755 salles/1/",
+  "d 755 salles/1/room-switch-k3y9q2xw/",
+  "d 755 state/",
+  "d 755 state/sles_549.45/",
+  "d 755 state/sles_549.45/neuve/",
+  "f 644 e3b0c44298fc1c14 state/sles_549.45/neuve/running.lock"
+ ]
+}

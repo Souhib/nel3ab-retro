@@ -21,7 +21,12 @@
 # les caches de shaders (dont le `Cache/` de Dolphin dans chaque salle, gardé
 # depuis le 28 novembre 2026, ADR D60), les dossiers d'essai `test-switch2-*`,
 # les binaires des déploiements, et les ROM elles-mêmes (76 Go, qui se
-# récupèrent à leur source).
+# récupèrent à leur source). Pour les salles PlayStation (2 décembre 2026):
+# l'installation qu'un jeu PS3 fait dans son emplacement (dev_hdd0/game, 4,7 Go
+# pour Naruto, refaite depuis le disque), le firmware copié dans chaque
+# emplacement PS3 (dev_flash, 195 Mo, recopié depuis la configuration), et les
+# caches de PCSX2 et de shadPS4. Leurs sauvegardes restent copiées: dev_hdd0/home
+# pour la PS3, les cartes mémoire pour la PS2, xdg/shadPS4/home pour la PS4.
 #
 # Les tubes nommés (`*.fifo`) sont enregistrés comme des tubes, sans être lus:
 # un lecteur qui en ouvre un reste bloqué tant que personne n'écrit dedans.
@@ -105,6 +110,11 @@ restic --retry-lock 30m backup --one-file-system --tag nel3ab --host lgf \
     --exclude "$HOME/.local/state/nel3ab/switch/*/mesa" \
     --exclude "$HOME/.local/state/nel3ab/switch2/*/cache" \
     --exclude "$HOME/.local/state/nel3ab/salles/*/Cache" \
+    --exclude '**/home/.config/rpcs3/dev_hdd0/game' \
+    --exclude '**/home/.config/rpcs3/dev_flash' \
+    --exclude '**/home/.config/rpcs3/dev_flash.copie' \
+    --exclude '**/pcsx2/PCSX2/cache' \
+    --exclude '**/xdg/shadPS4/cache' \
     --exclude "$HOME/.local/state/nel3ab/deployments/*/nel3ab-worker" \
     "${presents[@]}"
 

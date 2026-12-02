@@ -23,6 +23,7 @@ from nel3ab_control.catalogue import (
     deposer_image,
     freshest,
     read_one,
+    retirer_image,
 )
 from nel3ab_control.settings import Settings
 from tests.conftest import SOUHIB, VINCENT, sans_rester_sur_un_tube
@@ -267,6 +268,15 @@ def un_jeu(console: str, title_id: object) -> dict:
         # Une mise à jour, et ce qui n'est pas un texte.
         ("switch", "0100bde00862a800", False),
         ("x360", 0x534507D6, False),
+        # Les PlayStation (2 décembre 2026), en minuscules comme le worker les
+        # écrit, et leurs jumeaux: en majuscules, et sous une autre console.
+        ("ps2", "sles_549.45", True),
+        ("ps3", "bles01951", True),
+        ("ps4", "cusa20499", True),
+        ("ps3", "BLES01951", False),
+        ("ps2", "bles01951", False),
+        ("x360", "bles01951", False),
+        ("ps4", "cusa20499-update", False),
     ],
 )
 def test_the_title_is_kept_in_the_shape_of_its_own_console(
@@ -658,3 +668,52 @@ def test_the_check_refuses_more_than_a_mib_without_the_route(tmp_path: Path) -> 
     room(tmp_path / "salles", "1", library(100, "Melee.rvz"))
     with pytest.raises(ImageRefuseeError, match="Mio"):
         deposer_image(tmp_path / "salles", str(tmp_path), "Melee.rvz", png_de(1, 1, ART_MAX))
+
+
+# ---- Un jeu en dossier (PS4, 2 décembre 2026) ----
+
+
+def library_de(console: str, *keys: str) -> dict:
+    """Le catalogue d'une salle dont chaque jeu est de cette console."""
+    contenu = library(100, *keys)
+    for jeu in contenu["roms"]:
+        jeu["console"] = console
+    return contenu
+
+
+def test_a_folder_game_gets_its_picture_beside_the_folder(tmp_path: Path) -> None:
+    """Le worker lit l'image d'un jeu PS4 à `<dossier>.nel3ab.png` (`switch::art`)."""
+    room(tmp_path / "salles", "1", library_de("ps4", "CUSA20499"))
+    ps4 = tmp_path / "ps4"
+    (ps4 / "CUSA20499" / "sce_sys").mkdir(parents=True)
+
+    assert deposer_image(tmp_path / "salles", str(ps4), "CUSA20499", UN_PIXEL)
+
+    assert (ps4 / "CUSA20499.nel3ab.png").read_bytes() == UN_PIXEL
+    assert retirer_image(tmp_path / "salles", str(ps4), "CUSA20499")
+    assert not (ps4 / "CUSA20499.nel3ab.png").exists()
+
+
+def test_a_folder_of_a_file_console_gets_no_picture(tmp_path: Path) -> None:
+    """Le jumeau: un dossier n'est un jeu que pour une console qui liste « folder »."""
+    room(tmp_path / "salles", "1", library_de("ps3", "Naruto.iso"))
+    ps3 = tmp_path / "ps3"
+    (ps3 / "Naruto.iso").mkdir(parents=True)
+
+    assert not deposer_image(tmp_path / "salles", str(ps3), "Naruto.iso", UN_PIXEL)
+
+    assert sorted(p.name for p in ps3.iterdir()) == ["Naruto.iso"]
+
+
+def test_a_link_to_a_folder_gets_no_picture(tmp_path: Path) -> None:
+    """Comme un fichier: un lien n'est pas le jeu que le worker a gardé."""
+    room(tmp_path / "salles", "1", library_de("ps4", "CUSA20499"))
+    ps4, ailleurs = tmp_path / "ps4", tmp_path / "ailleurs"
+    ps4.mkdir()
+    (ailleurs / "sce_sys").mkdir(parents=True)
+    (ps4 / "CUSA20499").symlink_to(ailleurs)
+
+    assert not deposer_image(tmp_path / "salles", str(ps4), "CUSA20499", UN_PIXEL)
+
+    assert sorted(p.name for p in ps4.iterdir()) == ["CUSA20499"]
+    assert not (tmp_path / "ailleurs.nel3ab.png").exists()

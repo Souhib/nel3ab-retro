@@ -26,7 +26,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from nel3ab_control import session_salle
-from nel3ab_control.consoles import titre_valide
+from nel3ab_control.consoles import CONSOLES, titre_valide
 from nel3ab_control.imports.destinations import dossiers
 from nel3ab_control.worker import valid_key
 
@@ -68,8 +68,10 @@ class CatalogueGame(BaseModel):
     title_id: str | None = Field(
         default=None,
         description="L'identifiant du titre d'un jeu inscrit par fiche, à la forme de sa "
-        "console (16 chiffres pour la Switch, 8 pour la Xbox 360), en minuscules: le nom "
-        "de ses dossiers de sauvegarde.",
+        "console (16 chiffres pour la Switch, 8 pour la Xbox 360, sles_549.45 pour la "
+        "PS2, quatre lettres et cinq chiffres pour la PS3 et la PS4), en minuscules: le "
+        "nom de ses dossiers de sauvegarde. Le même titre peut désigner un jeu PS3 et un "
+        "jeu PS4: seule la console les sépare.",
     )
 
 
@@ -279,21 +281,23 @@ def controler_png(contenu: bytes) -> None:
         raise ImageRefuseeError(f"l'image dépasse {COTE_MAX} pixels de côté")
 
 
-def _dossier_du_jeu(rom_dir: str, key: str) -> Path | None:
+def _dossier_du_jeu(rom_dir: str, key: str, en_dossier: bool = False) -> Path | None:
     """Le premier dossier de jeux qui contient ce fichier, dans l'ordre du balayage.
 
     `key` vient du catalogue, donc d'un nom de fichier sans séparateur: elle
     désigne une entrée de ce dossier et rien d'autre. Seul un fichier
     ordinaire compte, comme dans `library::scan` du worker: un lien au même nom
     dans un dossier plus tôt n'est pas le jeu qu'il a gardé, et une image posée
-    à côté de ce lien ne s'afficherait jamais.
+    à côté de ce lien ne s'afficherait jamais. Pour une console dont les jeux
+    sont des dossiers (`en_dossier`, la PS4), un vrai dossier compte aussi,
+    jamais un lien vers un dossier.
     """
     for dossier in dossiers(rom_dir):
         try:
             mode = os.stat(dossier / key, follow_symlinks=False).st_mode
         except OSError:
             continue
-        if stat.S_ISREG(mode):
+        if stat.S_ISREG(mode) or (en_dossier and stat.S_ISDIR(mode)):
             return dossier
     return None
 
@@ -301,9 +305,11 @@ def _dossier_du_jeu(rom_dir: str, key: str) -> Path | None:
 def _jeu_connu(salles_dir: Path, rom_dir: str, key: str) -> Path | None:
     """Le dossier d'un jeu que le catalogue le plus frais liste, ou rien."""
     catalogue = freshest(salles_dir)
-    if catalogue is None or not any(game.key == key for game in catalogue.games):
+    jeu = next((game for game in catalogue.games if game.key == key), None) if catalogue else None
+    if jeu is None:
         return None
-    return _dossier_du_jeu(rom_dir, key)
+    console = CONSOLES.console(jeu.console)
+    return _dossier_du_jeu(rom_dir, key, console is not None and console.jeux_en_dossier)
 
 
 def deposer_image(salles_dir: Path, rom_dir: str, key: str, contenu: bytes) -> bool:

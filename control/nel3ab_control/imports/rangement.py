@@ -45,6 +45,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import unicodedata
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -417,6 +418,21 @@ class Bibliotheque:
         finally:
             os.close(fd)
 
+    def _titre_libre(self, fiche: Fiche) -> None:
+        """Refuse un titre que la bibliothèque ou le catalogue inscrit déjà pour sa console."""
+        if deja := self.inscrits().get((fiche.console, fiche.titre)):
+            raise Refus(
+                "doublon",
+                f"le même jeu (titre {fiche.titre.upper()}) est déjà inscrit: "
+                f"« {deja.jeu.montre} »",
+            )
+        if cle_connue := self.titres_connus.get((fiche.console, fiche.titre)):
+            raise Refus(
+                "doublon",
+                f"le même jeu (titre {fiche.titre.upper()}) est au catalogue des salles: "
+                f"« {cle_connue} »",
+            )
+
     def _controler(
         self,
         destination: Path,
@@ -426,20 +442,8 @@ class Bibliotheque:
         jeu: tuple[str, str] | None,
         fiche: Fiche | None,
     ) -> None:
-        if fiche is not None and (deja := self.inscrits().get((fiche.console, fiche.titre))):
-            raise Refus(
-                "doublon",
-                f"le même jeu (titre {fiche.titre.upper()}) est déjà inscrit: "
-                f"« {deja.jeu.montre} »",
-            )
-        if fiche is not None and (
-            cle_connue := self.titres_connus.get((fiche.console, fiche.titre))
-        ):
-            raise Refus(
-                "doublon",
-                f"le même jeu (titre {fiche.titre.upper()}) est au catalogue des salles: "
-                f"« {cle_connue} »",
-            )
+        if fiche is not None:
+            self._titre_libre(fiche)
         cle = cle_sauvegarde(nom)
         for connu in self.connus:
             if connu == nom:
@@ -540,6 +544,35 @@ def poser_sans_remplacer(dossier: int, nom: str, octets: bytes) -> bool:
         return False
     os.close(fd)
     return True
+
+
+def inscrire_dossier(
+    bibliotheque: Bibliotheque, destination: Path, nom: str, fiche: Fiche, image: bytes | None
+) -> str:
+    """Écrit la fiche d'un jeu en dossier, `destination/nom`, à côté de lui; ou refuse.
+
+    Sous le verrou du rangement, comme un dépôt: le titre ne doit être inscrit
+    nulle part pour sa console, et le dossier doit être encore un vrai dossier,
+    jamais un lien. La fiche ne remplace rien. L'image, déjà vérifiée, est posée
+    après elle sans rien remplacer non plus. Rend `dossier/nom`.
+    """
+    with bibliotheque._verrouillee():
+        bibliotheque._titre_libre(fiche)
+        dossier = os.open(destination, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            try:
+                mode = os.stat(nom, dir_fd=dossier, follow_symlinks=False).st_mode
+            except FileNotFoundError as erreur:
+                raise Refus("refuse", f"« {nom} » n'est plus là") from erreur
+            if not stat.S_ISDIR(mode):
+                raise Refus("refuse", f"« {nom} » n'est plus un dossier")
+            os.close(ecrire_fiche(dossier, nom + FICHE, fiche))
+            if image is not None:
+                poser_sans_remplacer(dossier, nom + IMAGE, image)
+            os.fsync(dossier)
+        finally:
+            os.close(dossier)
+    return f"{destination.name}/{nom}"
 
 
 def ecrire_fiche(dossier: int, nom: str, fiche: Fiche) -> int:

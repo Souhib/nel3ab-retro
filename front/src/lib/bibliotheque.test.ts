@@ -30,20 +30,33 @@ describe("rangees", () => {
     expect(vu[1]?.titre).toBe("Wii, 1 jeu");
   });
 
+  it("range les trois PlayStation après la Xbox 360, dans l'ordre du manifeste", () => {
+    // Le 2 décembre 2026 (D1) : ajoutées APRÈS, les rangées d'avant ne
+    // bougent pas, et la PS2 vient avant la PS3 même mélangée dans la liste.
+    const vu = rangees([jeu(0, "ps4"), jeu(1, "ps2"), jeu(2, "x360"), jeu(3, "ps3"), jeu(4, "gc")]);
+    expect(vu.map((r) => r.code)).toEqual(["gc", "x360", "ps2", "ps3", "ps4"]);
+    expect(vu.find((r) => r.code === "ps3")?.titre).toBe("PlayStation 3 à l'essai, 1 jeu");
+  });
+
   it("range un code inconnu dans « à classer » au lieu de le perdre", () => {
     const vu = rangees([jeu(0, "nes"), jeu(1, undefined)]);
     expect(vu.map((r) => r.code)).toEqual(["?"]);
     expect(vu[0]?.jeux.map((g) => g.index)).toEqual([0, 1]);
   });
 
-  it("dit « à l'essai » sur la seule rangée de la Switch 2", () => {
-    const vu = rangees([jeu(0, "switch2"), jeu(1, "switch"), jeu(2, "gc"), jeu(3, "x360")]);
+  it("dit « à l'essai » sur les seules rangées que le manifeste y met", () => {
+    const vu = rangees([
+      jeu(0, "switch2"),
+      jeu(1, "switch"),
+      jeu(2, "gc"),
+      jeu(3, "x360"),
+      jeu(4, "ps4"),
+    ]);
     const essai = vu.filter((r) => r.essai).map((r) => r.code);
-    expect(essai).toEqual(["switch2"]);
+    expect(essai).toEqual(["switch2", "ps4"]);
     expect(vu.find((r) => r.code === "switch2")?.titre).toBe("Switch 2 à l'essai, 1 jeu");
     // Le jumeau : aucune autre rangée ne porte le mot.
-    for (const r of vu.filter((one) => one.code !== "switch2"))
-      expect(r.titre).not.toMatch(/essai/);
+    for (const r of vu.filter((one) => !one.essai)) expect(r.titre).not.toMatch(/essai/);
   });
 
   it("ne rend rien pour une bibliothèque vide", () => {

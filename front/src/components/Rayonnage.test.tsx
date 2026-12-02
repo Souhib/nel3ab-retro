@@ -6,6 +6,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Game } from "../client";
 import type { MenuAction } from "../media/menupad";
+import { CONSOLE_CODES } from "../lib/consoles";
 import type { FicheDeLigne } from "../lib/menu";
 import { Fiche } from "./menu/Fiche";
 import { JAQUETTE_FICHE, Rayonnage } from "./Rayonnage";
@@ -337,12 +338,30 @@ describe("une rangée, une console ; Aïn fait les rayons (ADR D58)", () => {
     // Chaque console du rayonnage a sa teinte dans la feuille, et la teinte
     // vient d'un jeton de la régie. La même règle teinte l'en-tête de la
     // fiche du jeu (29 novembre 2026).
-    for (const code of ["gc", "wii", "switch", "switch2", "x360"])
-      expect(css, code).toMatch(
-        new RegExp(
-          `:is\\(\\.n3-rangee, \\.n3-fiche-jeu-tete\\)\\[data-console="${code}"\\]\\s*\\{\\s*--teinte: var\\(--console-${code}\\);`,
-        ),
+    // Les consoles du manifeste, et non une liste recopiée : sans sa règle,
+    // une rangée PlayStation prenait le `--filet` sans rien dire
+    // (2 décembre 2026).
+    const regle = (code: string) =>
+      new RegExp(
+        `:is\\(\\.n3-rangee, \\.n3-fiche-jeu-tete\\)\\[data-console="${code}"\\]\\s*\\{\\s*--teinte: var\\(--console-${code}\\);`,
       );
+    expect(CONSOLE_CODES).toContain("ps4");
+    for (const code of CONSOLE_CODES) expect(css, code).toMatch(regle(code));
+    // Le jumeau : un code sans règle n'est pas trouvé.
+    expect(css).not.toMatch(regle("zzz"));
+  });
+
+  it("chaque console du manifeste teinte son bloc du menu, et un code inconnu non", () => {
+    // La rubrique Jeux, une console par bloc (29 novembre 2026) : sans sa
+    // règle, le bloc prend le `--filet` sans rien dire. Aucun essai ne lisait
+    // `menu.css` console par console avant le 2 décembre 2026.
+    const menu = fs.readFileSync(ici("./menu/menu.css"), "utf-8");
+    const regle = (code: string) =>
+      new RegExp(
+        `\\.n3-menu-groupe\\[data-console="${code}"\\]\\s*\\{\\s*--teinte: var\\(--console-${code}\\);`,
+      );
+    for (const code of CONSOLE_CODES) expect(menu, code).toMatch(regle(code));
+    expect(menu).not.toMatch(regle("zzz"));
   });
 
   it("pose l'ancre d'Aïn sous la cartouche ouverte seulement, hors de son bouton", () => {

@@ -289,6 +289,15 @@
 :is(.n3-rangee, .n3-fiche-jeu-tete)[data-console="x360"] {
   --teinte: var(--console-x360);
 }
+:is(.n3-rangee, .n3-fiche-jeu-tete)[data-console="ps2"] {
+  --teinte: var(--console-ps2);
+}
+:is(.n3-rangee, .n3-fiche-jeu-tete)[data-console="ps3"] {
+  --teinte: var(--console-ps3);
+}
+:is(.n3-rangee, .n3-fiche-jeu-tete)[data-console="ps4"] {
+  --teinte: var(--console-ps4);
+}
 .n3-rangee {
   position: relative;
   padding: 0.375rem 0 0 0.625rem;

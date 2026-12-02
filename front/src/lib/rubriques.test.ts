@@ -3,6 +3,7 @@
  * pour chaque console, et leurs gestes.
  */
 import { describe, expect, it, vi } from "vitest";
+import { CONSOLE_CODES } from "./consoles";
 import { aidesTropLongues, type Ligne } from "./menu";
 import { MENU } from "./mots";
 import {
@@ -13,7 +14,9 @@ import {
   type EntreeSalle,
 } from "./rubriques";
 
-const CONSOLES = ["gc", "wii", "switch", "switch2", "x360", "inconnue", undefined] as const;
+/** Les consoles du manifeste, plus un code inconnu et le repos : une console
+ * ajoutée au manifeste y entre sans qu'on recopie la liste (2 décembre 2026). */
+const CONSOLES = [...CONSOLE_CODES, "inconnue", undefined] as const;
 
 function manettes(plus: Partial<EntreeManettes> = {}) {
   const e: EntreeManettes = {
@@ -98,6 +101,7 @@ describe("la rubrique Manettes (M9)", () => {
   });
 
   it("garde chaque aide sous 70 caractères, pour chaque console (M8)", () => {
+    expect(CONSOLES).toContain("ps4");
     for (const console of CONSOLES)
       for (const aConfigurer of [false, true])
         for (const pad of [0, 1] as const) {

@@ -8,56 +8,17 @@
  * silhouette lisible à quarante pixels, rien de plus.
  *
  * Tracées en `currentColor`, donc le thème les porte sans qu'elles le sachent.
+ *
+ * Les icônes de console (le cube, la Wiimote, l'anneau, les deux Switch) en
+ * sont parties le 2 décembre 2026 : aucune page ne les montait plus depuis le
+ * menu unique du 24 novembre, et leur essai exigeait une icône par console du
+ * manifeste pendant que la petite console que la page montre vraiment
+ * (`IconeConsole`) n'était gardée par rien. L'essai garde désormais celle-là
+ * (`lib/consoles.test.tsx`).
  */
 type IconProps = { className?: string };
 
 const box = "0 0 48 48";
-
-/** Les dossiers de console partagent ce choix dans les trois menus. */
-export function ConsoleIcon({ console, className }: IconProps & { console: string }) {
-  switch (console) {
-    case "gc":
-      return <CubeIcon className={className} />;
-    case "wii":
-      return <WandIcon className={className} />;
-    case "switch":
-      return <SwitchIcon className={className} />;
-    case "switch2":
-      return <SwitchIcon className={className} second />;
-    case "x360":
-      return <RingIcon className={className} />;
-    default:
-      return <GameIcon className={className} />;
-  }
-}
-
-/** Une console couchée et son bouton rond, partagé en quatre: la Xbox 360 sans
- * son logo, qui n'est pas à nous. */
-export function RingIcon({ className }: IconProps) {
-  return (
-    <svg viewBox={box} className={className} fill="none" stroke="currentColor" strokeWidth="2">
-      <rect x="5" y="15" width="38" height="18" rx="5" />
-      <circle cx="35" cy="24" r="4.5" />
-      <path d="M35 19.5v9M30.5 24h9" strokeWidth="1.5" />
-      <path d="M10 24h14" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-/** Deux commandes détachables et leur écran, lisibles à la taille d'un dossier. */
-export function SwitchIcon({ className, second = false }: IconProps & { second?: boolean }) {
-  return (
-    <svg viewBox={box} className={className} fill="none" stroke="currentColor" strokeWidth="2">
-      <rect x="3" y="12" width="42" height="25" rx="7" />
-      <path d="M13 12v25M35 12v25" />
-      <rect x="17" y="16" width="14" height="17" rx="1" strokeWidth="1.5" />
-      {second && <path d="M21 22c0-4 6-4 6 0 0 2-6 4-6 7h6" strokeWidth="1.5" />}
-      <circle cx="8" cy="20" r="2" fill="currentColor" stroke="none" />
-      <path d="M6 29h4M8 27v4M38 20h4M40 18v4" strokeLinecap="round" />
-      <circle cx="40" cy="29" r="2" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
 
 export function GameIcon({ className }: IconProps) {
   return (
@@ -270,38 +231,6 @@ export function ExpandIcon({ className }: IconProps) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-    </svg>
-  );
-}
-
-/** Le dossier des jeux `GameCube`: un cube en perspective.
- *
- * De la géométrie, pas un logo. Le principe est celui de l'en-tête de ce
- * fichier: les marques de Nintendo ne sont pas à nous, et un logo redessiné de
- * mémoire aurait l'air de vouloir tromper. Un cube dit « GameCube » à qui
- * connaît la console, et ne prétend être la propriété de personne.
- */
-export function CubeIcon({ className }: IconProps) {
-  return (
-    <svg viewBox={box} className={className} fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M24 8 40 17v18l-16 9-16-9V17z" strokeLinejoin="round" />
-      <path d="M8 17l16 9 16-9M24 26v18" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-/** Le dossier des jeux Wii: la silhouette de sa manette.
- *
- * Une forme de matériel plutôt qu'un mot: elle se reconnaît à quarante pixels,
- * et pour la même raison que le cube, elle n'emprunte rien à personne.
- */
-export function WandIcon({ className }: IconProps) {
-  return (
-    <svg viewBox={box} className={className} fill="none" stroke="currentColor" strokeWidth="2">
-      <rect x="17" y="5" width="14" height="38" rx="4" />
-      <path d="M21 12h6M24 9v6" strokeLinecap="round" />
-      <circle cx="24" cy="24" r="2.4" fill="currentColor" stroke="none" />
-      <path d="M20 33h8" strokeLinecap="round" />
     </svg>
   );
 }

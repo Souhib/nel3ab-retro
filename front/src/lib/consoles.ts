@@ -9,9 +9,13 @@
  * Le code vient du disque, lu par `dolphin-tool`, ou de la fiche d'un jeu: voir
  * `emulator::disc`. Ici on ne fait que le nommer et l'ordonner pour l'écran.
  *
- * L'ordre est celui du manifeste, qui suit celui des sorties: c'est celui qu'une
- * étagère a. Un tri alphabétique ferait bouger les dossiers le jour où une
- * console arrive.
+ * L'ordre est celui du manifeste: c'est celui qu'une étagère a. Une console
+ * qui arrive se range APRÈS les autres, même si elle est sortie avant: la Xbox
+ * 360 après la Switch 2, puis la PS2, la PS3 et la PS4 le 2 décembre 2026. Les
+ * essais du worker et du salon comptent les consoles par leur rang, et une
+ * rangée qui changerait de place déplacerait l'œil de qui connaît l'étagère.
+ * Un tri alphabétique ferait bouger les dossiers le jour où une console
+ * arrive.
  */
 import manifest from "../../../consoles/consoles.json";
 
@@ -56,7 +60,8 @@ export function consoleName(code: string | undefined): string | null {
 }
 
 /** Le moteur qui fait tourner la console, d'après le manifeste (`engine`):
- * « dolphin », « ryubing », « eden », « xenia ». Nul pour un code inconnu. Lu
+ * « dolphin », « ryubing », « eden », « xenia », « pcsx2 », « rpcs3 »,
+ * « shadps4 ». Nul pour un code inconnu. Lu
  * pour ne donner un chiffre mesuré que là où il a été mesuré
  * (`mots.prixImageLegere`). */
 export function moteurDe(code: string | undefined): string | null {
@@ -96,7 +101,7 @@ export function preparable(code: string | undefined): boolean {
 }
 
 /** Faux pour une console décrite mais pas encore jouable, comme la Xbox 360
- * avant le 21 novembre 2026.
+ * avant le 21 novembre 2026, et la PS2 le 2 décembre 2026.
  *
  * Un code que le manifeste ne connaît pas, « ? » compris, reste lançable par le
  * chemin en deux pressions: c'est le worker qui décide, comme avant. */
@@ -119,7 +124,9 @@ export function consoleLue(code: string | undefined): string | null {
 }
 
 /** Vrai pour une console que la salle garde à l'essai (le drapeau
- * `experimental` du manifeste), la Switch 2 depuis le 22 novembre 2026. */
+ * `experimental` du manifeste) : la Switch 2 depuis le 22 novembre 2026, les
+ * trois PlayStation depuis le 2 décembre 2026. Aucune liste ici : la page suit
+ * le drapeau. */
 export function aLEssai(code: string | undefined): boolean {
   return described(code)?.experimental === true;
 }

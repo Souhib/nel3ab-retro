@@ -385,7 +385,11 @@ def test_la_fiche_ecrite_est_celle_que_le_worker_accepte() -> None:
 
 
 def test_une_fiche_trop_grosse_pour_le_worker_n_est_pas_ecrite() -> None:
-    """Le worker refuse une fiche de plus de 4 096 octets."""
+    """Le worker refuse une fiche de plus de 4 096 octets, et un nom de plus de
+    200 octets (`registered`, `name.len() > 200`). Jusqu'au 2 décembre 2026,
+    l'essai acceptait un nom de 3 800 octets, que le worker aurait ignoré."""
     with pytest.raises(ValueError, match="4096"):
         fiche_switch("é" * 2100, JEU)
-    assert len(fiche_switch("é" * 1900, JEU).octets) <= 4096
+    with pytest.raises(ValueError, match="200 octets"):
+        fiche_switch("é" * 101, JEU)
+    assert len(fiche_switch("é" * 100, JEU).octets) <= 4096

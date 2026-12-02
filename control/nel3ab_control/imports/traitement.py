@@ -80,15 +80,16 @@ class Regles:
     cle_switch: CleEntete | SansCle
     #: Les noms de jeux du catalogue des salles, refusés comme noms nouveaux.
     connus: frozenset[str] = frozenset()
-    #: Du même catalogue: titre inscrit par fiche, en minuscules, et son fichier.
-    titres_connus: Mapping[str, str] = field(default_factory=dict)
+    #: Du même catalogue: console et titre inscrit par fiche, en minuscules, et
+    #: son fichier. Par console ET titre: la PS3 et la PS4 partagent leur forme.
+    titres_connus: Mapping[tuple[str, str], str] = field(default_factory=dict)
 
 
 def decider(
     trouve: Identification,
     rom_dir: str,
     switch: Lecture | None = None,
-    inscrits: Mapping[str, Inscrit] | None = None,
+    inscrits: Mapping[tuple[str, str], Inscrit] | None = None,
 ) -> Decision:
     """Ranger, garder en quarantaine, ou demander: d'après les octets seulement.
 
@@ -181,7 +182,10 @@ def _xbox360(trouve: Identification, rom_dir: str) -> Decision:
 
 
 def _switch(
-    trouve: Identification, rom_dir: str, lu: Lecture | None, inscrits: Mapping[str, Inscrit]
+    trouve: Identification,
+    rom_dir: str,
+    lu: Lecture | None,
+    inscrits: Mapping[tuple[str, str], Inscrit],
 ) -> Decision:
     if trouve.format in ("nsz", "xcz"):
         return Decision(
@@ -207,11 +211,11 @@ def _switch(
     return _switch_lu(lu, rom_dir, inscrits)
 
 
-def _switch_lu(lu: Contenu, rom_dir: str, inscrits: Mapping[str, Inscrit]) -> Decision:
+def _switch_lu(lu: Contenu, rom_dir: str, inscrits: Mapping[tuple[str, str], Inscrit]) -> Decision:
     """Un contenu dont les en-têtes ont été lus: le ranger, ou dire à quel jeu il va."""
     base = f"{lu.base:016X}"
     titre = f"{lu.titre:016X}"
-    inscrit = inscrits.get(base.lower())
+    inscrit = inscrits.get(("switch", base.lower()))
     jeu = (
         f"de « {inscrit.nom or inscrit.jeu.nom} » ({base})"
         if inscrit
@@ -249,7 +253,8 @@ def _switch_lu(lu: Contenu, rom_dir: str, inscrits: Mapping[str, Inscrit]) -> De
 #: dire ce qui se range tout de suite: sa phrase écrite à la main l'a oublié
 #: pour la Xbox 360 le 21 novembre 2026.
 FICHE_ECRITE_PAR_L_IMPORT: dict[
-    str, Callable[[Identification, str, Lecture | None, Mapping[str, Inscrit]], Decision]
+    str,
+    Callable[[Identification, str, Lecture | None, Mapping[tuple[str, str], Inscrit]], Decision],
 ] = {
     "switch": lambda trouve, rom_dir, lu, inscrits: _switch(trouve, rom_dir, lu, inscrits),
     "x360": lambda trouve, rom_dir, _lu, _inscrits: _xbox360(trouve, rom_dir),
@@ -317,7 +322,9 @@ def _remplir(element: Element, trouve: Identification) -> None:
     element.details = dict(trouve.details)
 
 
-def _remplir_switch(element: Element, lu: Contenu, inscrits: Mapping[str, Inscrit]) -> None:
+def _remplir_switch(
+    element: Element, lu: Contenu, inscrits: Mapping[tuple[str, str], Inscrit]
+) -> None:
     """Ce que les en-têtes NCA ont prouvé, par-dessus la proposition du ticket."""
     element.identifiant = f"{lu.titre:016X}"
     element.details["contenu"] = lu.sorte
@@ -331,7 +338,7 @@ def _remplir_switch(element: Element, lu: Contenu, inscrits: Mapping[str, Inscri
         # Le nom du fichier, et pas un titre lu: celui du jeu est dans sa
         # partie Control, chiffrée avec une autre clé (voir `nom_switch`).
         element.titre = nom_switch(element.nom, lu.titre)
-    elif inscrit := inscrits.get(f"{lu.base:016x}"):
+    elif inscrit := inscrits.get(("switch", f"{lu.base:016x}")):
         element.titre = inscrit.nom or inscrit.jeu.nom
 
 
@@ -349,7 +356,7 @@ def _placer(
         dossiers(regles.rom_dir), regles.verrou, regles.connus, regles.titres_connus
     )
     switch = None
-    inscrits: dict[str, Inscrit] = {}
+    inscrits: dict[tuple[str, str], Inscrit] = {}
     if trouve.console == "switch" and trouve.format in ("nsp", "xci"):
         taille = os.fstat(fd).st_size
         switch = lire_contenu(lecteur_fd(fd), taille, trouve.format, regles.cle_switch)

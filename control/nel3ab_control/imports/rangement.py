@@ -50,7 +50,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from nel3ab_control.consoles import titre_valide
+from nel3ab_control.consoles import CONSOLES, Manifeste, titre_valide
 from nel3ab_control.imports.destinations import EXTENSIONS
 from nel3ab_control.imports.empreinte import empreinte_rapide, lecteur_fd
 from nel3ab_control.imports.identifier import identifier
@@ -131,11 +131,14 @@ def nom_switch(annonce: str, titre: int) -> str:
 
 @dataclass(frozen=True)
 class Fiche:
-    """L'inscription d'un jeu Switch: son titre, et les octets écrits à côté de lui."""
+    """L'inscription d'un jeu: sa console, son titre, et les octets écrits à côté de lui."""
 
     #: L'identifiant de titre en minuscules, comme le worker le garde.
     titre: str
     octets: bytes
+    #: La console que la fiche nomme. Avec le titre, elle désigne le jeu: la
+    #: PS3 et la PS4 écrivent la même forme de titre (D6, 2 décembre 2026).
+    console: str
 
 
 def fiche_switch(nom: str, titre: int) -> Fiche:
@@ -150,16 +153,12 @@ def fiche_switch(nom: str, titre: int) -> Fiche:
     """
     if not titre_valide("switch", f"{titre:016X}"):
         raise ValueError(f"le titre {titre:#x} n'est pas celui d'un jeu Switch")
-    contenu = {
-        "console": "switch",
-        "name": nom,
-        "title": f"{titre:016X}",
-        "inscription": "import: titre lu dans l'en-tête NCA, sans lancement d'essai",
-    }
-    octets = (json.dumps(contenu, ensure_ascii=False, indent=2) + "\n").encode()
-    if len(octets) > FICHE_MAX:
-        raise ValueError(f"une fiche dépasse {FICHE_MAX} octets")
-    return Fiche(f"{titre:016x}", octets)
+    return fiche_inscrite(
+        "switch",
+        nom,
+        f"{titre:016X}",
+        "import: titre lu dans l'en-tête NCA, sans lancement d'essai",
+    )
 
 
 def nom_xbox360(annonce: str, titre: str) -> str:
@@ -182,16 +181,43 @@ def fiche_xbox360(nom: str, titre: str) -> Fiche:
     """
     if not titre_valide("x360", titre):
         raise ValueError(f"un titre Xbox 360 a 8 chiffres hexadécimaux, pas {titre!r}")
+    return fiche_inscrite(
+        "x360",
+        nom,
+        titre,
+        "import: titre lu dans le default.xex du disque, sans lancement d'essai",
+    )
+
+
+#: Le plus long nom qu'une fiche peut porter: au-delà, le worker l'ignore
+#: (`emulator::switch::registered`, 200 octets après `trim`).
+NOM_FICHE_MAX = 200
+
+
+def fiche_inscrite(console: str, nom: str, titre: str, inscription: str) -> Fiche:
+    """La fiche que `emulator::switch::registered` accepte pour un jeu de `console`.
+
+    Le titre doit avoir la forme de CETTE console (`consoles.FORMES_TITRE`), et le
+    nom ne pas être vide: le worker ignorerait la fiche, et le jeu ne serait
+    jamais listé. Le titre s'écrit en majuscules, comme sur le disque. Les
+    octets sont ceux des fichiers `consoles/fiche-*.json`, que les essais Rust
+    passent au vrai `registered`. `inscription` dit d'où vient la fiche; le
+    worker ne le lit pas.
+    """
+    if not titre_valide(console, titre):
+        raise ValueError(f"le titre {titre!r} n'a pas la forme d'un titre {console}")
     contenu = {
-        "console": "x360",
+        "console": console,
         "name": nom,
         "title": titre.upper(),
-        "inscription": "import: titre lu dans le default.xex du disque, sans lancement d'essai",
+        "inscription": inscription,
     }
     octets = (json.dumps(contenu, ensure_ascii=False, indent=2) + "\n").encode()
     if len(octets) > FICHE_MAX:
         raise ValueError(f"une fiche dépasse {FICHE_MAX} octets")
-    return Fiche(titre.lower(), octets)
+    if not nom.strip() or len(nom.strip().encode()) > NOM_FICHE_MAX:
+        raise ValueError(f"le nom d'une fiche a de 1 à {NOM_FICHE_MAX} octets, pas {nom!r}")
+    return Fiche(titre.lower(), octets, console)
 
 
 def cle_sauvegarde(nom: str) -> str:
@@ -216,11 +242,14 @@ def _sha256(fd: int) -> str:
 
 @dataclass(frozen=True)
 class Existant:
-    """Un fichier déjà dans la bibliothèque."""
+    """Un fichier déjà dans la bibliothèque, ou un jeu en dossier."""
 
     dossier: Path
     nom: str
     taille: int
+    #: Vrai pour un DOSSIER posé dans le dossier d'une console dont les jeux en
+    #: sont (« folder » au manifeste, la PS4). Il n'est ni ouvert ni relu.
+    en_dossier: bool = False
 
     @property
     def montre(self) -> str:
@@ -244,34 +273,52 @@ class Bibliotheque:
         dossiers: list[Path],
         verrou: Path,
         connus: frozenset[str] = frozenset(),
-        titres_connus: Mapping[str, str] | None = None,
+        titres_connus: Mapping[tuple[str, str], str] | None = None,
+        manifeste: Manifeste = CONSOLES,
     ) -> None:
         self.dossiers = dossiers
         self.verrou = verrou
         #: Les noms du catalogue que les salles écrivent (ADR D24). Ils couvrent
         #: aussi un dossier que le worker balaie et que le salon ne connaît pas.
         self.connus = connus
-        #: Du même catalogue: l'identifiant de titre de chaque jeu inscrit par
-        #: fiche, en minuscules, et le nom du fichier qu'il désigne.
+        #: Du même catalogue: la console et l'identifiant de titre de chaque jeu
+        #: inscrit par fiche, en minuscules, et le nom du fichier qu'il désigne.
         self.titres_connus = titres_connus or {}
+        self.manifeste = manifeste
+        #: Les noms des dossiers dont un sous-dossier peut être un jeu: ceux des
+        #: consoles qui listent « folder ». Partout ailleurs, un dossier n'en est
+        #: jamais un.
+        self.dossiers_de_jeux = frozenset(
+            one.folder for one in manifeste.consoles if one.jeux_en_dossier
+        )
 
     def existants(self) -> Iterator[Existant]:
-        """Chaque fichier ordinaire de chaque dossier, sans suivre de lien."""
+        """Chaque fichier ordinaire de chaque dossier, sans suivre de lien.
+
+        Et chaque vrai dossier (jamais un lien) du dossier d'une console dont les
+        jeux sont des dossiers: sans lui, la fiche d'un jeu PS4 serait orpheline,
+        et son nom invisible aux contrôles de doublon.
+        """
         for dossier in self.dossiers:
             try:
                 entrees = list(os.scandir(dossier))
             except OSError:
                 continue
+            en_dossier = dossier.name in self.dossiers_de_jeux
             for entree in entrees:
-                if entree.is_file(follow_symlinks=False) and not entree.name.startswith(PROVISOIRE):
+                if entree.name.startswith(PROVISOIRE):
+                    continue
+                if entree.is_file(follow_symlinks=False):
                     taille = entree.stat(follow_symlinks=False).st_size
                     yield Existant(dossier, entree.name, taille)
+                elif en_dossier and entree.is_dir(follow_symlinks=False):
+                    yield Existant(dossier, entree.name, 0, en_dossier=True)
 
     def _ouvrir(self, existant: Existant) -> int:
         return os.open(existant.dossier / existant.nom, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
 
-    def inscrits(self) -> dict[str, Inscrit]:
-        """Chaque identifiant de titre qu'une fiche inscrit, en minuscules.
+    def inscrits(self) -> dict[tuple[str, str], Inscrit]:
+        """Chaque jeu qu'une fiche inscrit, par sa console et son titre en minuscules.
 
         Seule compte une fiche posée à côté de son jeu: une fiche orpheline
         n'inscrit rien pour le worker, et ne doit pas bloquer un import. Une
@@ -279,14 +326,22 @@ class Bibliotheque:
         Comme lui aussi, la fiche nomme sa console, et le titre a la forme de
         CETTE console (`consoles.FORMES_TITRE`): jusqu'au 22 novembre 2026, seize
         chiffres pour toutes, et un disque Xbox 360 n'était jamais vu inscrit.
-        Les deux formes n'ont pas la même longueur: un titre seul ne peut pas
-        désigner deux jeux de deux consoles.
+
+        Par console ET titre: depuis le 2 décembre 2026, la PS3 et la PS4
+        écrivent la même forme (`BLES01951`, `CUSA20499`), et un titre seul
+        désignerait deux jeux. Un jeu en dossier ne compte que pour une console
+        qui liste « folder »; un fichier, que pour une console qui a des
+        extensions: la PS4 n'en a aucune.
         """
         tous = list(self.existants())
         presents = {(e.dossier, e.nom): e for e in tous}
-        trouves: dict[str, Inscrit] = {}
+        trouves: dict[tuple[str, str], Inscrit] = {}
         for existant in tous:
-            if not existant.nom.endswith(FICHE) or existant.taille > FICHE_MAX:
+            if (
+                existant.en_dossier
+                or not existant.nom.endswith(FICHE)
+                or existant.taille > FICHE_MAX
+            ):
                 continue
             jeu = presents.get((existant.dossier, existant.nom.removesuffix(FICHE)))
             if jeu is None:
@@ -308,8 +363,15 @@ class Bibliotheque:
                 or not titre_valide(console, titre)
             ):
                 continue
+            decrite = self.manifeste.console(console)
+            if decrite is None or (
+                not decrite.jeux_en_dossier if jeu.en_dossier else not decrite.extensions
+            ):
+                continue
             nom = valeur.get("name")
-            trouves.setdefault(titre.lower(), Inscrit(jeu, nom if isinstance(nom, str) else ""))
+            trouves.setdefault(
+                (console, titre.lower()), Inscrit(jeu, nom if isinstance(nom, str) else "")
+            )
         return trouves
 
     def deja_la(self, taille: int, empreinte: str) -> Existant | None:
@@ -320,7 +382,7 @@ class Bibliotheque:
         pas à chaque envoi.
         """
         for existant in self.existants():
-            if existant.taille != taille:
+            if existant.en_dossier or existant.taille != taille:
                 continue
             with contextlib.suppress(OSError):
                 fd = self._ouvrir(existant)
@@ -350,13 +412,15 @@ class Bibliotheque:
         jeu: tuple[str, str] | None,
         fiche: Fiche | None,
     ) -> None:
-        if fiche is not None and (deja := self.inscrits().get(fiche.titre)):
+        if fiche is not None and (deja := self.inscrits().get((fiche.console, fiche.titre))):
             raise Refus(
                 "doublon",
                 f"le même jeu (titre {fiche.titre.upper()}) est déjà inscrit: "
                 f"« {deja.jeu.montre} »",
             )
-        if fiche is not None and (cle_connue := self.titres_connus.get(fiche.titre)):
+        if fiche is not None and (
+            cle_connue := self.titres_connus.get((fiche.console, fiche.titre))
+        ):
             raise Refus(
                 "doublon",
                 f"le même jeu (titre {fiche.titre.upper()}) est au catalogue des salles: "
@@ -381,7 +445,9 @@ class Bibliotheque:
                     f"« {existant.montre} » partagerait ses sauvegardes avec ce jeu "
                     f"(même clé « {cle} »)",
                 )
-            if existant.taille != taille and existant.dossier != destination:
+            if existant.en_dossier or (
+                existant.taille != taille and existant.dossier != destination
+            ):
                 continue
             with contextlib.suppress(OSError):
                 fd = self._ouvrir(existant)

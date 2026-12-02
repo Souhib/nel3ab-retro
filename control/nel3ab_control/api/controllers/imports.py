@@ -379,7 +379,9 @@ class ImportsController:
             espace_libre=self.espace_libre,
             outils=self.outils(),
             connus=frozenset(jeu.key for jeu in jeux),
-            titres_connus={jeu.title_id: jeu.key for jeu in jeux if jeu.title_id},
+            # Par console ET titre: la PS3 et la PS4 écrivent la même forme, et un
+            # titre PS4 au catalogue ne fait pas d'un disque PS3 un doublon.
+            titres_connus={(jeu.console, jeu.title_id): jeu.key for jeu in jeux if jeu.title_id},
             # Relue à chaque envoi terminé: quelques Kio, et un fichier de clés
             # posé ou corrigé sert sans redémarrer le salon.
             cle_switch=switch_nca.charger_cle(self.settings.switch_keys),

@@ -225,6 +225,19 @@ class Settings(BaseSettings):
             "de 15:32:33 à 15:36:53) est tombée dans un de ces silences."
         ),
     )
+    boite_noire_plafonds_console: dict[str, float] = Field(
+        default={"ps3": 30.0},
+        description=(
+            "Les consoles dont les jeux sont plafonnés sous 60 images par seconde: leur "
+            "code et leur plafond, pour tous leurs jeux qui ne sont pas dans "
+            "`boite_noire_plafonds` (qui l'emporte). La PS3 à 30: Naruto Shippuden "
+            "Ultimate Ninja Storm 3 Full Burst a tenu 29,9 à 30 images par seconde dans "
+            "le labo le 2 décembre 2026 (compteur de RPCS3, pas les images reçues par "
+            "une page, jamais mesurées dans une vraie salle PS3), et sans ce plafond la "
+            "règle de 50 referait l'erreur du 11 novembre. Ce que ça coûte: un jeu PS3 "
+            "à 60 qui tombe à 30 n'est pas capturé, sauf s'il est dans la table des jeux."
+        ),
+    )
     boite_noire_part_plafond: float = Field(
         default=0.9,
         description=(

@@ -599,6 +599,39 @@ def test_le_declencheur_du_service_connait_le_plafond_de_zelda(tmp_path: Path) -
     assert [chute.mediane for chute in trois_mesures("Mario Tennis Aces", 30)] == [30.0]
 
 
+def test_le_declencheur_du_service_connait_le_plafond_de_la_ps3(tmp_path: Path) -> None:
+    """Le câblage du plafond par console: le réglage par défaut porte la PS3 à 30,
+    et c'est lui que le service donne au déclencheur."""
+    reglages = Settings(journal_dir=tmp_path / "sessions", boite_noire_dir=tmp_path / "bn")
+    assert reglages.boite_noire_plafonds_console == {"ps3": 30.0}
+
+    def trois_mesures(console: str, cadence: float) -> list[Chute]:
+        declencheur = declencheur_depuis(reglages)
+        for seconde in (0, 10, 20):
+            declencheur.lire(
+                {
+                    "quand": (DEBUT + timedelta(seconds=seconde)).isoformat(),
+                    "quoi": "mesures",
+                    "visite": "a",
+                    "banc": False,
+                    "vu": {"jeuHz": cadence},
+                    "salle": {"jeu": "Un jeu", "console": console, "numéro": 1},
+                }
+            )
+        return declencheur.evaluer(DEBUT + timedelta(seconds=21))
+
+    assert trois_mesures("ps3", 30) == []
+    assert [chute.mediane for chute in trois_mesures("ps3", 16)] == [16.0]
+    assert [chute.mediane for chute in trois_mesures("x360", 30)] == [30.0]
+
+
+def test_le_plafond_par_console_ne_nomme_que_des_consoles_du_manifeste() -> None:
+    from nel3ab_control.consoles import CONSOLES
+
+    sauf = Settings.model_fields["boite_noire_plafonds_console"].default
+    assert set(sauf) <= {one.code for one in CONSOLES.consoles}
+
+
 class FauxArret:
     """Un `threading.Event` sur une horloge factice: attendre fait avancer le temps."""
 

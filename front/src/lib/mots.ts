@@ -138,10 +138,11 @@ export const IMAGE = {
 
 /** Ce que l'image légère coûte en moins, dit seulement là où on l'a mesuré.
  *
- * Le 2,6 vient d'une course Dolphin. Une salle Switch ou Xbox 360 envoie du
- * 1280 × 720 avec un autre codeur, et personne ne l'a mesurée: lui donner le
- * même chiffre serait affirmer une mesure qui n'existe pas (CLAUDE.md, règle 1,
- * relecture du 22 novembre 2026). Ailleurs, l'effet sans le chiffre.
+ * Le 2,6 vient d'une course Dolphin. Une salle Switch, Xbox 360 ou PlayStation
+ * envoie du 1280 × 720 avec un autre codeur, et personne ne l'a mesurée: lui
+ * donner le même chiffre serait affirmer une mesure qui n'existe pas
+ * (CLAUDE.md, règle 1, relecture du 22 novembre 2026). Ailleurs, l'effet sans
+ * le chiffre.
  *
  * `moteur` est celui du manifeste (`consoles.json`, `engine`). */
 export function prixImageLegere(moteur: string | null | undefined): string {

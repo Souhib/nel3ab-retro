@@ -72,6 +72,10 @@ PROVISOIRE = ".nel3ab-import-"
 FICHE = ".nel3ab.json"
 FICHE_MAX = 4096
 
+#: Ce qu'on ajoute au nom d'un jeu pour l'image posée à côté de lui, lue par le
+#: worker (`switch::art`). Le même nom que `catalogue.DEPOSEE`: un essai le vérifie.
+IMAGE = ".nel3ab.png"
+
 #: Ce qu'une copie de jeu Switch ajoute à son nom: identifiant entre crochets,
 #: version, région, taille. Retiré du nom affiché.
 ETIQUETTES = re.compile(r"\[[^\]]*\]|\([^)]*\)")
@@ -161,6 +165,16 @@ def fiche_switch(nom: str, titre: int) -> Fiche:
     )
 
 
+def nom_sans_etiquettes(annonce: str, titre: str) -> str:
+    """Le nom annoncé, sans extension ni étiquettes, ou le titre s'il ne reste rien.
+
+    « Dragon Ball Z - Budokai Tenkaichi 3 (Europe Australia) (EnFrDeEsIt).iso »
+    devient « Dragon Ball Z - Budokai Tenkaichi 3 ». Pour un disque qui ne porte
+    pas son nom en clair: la Xbox 360 et la PS2.
+    """
+    return nettoyer(ETIQUETTES.sub(" ", repli(annonce)).replace("_", " ")) or titre
+
+
 def nom_xbox360(annonce: str, titre: str) -> str:
     """Le nom d'un disque Xbox 360, sans extension: le nom annoncé, sans ses étiquettes.
 
@@ -169,7 +183,7 @@ def nom_xbox360(annonce: str, titre: str) -> str:
     sert donc, débarrassé de ce que les copies y ajoutent: « Sonic the Hedgehog
     (USA, Europe) (En,Ja,Fr,De,Es,It).iso » devient « Sonic the Hedgehog ».
     """
-    return nettoyer(ETIQUETTES.sub(" ", repli(annonce)).replace("_", " ")) or titre
+    return nom_sans_etiquettes(annonce, titre)
 
 
 def fiche_xbox360(nom: str, titre: str) -> Fiche:
@@ -477,13 +491,16 @@ class Bibliotheque:
         sha256: str,
         jeu: tuple[str, str] | None,
         fiche: Fiche | None = None,
+        image: bytes | None = None,
     ) -> str:
         """Lie le fichier ouvert `source` sous `destination/nom`, ou refuse.
 
         Rend `dossier/nom`. Le fichier de quarantaine n'est PAS retiré ici:
         c'est à l'appelant de le faire une fois ce retour reçu, et seulement
         alors, pour qu'un échec laisse toujours une copie quelque part. Avec
-        une `fiche`, elle est écrite à côté du jeu, avant lui.
+        une `fiche`, elle est écrite à côté du jeu, avant lui. Avec une `image`,
+        déjà vérifiée, elle est posée à côté du jeu APRÈS lui, sans rien
+        remplacer: une image qui ne s'écrit pas laisse le jeu sans image.
         """
         taille = os.fstat(source).st_size
         with self._verrouillee():
@@ -503,10 +520,26 @@ class Bibliotheque:
                 finally:
                     if ecrite is not None:
                         os.close(ecrite)
+                if image is not None:
+                    poser_sans_remplacer(dossier, nom + IMAGE, image)
                 os.fsync(dossier)
             finally:
                 os.close(dossier)
         return f"{destination.name}/{nom}"
+
+
+def poser_sans_remplacer(dossier: int, nom: str, octets: bytes) -> bool:
+    """Écrit `octets` sous `nom`, entier, sans rien remplacer; faux s'il n'a pas pu.
+
+    Pour l'image d'un jeu, qui n'est pas indispensable: un fichier déjà à ce nom
+    est gardé, et une erreur d'écriture n'empêche pas le rangement.
+    """
+    try:
+        fd = ecrire_fiche(dossier, nom, Fiche("", octets, ""))
+    except (Refus, OSError):
+        return False
+    os.close(fd)
+    return True
 
 
 def ecrire_fiche(dossier: int, nom: str, fiche: Fiche) -> int:

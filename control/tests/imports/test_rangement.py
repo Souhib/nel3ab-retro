@@ -137,6 +137,11 @@ def lu(console: str | None, format_: str, *drapeaux: str, **details: str) -> Ide
         (lu("x360", "god", "plusieurs-fichiers"), "pas-jouable"),
         (lu("nes", "ines"), "pas-jouable"),
         (lu("ps1", "bin"), "pas-jouable"),
+        # La PS2 est au manifeste, pas encore jouable (D3): rien ne se range.
+        (lu("ps2", "iso"), "pas-jouable"),
+        # Un paquet PS4 n'est jamais rangé: la salle lance un dossier extrait.
+        (lu("ps4", "pkg"), "pas-jouable"),
+        (lu("ps4", "pkg", "a-verifier"), "pas-jouable"),
         (lu(None, "chd"), "inconnu"),
         (lu(None, "inconnu"), "inconnu"),
     ],
@@ -147,6 +152,92 @@ def test_chaque_console_a_sa_decision(
     rom_dir, _ = bibliotheque
 
     assert decider(trouve, rom_dir).etat == etat
+
+
+def disque_ps(console: str, *drapeaux: str, **details: str) -> Identification:
+    """Un disque PlayStation lu, avec son identifiant de titre."""
+    titre = {"ps2": "SLES_549.45", "ps3": "BLES01951"}[console]
+    return Identification(
+        console,
+        "iso",
+        identifiant=titre,
+        drapeaux=frozenset(drapeaux),
+        details={"categorie": "DG", **details} if console == "ps3" else details,
+    )
+
+
+@pytest.fixture
+def playstation(tmp_path: Path) -> tuple[str, Path]:
+    racine = tmp_path / "roms"
+    for nom in ("ps2", "ps3", "ps4"):
+        (racine / nom).mkdir(parents=True)
+    return ":".join(str(racine / nom) for nom in ("ps2", "ps3", "ps4")), racine
+
+
+@pytest.mark.parametrize(
+    ("console", "trouve", "etat", "dans_le_message"),
+    [
+        ("ps3", disque_ps("ps3"), "range", VISIBLE),
+        ("ps3", disque_ps("ps3", "chiffre"), "a-confirmer", "clé"),
+        ("ps3", disque_ps("ps3", "a-verifier"), "a-confirmer", "PARAM.SFO"),
+        ("ps3", disque_ps("ps3", categorie="HG"), "pas-jouable", "HG"),
+        (
+            "ps3",
+            Identification("ps3", "iso", drapeaux=frozenset({"a-verifier"})),
+            "a-confirmer",
+            "",
+        ),
+        # Le décideur PS2, essayé seul: la console n'est pas jouable, et `decider`
+        # répond « pas jouable » avant lui (ligne du dessus).
+        ("ps2", disque_ps("ps2"), "range", VISIBLE),
+        ("ps2", Identification("ps2", "bin", identifiant="SLES_549.45"), "pas-jouable", "ISO"),
+        (
+            "ps2",
+            Identification("ps2", "iso", drapeaux=frozenset({"a-verifier"})),
+            "a-confirmer",
+            "",
+        ),
+        ("ps2", Identification("ps2", "iso", identifiant="SLES_549"), "a-confirmer", ""),
+        ("ps4", Identification("ps4", "pkg", identifiant="CUSA20499"), "pas-jouable", "dossier"),
+    ],
+)
+def test_chaque_playstation_a_sa_decision(
+    playstation: tuple[str, Path],
+    console: str,
+    trouve: Identification,
+    etat: str,
+    dans_le_message: str,
+) -> None:
+    from nel3ab_control.imports.traitement import DECIDEURS
+
+    rom_dir, racine = playstation
+
+    decision = DECIDEURS[console](trouve, rom_dir, None, {})
+
+    assert decision.etat == etat
+    assert dans_le_message in decision.message
+    assert decision.dossier == (racine / console if etat == "range" else None)
+
+
+@pytest.mark.parametrize("console", ["ps2", "ps3"])
+def test_sans_dossier_pour_sa_playstation_un_disque_attend(tmp_path: Path, console: str) -> None:
+    from nel3ab_control.imports.traitement import DECIDEURS
+
+    (tmp_path / "gc").mkdir()
+
+    decision = DECIDEURS[console](disque_ps(console), str(tmp_path / "gc"), None, {})
+
+    assert decision.etat == "a-confirmer"
+    assert f"« {console} »" in decision.message
+
+
+def test_aucun_paquet_ps4_n_est_jamais_range(playstation: tuple[str, Path]) -> None:
+    """Quoi que dise l'en-tête, un PKG reste de côté: la décision ne dépend pas de lui."""
+    rom_dir, _ = playstation
+    for drapeaux in (frozenset(), frozenset({"a-verifier"})):
+        for identifiant in ("", "CUSA20499", "BLES01951"):
+            trouve = Identification("ps4", "pkg", identifiant=identifiant, drapeaux=drapeaux)
+            assert decider(trouve, rom_dir).etat == "pas-jouable"
 
 
 JEU = 0x0100ABCDEF012000
@@ -218,6 +309,19 @@ def test_jouable_dossier_et_formats_viennent_du_manifeste() -> None:
     assert x360 is not None
     assert gc is not None
     assert (x360.jouable, x360.dossier, x360.inscription) == (True, "xbox360", "sidecar")
+    ps4 = destinations.console("ps4")
+    assert ps4 is not None
+    assert (ps4.jouable, ps4.dossier, ps4.en_dossier, ps4.formats) == (
+        True,
+        "ps4",
+        True,
+        frozenset(),
+    )
+    # La PS2 vient du manifeste, plus de la liste des consoles reconnues.
+    assert "ps2" not in destinations.RECONNUES
+    ps2 = destinations.console("ps2")
+    assert ps2 is not None
+    assert (ps2.libelle, ps2.dossier, ps2.jouable) == ("PlayStation 2", "ps2", False)
     # `gcm` est au manifeste, mais l'identifiant le lit comme un `iso`.
     assert gc.formats == {"iso", "rvz", "gcz", "ciso"}
     assert gc.inscription == "dolphin-header"
@@ -780,7 +884,12 @@ def test_ce_qui_se_range_tout_de_suite_suit_le_manifeste_et_l_import(
     from nel3ab_control.imports.traitement import FICHE_ECRITE_PAR_L_IMPORT, rangees
 
     rom_dir, _ = bibliotheque
-    assert rangees() == ["GameCube", "Wii", "Switch", "Xbox 360"]
+    # La PS3 se range avec sa fiche; la PS2 aussi, mais elle n'est pas jouable.
+    assert rangees() == ["GameCube", "Wii", "Switch", "Xbox 360", "PlayStation 3"]
+    assert "ps2" in FICHE_ECRITE_PAR_L_IMPORT
+    # La PS4 a un décideur, qui ne range jamais: elle n'est pas dans la phrase.
+    assert "ps4" not in FICHE_ECRITE_PAR_L_IMPORT
+    assert "PlayStation 4" not in rangees()
     # Le jumeau: la Switch 2 s'inscrit par fiche, que l'import n'écrit pas encore,
     # et `decider` le dit avec un fichier dont il ne reproche rien d'autre.
     assert "switch2" not in FICHE_ECRITE_PAR_L_IMPORT
@@ -791,7 +900,16 @@ def test_ce_qui_se_range_tout_de_suite_suit_le_manifeste_et_l_import(
         manifeste.CONSOLES,
         consoles=tuple(one for one in manifeste.CONSOLES.consoles if one.code != "x360"),
     )
-    assert rangees(sans) == ["GameCube", "Wii", "Switch"]
+    assert rangees(sans) == ["GameCube", "Wii", "Switch", "PlayStation 3"]
+    # Et la PS2, rendue jouable au manifeste, y entre sans toucher à ce module.
+    ps2_jouable = dataclasses.replace(
+        manifeste.CONSOLES,
+        consoles=tuple(
+            dataclasses.replace(one, playable=True) if one.code == "ps2" else one
+            for one in manifeste.CONSOLES.consoles
+        ),
+    )
+    assert "PlayStation 2" in rangees(ps2_jouable)
 
 
 @pytest.mark.parametrize(
@@ -809,3 +927,26 @@ def test_une_fiche_switch_refuse_un_titre_qui_n_est_pas_celui_d_un_jeu(titre: in
         fiche_switch("Jeu", titre)
     # Le jumeau: le jeu lui-même.
     assert fiche_switch("Jeu", JEU).titre == f"{JEU:016x}"
+
+
+def test_l_image_posee_au_rangement_a_le_nom_que_le_catalogue_depose() -> None:
+    """Deux copies du même suffixe, lu par le worker (`switch::art`): elles s'accordent."""
+    from nel3ab_control import catalogue
+
+    assert rangement.IMAGE == catalogue.DEPOSEE == ".nel3ab.png"
+
+
+def test_poser_sans_remplacer_garde_le_fichier_present(tmp_path: Path) -> None:
+    (tmp_path / "jeu.iso.nel3ab.png").write_bytes(b"avant")
+    dossier = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        assert not rangement.poser_sans_remplacer(dossier, "jeu.iso.nel3ab.png", b"apres")
+        assert rangement.poser_sans_remplacer(dossier, "autre.iso.nel3ab.png", b"neuve")
+    finally:
+        os.close(dossier)
+    assert (tmp_path / "jeu.iso.nel3ab.png").read_bytes() == b"avant"
+    assert (tmp_path / "autre.iso.nel3ab.png").read_bytes() == b"neuve"
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "autre.iso.nel3ab.png",
+        "jeu.iso.nel3ab.png",
+    ]

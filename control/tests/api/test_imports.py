@@ -6,9 +6,12 @@ machine. L'empreinte rapide attendue est recalculée ICI, sans le code du
 salon, pour qu'une erreur de ce code ne puisse pas se recopier dans l'essai.
 """
 
+import dataclasses
 import hashlib
+import io
 import json
 import os
+import zipfile
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -16,7 +19,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from nel3ab_control import identity
+from nel3ab_control import consoles, identity
 from nel3ab_control.api.controllers.imports import ImportsController
 from nel3ab_control.imports.rangement import fiche_switch, fiche_xbox360
 from tests.conftest import SOUHIB, VINCENT
@@ -642,6 +645,8 @@ async def test_sans_cle_un_jeu_switch_attend_une_confirmation_et_n_est_pas_range
 #: Un jeu inventé, sa mise à jour et un contenu additionnel.
 JEU_SWITCH = 0x0100ABCDEF012000
 FICHE_XBOX360 = Path(__file__).resolve().parents[3] / "consoles" / "fiche-xbox360.json"
+FICHE_PS2 = FICHE_XBOX360.with_name("fiche-ps2.json")
+FICHE_PS3 = FICHE_XBOX360.with_name("fiche-ps3.json")
 
 
 @pytest.fixture
@@ -1074,3 +1079,191 @@ async def test_un_titre_xbox_360_deja_au_catalogue_des_salles_est_un_doublon(
     [element] = fini["elements"]
     assert element["etat"] == etat
     assert ("« Ailleurs.iso »" in element["message"]) == (etat == "doublon")
+
+
+# ── PlayStation (2 décembre 2026) ─────────────────────────────────────────
+
+NARUTO = "Naruto Shippuden - Ultimate Ninja Storm 3 Full Burst (Europe) (En,Fr,De,Es,It,Ru).iso"
+BUDOKAI = "Dragon Ball Z - Budokai Tenkaichi 3 (Europe, Australia) (En,Fr,De,Es,It).iso"
+DISQUE_PS2 = f.iso9660(systeme="PLAYSTATION", boot="BOOT2 = cdrom0:\\SLES_549.45;1\nVMODE = PAL")
+
+
+def dossier_de(app: FastAPI, roms: Path, nom: str) -> Path:
+    (roms / nom).mkdir()
+    app.state.settings.rom_dir += f":{roms / nom}"
+    return roms / nom
+
+
+async def test_un_disque_ps3_est_range_avec_sa_fiche_et_son_image(
+    app: FastAPI, client: httpx.AsyncClient, imports: ImportsController, roms: Path
+) -> None:
+    ps3 = dossier_de(app, roms, "ps3")
+    disque = f.disque_ps3()
+
+    fini = await deposer(client, imports, disque, NARUTO)
+
+    [element] = fini["elements"]
+    assert (element["etat"], element["identifiant"], element["console"]) == (
+        "range",
+        "BLES01951",
+        "ps3",
+    )
+    # Le fichier prend le TITLE nettoyé (pas de deux-points), la fiche le garde.
+    nom = "NARUTO SHIPPUDEN Ultimate Ninja STORM 3 Full Burst.iso"
+    assert element["destination"] == f"ps3/{nom}"
+    assert (ps3 / nom).read_bytes() == disque
+    assert (ps3 / f"{nom}.nel3ab.json").read_bytes() == FICHE_PS3.read_bytes()
+    # L'ICON0.PNG du disque devient l'image du jeu, au nom que le worker lit.
+    assert (ps3 / f"{nom}.nel3ab.png").read_bytes() == f.ICONE
+    assert sorted(p.name for p in ps3.iterdir()) == [nom, f"{nom}.nel3ab.json", f"{nom}.nel3ab.png"]
+    assert not trouves(quarantaine(app), "fichier"), "rangé, il a quitté la quarantaine"
+
+
+async def test_un_disque_ps3_sans_icone_est_range_sans_image(
+    app: FastAPI, client: httpx.AsyncClient, imports: ImportsController, roms: Path
+) -> None:
+    ps3 = dossier_de(app, roms, "ps3")
+
+    fini = await deposer(client, imports, f.disque_ps3(icone=None), NARUTO)
+
+    assert fini["elements"][0]["etat"] == "range"
+    assert not list(ps3.glob("*.nel3ab.png"))
+
+
+async def test_une_image_deja_posee_n_est_jamais_remplacee(
+    app: FastAPI, client: httpx.AsyncClient, imports: ImportsController, roms: Path
+) -> None:
+    """Le jumeau: l'image d'un propriétaire, posée avant le jeu, reste la sienne."""
+    ps3 = dossier_de(app, roms, "ps3")
+    nom = "NARUTO SHIPPUDEN Ultimate Ninja STORM 3 Full Burst.iso"
+    (ps3 / f"{nom}.nel3ab.png").write_bytes(b"celle du proprietaire")
+
+    fini = await deposer(client, imports, f.disque_ps3(), NARUTO)
+
+    assert fini["elements"][0]["etat"] == "range"
+    assert (ps3 / f"{nom}.nel3ab.png").read_bytes() == b"celle du proprietaire"
+
+
+async def test_un_disque_ps3_chiffre_attend_et_n_est_pas_range(
+    app: FastAPI, client: httpx.AsyncClient, imports: ImportsController, roms: Path
+) -> None:
+    ps3 = dossier_de(app, roms, "ps3")
+
+    fini = await deposer(client, imports, f.disque_ps3(eboot=b"\x8a\x13\xc5\x02chiffre"), NARUTO)
+
+    [element] = fini["elements"]
+    assert element["etat"] == "a-confirmer"
+    assert "clé du disque" in element["message"]
+    assert "chiffre" in element["drapeaux"]
+    assert not list(ps3.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("console", "titre", "etat"),
+    [
+        ("ps3", "bles01951", "doublon"),
+        # Le jumeau: le même titre, au catalogue pour la PS4 (D6), ne bloque rien.
+        ("ps4", "bles01951", "range"),
+    ],
+)
+async def test_un_titre_ps3_deja_au_catalogue_des_salles_est_un_doublon(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    imports: ImportsController,
+    roms: Path,
+    console: str,
+    titre: str,
+    etat: str,
+) -> None:
+    dossier_de(app, roms, "ps3")
+    ecrire_catalogue(app, "Ailleurs", console=console, title_id=titre)
+
+    fini = await deposer(client, imports, f.disque_ps3(), NARUTO)
+
+    [element] = fini["elements"]
+    assert element["etat"] == etat
+    assert ("« Ailleurs »" in element["message"]) == (etat == "doublon")
+
+
+async def test_un_disque_ps2_reste_de_cote_tant_que_la_ps2_n_est_pas_jouable(
+    app: FastAPI, client: httpx.AsyncClient, imports: ImportsController, roms: Path
+) -> None:
+    ps2 = dossier_de(app, roms, "ps2")
+
+    fini = await deposer(client, imports, DISQUE_PS2, BUDOKAI)
+
+    [element] = fini["elements"]
+    assert (element["console"], element["identifiant"], element["etat"]) == (
+        "ps2",
+        "SLES_549.45",
+        "pas-jouable",
+    )
+    assert element["console_libelle"] == "PlayStation 2"
+    assert not list(ps2.iterdir())
+
+
+@pytest.fixture
+def ps2_jouable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Le manifeste du jour où la PS2 sera jouable: une seule valeur change (D3)."""
+    monkeypatch.setattr(
+        consoles,
+        "CONSOLES",
+        dataclasses.replace(
+            consoles.CONSOLES,
+            consoles=tuple(
+                dataclasses.replace(one, playable=True) if one.code == "ps2" else one
+                for one in consoles.CONSOLES.consoles
+            ),
+        ),
+    )
+
+
+@pytest.mark.usefixtures("ps2_jouable")
+async def test_un_disque_ps2_est_range_avec_sa_fiche_une_fois_la_ps2_jouable(
+    app: FastAPI, client: httpx.AsyncClient, imports: ImportsController, roms: Path
+) -> None:
+    ps2 = dossier_de(app, roms, "ps2")
+
+    fini = await deposer(client, imports, DISQUE_PS2, BUDOKAI)
+
+    [element] = fini["elements"]
+    nom = "Dragon Ball Z - Budokai Tenkaichi 3.iso"
+    assert (element["etat"], element["destination"]) == ("range", f"ps2/{nom}")
+    assert (ps2 / f"{nom}.nel3ab.json").read_bytes() == FICHE_PS2.read_bytes()
+    assert sorted(p.name for p in ps2.iterdir()) == [nom, f"{nom}.nel3ab.json"]
+
+
+@pytest.mark.usefixtures("ps2_jouable")
+async def test_un_disque_ps2_dans_une_archive_est_range_avec_sa_fiche(
+    app: FastAPI, client: httpx.AsyncClient, imports: ImportsController, roms: Path
+) -> None:
+    """Comme le zip de Budokai Tenkaichi 3 posé dans ~/roms/ps2 le 2 décembre 2026."""
+    ps2 = dossier_de(app, roms, "ps2")
+    tampon = io.BytesIO()
+    with zipfile.ZipFile(tampon, "w") as archive:
+        archive.writestr(BUDOKAI.replace(", ", " ").replace(",", ""), DISQUE_PS2)
+
+    fini = await deposer(client, imports, tampon.getvalue(), "Budokai.zip")
+
+    rangees = [e for e in fini["elements"] if e["etat"] == "range"]
+    assert [e["destination"] for e in rangees] == ["ps2/Dragon Ball Z - Budokai Tenkaichi 3.iso"]
+    assert (ps2 / "Dragon Ball Z - Budokai Tenkaichi 3.iso.nel3ab.json").read_bytes() == (
+        FICHE_PS2.read_bytes()
+    )
+
+
+async def test_un_paquet_ps4_reste_de_cote(
+    app: FastAPI, client: httpx.AsyncClient, imports: ImportsController, roms: Path
+) -> None:
+    ps4 = dossier_de(app, roms, "ps4")
+
+    fini = await deposer(client, imports, f.paquet_ps4(), "UP8062-CUSA20499_00-CUPHEAD.pkg")
+
+    [element] = fini["elements"]
+    assert (element["console"], element["identifiant"], element["etat"]) == (
+        "ps4",
+        "CUSA20499",
+        "pas-jouable",
+    )
+    assert "nel3ab_control.imports.inscrire" in element["message"]
+    assert not list(ps4.iterdir())

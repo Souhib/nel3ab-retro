@@ -351,6 +351,121 @@ def test_un_disque_playstation_2_n_est_pas_une_playstation() -> None:
     assert trouve.console == "ps2"
 
 
+def test_un_disque_ps3_lit_son_param_sfo() -> None:
+    """Le disque de Naruto (2 décembre 2026): PS3VOLUME, PS3_DISC.SFB, et le
+    PARAM.SFO de PS3_GAME, qui donne le titre et son identifiant."""
+    trouve = lu(f.disque_ps3())
+
+    assert (trouve.console, trouve.format) == ("ps3", "iso")
+    assert trouve.identifiant == "BLES01951"
+    assert trouve.titre == "NARUTO SHIPPUDEN: Ultimate Ninja STORM 3 Full Burst"
+    assert trouve.drapeaux == frozenset()
+    assert trouve.details == {"categorie": "DG", "version": "01.00", "chiffrement": "non"}
+
+
+def test_un_volume_ps3_sans_ps3_disc_sfb_n_est_pas_un_disque_ps3() -> None:
+    trouve = lu(f.disque_ps3(sfb=False))
+
+    assert (trouve.console, trouve.format) == (None, "iso9660")
+
+
+def test_un_disque_ps3_d_un_autre_volume_n_est_pas_lu() -> None:
+    """Le volume ET la fiche du disque: un ISO qui copierait l'un sans l'autre reste muet."""
+    trouve = lu(f.disque_ps3(volume="ESSAI_DISQUE"))
+
+    assert (trouve.console, trouve.format) == (None, "iso9660")
+
+
+@pytest.mark.parametrize(
+    "sfo",
+    [
+        b"",
+        b"\0PSF" + b"\xff" * 16,
+        f.param_sfo({"CATEGORY": "DG", "TITLE": "Sans identifiant"}),
+        f.param_sfo({**f.SFO_PS3, "TITLE_ID": "BLES-01951"}),
+    ],
+)
+def test_un_disque_ps3_sans_param_sfo_lisible_est_a_verifier(sfo: bytes) -> None:
+    trouve = lu(f.disque_ps3(sfo=sfo))
+
+    assert trouve.console == "ps3"
+    assert "a-verifier" in trouve.drapeaux
+    assert trouve.identifiant == ""
+
+
+@pytest.mark.parametrize("categorie", ["HG", "GD"])
+def test_un_disque_ps3_d_une_autre_categorie_le_dit(categorie: str) -> None:
+    """DG est un jeu sur disque; HG un jeu du disque dur, GD une mise à jour."""
+    trouve = lu(f.disque_ps3(sfo=f.param_sfo({**f.SFO_PS3, "CATEGORY": categorie})))
+
+    assert trouve.console == "ps3"
+    assert trouve.details["categorie"] == categorie
+
+
+def test_un_disque_ps3_chiffre_se_reconnait_a_son_eboot() -> None:
+    """Hors des zones en clair du secteur 0, un EBOOT.BIN chiffré ne commence pas
+    par « SCE\\0 »: RPCS3 demanderait la clé du disque."""
+    trouve = lu(f.disque_ps3(eboot=b"\x8a\x13\xc5\x02chiffre"))
+
+    assert trouve.console == "ps3"
+    assert "chiffre" in trouve.drapeaux
+    assert trouve.details["chiffrement"] == "oui"
+
+
+def test_un_eboot_dans_une_zone_en_clair_ne_prouve_rien() -> None:
+    """Le jumeau: dans une zone en clair, « SCE\\0 » se lit sur un disque chiffré
+    aussi. Ni « chiffré » ni « déchiffré »: à vérifier."""
+    trouve = lu(f.disque_ps3(eboot_lba=30))
+
+    assert "chiffre" not in trouve.drapeaux
+    assert "a-verifier" in trouve.drapeaux
+    assert trouve.details["chiffrement"] == "inconnu"
+
+
+def test_l_icone_d_un_disque_ps3_se_lit_bornee() -> None:
+    from nel3ab_control.imports.identifier import icone_ps3
+
+    octets = f.disque_ps3()
+    assert icone_ps3(f.lecteur(octets), len(octets)) == f.ICONE
+    # Les jumeaux: sans icône, et sur un disque qui n'est pas un disque PS3.
+    sans = f.disque_ps3(icone=None)
+    assert icone_ps3(f.lecteur(sans), len(sans)) is None
+    linux = f.iso9660(systeme="LINUX", boot=None)
+    assert icone_ps3(f.lecteur(linux), len(linux)) is None
+
+
+def test_un_paquet_ps4_donne_son_titre() -> None:
+    trouve = lu(f.paquet_ps4())
+
+    assert (trouve.console, trouve.format) == ("ps4", "pkg")
+    assert trouve.identifiant == "CUSA20499"
+    assert trouve.details == {"content_id": "UP8062-CUSA20499_00-CUPHEAD000000000"}
+    assert trouve.drapeaux == frozenset()
+
+
+@pytest.mark.parametrize(
+    "content_id",
+    [b"UP8062-CUSA2049X_00-CUPHEAD000000000", b"\0" * 36, b"UP8062_CUSA20499-00"],
+)
+def test_un_paquet_ps4_a_l_identifiant_mal_forme_est_a_verifier(content_id: bytes) -> None:
+    trouve = lu(f.paquet_ps4(content_id))
+
+    assert (trouve.console, trouve.format) == ("ps4", "pkg")
+    assert "a-verifier" in trouve.drapeaux
+    assert trouve.identifiant == ""
+
+
+def test_le_param_sfo_se_lit_borne() -> None:
+    from nel3ab_control.imports.identifier import param_sfo
+
+    assert param_sfo(f.param_sfo(f.SFO_PS3)) == f.SFO_PS3
+    # Les jumeaux: une table qui pointe hors du tampon, une magie fausse, rien.
+    entier = f.param_sfo(f.SFO_PS3)
+    assert param_sfo(entier[:40]) is None
+    assert param_sfo(b"\0PSX" + entier[4:]) is None
+    assert param_sfo(b"") is None
+
+
 def test_un_iso_9660_ordinaire_n_a_pas_de_console() -> None:
     trouve = lu(f.iso9660(systeme="LINUX", boot=None))
 
@@ -432,6 +547,8 @@ ECHANTILLONS = {
     "gba": f.gba(),
     "ds": f.nds(),
     "ps1": f.iso9660(systeme="PLAYSTATION", boot="BOOT = cdrom:\\X;1", brut=True),
+    "ps3": f.disque_ps3(),
+    "pkg": f.paquet_ps4(),
 }
 
 

@@ -34,6 +34,15 @@ def bios(racine: Path, mode: int = 0o600, taille: int = TAILLE_BIOS) -> Path:
     return chemin
 
 
+def compagnon(bios: Path, extension: str, contenu: bytes, mode: int = 0o600) -> Path:
+    """Un fichier du jeu du BIOS, à côté de lui, sous son nom et `extension`
+    (« NVM », « ROM1 »...), comme les écrit l'outil d'extraction."""
+    chemin = bios.with_name(f"{bios.stem}.{extension}")
+    chemin.write_bytes(contenu)
+    chemin.chmod(mode)
+    return chemin
+
+
 def reglages_essai(racine: Path, lue: Fiche) -> dict:
     """Une configuration PS2 complète, dont chaque chemin est sous `racine`."""
     executable = racine / "moteur" / lue.executable

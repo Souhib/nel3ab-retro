@@ -106,6 +106,8 @@
     "-v",
     "@DEPOT@/spikes/playstation:/playstation:ro",
     "-v",
+    "@TMP@/state/sles_549.45/neuve/bios:/bios",
+    "-v",
     "@TMP@/bios/scph-essai.bin:/bios/bios.bin:ro",
     "--device",
     "/dev/input/event0",
@@ -318,6 +320,10 @@
   "d 755 state/",
   "d 755 state/sles_549.45/",
   "d 755 state/sles_549.45/neuve/",
+  "d 755 state/sles_549.45/neuve/bios/",
+  "f 644 e3b0c44298fc1c14 state/sles_549.45/neuve/bios/bios.bin",
+  "f 644 e3b0c44298fc1c14 state/sles_549.45/neuve/bios/bios.rom1",
+  "f 644 e3b0c44298fc1c14 state/sles_549.45/neuve/bios/bios.rom2",
   "f 644 9e0d33c0a8aff950 state/sles_549.45/neuve/display.json",
   "f 644 8eb5c78a634595b0 state/sles_549.45/neuve/emulator.log",
   "f 644 4bc69646f1644ff9 state/sles_549.45/neuve/exit.json",
@@ -325,7 +331,7 @@
   "d 755 state/sles_549.45/neuve/pcsx2/",
   "d 755 state/sles_549.45/neuve/pcsx2/PCSX2/",
   "d 755 state/sles_549.45/neuve/pcsx2/PCSX2/inis/",
-  "f 644 4149fb91f2bf4426 state/sles_549.45/neuve/pcsx2/PCSX2/inis/PCSX2.ini",
+  "f 644 499d546b61746886 state/sles_549.45/neuve/pcsx2/PCSX2/inis/PCSX2.ini",
   "f 644 e3b0c44298fc1c14 state/sles_549.45/neuve/running.lock"
  ]
 }

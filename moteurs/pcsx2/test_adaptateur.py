@@ -26,6 +26,13 @@ PS2 = consoles.externe("ps2")
 BUDOKAI = essai.BUDOKAI
 VARIABLE = "NEL3AB_PS2_CONFIG"
 INI = Path("pcsx2/PCSX2/inis/PCSX2.ini")
+#: Les points de montage que la salle tient vides dans <emplacement>/bios.
+SUPPORTS = ("bios/bios.bin", "bios/bios.rom1", "bios/bios.rom2")
+#: Un NVM de PS2: 1024 octets (pcsx2/CDVD/CDVD.cpp, NVRAM_SIZE). Un MEC: 4 octets.
+NVM = bytes(range(256)) * 4
+MEC = b"\x03\x06\x02\x00"
+#: Le ROM1 et le ROM2 du SCPH-70004 du propriétaire font 512 Kio chacun.
+ROM = 512 * 1024
 
 
 def preparation(racine: Path, lue: fiche.Fiche = FICHE, **changes):
@@ -62,9 +69,11 @@ class C3Preparation(unittest.TestCase):
         self.assertEqual(plan.controllers, PS2.players)
         self.assertEqual(plan.pad_layout, FICHE.pad_layout)
         self.assertEqual(commun.chemins_hors_montages(plan), [])
+        # Le dossier du BIOS et ses trois points de montage, vides: un jeu du BIOS
+        # sans compagnon ne copie rien d'autre.
         self.assertEqual(
             sorted(c.relative_to(contexte.emplacement).as_posix() for c in nouveaux),
-            [INI.as_posix()],
+            sorted([INI.as_posix(), *SUPPORTS]),
         )
         self.assertEqual(
             plan.command,
@@ -81,9 +90,15 @@ class C3Preparation(unittest.TestCase):
                 "/game/input.iso",
             ],
         )
-        # Le BIOS seul, en lecture seule, sous un nom fixe.
-        self.assertIn(
-            (str(racine / "bios/scph-essai.bin"), "/bios/bios.bin"), commun.montages(plan)
+        # Le BIOS en lecture seule, sous un nom fixe, dans le dossier de l'emplacement.
+        self.assertEqual(
+            plan.mounts[2:],
+            [
+                "-v",
+                f"{contexte.emplacement}/bios:/bios",
+                "-v",
+                f"{racine}/bios/scph-essai.bin:/bios/bios.bin:ro",
+            ],
         )
 
     def test_le_pcsx2_ini_est_reecrit_a_chaque_lancement_avec_les_cles_de_la_salle(self):
@@ -103,6 +118,11 @@ class C3Preparation(unittest.TestCase):
         self.assertEqual(lu["Folders"]["MemoryCards"], "/run-data/pcsx2/PCSX2/memcards")
         self.assertEqual(lu["EmuCore/GS"]["Renderer"], "14")
         self.assertEqual(lu["Hotkeys"], {})
+        # Chaque image de la console, même répétée: le gabarit les saute (true).
+        self.assertEqual(lu["EmuCore/GS"]["SkipDuplicateFrames"], "false")
+        self.assertEqual(
+            ini(adaptateur.GABARIT.read_text())["EmuCore/GS"]["SkipDuplicateFrames"], "true"
+        )
         self.assertEqual(lu["Logging"]["EnableSystemConsole"], "true")
         # Le reste vient du gabarit de PCSX2 lui-même, dans son ordre.
         self.assertEqual(lu["UI"]["Theme"], "darkfusionblue")
@@ -207,6 +227,125 @@ class C3Preparation(unittest.TestCase):
                 )
 
 
+class C3DossierDuBios(unittest.TestCase):
+    """PCSX2 v2.9.206 écrit bios.mec et bios.nvm à côté du BIOS (pcsx2/CDVD/CDVD.cpp,
+    cdvdLoadNVRAM et cdvdSaveNVRAM). Dans le /bios en lecture seule d'avant, l'écriture
+    du MEC ratait et ouvrait une boîte cachée sous le jeu, dans 5 essais sur 5 (labo,
+    2 décembre 2026), et chaque arrêt de la salle était forcé (137)."""
+
+    def preparer(self, racine: Path, **compagnons: tuple[bytes, int]):
+        contexte = preparation(racine)
+        bios = Path(contexte.config["bios"])
+        for extension, (contenu, mode) in compagnons.items():
+            essai.compagnon(bios, extension, contenu, mode)
+        return contexte, adaptateur.preparer(contexte)
+
+    def test_le_dossier_du_bios_est_dans_l_emplacement_avec_des_supports_vides(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte, plan = self.preparer(Path(temporaire))
+            dossier = contexte.emplacement / "bios"
+            montages = commun.montages(plan)
+            # Inscriptible: aucune option « ro » sur le dossier, et monté avant le BIOS
+            # qu'il porte.
+            self.assertIn(f"{dossier}:/bios", plan.mounts)
+            self.assertLess(
+                montages.index((str(dossier), "/bios")),
+                montages.index((contexte.config["bios"], "/bios/bios.bin")),
+            )
+            self.assertEqual(
+                {s: (dossier.parent / s).stat().st_size for s in SUPPORTS},
+                dict.fromkeys(SUPPORTS, 0),
+            )
+            self.assertFalse((dossier / "bios.nvm").exists())
+            self.assertFalse((dossier / "bios.mec").exists())
+            # Sans ROM1 ni ROM2 chez le propriétaire, aucun montage de plus.
+            self.assertEqual([c for _s, c in montages if c.startswith("/bios/bios.rom")], [])
+
+    def test_le_nvm_et_le_mec_du_proprietaire_sont_copies_une_fois_en_0600(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            # Les extensions en capitales, comme le jeu du propriétaire (.NVM, .MEC).
+            contexte, _plan = self.preparer(racine, NVM=(NVM, 0o400), MEC=(MEC, 0o600))
+            dossier = contexte.emplacement / "bios"
+            for nom, attendu in (("bios.nvm", NVM), ("bios.mec", MEC)):
+                with self.subTest(copie=nom):
+                    self.assertEqual((dossier / nom).read_bytes(), attendu)
+                    self.assertEqual((dossier / nom).stat().st_mode & 0o777, 0o600)
+            # PCSX2 réécrit bios.nvm à l'arrêt avec ce que le jeu a changé (la langue):
+            # le départ suivant le garde, même si le propriétaire change le sien.
+            (dossier / "bios.nvm").write_bytes(bytes(1024))
+            bios = Path(contexte.config["bios"])
+            bios.with_name(f"{bios.stem}.NVM").chmod(0o600)
+            bios.with_name(f"{bios.stem}.NVM").write_bytes(bytes(reversed(NVM)))
+            adaptateur.preparer(contexte)
+            self.assertEqual((dossier / "bios.nvm").read_bytes(), bytes(1024))
+            self.assertEqual((dossier / "bios.mec").read_bytes(), MEC)
+
+    def test_le_rom1_et_le_rom2_sont_montes_en_lecture_seule_et_l_erom_jamais(self):
+        """BiosTools.cpp (LoadExtraRom) lit `<BIOS>.rom1` et `.rom2` à côté du BIOS;
+        aucune ligne de PCSX2 v2.9.206 ne lit un EROM."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte, plan = self.preparer(
+                racine,
+                ROM1=(bytes(ROM), 0o400),
+                ROM2=(bytes(ROM), 0o400),
+                EROM=(bytes(3 * 1024 * 1024), 0o400),
+            )
+            bios = Path(contexte.config["bios"])
+            self.assertEqual(
+                plan.mounts[6:],
+                [
+                    "-v",
+                    f"{bios.with_name('scph-essai.ROM1')}:/bios/bios.rom1:ro",
+                    "-v",
+                    f"{bios.with_name('scph-essai.ROM2')}:/bios/bios.rom2:ro",
+                ],
+            )
+            self.assertFalse(any("EROM" in valeur for valeur in plan.mounts), plan.mounts)
+            self.assertFalse((contexte.emplacement / "bios/bios.erom").exists())
+
+    def test_un_fichier_d_un_autre_nom_n_est_pas_un_compagnon(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine)
+            bios = Path(contexte.config["bios"])
+            (bios.parent / "autre.NVM").write_bytes(NVM)
+            (bios.parent / "scph-essai.bin.NVM").write_bytes(NVM)
+            adaptateur.preparer(contexte)
+            self.assertFalse((contexte.emplacement / "bios/bios.nvm").exists())
+
+    def test_un_lien_du_dossier_du_bios_n_est_jamais_suivi(self):
+        """Le conteneur écrit dans <emplacement>/bios (D36): il peut y laisser un lien
+        vers un fichier de l'hôte. L'hôte ne le suit ni pour vider un support, ni pour
+        copier le NVM, ni pour descendre dans le dossier."""
+        for nom in ("bios", "bios/bios.bin", "bios/bios.rom1", "bios/bios.nvm"):
+            with self.subTest(lien=nom), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                contexte = preparation(racine)
+                essai.compagnon(Path(contexte.config["bios"]), "NVM", NVM)
+                cible = racine / "hote"
+                cible.mkdir()
+                (cible / "fichier").write_bytes(b"a l'hote")
+                lien = contexte.emplacement / nom
+                lien.parent.mkdir(parents=True, exist_ok=True)
+                lien.symlink_to(cible if nom == "bios" else cible / "fichier")
+                if nom == "bios/bios.nvm":
+                    # Le NVM est déjà là: rien n'est copié, ni à travers le lien.
+                    adaptateur.preparer(contexte)
+                elif nom == "bios":
+                    # O_DIRECTORY | O_NOFOLLOW sur un lien: le noyau répond ENOTDIR,
+                    # pas ELOOP, donc sans le message du socle (descendre).
+                    with self.assertRaises(NotADirectoryError):
+                        adaptateur.preparer(contexte)
+                else:
+                    with self.assertRaisesRegex(OSError, emplacement.REFUS):
+                        adaptateur.preparer(contexte)
+                self.assertEqual(sorted(p.name for p in cible.iterdir()), ["fichier"])
+                self.assertEqual((cible / "fichier").read_bytes(), b"a l'hote")
+                self.assertTrue(lien.is_symlink())
+
+
 class C4RefusAvantConteneur(unittest.TestCase):
     def lancer(self, racine: Path, titre=BUDOKAI, rom="Budokai.iso", contenu=None, **changes):
         config = {**essai.reglages_essai(racine, FICHE), **changes}
@@ -271,7 +410,14 @@ class C4RefusAvantConteneur(unittest.TestCase):
         """PCSX2 ouvre sinon « PCSX2 requires a PlayStation 2 BIOS », une boîte qui
         bloque la salle (labo, essais a6 et b6). Jamais un FileNotFoundError."""
         cas = (
-            ("lisible par tous", {"mode": 0o644}, None, "0600"),
+            (
+                "lisible par tous",
+                {"mode": 0o644},
+                None,
+                "readable by its owner only (0600 ou 0400)",
+            ),
+            ("lisible par le groupe", {"mode": 0o440}, None, "(0600 ou 0400)"),
+            ("lisible par tous, en lecture seule", {"mode": 0o444}, None, "(0600 ou 0400)"),
             ("trop petit", {"taille": 1024}, None, "4194304"),
             ("autre empreinte", {}, "0" * 64, "sha256"),
             ("empreinte mal écrite", {}, "ABC", "bios_sha256"),
@@ -287,6 +433,63 @@ class C4RefusAvantConteneur(unittest.TestCase):
                 self.assertIn(message, erreur or "")
                 self.assertTrue(erreur.startswith("ValueError"), erreur)
                 self.assertEqual((appels, servis, copies), ([], [], []))
+
+    def test_un_bios_en_lecture_seule_pour_son_seul_proprietaire_passe(self):
+        """Le jumeau du refus: 0400 et 0600 passent. Le message disait « (0600) » seul
+        alors que 0400 passait aussi; le labo a fait ses copies en 0444 (essai x00)."""
+        for mode in (0o400, 0o600):
+            with self.subTest(mode=oct(mode)), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                chemin = essai.bios(racine / "prive", mode=mode)
+                erreur, appels, servis, _copies = self.lancer(racine, bios=str(chemin))
+                self.assertIsNone(erreur)
+                self.assertEqual((appels, len(servis)), ([], 1))
+
+    def test_chaque_compagnon_inutilisable_est_refuse_avant_toute_ecriture(self):
+        """Un NVM d'une autre taille serait remplacé en silence par celui de PCSX2
+        (CDVD.cpp, cdvdLoadNVRAM lit 1024 octets d'un bloc); un ROM vide est sauté
+        (BiosTools.cpp, LoadExtraRom). Le refus vient avant le PCSX2.ini: l'emplacement
+        ne garde que son verrou."""
+        cas = (
+            ("NVM coupé", {"NVM": (NVM[:1000], 0o600)}, "1024"),
+            ("NVM trop long", {"NVM": (NVM + b"x", 0o600)}, "1024"),
+            ("MEC coupé", {"MEC": (MEC[:3], 0o600)}, "4 bytes"),
+            ("NVM lisible par tous", {"NVM": (NVM, 0o644)}, "(0600 ou 0400)"),
+            ("ROM1 vide", {"ROM1": (b"", 0o400)}, "ROM1"),
+            ("ROM2 au-delà de 4 Mio", {"ROM2": (bytes(4 * 1024 * 1024 + 1), 0o400)}, "4194304"),
+            ("deux NVM", {"NVM": (NVM, 0o600), "nvm": (NVM, 0o600)}, "two"),
+        )
+        for nom, compagnons, message in cas:
+            with self.subTest(compagnon=nom), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                config = essai.reglages_essai(racine, FICHE)
+                for extension, (contenu, mode) in compagnons.items():
+                    essai.compagnon(Path(config["bios"]), extension, contenu, mode)
+                (racine / "Budokai.iso").write_bytes(essai.disque())
+                erreur, appels, servis, copies = commun.lancer_sans_commande(
+                    "ps2", VARIABLE, racine, config, "Budokai.iso", BUDOKAI
+                )
+                self.assertIn(message, erreur or "")
+                self.assertTrue(erreur.startswith("ValueError"), erreur)
+                self.assertEqual((appels, servis, copies), ([], [], []))
+                slot = emplacement.chemin(config["state"], BUDOKAI, "neuve")
+                self.assertEqual([p.name for p in slot.rglob("*")], ["running.lock"])
+
+    def test_un_compagnon_lie_est_refuse(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            config = essai.reglages_essai(racine, FICHE)
+            vrai = racine / "ailleurs.nvm"
+            vrai.write_bytes(NVM)
+            vrai.chmod(0o600)
+            Path(config["bios"]).with_name("scph-essai.NVM").symlink_to(vrai)
+            (racine / "Budokai.iso").write_bytes(essai.disque())
+            erreur, appels, _servis, _copies = commun.lancer_sans_commande(
+                "ps2", VARIABLE, racine, config, "Budokai.iso", BUDOKAI
+            )
+        self.assertIn("regular file", erreur or "")
+        self.assertTrue(erreur.startswith("ValueError"), erreur)
+        self.assertEqual(appels, [])
 
     def test_un_lien_ou_un_dossier_a_la_place_du_bios_est_refuse(self):
         for nom in ("lien", "dossier"):

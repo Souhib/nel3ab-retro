@@ -138,6 +138,42 @@ class Lanceurs(unittest.TestCase):
         sortie = self.lancer("pcsx2.sh", self.environ(NEL3AB_PCSX2=str(moteur)))
         self.assertEqual(sortie.returncode, 134)
 
+    def test_un_journal_horodate_qu_on_ne_peut_plus_ecrire_ne_tue_pas_la_partie(self):
+        """Disque plein dans l'emplacement: le garde mourait sur l'écriture, et le
+        moteur sortait sur 141 (SIGPIPE) à sa ligne suivante (relecture du 2
+        décembre 2026). Il abandonne le journal, le dit une fois, et relaie tout.
+        Les lignes s'espacent de 0,2 s: chacune arrive seule au garde."""
+        self.assertTrue(Path("/dev/full").is_char_device())
+        (self.run_data / "pcsx2-horodate.log").symlink_to("/dev/full")
+        moteur = self.faux(
+            "pcsx2-qt", 'for n in 1 2 3 4 5 6; do echo "ligne $n"; sleep 0.2; done\nexit 7\n'
+        )
+        sortie = self.lancer("pcsx2.sh", self.environ(NEL3AB_PCSX2=str(moteur)))
+        self.assertEqual(sortie.returncode, 7, sortie.stdout + sortie.stderr)
+        self.assertEqual(
+            [ligne for ligne in sortie.stdout.splitlines() if ligne.startswith("ligne ")],
+            [f"ligne {n}" for n in range(1, 7)],
+        )
+        self.assertEqual(sortie.stdout.count("garde: journal horodaté abandonné"), 1)
+
+    def test_le_journal_horodate_d_hier_est_range_avant_chaque_depart(self):
+        """Le garde l'ouvrait en ajout, et rien ne le rangeait: il grossissait à
+        chaque départ, 9,4 Mo pour une partie de 335 s au labo (essai x02). Il
+        est rangé comme le journal propre du moteur (`tourner`)."""
+        moteur = self.faux("pcsx2-qt", 'echo "partie $NEL3AB_NUMERO"\n')
+        journal = self.run_data / "pcsx2-horodate.log"
+        for numero in range(3):
+            environ = self.environ(NEL3AB_PCSX2=str(moteur), NEL3AB_NUMERO=str(numero))
+            sortie = self.lancer("pcsx2.sh", environ)
+            self.assertEqual(sortie.returncode, 0, sortie.stderr)
+            lignes = self.journal("pcsx2-horodate.log", 1)
+            # Ce départ seul: rien des départs d'avant.
+            self.assertEqual([ligne.split(" ", 2)[2] for ligne in lignes], [f"partie {numero}"])
+            os.utime(journal, (1_700_000_000 + numero, 1_700_000_000 + numero))
+        gardes = sorted((self.run_data / "journaux").glob("*-pcsx2-horodate.log"))
+        self.assertEqual([g.read_text().rsplit(" ", 1)[-1] for g in gardes], ["0\n", "1\n"], gardes)
+        self.assertRegex(gardes[0].name, r"^\d{8}T\d{6}\.\d{9}Z-pcsx2-horodate\.log$")
+
     def test_pcsx2_sous_xwayland_passe_qt_en_xcb_et_refuse_sans_display(self):
         moteur = self.faux("pcsx2-qt", 'echo "qt=$QT_QPA_PLATFORM session=$XDG_SESSION_TYPE"\n')
         environ = self.environ(NEL3AB_PCSX2=str(moteur), NEL3AB_SWAY_X11="1")

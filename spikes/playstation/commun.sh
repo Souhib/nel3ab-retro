@@ -8,7 +8,8 @@
 #    P3:P1:P4:P2 a donné SDL-0..3 = P3, P1, P4, P2, pour PCSX2 et shadPS4);
 #  - le journal propre du moteur, rangé sous son heure avant chaque départ:
 #    chaque moteur le réécrit en démarrant, et le 30 novembre 2026 deux relances
-#    de Smash ont effacé ce que la précédente avait écrit;
+#    de Smash ont effacé ce que la précédente avait écrit. Le journal horodaté du
+#    garde aussi (`lancer`): ouvert en ajout, il grossissait à chaque départ;
 #  - des captures d'écran à intervalle fixe si la salle en demande, en PNG, avec
 #    les erreurs de grim gardées (le 21 novembre 2026, grim refusait le JPEG en
 #    silence);
@@ -24,7 +25,9 @@ run_data=${NEL3AB_RUN_DATA:-/run-data}
 ici=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # Les journaux d'un moteur gardés dans l'emplacement: 0,4 à 2,4 Mo chacun au
 # labo (RPCS3.log 1,7 à 2,4 Mo, shad_log.txt 0,4 à 1,1 Mo), donc 20 Mo au plus.
-# Huit départs couvrent une soirée et ses relances.
+# Huit départs couvrent une soirée et ses relances. Le journal horodaté de PCSX2
+# a fait 9,4 Mo pour 335 s de jeu avec ses journaux de manette (essai x02), que
+# la salle n'allume plus que sur demande: sa taille sans eux n'est pas mesurée.
 garder=8
 mkdir -p "$run_data/captures" "$run_data/journaux"
 
@@ -86,6 +89,7 @@ lancer() {
         shift
     done
     shift
+    tourner "$run_data/$horodate"
     fifo=$(mktemp -u "${XDG_RUNTIME_DIR:-/tmp}/moteur-sortie.XXXXXX")
     mkfifo "$fifo"
     rm -f "$run_data/garde.json"

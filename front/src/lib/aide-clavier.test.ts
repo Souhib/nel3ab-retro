@@ -11,6 +11,7 @@ import { keyLabel } from "../media/describe";
 import { DEFAULT_KEYS, type KeyProfile } from "../media/pad";
 import { defaultSwitchProfile } from "../media/switch";
 import { aideDejaVue, aideDolphin, aidePro, retenirAideVue } from "./aide-clavier";
+import { faceProDe } from "./faces";
 
 const nom = (code: string) => keyLabel(code, null);
 const fait = (lignes: { touches: string; fait: string }[], quoi: string) =>
@@ -159,25 +160,47 @@ describe("la carte d'une salle Wii lit l'appareil de la place", () => {
   });
 });
 
-describe("la carte d'une salle Switch ou Xbox 360", () => {
+describe("la carte d'une salle Switch, Xbox 360 ou PlayStation", () => {
   it("parle Switch dans une salle Switch", () => {
-    const lignes = aidePro(defaultSwitchProfile().keys, false, nom);
+    const lignes = aidePro(defaultSwitchProfile().keys, faceProDe("switch"), nom);
     expect(fait(lignes, "stick gauche")).toBe("Flèches");
     expect(fait(lignes, "bouton +")).toBe("Entrée");
     expect(fait(lignes, "ZL")).toBe("Q");
     expect(fait(lignes, "LT")).toBeUndefined();
+    expect(fait(lignes, "croix")).toBeDefined();
   });
 
   it("parle Xbox dans une salle Xbox 360", () => {
-    const lignes = aidePro(defaultSwitchProfile().keys, true, nom);
+    const lignes = aidePro(defaultSwitchProfile().keys, faceProDe("x360"), nom);
     expect(fait(lignes, "Start")).toBe("Entrée");
     expect(fait(lignes, "LT")).toBe("Q");
     expect(fait(lignes, "bouton +")).toBeUndefined();
+    expect(fait(lignes, "croix")).toBeDefined();
+  });
+
+  it("parle PlayStation dans une salle PS3 : L2, Start, Croix, et les flèches", () => {
+    // D12 du 2 décembre 2026 : jamais ZL, + ou LT, et la croix directionnelle
+    // se dit « flèches », la Croix étant le bouton du bas.
+    const lignes = aidePro(defaultSwitchProfile().keys, faceProDe("ps3"), nom);
+    expect(fait(lignes, "Start")).toBe("Entrée");
+    expect(fait(lignes, "L2")).toBe("Q");
+    expect(fait(lignes, "Select")).toBeDefined();
+    expect(fait(lignes, "Croix")).toBeDefined();
+    expect(fait(lignes, "flèches")).toBeDefined();
+    const dits = lignes.map((ligne) => ligne.fait).join(" | ");
+    expect(dits).not.toMatch(/\bZL\b|\bLT\b|bouton [+−]|\bcroix\b|Back/);
+  });
+
+  it("dit Options et le pavé tactile dans une salle PS4", () => {
+    const lignes = aidePro(defaultSwitchProfile().keys, faceProDe("ps4"), nom);
+    expect(fait(lignes, "Options")).toBe("Entrée");
+    expect(fait(lignes, "Pavé tactile")).toBeDefined();
+    expect(fait(lignes, "Select")).toBeUndefined();
   });
 
   it("suit un profil changé", () => {
     const keys = { ...defaultSwitchProfile().keys, PLUS: "KeyP" };
-    expect(fait(aidePro(keys, false, nom), "bouton +")).toBe("P");
+    expect(fait(aidePro(keys, faceProDe("switch"), nom), "bouton +")).toBe("P");
   });
 });
 

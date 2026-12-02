@@ -13,6 +13,8 @@ import { InputStream } from "./src/media/input";
 import { Reglage } from "./src/manettes/reglage/Reglage";
 import type { Onglet } from "./src/manettes/entree";
 import { client } from "./src/client/client.gen";
+import { consoleName } from "./src/lib/consoles";
+import { faceProDe } from "./src/lib/faces";
 import "./src/index.css";
 
 // Les écritures de profils restent sous une URL que Vite ne relaie jamais.
@@ -27,10 +29,18 @@ const pad = {
 Object.defineProperty(navigator, "getGamepads", { value: () => [pad] });
 Object.assign(window, { previewPad: pad });
 
+/** Les salles Pro que l'aperçu sait monter : la face de chacune vient de
+ * `lib/faces`, comme dans la salle (`faceProDe`). Les trois PlayStation
+ * entrent le 2 décembre 2026. */
+const PRO = ["switch", "x360", "ps2", "ps3", "ps4"] as const;
+type Pro = (typeof PRO)[number];
+const estPro = (code: string | null): code is Pro => PRO.includes(code as Pro);
+
 /** Le panneau « Touches et manettes » de la colonne, seul sur la page :
- * `?reglage`, en trame Pro avec `&pro=switch` ou `&pro=x360`, et l'onglet
- * avec `&onglet=clavier`. Sans paramètre aussi (`salle-telephone.mjs`). */
-function PreviewReglage({ pro }: { pro: "switch" | "x360" | null }) {
+ * `?reglage`, en trame Pro avec `&pro=switch`, `&pro=x360` ou `&pro=ps3`, et
+ * l'onglet avec `&onglet=clavier`. Sans paramètre aussi
+ * (`salle-telephone.mjs`). */
+function PreviewReglage({ pro }: { pro: Pro | null }) {
   const [stream] = useState(() => new InputStream((path) => path, () => {}, () => refresh(), true));
   const [state, setState] = useState(() => stream.state());
   const premier = new URLSearchParams(location.search).get("onglet");
@@ -49,17 +59,27 @@ function PreviewReglage({ pro }: { pro: "switch" | "x360" | null }) {
     <main style={{ padding: "max(1rem, var(--zone-haut)) max(1rem, var(--zone-droite)) max(1rem, var(--zone-bas)) max(1rem, var(--zone-gauche))" }}>
       <Reglage onglet={onglet} onOnglet={setOnglet} onFermer={() => setOpen(false)} autres={false} vit
         trame={pro
-          ? { genre: "pro", console: pro === "x360" ? "Xbox 360" : "Switch", xbox: pro === "x360",
-              manette: pro === "x360" ? "manette Xbox 360" : "manette Pro", source: stream.switch, input: stream, place: 1 }
+          ? { genre: "pro", console: consoleName(pro) ?? faceProDe(pro).console, face: faceProDe(pro),
+              manette: faceProDe(pro).name, source: stream.switch, input: stream, place: 1 }
           : { genre: "dolphin", console: "gc", tenue: 0, state: { ...state, port: 1 }, input: stream, refresh }} />
     </main>
   );
 }
+/** Un jeu par salle Pro de l'aperçu ; les PlayStation, ceux des essais du
+ * labo du 2 décembre 2026. */
+const NOM_DU_JEU: Record<Pro, string> = {
+  switch: "Mario Kart 8 Deluxe",
+  x360: "Sonic Generations",
+  ps2: "Dragon Ball Z Budokai Tenkaichi 3",
+  ps3: "Naruto Shippuden Ultimate Ninja Storm 3 Full Burst",
+  ps4: "Cuphead",
+};
+
 /** La préparation à plusieurs, en bloc de colonne (chantier menus, P1) :
  * `?preparation` pour un jeu Wii, `&pro=x360` pour la manette Pro. La
  * colonne prend toute la page, comme dans la feuille agrandie d'une salle
  * tenue en main, et défile en elle-même (`salle-telephone.mjs`). */
-function PreviewPreparation({ pro }: { pro: "switch" | "x360" | null }) {
+function PreviewPreparation({ pro }: { pro: Pro | null }) {
   // L'attribution posée avant le premier rendu : le bloc la lit en rendant.
   const [stream] = useState(() =>
     Object.assign(new InputStream((path) => path, () => {}, () => {}, true), {
@@ -78,7 +98,7 @@ function PreviewPreparation({ pro }: { pro: "switch" | "x360" | null }) {
     return () => stream.stop();
   }, [stream]);
   const game: Game = pro
-    ? { index: 0, name: pro === "x360" ? "Sonic Generations" : "Mario Kart 8 Deluxe", console: pro }
+    ? { index: 0, name: NOM_DU_JEU[pro], console: pro }
     : { index: 0, name: "Mario Kart Wii", console: "wii" };
   return (
     <main style={{ height: "100dvh", display: "flex", padding: "var(--zone-haut) var(--zone-droite) var(--zone-bas) var(--zone-gauche)" }}>
@@ -98,5 +118,5 @@ const pro = new URLSearchParams(location.search).get("pro");
 const reglage = new URLSearchParams(location.search).has("reglage");
 const preparation = new URLSearchParams(location.search).has("preparation");
 createRoot(document.getElementById("root")!).render(preparation && !reglage
-  ? <PreviewPreparation pro={pro === "switch" || pro === "x360" ? pro : null} />
-  : <PreviewReglage pro={pro === "switch" || pro === "x360" ? pro : null} />);
+  ? <PreviewPreparation pro={estPro(pro) ? pro : null} />
+  : <PreviewReglage pro={estPro(pro) ? pro : null} />);

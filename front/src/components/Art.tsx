@@ -6,8 +6,8 @@
  *
  * **Ce n'est pas un carré.** L'étiquette fait trois de large pour un de haut,
  * la proportion des bannières GameCube (96 par 32, `opening.bnr`). Une
- * illustration Switch ou Xbox 360 garde ses propres proportions dedans, sans
- * découpage ni étirement.
+ * illustration Switch, Xbox 360 ou PlayStation garde ses propres proportions
+ * dedans, sans découpage ni étirement.
  *
  * **Les pixels restent des pixels.** `image-rendering: pixelated` pour une
  * bannière, parce qu'une image de 96 pixels agrandie deux ou trois fois est

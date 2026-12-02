@@ -138,10 +138,11 @@ export const IMAGE = {
 
 /** Ce que l'image légère coûte en moins, dit seulement là où on l'a mesuré.
  *
- * Le 2,6 vient d'une course Dolphin. Une salle Switch ou Xbox 360 envoie du
- * 1280 × 720 avec un autre codeur, et personne ne l'a mesurée: lui donner le
- * même chiffre serait affirmer une mesure qui n'existe pas (CLAUDE.md, règle 1,
- * relecture du 22 novembre 2026). Ailleurs, l'effet sans le chiffre.
+ * Le 2,6 vient d'une course Dolphin. Une salle Switch, Xbox 360 ou PlayStation
+ * envoie du 1280 × 720 avec un autre codeur, et personne ne l'a mesurée: lui
+ * donner le même chiffre serait affirmer une mesure qui n'existe pas
+ * (CLAUDE.md, règle 1, relecture du 22 novembre 2026). Ailleurs, l'effet sans
+ * le chiffre.
  *
  * `moteur` est celui du manifeste (`consoles.json`, `engine`). */
 export function prixImageLegere(moteur: string | null | undefined): string {
@@ -284,6 +285,9 @@ export const ATELIER: readonly { motif: RegExp; mot: string; raison: string }[] 
   { motif: entier("ryubing"), mot: "Ryubing", raison: "nom d'émulateur" },
   { motif: entier("eden"), mot: "Eden", raison: "nom d'émulateur" },
   { motif: entier("dolphin"), mot: "Dolphin", raison: "nom d'émulateur" },
+  { motif: entier("pcsx2"), mot: "PCSX2", raison: "nom d'émulateur" },
+  { motif: entier("rpcs3"), mot: "RPCS3", raison: "nom d'émulateur" },
+  { motif: entier("shadps4"), mot: "shadPS4", raison: "nom d'émulateur" },
 ];
 
 /** Les anciens noms, remplacés par un mot du lexique. Refusés partout. */
@@ -627,6 +631,27 @@ const enPhrase = (noms: readonly string[]) =>
 /** « la Xbox 360 », ou « le jeu » quand la console n'a pas de nom propre. */
 const laConsole = (nom: string | null) => (nom ? `la ${nom}` : "le jeu");
 
+/** Ce que la trame Pro ne porte pas, manette par manette : seize boutons et
+ * quatre axes (`media/switch`), rien d'autre (D11 du 2 décembre 2026). La
+ * face de la salle choisit sa ligne (`lib/faces`, `pasTransmis`).
+ *
+ * - Switch : Home et Capture n'ont pas de bit, et le gyroscope pas d'axe.
+ * - Xbox : le bouton Guide ouvrirait le menu de l'émulateur.
+ * - PS2 : le bouton Analog est sur Guide dans l'essai PCSX2 du labo, et la
+ *   trame n'a que des appuis tout ou rien.
+ * - PS3 : pas de bouton PS (un dialogue système qui le demande bloquerait la
+ *   manette, manifeste), ni pression des boutons, ni mouvements de la
+ *   manette.
+ * - PS4 : ni bouton PS, ni Share (MOINS est le clic du pavé), ni glissé sur
+ *   le pavé, ni mouvements de la manette. */
+export const PAS_TRANSMIS = {
+  switch: "Home, Capture, gyroscope",
+  xbox: "le bouton Guide",
+  ps2: "le bouton Analog, la pression des boutons",
+  ps3: "le bouton PS, la pression des boutons, les mouvements de la manette",
+  ps4: "le bouton PS, Share, le glissé sur le pavé tactile, les mouvements de la manette",
+} as const;
+
 /** Le panneau « Touches et manettes » (`manettes/reglage`), ses phrases et
  * ses boutons. La fin du pas à pas et la manette débranchée suivent. */
 export const REGLAGE = {
@@ -699,10 +724,9 @@ export const REGLAGE = {
   sensPro: (gauche: boolean, haut: boolean) =>
     `le stick ${gauche ? "gauche" : "droit"} vers ${haut ? "le haut" : "la droite"}`,
   sticks: "Les sticks, direction par direction",
-  nonTransmis: (xbox: boolean) =>
-    xbox
-      ? "Pas transmis au jeu : le bouton Guide."
-      : "Pas transmis au jeu : Home, Capture, gyroscope.",
+  /** Sous la table des touches : ce que la trame Pro ne porte pas de la
+   * manette de la salle (`PAS_TRANSMIS`, choisi par la face). */
+  nonTransmis: (quoi: string) => `Pas transmis au jeu : ${quoi}.`,
   retablirManette: "Rétablir la manette",
   retablirClavier: "Rétablir le clavier",
   retablir: "Rétablir",

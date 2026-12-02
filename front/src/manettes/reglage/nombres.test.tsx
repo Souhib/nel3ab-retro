@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { InputStream, type InputState } from "../../media/input";
 import { standardProfile } from "../../media/pad";
 import { SwitchInput } from "../../media/switch";
+import { SWITCH_FACE } from "../../lib/faces";
 import type { EntreeDolphin, TrameDolphin } from "./Dolphin";
 import { Reglage } from "./Reglage";
 
@@ -102,7 +103,7 @@ function monterPro(pad: Gamepad) {
       trame={{
         genre: "pro",
         console: "Switch",
-        xbox: false,
+        face: SWITCH_FACE,
         manette: "manette Pro",
         source,
         input: { switchActive: () => true, surReglage: () => rien },
@@ -191,7 +192,7 @@ describe("le repos appris", () => {
         trame={{
           genre: "pro",
           console: "Switch",
-          xbox: false,
+          face: SWITCH_FACE,
           manette: "manette Pro",
           source,
           input: { switchActive: () => true, surReglage: () => rien },

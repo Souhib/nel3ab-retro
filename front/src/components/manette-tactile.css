@@ -118,6 +118,20 @@
   background: #3a3e48;
 }
 
+/* Le symbole dessiné d'une PlayStation (✕ ○ □ △), à la couleur de la lettre :
+   un trait sans remplissage, comme sur la manette. 46 % de la touche, la
+   place qu'une lettre de `--text-fort` y prend. */
+.n3-pave-symbole {
+  width: 46%;
+  height: 46%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 0.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
 /* Le puits d'un stick, toujours rond : la course se calcule sur sa largeur,
    et un puits ovale saturait avant son bord dessiné (mesuré le 22 novembre
    2026 sur le pavé Switch, 76 sur 94 px). */

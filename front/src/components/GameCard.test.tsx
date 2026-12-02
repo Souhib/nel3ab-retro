@@ -41,6 +41,9 @@ it("nomme l'appareil par console, même sans guide", () => {
     ["gc", "manette GameCube"],
     ["switch", "manette Pro"],
     ["x360", "manette Xbox 360"],
+    ["ps2", "manette PlayStation 2"],
+    ["ps3", "manette PlayStation 3"],
+    ["ps4", "manette PlayStation 4"],
   ]) {
     const { unmount } = render(<GameCard game={{ index: 0, name: "Jeu", console }} />);
     expect(screen.getByText(nom), console).toBeInTheDocument();
@@ -87,6 +90,36 @@ it("la fiche d'un jeu Xbox 360 parle Xbox", () => {
   expect(screen.getByText("Repères · manette Xbox 360")).toBeInTheDocument();
   expect(screen.getByText("RT · gâchette droite")).toBeInTheDocument();
   expect(screen.getByText("Start")).toBeInTheDocument();
+});
+
+it("la fiche d'un jeu PS3 parle PlayStation, et sa source n'est pas Nintendo", () => {
+  // Le lien disait « Source Nintendo » pour tout guide : un guide pris sur
+  // le site de PlayStation l'aurait attribué à Nintendo (2 décembre 2026).
+  const jeu = proGame("ps3");
+  jeu.guide.source = "https://www.playstation.com/fr-fr/games/naruto-shippuden/";
+  const { container } = render(<GameCard game={jeu} />);
+  expect(container.textContent).not.toMatch(/GameCube|manette Pro|Xbox|Nintendo/);
+  expect(screen.getByText("Repères · manette PlayStation 3")).toBeInTheDocument();
+  expect(screen.getByText("R2 · gâchette droite")).toBeInTheDocument();
+  expect(screen.getByText("Croix")).toBeInTheDocument();
+  expect(screen.getByRole("link").textContent).toBe("Source PlayStation");
+});
+
+it("le jumeau : une source Nintendo reste dite Nintendo, une autre par son adresse", () => {
+  for (const [source, dit] of [
+    ["https://www.nintendo.com/fr-fr/Assistance/", "Source Nintendo"],
+    [
+      "https://csassets.nintendo.com/noaext/image/private/t_KA_PDF/Wii_Mario_Kart",
+      "Source Nintendo",
+    ],
+    ["https://www.example.org/guide", "Source example.org"],
+  ]) {
+    const jeu = proGame("switch");
+    jeu.guide.source = source;
+    const { unmount } = render(<GameCard game={jeu} />);
+    expect(screen.getByRole("link").textContent, source).toBe(dit);
+    unmount();
+  }
 });
 
 it("la fiche d'un jeu GameCube garde la manette GameCube, et un code inconnu le dit", () => {

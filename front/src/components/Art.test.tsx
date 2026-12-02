@@ -26,8 +26,8 @@ describe("Art", () => {
     expect([style.width, style.height]).toEqual(["144px", "48px"]);
   });
 
-  it("une illustration Switch ou Xbox 360 garde le lissage du navigateur", () => {
-    for (const console of ["switch", "x360"]) {
+  it("une illustration Switch, Xbox 360 ou PlayStation garde le lissage du navigateur", () => {
+    for (const console of ["switch", "x360", "ps2", "ps3", "ps4"]) {
       const { container, unmount } = render(<Art index={0} has width={96} console={console} />);
       expect(container.querySelector("img")?.style.imageRendering, console).toBe("auto");
       unmount();

@@ -35,15 +35,17 @@
  * L sous START, R et Z sous « cacher », Y sous « cacher » en paysage, et la
  * rangée d'outils de la manette Switch posée sur L et L3. Un calcul se vérifie
  * sans navigateur sur 1 267 tailles d'écran, quatre formats d'image et trois
- * faces (`faces.test.ts`) ; la garde `spikes/m3-browser-drive/manette-garde.mjs`
- * vérifie ensuite ce que le navigateur en fait.
+ * faces (`faces.test.ts`) ; les faces PlayStation y posent pièce pour pièce
+ * comme la Xbox, et un essai le tient au lieu de refaire le balayage. La garde
+ * `spikes/m3-browser-drive/manette-garde.mjs` vérifie ensuite ce que le
+ * navigateur en fait.
  */
 import type { ButtonName } from "../media/pad";
 import type { SwitchButton } from "../media/switch";
-import { SWITCH_PRO, XBOX_360, type PadMap } from "./padmap";
+import { PLAYSTATION, PLAYSTATION_4, SWITCH_PRO, XBOX_360, type PadMap } from "./padmap";
 import { PADS, PRO_PAD } from "./saves";
-import { labels as switchLabels, xboxLabels } from "./switch-labels";
-import { enBouton, TACTILE } from "./mots";
+import { labels as switchLabels, playstationLabels, ps4Labels, xboxLabels } from "./switch-labels";
+import { enBouton, PAS_TRANSMIS, TACTILE } from "./mots";
 
 /** La trame qu'un pavé écrit : celle de Dolphin, ou celle de la manette Pro. */
 export type Frame = "dolphin" | "pro";
@@ -63,6 +65,11 @@ export type Touche<K extends string> = {
   teinte?: "a" | "b" | "z";
   /** La couleur de la lettre, prise au dessin (Xbox). */
   ink?: string;
+  /** Un symbole DESSINÉ à la place de l'inscription, un chemin de `GLYPHS`
+   * pris au dessin (`padmap`) : ✕ ○ □ △ d'une PlayStation. La police de la
+   * page n'en porte aucun, et un caractère absent rend un carré vide sans
+   * rien dire (D12). La touche n'a alors rien d'écrit, et `spoken` la nomme. */
+  glyph?: string;
 };
 
 /** Les quatre boutons d'action, rangés sur une grille de 3 sur 3. */
@@ -100,18 +107,37 @@ export type FaceOf<F extends Frame, K extends string> = {
 };
 
 export type DolphinFace = FaceOf<"dolphin", ButtonName>;
+
+/** La famille d'une manette Pro (D12 du 2 décembre 2026). Elle remplace le
+ * drapeau `xbox` d'avant, sous lequel toute salle Pro qui n'était pas une
+ * Xbox 360 dessinait et nommait une manette Switch : une salle PlayStation
+ * aurait dit ZL, + et « Home, Capture ». */
+export type FamillePro = "switch" | "xbox" | "playstation";
+
 export type ProFace = FaceOf<"pro", SwitchButton> & {
   /** Les noms complets de chaque commande, sticks compris : ceux du
    * configurateur, pour la fiche d'un jeu. */
   names: Readonly<Record<string, string>>;
+  famille: FamillePro;
+  /** La console pour laquelle la face est dessinée. Ne se dit que quand le
+   * code de la salle n'a pas de nom (`faceProDe`). */
+  console: string;
+  /** Le dessin de la manette que la salle présente au jeu, aux clés de la
+   * trame : celui du réglage des touches. */
+  map: PadMap;
+  /** L'inscription d'une touche dont le nom ne tient pas sur 44 px, le début
+   * de ce nom (« Sel » de « Select »). Vide pour la Switch et la Xbox. */
+  courtes: Readonly<Partial<Record<SwitchButton, string>>>;
+  /** Ce que la trame ne porte pas de cette manette (`PAS_TRANSMIS`). */
+  pasTransmis: string;
 };
 export type Face = DolphinFace | ProFace;
 
 /** La touche que la trame appelle `key`, dessinée sur la manette `map`. */
-function spot(map: PadMap, key: string): { x: number; y: number; ink?: string } {
+function spot(map: PadMap, key: string): { x: number; y: number; ink?: string; glyph?: string } {
   const part = map.parts.find((one) => one.key === key);
   if (!part) throw new Error(`${map.id} n'a pas de touche ${key}`);
-  return { x: part.x, y: part.y, ink: part.ink };
+  return { x: part.x, y: part.y, ink: part.ink, glyph: part.glyph };
 }
 
 /**
@@ -140,14 +166,29 @@ export function diamondOf(map: PadMap): Record<"top" | "left" | "right" | "botto
   return placed;
 }
 
-/** Les quatre boutons en losange, avec la couleur des lettres si on la veut. */
-function diamond(map: PadMap, inked: boolean): Groupe<SwitchButton> {
+/** Les quatre boutons en losange, avec la couleur des lettres si on la veut.
+ *
+ * Un bouton que le dessin marque d'un symbole (✕ ○ □ △) le garde sur le pavé,
+ * dessiné, et son nom se dit ; les autres écrivent leur lettre de trame, comme
+ * avant le 2 décembre 2026. */
+function diamond(
+  map: PadMap,
+  inked: boolean,
+  names: Readonly<Record<string, string>>,
+): Groupe<SwitchButton> {
   const at = diamondOf(map);
-  const cell = (key: SwitchButton, col: 0 | 1 | 2, row: 0 | 1 | 2): Cellule<SwitchButton> => ({
-    touche: { key, label: key, forme: "rond", ink: inked ? spot(map, key).ink : undefined },
-    col,
-    row,
-  });
+  const cell = (key: SwitchButton, col: 0 | 1 | 2, row: 0 | 1 | 2): Cellule<SwitchButton> => {
+    const { ink, glyph } = spot(map, key);
+    const encre = inked ? ink : undefined;
+    return {
+      touche:
+        glyph === undefined
+          ? { key, label: key, forme: "rond", ink: encre }
+          : { key, label: "", spoken: names[key], glyph, forme: "rond", ink: encre },
+      col,
+      row,
+    };
+  };
   return {
     kind: "boutons",
     // Pas d'écart : en losange, deux voisins ne se touchent que par la
@@ -202,20 +243,28 @@ export function inscription(name: string): string {
   return name.split(" · ")[0] ?? name;
 }
 
-/** Ce qui change d'une manette Pro à l'autre : les noms, les clics de stick et
- * le losange. */
-function proFace(
-  name: string,
-  title: string,
-  map: PadMap,
-  names: Readonly<Record<string, string>>,
-  sticks: Record<"LS" | "RS", string>,
-  inked: boolean,
-): ProFace {
+/** Ce qui change d'une manette Pro à l'autre : les noms, les clics de stick,
+ * les inscriptions trop longues et le losange. La pose, elle, est la même
+ * pour toutes : `lib/cadre` réserve la place de chaque salle Pro d'après la
+ * face Switch (`faces.test`, même encombrement). */
+function proFace(spec: {
+  name: string;
+  title: string;
+  famille: FamillePro;
+  console: string;
+  map: PadMap;
+  names: Readonly<Record<string, string>>;
+  sticks: Record<"LS" | "RS", string>;
+  courtes?: Partial<Record<SwitchButton, string>>;
+  inked: boolean;
+  pasTransmis: string;
+}): ProFace {
+  const { name, title, famille, console, map, names, sticks, inked, pasTransmis } = spec;
+  const courtes = spec.courtes ?? {};
   type Rangee = "ZL" | "L" | "MINUS" | "LS" | "R" | "ZR" | "RS" | "PLUS";
   const key = (k: Rangee, forme: Forme): Touche<SwitchButton> => ({
     key: k,
-    label: k === "LS" || k === "RS" ? sticks[k] : inscription(names[k] ?? k),
+    label: k === "LS" || k === "RS" ? sticks[k] : (courtes[k] ?? inscription(names[k] ?? k)),
     spoken: names[k],
     forme,
   });
@@ -224,6 +273,11 @@ function proFace(
     name,
     title,
     names,
+    famille,
+    console,
+    map,
+    courtes,
+    pasTransmis,
     left: {
       rows: [
         [key("ZL", "palette"), key("L", "palette")],
@@ -238,30 +292,69 @@ function proFace(
         [key("RS", "rond"), key("PLUS", "rond")],
       ],
       upper: { kind: "stick", side: "r" },
-      lower: diamond(map, inked),
+      lower: diamond(map, inked, names),
     },
   };
 }
 
 /** La manette Pro d'une salle Switch ou Switch 2. */
-export const SWITCH_FACE: ProFace = proFace(
-  PRO_PAD.label,
-  "Manette Switch tactile",
-  SWITCH_PRO,
-  switchLabels,
-  { LS: "L3", RS: "R3" },
-  false,
-);
+export const SWITCH_FACE: ProFace = proFace({
+  name: PRO_PAD.label,
+  title: "Manette Switch tactile",
+  famille: "switch",
+  console: "Switch",
+  map: SWITCH_PRO,
+  names: switchLabels,
+  sticks: { LS: "L3", RS: "R3" },
+  inked: false,
+  pasTransmis: PAS_TRANSMIS.switch,
+});
 
 /** La manette d'une salle Xbox 360 : la même trame, ses propres noms. */
-export const XBOX_FACE: ProFace = proFace(
-  "manette Xbox 360",
-  "Manette Xbox 360 tactile",
-  XBOX_360,
-  xboxLabels,
-  { LS: "LS", RS: "RS" },
-  true,
-);
+export const XBOX_FACE: ProFace = proFace({
+  name: "manette Xbox 360",
+  title: "Manette Xbox 360 tactile",
+  famille: "xbox",
+  console: "Xbox 360",
+  map: XBOX_360,
+  names: xboxLabels,
+  sticks: { LS: "LS", RS: "RS" },
+  inked: true,
+  pasTransmis: PAS_TRANSMIS.xbox,
+});
+
+/** Une salle PS2 ou PS3 : la trame Pro, le dessin de la DualSense et ses
+ * symboles aux couleurs d'une DualShock (D11, D12). « Select » ne tient pas
+ * sur une touche de 44 px : « Sel », le début de son nom. */
+const playstation = (numero: 2 | 3): ProFace =>
+  proFace({
+    name: `manette PlayStation ${numero}`,
+    title: `Manette PlayStation ${numero} tactile`,
+    famille: "playstation",
+    console: `PlayStation ${numero}`,
+    map: PLAYSTATION,
+    names: playstationLabels,
+    sticks: { LS: "L3", RS: "R3" },
+    courtes: { MINUS: "Sel" },
+    inked: true,
+    pasTransmis: numero === 2 ? PAS_TRANSMIS.ps2 : PAS_TRANSMIS.ps3,
+  });
+export const PS2_FACE: ProFace = playstation(2);
+export const PS3_FACE: ProFace = playstation(3);
+
+/** Une salle PS4 : Options sur PLUS, le clic du pavé tactile sur MOINS. */
+export const PS4_FACE: ProFace = proFace({
+  name: "manette PlayStation 4",
+  title: "Manette PlayStation 4 tactile",
+  famille: "playstation",
+  console: "PlayStation 4",
+  map: PLAYSTATION_4,
+  names: ps4Labels,
+  sticks: { LS: "L3", RS: "R3" },
+  courtes: { MINUS: "Pavé", PLUS: "Opt" },
+  inked: true,
+  pasTransmis: PAS_TRANSMIS.ps4,
+});
 
 /** Une face par console du manifeste. Un essai refuse une console sans face. */
 export const FACES: Readonly<Record<string, Face>> = {
@@ -270,11 +363,34 @@ export const FACES: Readonly<Record<string, Face>> = {
   switch: SWITCH_FACE,
   switch2: SWITCH_FACE,
   x360: XBOX_FACE,
+  ps2: PS2_FACE,
+  ps3: PS3_FACE,
+  ps4: PS4_FACE,
 };
 
 /** La face d'une console, ou rien pour un code qu'aucune face ne décrit. */
 export function faceOf(code: string | undefined): Face | null {
   return code !== undefined && Object.hasOwn(FACES, code) ? (FACES[code] ?? null) : null;
+}
+
+/** La face Pro d'une salle : celle de sa console, et la manette Switch pour
+ * un code qu'aucune face Pro ne décrit.
+ *
+ * Ce repli était écrit trois fois dans `App.tsx` (« Switch », « manette Pro »,
+ * `xbox: false`) et une fois dans `SwitchTouchPad`, et le 2 décembre 2026
+ * chacun aurait posé une manette Switch dans une salle PlayStation. Il ne
+ * sert plus qu'à un code hors du manifeste : `faces.test` vérifie que chaque
+ * console Pro du manifeste a sa propre face. */
+export function faceProDe(code: string | undefined): ProFace {
+  const face = faceOf(code);
+  return face?.frame === "pro" ? face : SWITCH_FACE;
+}
+
+/** Le mot de la croix directionnelle dans les phrases : « croix » sur une
+ * Switch ou une Xbox, « flèches » sur une PlayStation, où la Croix est le
+ * bouton du bas (D12). Lu dans les noms de la face (« Flèches · haut »). */
+export function motDeLaCroix(face: ProFace): string {
+  return inscription(face.names.UP ?? "").toLowerCase();
 }
 
 /** Les codes qui n'ont pas de face. Vide quand chaque console en a une. */

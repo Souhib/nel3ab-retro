@@ -18,6 +18,7 @@
 import { describe, expect, it } from "vitest";
 
 import { PLAYER_COLOURS } from "../media/players";
+import { CONSOLE_CODES } from "./consoles";
 import { AA_TEXT, contrast, declarations, mix, resolve } from "../test/contrast";
 import { JETONS_LOGO, LOGO_JOUR, LOGO_NUIT, MIRE } from "./logo";
 import { THEMES as CHOIX } from "./theme";
@@ -808,7 +809,17 @@ describe("les teintes sombres des joueurs, au relief d'Aïn", () => {
 });
 
 describe("l'écran de choix, une rangée par console (ADR D58)", () => {
-  const CONSOLES = ["gc", "wii", "switch", "switch2", "x360"] as const;
+  // Les consoles du manifeste, et non une liste recopiée : le 2 décembre
+  // 2026, la PS2, la PS3 et la PS4 y entraient sans teinte pendant que ces
+  // essais lisaient encore les cinq consoles d'avant.
+  const CONSOLES = CONSOLE_CODES;
+
+  it("chaque console du manifeste a sa teinte, et un code inconnu n'en a pas", () => {
+    expect(CONSOLES.length).toBeGreaterThan(5);
+    for (const c of CONSOLES) expect(RACINE.get(`--console-${c}`), c).toMatch(/^#[0-9a-f]{6}$/);
+    // Le jumeau : la lecture ne trouve pas une teinte qui n'est pas écrite.
+    expect(RACINE.get("--console-zzz")).toBeUndefined();
+  });
   // L'écran éteint est noir dans les deux régies (`regie-nuit`).
   const ecran = () => couleur("nuit", "--ecran");
 
@@ -833,7 +844,7 @@ describe("l'écran de choix, une rangée par console (ADR D58)", () => {
 });
 
 describe("le menu, une console par bloc (29 novembre 2026)", () => {
-  const CONSOLES = ["gc", "wii", "switch", "switch2", "x360"] as const;
+  const CONSOLES = CONSOLE_CODES;
   /** Le menu se pose sur la colonne (`--panel`, la plaque) dans les deux
    * thèmes ; son bloc d'une console y met la teinte à 14 % (`menu.css`). */
   const PART = 0.14;
@@ -864,11 +875,12 @@ describe("le menu, une console par bloc (29 novembre 2026)", () => {
 
   it("le jumeau : le jour, la teinte seule ne se verrait pas sur la plaque claire", () => {
     // C'est pourquoi le jour la mêle d'encre : sans ce mélange, la Wii, la
-    // Switch 2 et la Xbox 360 tombent sous 3:1 (calculé le 29 novembre 2026).
+    // Switch 2 et la Xbox 360 tombent sous 3:1 (calculé le 29 novembre 2026),
+    // et la PS3 et la PS4 avec elles (2,02 et 1,99:1, le 2 décembre 2026).
     const seules = CONSOLES.filter(
       (c) => contrast(couleur("jour", `--console-${c}`), couleur("jour", "--plaque")) < 3,
     );
-    expect(seules).toEqual(["wii", "switch2", "x360"]);
+    expect(seules).toEqual(["wii", "switch2", "x360", "ps3", "ps4"]);
   });
 });
 

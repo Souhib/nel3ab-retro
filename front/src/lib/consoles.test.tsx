@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import manifest from "../../../consoles/consoles.json";
-import { ConsoleIcon, GameIcon } from "../components/XmbIcons";
+import { IconeConsole } from "../components/ConsoleLancement";
 import {
   aLEssai,
   appareilsDe,
@@ -20,9 +20,9 @@ import {
 /** Le garde entre couches côté page (ADR D22).
  *
  * La liste et les capacités se LISENT dans le manifeste. Ce que la page dessine
- * encore à la main, une icône par console et le nom du plan du salon, est
- * comparé au fichier: une console ajoutée au seul manifeste rougit ces essais
- * au lieu de s'afficher avec la silhouette d'un disque muet. */
+ * encore à la main, la petite console de chaque rangée et le nom du plan du
+ * salon, est comparé au fichier: une console ajoutée au seul manifeste rougit
+ * ces essais au lieu de s'afficher sans rien dire. */
 it("range les consoles du manifeste dans son ordre, puis le rayon « à classer »", () => {
   expect(CONSOLE_CODES).toEqual(manifest.consoles.map((one) => one.code));
   expect(CONSOLES.map((one) => one.code)).toEqual([...CONSOLE_CODES, "?"]);
@@ -32,15 +32,21 @@ it("garde les noms d'étagère d'avant, et la Xbox 360 sans mention", () => {
   // La Xbox 360 perd la mention « expérimental » le 22 novembre 2026, à la
   // demande du propriétaire, après une partie de Sonic de douze minutes et demie
   // sans gel sous X11. La Switch 2 la garde: le jumeau qui prouve que la page lit
-  // encore le drapeau.
+  // encore le drapeau. Les trois PlayStation entrent le 2 décembre 2026 après
+  // la Xbox 360, à l'essai (décisions D1 et D3 du chantier PlayStation) : les
+  // rangées d'avant gardent leur place.
   expect(CONSOLES.map((one) => one.label)).toEqual([
     "GameCube",
     "Wii",
     "Switch",
     "Switch 2 à l'essai",
     "Xbox 360",
+    "PlayStation 2 à l'essai",
+    "PlayStation 3 à l'essai",
+    "PlayStation 4 à l'essai",
     "à classer",
   ]);
+  expect(consoleLabel("ps3")).toBe("PlayStation 3 à l'essai");
   expect(consoleLabel("x360")).toBe("Xbox 360");
   expect(consoleLabel("?")).toBe("à classer");
   expect(consoleLabel("nes")).toBe("nes");
@@ -56,9 +62,13 @@ it("ne dit la mention que par le drapeau, jamais dans un nom ou une note", () =>
   // Le jumeau: la mention de la Switch 2 vient bien du drapeau, ajoutée ici.
   expect(manifest.consoles.find((one) => one.code === "switch2")?.experimental).toBe(true);
   expect(consoleLabel("switch2")).toMatch(/à l'essai/);
-  expect(aLEssai("switch2")).toBe(true);
+  // La page suit le drapeau du manifeste pour chaque console, sans liste à
+  // elle : le 2 décembre 2026, les trois PlayStation y entrent à l'essai.
+  for (const one of manifest.consoles) expect(aLEssai(one.code), one.code).toBe(one.experimental);
+  expect(CONSOLE_CODES.filter(aLEssai)).toEqual(["switch2", "ps2", "ps3", "ps4"]);
   // Le jumeau négatif : aucune autre console, ni un code inconnu, n'est à l'essai.
-  expect(["gc", "wii", "switch", "x360", "?", undefined].map(aLEssai)).toEqual([
+  expect(["gc", "wii", "switch", "x360", "?", "zzz", undefined].map(aLEssai)).toEqual([
+    false,
     false,
     false,
     false,
@@ -74,36 +84,43 @@ it("lit les appareils et le joueur seul comme le salon", () => {
   expect(appareilsDe("gc")).toEqual([0]);
   expect(appareilsDe("?")).toEqual([]);
   expect(seulDe("switch2")).toBe(true);
-  expect(["gc", "wii", "switch", "x360", "?"].map(seulDe)).toEqual([
+  expect(["gc", "wii", "switch", "x360", "ps2", "ps3", "ps4", "?"].map(seulDe)).toEqual([
+    false,
+    false,
+    false,
     false,
     false,
     false,
     false,
     false,
   ]);
+  // La trame Pro n'a qu'un appareil, la manette de la salle (D11).
+  expect(["ps2", "ps3", "ps4"].map(appareilsDe)).toEqual([[4], [4], [4]]);
 });
 
 it("sépare les sens de l'ancien isSwitchConsole", () => {
-  // La trame Pro: les deux Switch comme avant, et la Xbox 360 décrite.
-  expect(["gc", "wii", "switch", "switch2", "x360", "?"].map(usesProInput)).toEqual([
-    false,
-    false,
-    true,
-    true,
-    true,
-    false,
+  // La trame Pro: les deux Switch comme avant, la Xbox 360, et les trois
+  // PlayStation (D11 : Croix, Rond, Carré et Triangle aux places A, B, X, Y).
+  expect(
+    ["gc", "wii", "switch", "switch2", "x360", "ps2", "ps3", "ps4", "?"].map(usesProInput),
+  ).toEqual([false, false, true, true, true, true, true, true, false]);
+  // L'image lissée: les jaquettes à fiche, pas les bannières.
+  expect(
+    ["gc", "wii", "switch", "switch2", "x360", "ps2", "ps3", "ps4", "?"].map(smoothArt),
+  ).toEqual([false, false, true, true, true, true, true, true, false]);
+  // La préparation: les consoles jouables du manifeste, pas « ? ». La PS2 est
+  // décrite et pas encore jouable le 2 décembre 2026 (D3).
+  expect(CONSOLE_CODES.filter(preparable)).toEqual([
+    "gc",
+    "wii",
+    "switch",
+    "switch2",
+    "x360",
+    "ps3",
+    "ps4",
   ]);
-  // L'image lissée: les deux Switch comme avant, pas les bannières.
-  expect(["gc", "wii", "switch", "switch2", "?"].map(smoothArt)).toEqual([
-    false,
-    false,
-    true,
-    true,
-    false,
-  ]);
-  // La préparation: les cinq consoles jouables depuis le 21 novembre 2026, pas « ? ».
-  expect(CONSOLE_CODES.filter(preparable)).toEqual(["gc", "wii", "switch", "switch2", "x360"]);
   expect(preparable("?")).toBe(false);
+  expect(preparable("ps2")).toBe(false);
 });
 
 it("lit le format attendu de chaque console dans le manifeste", () => {
@@ -114,6 +131,11 @@ it("lit le format attendu de chaque console dans le manifeste", () => {
   expect(formatAttendu("switch")).toEqual({ width: 16, height: 9 });
   expect(formatAttendu("switch2")).toEqual({ width: 16, height: 9 });
   expect(formatAttendu("x360")).toEqual({ width: 16, height: 9 });
+  // Ce que le flux porte, pas ce que le jeu montre (D5) : un jeu PS2 en 4:3
+  // arrive entre deux bandes noires dans la sortie 1280x720 de Sway.
+  expect(formatAttendu("ps2")).toEqual({ width: 16, height: 9 });
+  expect(formatAttendu("ps3")).toEqual({ width: 16, height: 9 });
+  expect(formatAttendu("ps4")).toEqual({ width: 16, height: 9 });
   // Chaque console du manifeste en a un qui se lit : une console ajoutée
   // sans format rougit ici.
   for (const one of manifest.consoles) expect(formatAttendu(one.code), one.code).not.toBeNull();
@@ -126,23 +148,30 @@ it("lit le format attendu de chaque console dans le manifeste", () => {
 });
 
 it("grise une console décrite mais pas jouable, et pas un disque muet", () => {
-  // La Xbox 360 servait d'exemple jusqu'au 21 novembre 2026; le cas reste,
-  // lu sur une console que le manifeste ne décrit pas comme jouable.
+  // La Xbox 360 servait d'exemple jusqu'au 21 novembre 2026; la PS2 le
+  // reprend le 2 décembre 2026, décrite sans jeu prouvé (D3).
+  expect(launchable("ps2")).toBe(false);
   expect(launchable("x360")).toBe(true);
+  expect(launchable("ps3")).toBe(true);
   // Le jumeau: « ? » garde son chemin en deux pressions, le worker décide.
   expect(launchable("?")).toBe(true);
   expect(launchable("gc")).toBe(true);
 });
 
-it("dessine chaque console du manifeste avec sa propre silhouette", () => {
-  const drawn = (console: string) => renderToStaticMarkup(<ConsoleIcon console={console} />);
-  const generic = renderToStaticMarkup(<GameIcon />);
+it("pose la petite console de chaque console du manifeste, et chacune la sienne", () => {
+  // La petite console que la page MONTRE, devant le titre de chaque rangée,
+  // dans le menu et sur la fiche (`IconeConsole`, ADR D58). Jusqu'au
+  // 2 décembre 2026, cet essai exigeait une icône XMB par console
+  // (`ConsoleIcon`), qu'aucune page ne montait plus depuis le 24 novembre :
+  // il passait pendant qu'une console sans dessin n'avait pas de petite
+  // console, sans que rien ne le dise (`estDessinee` rend `null`).
+  const drawn = (console: string) => renderToStaticMarkup(<IconeConsole console={console} />);
   for (const code of CONSOLE_CODES) {
-    expect(drawn(code), `${code} n'a pas d'icône`).not.toBe(generic);
+    expect(drawn(code), `${code} n'a pas de petite console`).toMatch(/^<svg[^>]* data-console=/);
   }
   expect(new Set(CONSOLE_CODES.map(drawn)).size).toBe(CONSOLE_CODES.length);
-  // Le jumeau: un disque muet garde la silhouette générique.
-  expect(drawn("?")).toBe(generic);
+  // Le jumeau: un disque muet et un code inconnu n'en ont pas.
+  expect([drawn("?"), drawn("zzz")]).toEqual(["", ""]);
 });
 
 it("nomme chaque console du manifeste sur le plan du salon", () => {

@@ -50,6 +50,10 @@ export type Matiere =
   | "xbox-y"
   | "xbox-guide"
   | "xbox-guide-encre"
+  | "playstation-croix"
+  | "playstation-rond"
+  | "playstation-carre"
+  | "playstation-triangle"
   | "standard-touche"
   | "standard-encre"
   | "wiimote-viseur"
@@ -1142,6 +1146,55 @@ export const XBOX_360: PadMap = {
 };
 
 /**
+ * La manette d'une salle PlayStation : le dessin de la DualSense, avec les
+ * noms de la trame Pro, comme la Xbox 360 avec celui de la Xbox (D12 du
+ * 2 décembre 2026 ; des dessins de DualShock 2, 3 et 4 viendront plus tard).
+ *
+ * La trame range ses boutons par place, comme une Xbox (D11) : la Croix du
+ * bas est A, le Rond B, le Carré X, le Triangle Y. Ses symboles prennent les
+ * couleurs d'une DualShock, et non le gris de la DualSense : on reconnaît le
+ * Triangle à son vert avant d'en lire la forme. Le bouton PS n'y est pas : la
+ * trame ne le transporte pas.
+ *
+ * PS2 et PS3 : MOINS est Select, à la place du bouton Create de la DualSense.
+ */
+const SYMBOLE_PS: Record<string, Matiere> = {
+  b0: "playstation-croix",
+  b1: "playstation-rond",
+  b2: "playstation-carre",
+  b3: "playstation-triangle",
+};
+const enTrameDualShock = (sauf: readonly string[]): Part[] =>
+  DUALSHOCK.parts.flatMap((part) => {
+    const key = XBOX_TO_FRAME[part.key];
+    if (!key || sauf.includes(part.key)) return [];
+    const ink = SYMBOLE_PS[part.key];
+    return [Object.assign({}, part, { key }, ink ? { ink: m(ink) } : {})];
+  });
+export const PLAYSTATION: PadMap = {
+  ...DUALSHOCK,
+  id: "playstation",
+  name: "manette PlayStation 2 ou 3",
+  parts: enTrameDualShock([]),
+};
+
+/**
+ * La manette d'une salle PS4 : MOINS est le CLIC DU PAVÉ TACTILE, la touche
+ * que shadPS4 met sur Back par défaut (manifeste, `input` de la PS4). La
+ * pièce MOINS a donc la forme du pavé, et le bouton Create de la DualSense,
+ * qui serait Share, n'est pas dessiné : la trame n'a pas de bouton pour lui.
+ */
+export const PLAYSTATION_4: PadMap = {
+  ...DUALSHOCK,
+  id: "playstation4",
+  name: "manette PlayStation 4",
+  parts: [
+    ...enTrameDualShock(["b8"]),
+    { key: "MINUS", label: "", x: 50, y: 15.4, r: 7.6, shape: "pastille", wide: 2.4, d: DS_TOUCH },
+  ],
+};
+
+/**
  * La Wiimote et son Nunchuk, quand la salle présente une Wii.
  *
  * # Les mêmes clés que la GameCube, et c'est le point
@@ -1513,6 +1566,8 @@ export const MAPS: Record<string, PadMap> = {
   [SWITCH_PRO_PAD.id]: SWITCH_PRO_PAD,
   [SWITCH_PRO.id]: SWITCH_PRO,
   [XBOX_360.id]: XBOX_360,
+  [PLAYSTATION.id]: PLAYSTATION,
+  [PLAYSTATION_4.id]: PLAYSTATION_4,
   [WIIMOTE.id]: WIIMOTE,
   [GUITAR.id]: GUITAR,
 };

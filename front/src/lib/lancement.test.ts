@@ -58,6 +58,10 @@ describe("la ligne d'un joueur prêt", () => {
     expect(ligneJoueur(pret(1), "wii")).toBe("Wiimote et Nunchuk · prêt");
     expect(ligneJoueur(pret(0), "gc")).toBe("manette GameCube · prêt");
     expect(ligneJoueur(pret(4), "x360")).not.toMatch(/Pro|Switch/);
+    // Les PlayStation, le 2 décembre 2026 : leur manette, jamais la manette Pro.
+    expect(ligneJoueur(pret(4), "ps3")).toBe("manette PlayStation 3 · prêt");
+    expect(ligneJoueur(pret(4), "ps4")).toBe("manette PlayStation 4 · prêt");
+    expect(ligneJoueur(pret(4), "ps2")).not.toMatch(/Pro|Switch|Xbox/);
   });
 
   it("ne dit pas prêt d'un joueur qui se prépare", () => {
@@ -300,6 +304,7 @@ describe("le bloc de préparation (P3, P4, P9)", () => {
   it("nomme la console du jeu préparé dans la ligne du jeu, sans sur-titre", () => {
     expect(ligneDuJeu("gc", 0)).toMatch(/^GameCube · Sauvegarde : /);
     expect(ligneDuJeu("x360", 0)).toMatch(/^Xbox 360 · /);
+    expect(ligneDuJeu("ps3", 0)).toMatch(/^PlayStation 3 · /);
     // Le jumeau : une console inconnue de la page ne s'invente pas un nom.
     expect(ligneDuJeu("inconnue", 0)).toMatch(/^Sauvegarde : /);
     expect(ligneDuJeu("gc", 0)).not.toContain("Avant de jouer");

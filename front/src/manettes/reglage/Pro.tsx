@@ -1,14 +1,16 @@
-/** La trame Pro dans le panneau : Switch et Xbox 360 parlent la même trame
- * de quinze octets, seize boutons et quatre axes (`media/switch`). Le panneau
- * est celui de Dolphin ; seules la trame et ses mots changent.
+/** La trame Pro dans le panneau : Switch, Xbox 360 et PlayStation parlent la
+ * même trame de quinze octets, seize boutons et quatre axes (`media/switch`).
+ * Le panneau est celui de Dolphin ; seules la trame et ses mots changent, et
+ * la face de la salle les choisit (`lib/faces`, D12 du 2 décembre 2026).
  *
  * `SwitchInput` ne passe pas par l'instantané de la page : le panneau se relit
  * deux fois par seconde (règle 8), et les dessins se peignent hors de React. */
 import { useEffect, useReducer, useRef, useState, type RefObject } from "react";
 import type { Game } from "../../client";
+import type { FamillePro, ProFace } from "../../lib/faces";
 import { REGLAGE } from "../../lib/mots";
-import { SWITCH_PRO, XBOX_360, physicalMap } from "../../lib/padmap";
-import { labels as switchLabels, physical, keyName, xboxLabels } from "../../lib/switch-labels";
+import { physicalMap } from "../../lib/padmap";
+import { physical, keyName } from "../../lib/switch-labels";
 import { paintPro, restsOf } from "../../lib/wiring";
 import { secouer } from "../../retro/secousse";
 import { sonMenu } from "../../retro/sons";
@@ -49,7 +51,10 @@ export type TramePro = {
   genre: "pro";
   /** Le nom de la console (« Switch », « Xbox 360 »), dit dans les phrases. */
   console: string;
-  xbox: boolean;
+  /** La face de la salle : le dessin, les noms des touches, ce que la trame
+   * ne porte pas et la famille (`faceProDe`). Elle remplace le drapeau
+   * `xbox`, sous lequel une salle PlayStation aurait reçu la Switch. */
+  face: ProFace;
   /** Le nom de la manette que le jeu reçoit (« manette Pro »). */
   manette: string;
   source: SwitchInput;
@@ -162,7 +167,7 @@ function DessinsPro({
     <div className="n3-controller-pair n3-dessins" ref={paire}>
       <div ref={gauche}>
         <PadMapView
-          map={trame.xbox ? XBOX_360 : SWITCH_PRO}
+          map={trame.face.map}
           title={REGLAGE.recoit(trame.console)}
           note={trame.manette}
           place={trame.place}
@@ -187,9 +192,9 @@ function DessinsPro({
 
 /** Les mots d'une cible : l'inscription, et ce qu'elle est ou fait. */
 function nomsPro(trame: TramePro) {
-  const libelles = trame.xbox ? xboxLabels : switchLabels;
+  const libelles = trame.face.names;
   return (cible: SwitchTarget) => {
-    const [nom, sous] = scinder(libelles[cible]);
+    const [nom, sous] = scinder(libelles[cible] ?? cible);
     return { nom, sous: trame.guide?.actions["4"]?.[cible] ?? sous };
   };
 }
@@ -238,7 +243,7 @@ export function ManettePro({
     attente: estBouton(cible) ? REGLAGE.attendManette : REGLAGE.pousse(noms(cible).nom),
     vignette:
       horsDeVue && changee === pieceDe(cible) ? (
-        <Vignette map={trame.xbox ? XBOX_360 : SWITCH_PRO} piece={changee} place={trame.place} />
+        <Vignette map={trame.face.map} piece={changee} place={trame.place} />
       ) : undefined,
   });
   const table = (cibles: readonly SwitchTarget[], titre: string, pied?: string) => (
@@ -358,7 +363,7 @@ export function ManettePro({
           {table(
             SWITCH_TARGETS.filter((cible) => !estBouton(cible)),
             REGLAGE.sticks,
-            REGLAGE.nonTransmis(trame.xbox),
+            REGLAGE.nonTransmis(trame.face.pasTransmis),
           )}
           {pad && source.raw ? (
             <details className="n3-nombres" open={!identite?.standard}>
@@ -426,7 +431,7 @@ export function ClavierPro({ trame }: { trame: TramePro }) {
         onChanger={(cle) => geste(() => source.begin(cle as SwitchTarget, "key"))}
         onAnnuler={() => geste(() => source.cancel())}
         onEffacer={(cle) => geste(() => source.clear(cle as SwitchTarget, "key"))}
-        pied={REGLAGE.nonTransmis(trame.xbox)}
+        pied={REGLAGE.nonTransmis(trame.face.pasTransmis)}
       />
       <p ref={avisRef} role="status">
         {avis}
@@ -434,6 +439,15 @@ export function ClavierPro({ trame }: { trame: TramePro }) {
     </>
   );
 }
+
+/** Le nom du fichier d'un profil exporté, par famille. « x360 » et
+ * « switch » sont ceux d'avant le 2 décembre 2026 : un fichier déjà exporté
+ * garde son nom. */
+const FICHIER_DU_PROFIL: Record<FamillePro, string> = {
+  switch: "switch",
+  xbox: "x360",
+  playstation: "playstation",
+};
 
 /** « Mes profils Switch » ou « Mes profils Xbox 360 ». Charger un profil ne
  * déclare jamais prêt, et aucun profil n'est « proposé pour ce jeu ». */
@@ -510,7 +524,7 @@ export function ProfilsPro({ trame }: { trame: TramePro }) {
             );
             const lien = document.createElement("a");
             lien.href = url;
-            lien.download = `nel3ab-profil-${trame.xbox ? "x360" : "switch"}.json`;
+            lien.download = `nel3ab-profil-${FICHIER_DU_PROFIL[trame.face.famille]}.json`;
             lien.click();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
           }}

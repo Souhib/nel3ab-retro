@@ -89,9 +89,10 @@ export function rememberPad(pad: Pad): void {
   }
 }
 
-/** L'appareil de la trame Pro : la manette des salles Switch, Switch 2 et Xbox
- * 360, le seul que leur manifeste propose (`devices: [4]` dans consoles.json).
- * Hors de `PADS`, qui liste les choix d'une place Wii. */
+/** L'appareil de la trame Pro : la manette des salles Switch, Switch 2, Xbox
+ * 360 et PlayStation, le seul que leur manifeste propose (`devices: [4]` dans
+ * consoles.json). Hors de `PADS`, qui liste les choix d'une place Wii. Le nom
+ * de la manette d'une salle connue vient de sa face (`deviceLabel`). */
 export const PRO_PAD = { id: 4, label: "manette Pro" } as const;
 
 /** Ce qu'on affiche pour un appareil, sans savoir de quelle salle.

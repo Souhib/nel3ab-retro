@@ -408,6 +408,15 @@
 .n3-menu-groupe[data-console="x360"] {
   --teinte: var(--console-x360);
 }
+.n3-menu-groupe[data-console="ps2"] {
+  --teinte: var(--console-ps2);
+}
+.n3-menu-groupe[data-console="ps3"] {
+  --teinte: var(--console-ps3);
+}
+.n3-menu-groupe[data-console="ps4"] {
+  --teinte: var(--console-ps4);
+}
 .n3-menu-groupe[data-console] {
   gap: 0.25rem;
   padding: 0.25rem 0 0.25rem 0.5rem;

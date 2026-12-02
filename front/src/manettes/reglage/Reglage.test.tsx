@@ -12,6 +12,7 @@ import type { Onglet } from "../entree";
 import type { EntreeDolphin, TrameDolphin } from "./Dolphin";
 import { montrerLaTete, Reglage } from "./Reglage";
 import type { TramePro } from "./Pro";
+import { PS3_FACE, PS4_FACE, SWITCH_FACE, XBOX_FACE, type ProFace } from "../../lib/faces";
 
 const rien = () => {};
 const image = () => new Promise((fin) => requestAnimationFrame(fin));
@@ -311,7 +312,7 @@ describe("le focus du pas à pas", () => {
     const trame: TramePro = {
       genre: "pro",
       console: "Switch",
-      xbox: false,
+      face: SWITCH_FACE,
       manette: "manette Pro",
       source,
       input: { switchActive: () => true, surReglage: () => rien },
@@ -440,13 +441,23 @@ describe("la lecture d'un jeu Wii", () => {
 });
 
 describe("la trame Pro", () => {
-  const monterPro = (console: "Switch" | "Xbox 360", onglet: Onglet = "manette") => {
+  const FACE_DE: Record<string, ProFace> = {
+    Switch: SWITCH_FACE,
+    "Xbox 360": XBOX_FACE,
+    "PlayStation 3": PS3_FACE,
+    "PlayStation 4": PS4_FACE,
+  };
+  const monterPro = (
+    console: "Switch" | "Xbox 360" | "PlayStation 3" | "PlayStation 4",
+    onglet: Onglet = "manette",
+  ) => {
     const source = new SwitchInput();
+    const face = FACE_DE[console]!;
     const trame: TramePro = {
       genre: "pro",
       console,
-      xbox: console === "Xbox 360",
-      manette: console === "Xbox 360" ? "manette Xbox 360" : "manette Pro",
+      face,
+      manette: face.name,
       source,
       input: { switchActive: () => true, surReglage: () => rien },
       place: 2,
@@ -469,6 +480,73 @@ describe("la trame Pro", () => {
     expect(dessins[1]).toHaveAttribute("data-absente", "oui");
     expect(dessins[0]).not.toHaveAttribute("data-absente");
     expect(screen.getAllByText("Pas transmis au jeu : le bouton Guide.").length).toBeGreaterThan(0);
+    expect(dessins[0]).toHaveAttribute("data-padmap", "xbox360");
+  });
+
+  it("dans une salle PS3, dessine la manette PlayStation et parle ses boutons", () => {
+    // D12 du 2 décembre 2026 : sous l'ancien drapeau `xbox`, une salle
+    // PlayStation dessinait une manette Switch et disait « Home, Capture ».
+    const { container } = monterPro("PlayStation 3");
+    const dessins = container.querySelectorAll(".n3-dessins [data-padmap]");
+    expect(dessins[0]).toHaveAttribute("data-padmap", "playstation");
+    expect(
+      screen.getAllByText(
+        "Pas transmis au jeu : le bouton PS, la pression des boutons, les mouvements de la manette.",
+      ).length,
+    ).toBeGreaterThan(0);
+    const table = container.querySelector(".n3-correspondances")?.textContent ?? "";
+    for (const mot of [
+      "Croix",
+      "Rond",
+      "Carré",
+      "Triangle",
+      "L1",
+      "L2",
+      "Select",
+      "Start",
+      "Flèches",
+    ])
+      expect(table, mot).toContain(mot);
+    expect(container.textContent).not.toMatch(/Switch|Home, Capture|Guide|\bZL\b|\bLB\b/);
+  });
+
+  it("dans une salle PS4, dessine MOINS sur le pavé tactile et dit Options", () => {
+    const { container } = monterPro("PlayStation 4");
+    const dessins = container.querySelectorAll(".n3-dessins [data-padmap]");
+    expect(dessins[0]).toHaveAttribute("data-padmap", "playstation4");
+    const table = container.querySelector(".n3-correspondances")?.textContent ?? "";
+    expect(table).toContain("Options");
+    expect(table).toContain("Pavé tactile");
+    expect(table).not.toContain("Select");
+    expect(
+      screen.getAllByText(
+        "Pas transmis au jeu : le bouton PS, Share, le glissé sur le pavé tactile, les mouvements de la manette.",
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("exporte un profil sous le nom de la famille de la salle", () => {
+    // Le nom du fichier suivait le drapeau `xbox` : « switch » pour toute
+    // autre salle Pro. Il suit la famille (D12).
+    const noms: string[] = [];
+    const cree = vi.fn(() => "blob:essai");
+    Object.assign(URL, { createObjectURL: cree, revokeObjectURL: vi.fn() });
+    const clic = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        noms.push(this.download);
+      });
+    for (const console of ["Switch", "Xbox 360", "PlayStation 3"] as const) {
+      const { unmount } = monterPro(console, "profils");
+      fireEvent.click(screen.getByRole("button", { name: "Exporter dans un fichier" }));
+      unmount();
+    }
+    clic.mockRestore();
+    expect(noms).toEqual([
+      "nel3ab-profil-switch.json",
+      "nel3ab-profil-x360.json",
+      "nel3ab-profil-playstation.json",
+    ]);
   });
 
   it("pose aussi l'icône de manette en pixels devant le nom d'une manette Pro", () => {
@@ -486,7 +564,7 @@ describe("la trame Pro", () => {
     const trame: TramePro = {
       genre: "pro",
       console: "Xbox 360",
-      xbox: true,
+      face: XBOX_FACE,
       manette: "manette Xbox 360",
       source,
       input: { switchActive: () => true, surReglage: () => rien },
@@ -509,6 +587,10 @@ describe("la trame Pro", () => {
     expect(lignes).toHaveLength(24);
     expect([...lignes].some((ligne) => ligne.textContent?.includes("·"))).toBe(false);
     expect(screen.getByText("Pas transmis au jeu : Home, Capture, gyroscope.")).toBeTruthy();
+    expect(container.querySelector(".n3-dessins [data-padmap]")).toHaveAttribute(
+      "data-padmap",
+      "switch-pro",
+    );
   });
 
   it("supprime un profil Pro nommé", () => {
@@ -517,7 +599,7 @@ describe("la trame Pro", () => {
     const trame: TramePro = {
       genre: "pro",
       console: "Switch",
-      xbox: false,
+      face: SWITCH_FACE,
       manette: "manette Pro",
       source,
       input: { switchActive: () => true, surReglage: () => rien },
@@ -549,7 +631,7 @@ describe("la trame Pro", () => {
         trame={{
           genre: "pro",
           console: "Switch",
-          xbox: false,
+          face: SWITCH_FACE,
           manette: "manette Pro",
           source,
           input: { switchActive: () => true, surReglage: () => rien },
@@ -733,7 +815,7 @@ describe("les nombres de ta manette, trame Pro", () => {
         trame={{
           genre: "pro",
           console: "Switch",
-          xbox: false,
+          face: SWITCH_FACE,
           manette: "manette Pro",
           source,
           input: { switchActive: () => true, surReglage: () => rien },

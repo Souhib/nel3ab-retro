@@ -217,6 +217,18 @@ def ps2(racine: Path, ouvert: bool = False, rom: bytes | None = None, **changes)
     )
 
 
+def ps2_bios_relatif(racine: Path) -> dict:
+    """Un BIOS valable que le dossier courant du worker trouve par un chemin relatif:
+    seul le chemin relatif fait refuser. `docker -v` l'aurait lu comme un volume."""
+    relatif = Path("bios/scph-essai.bin")
+    bios = racine / "cwd" / relatif
+    bios.parent.mkdir(parents=True)
+    with bios.open("wb") as fichier:
+        fichier.truncate(TAILLE_BIOS)
+    bios.chmod(0o600)
+    return ps2(racine, bios=str(relatif))
+
+
 # --- PlayStation 3 (RPCS3) ------------------------------------------------------------
 
 
@@ -310,6 +322,14 @@ def ps4_dossier_pointe(racine: Path) -> dict:
     jour doit suivre au même chemin plus « -UPDATE »."""
     config = ps4(racine, nom="Cuphead.v1.04")
     jeu_ps4(racine / "roms/Cuphead.v1.04-UPDATE", categorie="gp")
+    return config
+
+
+def ps4_patch_voisin(racine: Path) -> dict:
+    """Une mise à jour extraite sous -patch, que shadPS4 prendrait faute de -UPDATE:
+    la salle ne la monte pas (D8) et écrit dans son journal le nom à lui donner."""
+    config = ps4(racine)
+    jeu_ps4(racine / "roms/CUSA20499-patch", categorie="gp")
     return config
 
 
@@ -476,6 +496,7 @@ SCENARIOS_PS2 = [
         preparer=lambda r: ps2(r, bios=str(r / "bios/absent.bin")),
     ),
     replace(P2, nom="ps2-refus-bios-ouvert", preparer=lambda r: ps2(r, ouvert=True)),
+    replace(P2, nom="ps2-refus-bios-relatif", preparer=ps2_bios_relatif),
     replace(P2, nom="ps2-refus-image-vide", preparer=lambda r: ps2(r, rom=b"")),
     replace(
         P2,
@@ -524,6 +545,7 @@ SCENARIOS_PS4 = [
     replace(P4, nom="ps4-mise-a-jour", preparer=ps4_mise_a_jour),
     replace(P4, nom="ps4-contenu", preparer=ps4_contenu),
     replace(P4, nom="ps4-dossier-pointe", preparer=ps4_dossier_pointe, rom="Cuphead.v1.04"),
+    replace(P4, nom="ps4-patch-voisin", preparer=ps4_patch_voisin),
     *communs(P4),
     replace(P4, nom="ps4-refus-titre", titre=SWITCH),
     replace(P4, nom="ps4-refus-titre-ps2", titre=BUDOKAI),
@@ -531,6 +553,13 @@ SCENARIOS_PS4 = [
     replace(P4, nom="ps4-refus-fichier", preparer=ps4_fichier),
     replace(P4, nom="ps4-refus-sans-eboot", preparer=ps4_sans_eboot),
     replace(P4, nom="ps4-refus-mise-a-jour-seule", preparer=ps4_mise_a_jour_seule),
+    # Une couche que shadPS4 pose sur un jeu, même avec un param.sfo de jeu.
+    replace(
+        P4,
+        nom="ps4-refus-couche",
+        preparer=lambda r: ps4(r, nom="CUSA20499-mods"),
+        rom="CUSA20499-mods",
+    ),
     replace(
         P4,
         nom="ps4-refus-moteur-absent",

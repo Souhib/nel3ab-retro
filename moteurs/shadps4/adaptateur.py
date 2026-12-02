@@ -30,7 +30,9 @@ fichiers gardés au labo, essais/ps4/sources et essais/ps4-jeu/sources):
   relit en partant des utilisateurs par défaut, puis le réécrit avec son
   `commit_hash`. Les identifiants 1000 à 1003 sont ceux de ses défauts.
 - La mise à jour: fs.cpp empile `<dossier>-UPDATE`, s'il existe, au-dessus du
-  dossier du jeu monté en /app0 (OverlayPath ajoute le suffixe au chemin).
+  dossier du jeu monté en /app0 (OverlayPath ajoute le suffixe au chemin). Sans
+  lui, il prendrait `<dossier>-patch`: la salle ne monte que `-UPDATE` (D8), et
+  dit dans le journal de la salle qu'un voisin `-patch` doit être renommé.
 - Le contenu additionnel: app_content.cpp lit `addon_install_dir/<TITLE_ID>/*`.
 
 Ce qui reste ouvert, et accepté: un jeu qui demande à redémarrer
@@ -42,8 +44,10 @@ vraie PS4: le moteur les remplace et un texte du système peut manquer.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -69,6 +73,14 @@ XDG = "/run-data/xdg"
 UTILISATEUR = ("xdg", "shadPS4")
 #: Où le contenu additionnel du titre arrive dans le conteneur.
 CONTENU = "/game/addcont"
+#: Les suffixes des dossiers que shadPS4 v.0.21.0 pose sur un jeu (fs.cpp,
+#: `-mods`, puis `-UPDATE` ou à défaut `-patch`): jamais un jeu. La même règle que
+#: le worker (core/crates/emulator/src/switch.rs, `overlay`) et que la commande
+#: `inscrire` du salon: la fin du nom, casse ASCII ignorée.
+COUCHES = ("-update", "-patch", "-mods")
+#: Le voisin que shadPS4 prendrait faute de `-UPDATE`, à sa casse exacte.
+PATCH = "-patch"
+
 #: Les catégories PARAM.SFO qui ne sont pas un jeu: « gp », une mise à jour (le
 #: CUSA20499-UPDATE du labo), et « ac », un contenu additionnel.
 PAS_UN_JEU = {"gp": "an update", "ac": "additional content"}
@@ -118,6 +130,11 @@ def verifier_jeu(rom: Path, titre: str, containers: tuple[str, ...]) -> None:
     """
     if "folder" not in containers or not rom.is_dir():
         raise ValueError("PlayStation 4 requires an existing registered game folder")
+    # bytes.lower() ne change que l'ASCII, comme to_ascii_lowercase du worker.
+    if os.fsencode(rom.name).lower().endswith(tuple(s.encode() for s in COUCHES)):
+        raise ValueError(
+            f"PlayStation 4 folder {rom.name} is an overlay shadPS4 stacks on a game, not a game"
+        )
     if not (rom / "eboot.bin").is_file():
         raise ValueError(f"PlayStation 4 folder {rom.name} has no eboot.bin")
     sfo = rom / "sce_sys" / "param.sfo"
@@ -183,6 +200,20 @@ def preparer(contexte: Contexte) -> EngineLaunch:
     mounts = ["-v", f"{TOOLS}:/playstation:ro"]
     if mise_a_jour.is_dir():
         mounts += ["-v", f"{mise_a_jour.resolve()}:{jeu}-UPDATE:ro"]
+    elif (rom.parent / f"{rom.name}{PATCH}").is_dir():
+        # Jamais monté: une seule forme de mise à jour (D8). Le journal de la salle
+        # (la sortie d'erreur, que le worker garde) dit le nom qu'elle doit porter.
+        sys.stderr.write(
+            json.dumps(
+                {
+                    "mise_a_jour_non_montee": f"{rom.name}{PATCH}",
+                    "raison": f"the room mounts only an update named {mise_a_jour.name}: "
+                    "rename the folder to that name",
+                }
+            )
+            + "\n"
+        )
+        sys.stderr.flush()
     if additionnel is not None:
         mounts += ["-v", f"{additionnel.resolve()}:{CONTENU}/{titre}:ro"]
     reglages = json.loads(json.dumps(CONFIG))

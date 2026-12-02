@@ -2,10 +2,12 @@
 
 La PS2 n'est pas jouable (manifeste): aucun jeu n'a encore tourné avec un BIOS.
 Ces essais prouvent que la salle est câblée pour basculer le jour de la preuve:
-le disque, le BIOS, le PCSX2.ini réécrit à chaque lancement, les quatre places
-par le multitap du port 1, la copie des cartes mémoire.
+le disque, le BIOS, le PCSX2.ini réécrit à chaque lancement, les places 1 et 2
+aux deux ports et les places 3 et 4 au multitap du port 1, la copie des cartes
+mémoire.
 """
 
+import contextlib
 import hashlib
 import json
 import subprocess
@@ -117,23 +119,28 @@ class C3Preparation(unittest.TestCase):
         )
         self.assertEqual(lu["Filenames"]["BIOS"], "bios.bin")
         self.assertEqual(lu["Pad"]["MultitapPort1"], "true")
-        self.assertEqual(lu["Pad5"]["Cross"], "SDL-3/FaceSouth")
+        self.assertEqual(lu["Pad4"]["Cross"], "SDL-3/FaceSouth")
 
-    def test_quatre_places_par_le_multitap_du_port_un(self):
+    def test_places_un_et_deux_aux_ports_trois_et_quatre_au_multitap_du_port_un(self):
+        """PCSX2 v2.9.206 numérote Pad1 = 1A, Pad2 = 2A, Pad3 à Pad5 = 1B à 1D
+        (pcsx2/SIO/Sio.cpp, sioConvertPadToPortAndSlot). Un jeu à deux sans
+        multitap lit 1A et 2A: la place 2 doit être sur le port 2, jamais en 1B."""
         with tempfile.TemporaryDirectory() as temporaire:
             contexte = preparation(Path(temporaire))
             adaptateur.preparer(contexte)
             lu = ini((contexte.emplacement / INI).read_text())
-        self.assertEqual(lu["Pad"]["MultitapPort1"], "true")
+        self.assertEqual(
+            (lu["Pad"]["MultitapPort1"], lu["Pad"]["MultitapPort2"]), ("true", "false")
+        )
         places = {n: lu[f"Pad{n}"]["Type"] for n in range(1, 9)}
         self.assertEqual(
             places,
             {
                 1: "DualShock2",
-                2: "None",
+                2: "DualShock2",
                 3: "DualShock2",
                 4: "DualShock2",
-                5: "DualShock2",
+                5: "None",
                 6: "None",
                 7: "None",
                 8: "None",
@@ -141,24 +148,63 @@ class C3Preparation(unittest.TestCase):
         )
         # Chaque place lit sa manette SDL, dans l'ordre des places de la salle.
         self.assertEqual(
-            [lu[f"Pad{n}"]["Cross"] for n in (1, 3, 4, 5)],
+            [lu[f"Pad{n}"]["Cross"] for n in (1, 2, 3, 4)],
             [f"SDL-{s}/FaceSouth" for s in range(4)],
         )
         self.assertEqual(lu["Pad1"]["Start"], "SDL-0/Start")
         self.assertEqual(lu["Pad1"]["Select"], "SDL-0/Back")
 
-    def test_deux_places_sans_multitap_pour_une_table_a_deux_joueurs(self):
-        """Le jumeau: le nombre de places vient de la table du socle, pas d'une constante."""
+    def test_une_place_sans_multitap_pour_une_table_a_un_joueur(self):
+        """Le jumeau: le nombre de places vient de la table du socle, pas d'une
+        constante. Un, parce que `serve` ne lance qu'une ou quatre manettes."""
         with tempfile.TemporaryDirectory() as temporaire:
             contexte = preparation(Path(temporaire))
-            deux = replace(contexte, console=replace(PS2, players=2))
-            plan = adaptateur.preparer(deux)
+            seul = replace(contexte, console=replace(PS2, players=1))
+            plan = adaptateur.preparer(seul)
             lu = ini((contexte.emplacement / INI).read_text())
-        self.assertEqual(plan.controllers, 2)
+        self.assertEqual(plan.controllers, 1)
         self.assertEqual(lu["Pad"]["MultitapPort1"], "false")
         self.assertEqual(
-            [lu[f"Pad{n}"]["Type"] for n in (1, 2, 3)], ["DualShock2", "DualShock2", "None"]
+            [lu[f"Pad{n}"]["Type"] for n in range(1, 9)], ["DualShock2"] + ["None"] * 7
         )
+
+    def test_le_multitap_n_est_branche_que_pour_une_place_qu_il_porte(self):
+        """Sans MultitapPort1, PCSX2 débranche Pad3 à Pad5 (pcsx2/SIO/Pad/Pad.cpp,
+        LoadConfig): les places 3 et 4 l'exigent, les places 1 et 2 s'en passent."""
+        for joueurs, attendu in ((1, "false"), (2, "false"), (3, "true"), (4, "true")):
+            with self.subTest(joueurs=joueurs):
+                lu = ini(adaptateur.pcsx2_ini(adaptateur.GABARIT.read_text(), joueurs))
+                self.assertEqual(lu["Pad"]["MultitapPort1"], attendu)
+                self.assertEqual(
+                    [n for n in range(1, 9) if lu[f"Pad{n}"]["Type"] == "DualShock2"],
+                    list(range(1, joueurs + 1)),
+                )
+        # Les jumeaux négatifs: ni zéro place, ni une cinquième.
+        for joueurs in (0, 5):
+            with self.subTest(joueurs=joueurs), self.assertRaises(ValueError):
+                adaptateur.places(joueurs)
+
+    def test_les_journaux_bavards_sont_eteints_sauf_sur_demande(self):
+        """Le 2 décembre 2026 (labo, essai x02), les journaux de manette de PCSX2
+        ont écrit 99 894 des 100 707 lignes de la sortie en 335 s. Le garde ne lit
+        que la console système, où « ReportErrorAsync » est une erreur."""
+        bavards = (
+            "EnableVerbose",
+            "EnableEEConsole",
+            "EnableIOPConsole",
+            "EnableControllerLogs",
+            "EnableInputRecordingLogs",
+        )
+        for demande, attendu in (({}, "false"), ({"verbose_logs": True}, "true")):
+            with self.subTest(demande=demande), tempfile.TemporaryDirectory() as temporaire:
+                contexte = preparation(Path(temporaire), **demande)
+                adaptateur.preparer(contexte)
+                lu = ini((contexte.emplacement / INI).read_text())["Logging"]
+                self.assertEqual({cle: lu[cle] for cle in bavards}, dict.fromkeys(bavards, attendu))
+                # Ce que le garde et le journal de la salle lisent reste allumé.
+                self.assertEqual(
+                    (lu["EnableSystemConsole"], lu["EnableFileLogging"]), ("true", "true")
+                )
 
 
 class C4RefusAvantConteneur(unittest.TestCase):
@@ -204,6 +250,14 @@ class C4RefusAvantConteneur(unittest.TestCase):
             ("captures hors bornes", BUDOKAI, "Budokai.iso", None, {"captures_s": 5}, "captures_s"),
             ("rafraîchissement nul", BUDOKAI, "Budokai.iso", None, {"refresh_hz": 0}, "refresh_hz"),
             ("MangoHud en texte", BUDOKAI, "Budokai.iso", None, {"mangohud": "oui"}, "mangohud"),
+            (
+                "journaux en texte",
+                BUDOKAI,
+                "Budokai.iso",
+                None,
+                {"verbose_logs": "oui"},
+                "verbose_logs",
+            ),
         ):
             with self.subTest(refus=nom), tempfile.TemporaryDirectory() as temporaire:
                 erreur, appels, servis, copies = self.lancer(
@@ -246,6 +300,21 @@ class C4RefusAvantConteneur(unittest.TestCase):
                 self.assertIn("regular file", erreur or "")
                 self.assertTrue(erreur.startswith("ValueError"), erreur)
                 self.assertEqual(appels, [])
+
+    def test_un_bios_relatif_est_refuse_meme_quand_le_dossier_courant_le_trouve(self):
+        """Un chemin relatif s'ouvre depuis le dossier du worker (core/), puis
+        `docker -v` le lit comme un nom de volume: un dossier vide, et la boîte
+        « PCSX2 requires a PlayStation 2 BIOS ». Le fichier existe ici, valable,
+        depuis le dossier courant: seul le chemin relatif peut faire refuser."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            essai.bios(racine)
+            with contextlib.chdir(racine):
+                self.assertTrue(Path("bios/scph-essai.bin").is_file())
+                erreur, appels, servis, copies = self.lancer(racine, bios="bios/scph-essai.bin")
+        self.assertIn("absolute", erreur or "")
+        self.assertTrue(erreur.startswith("ValueError"), erreur)
+        self.assertEqual((appels, servis, copies), ([], [], []))
 
     def test_le_jumeau_valide_va_jusqu_a_serve_et_accepte_sa_propre_empreinte(self):
         with tempfile.TemporaryDirectory() as temporaire:

@@ -9,13 +9,14 @@ PARAM.SFO fait à la main.
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from nel3ab_control.imports.inscrire import inscrire
+from nel3ab_control.imports.inscrire import COUCHES, inscrire
 from nel3ab_control.imports.rangement import Refus
 from nel3ab_control.imports.switch_nca import SansCle
 from nel3ab_control.imports.traitement import Regles
@@ -118,6 +119,82 @@ def test_ce_qui_n_est_pas_un_jeu_ps4_est_refuse(
     with pytest.raises(Refus, match=raison):
         inscrire(jeu, regles(tmp_path))
     assert not list(ps4.glob("*.nel3ab.*"))
+
+
+@pytest.mark.parametrize(
+    "nom",
+    [
+        # Les couches que shadPS4 pose sur un jeu (fs.cpp, v.0.21.0), même quand
+        # leur param.sfo dit gd: la règle du worker (switch.rs, `overlay`).
+        "CUSA20499-UPDATE",
+        "CUSA20499-update",
+        "CUSA20499-patch",
+        "CUSA20499-PATCH",
+        "CUSA20499-mods",
+    ],
+)
+def test_une_couche_de_shadps4_n_est_jamais_inscrite(ps4: Path, tmp_path: Path, nom: str) -> None:
+    jeu = jeu_ps4(ps4 / nom)
+
+    with pytest.raises(Refus, match="couche que shadPS4 pose sur un jeu"):
+        inscrire(jeu, regles(tmp_path))
+    assert not list(ps4.glob("*.nel3ab.*"))
+
+
+@pytest.mark.parametrize(
+    "nom",
+    [
+        # La règle lit la fin du nom...
+        "CUSA20499-UPDATE-copie",
+        # ...et seulement sa casse ASCII: U+017F, le s long, devient « S » par str.upper(), pas
+        # par to_ascii_lowercase, et le worker liste ce dossier.
+        "CUSA20499-mod\u017f",
+    ],
+)
+def test_un_nom_qui_ne_finit_pas_par_une_couche_est_inscrit(
+    ps4: Path, tmp_path: Path, nom: str
+) -> None:
+    jeu = jeu_ps4(ps4 / nom)
+
+    assert inscrire(jeu, regles(tmp_path)).titre == "CUSA20499"
+    assert (ps4 / f"{nom}.nel3ab.json").is_file()
+
+
+def test_les_suffixes_des_couches_sont_ceux_du_worker() -> None:
+    """Trois copies de la même règle: celle-ci, celle du worker, celle de la salle
+    (moteurs/shadps4/adaptateur.py, tenue au worker par son propre essai)."""
+    source = (FICHE_PS4.parents[1] / "core/crates/emulator/src/switch.rs").read_text("utf-8")
+    corps = re.search(r"fn overlay\(path: &Path\) -> bool \{(.*?)\n\}", source, re.S)
+    assert corps is not None
+    (liste,) = re.findall(r"\[([^\]]*)\]", corps.group(1))
+    assert tuple(re.findall(r'"([^"]*)"', liste)) == COUCHES
+
+
+def test_un_voisin_patch_sans_update_est_nomme_avec_le_nom_attendu(
+    ps4: Path, tmp_path: Path
+) -> None:
+    """shadPS4 prend `<jeu>-patch` faute de `<jeu>-UPDATE`; la salle ne monte que
+    `-UPDATE` (D8). La commande le dit au lieu de laisser le jeu partir en 1.00."""
+    jeu = jeu_ps4(ps4 / "CUSA20499")
+    jeu_ps4(ps4 / "CUSA20499-patch", {**SFO_CUPHEAD, "CATEGORY": "gp", "APP_VER": "01.04"})
+
+    fait = inscrire(jeu, regles(tmp_path))
+
+    assert (fait.mise_a_jour, fait.patch) == (None, "CUSA20499-patch")
+
+
+@pytest.mark.parametrize("voisins", [(), ("CUSA20499-patch", "CUSA20499-UPDATE")])
+def test_sans_voisin_patch_ou_avec_une_vraie_mise_a_jour_rien_n_est_dit(
+    ps4: Path, tmp_path: Path, voisins: tuple[str, ...]
+) -> None:
+    jeu = jeu_ps4(ps4 / "CUSA20499")
+    for voisin in voisins:
+        jeu_ps4(ps4 / voisin, {**SFO_CUPHEAD, "CATEGORY": "gp", "APP_VER": "01.04"})
+
+    fait = inscrire(jeu, regles(tmp_path))
+
+    assert fait.patch is None
+    assert fait.mise_a_jour == ("01.04" if voisins else None)
 
 
 def test_un_dossier_sans_param_sfo_est_refuse(ps4: Path, tmp_path: Path) -> None:
@@ -241,6 +318,26 @@ def test_la_commande_inscrit_comme_le_proprietaire_la_lance(
     assert fini.returncode == 0, fini.stderr
     assert "CUSA20499" in fini.stdout and "Cuphead" in fini.stdout
     assert (ps4 / "CUSA20499.nel3ab.json").read_bytes() == FICHE_PS4.read_bytes()
+
+
+def test_la_commande_dit_le_nom_qu_une_mise_a_jour_patch_doit_porter(
+    ps4: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jeu = jeu_ps4(ps4 / "CUSA20499")
+    jeu_ps4(ps4 / "CUSA20499-patch", {**SFO_CUPHEAD, "CATEGORY": "gp", "APP_VER": "01.04"})
+    monkeypatch.setenv("NEL3AB_ROM_DIR", str(ps4))
+
+    fini = subprocess.run(  # noqa: S603 - le python des essais et un module du dépôt
+        [sys.executable, "-m", "nel3ab_control.imports.inscrire", str(jeu)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert fini.returncode == 0, fini.stderr
+    (ligne,) = [ligne for ligne in fini.stdout.splitlines() if "CUSA20499-patch" in ligne]
+    assert "CUSA20499-UPDATE" in ligne and "renomme" in ligne
 
 
 def test_la_commande_dit_son_refus_et_sort_en_erreur(

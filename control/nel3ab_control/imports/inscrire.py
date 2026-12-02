@@ -19,14 +19,23 @@ remplace rien.
   le worker ne le listerait pas;
 - un lien, à la place du dossier ou n'importe où dedans: la salle monte le
   dossier tel quel, et un lien y mènerait ailleurs;
-- une mise à jour (`<TITRE>-UPDATE`, catégorie gp) ou un contenu additionnel
-  (catégorie ac): shadPS4 trouve la mise à jour lui-même à côté du jeu, et ni
-  l'une ni l'autre n'est un jeu;
+- une couche que shadPS4 pose sur un jeu, un dossier dont le nom finit par
+  `-UPDATE`, `-patch` ou `-mods` (casse ASCII ignorée, comme le worker), même
+  si son param.sfo dit gd: le worker ne la listerait jamais;
+- une mise à jour (catégorie gp) ou un contenu additionnel (catégorie ac):
+  shadPS4 trouve la mise à jour lui-même à côté du jeu, et ni l'une ni l'autre
+  n'est un jeu;
 - un TITLE_ID qui n'a pas la forme d'un titre PS4, et un dossier sans
   `eboot.bin`;
 - un titre déjà inscrit pour la PS4, dans la bibliothèque ou au catalogue des
   salles: shadPS4 range les parties par titre, deux dossiers du même jeu
   partageraient la progression de chacun.
+
+# Ce qu'elle dit en plus
+
+La mise à jour posée à côté du jeu sous `<dossier>-UPDATE`, avec sa version. Un
+voisin `<dossier>-patch` sans `-UPDATE`: shadPS4 le prendrait seul, mais la
+salle ne monte que `-UPDATE` (D8). La commande dit alors le nom à lui donner.
 
 Le salon qui tourne n'a rien à relire: le worker lit la fiche à sa prochaine
 ouverture de salle ou au prochain changement de jeu.
@@ -59,6 +68,14 @@ from nel3ab_control.imports.traitement import VISIBLE, Regles
 #: un dossier qui n'est pas un jeu.
 ENTREES_MAX = 100_000
 
+#: Les suffixes des dossiers que shadPS4 v.0.21.0 pose sur un jeu (fs.cpp:
+#: `-mods`, puis `-UPDATE` ou à défaut `-patch`). La même règle que le worker
+#: (core/crates/emulator/src/switch.rs, `overlay`) et que la salle
+#: (moteurs/shadps4/adaptateur.py): la fin du nom, casse ASCII ignorée.
+COUCHES = ("-update", "-patch", "-mods")
+#: Le voisin que shadPS4 prendrait faute de `-UPDATE`, à sa casse exacte.
+PATCH = "-patch"
+
 #: Ce que dit une catégorie de PARAM.SFO qui n'est pas un jeu (« gd »).
 CATEGORIES = {"gp": "une mise à jour", "ac": "un contenu additionnel"}
 
@@ -84,6 +101,9 @@ class Inscription:
     image: bool
     #: L'APP_VER de la mise à jour posée à côté, ou rien.
     mise_a_jour: str | None
+    #: Le voisin `<dossier>-patch` que la salle ne monte pas, quand aucun
+    #: `<dossier>-UPDATE` n'est là; ou rien.
+    patch: str | None = None
 
 
 def _dossier_de_jeux(dossier: Path, regles: Regles, source: manifeste.Manifeste) -> Path:
@@ -177,6 +197,23 @@ def _mise_a_jour(parent: Path, nom: str) -> str | None:
     return version if isinstance(version, str) else None
 
 
+def _couche(nom: str) -> bool:
+    """Vrai pour un nom de couche; bytes.lower() ne change que l'ASCII, comme
+    to_ascii_lowercase du worker (str.upper() ferait du s long U+017F un « S »)."""
+    return os.fsencode(nom).lower().endswith(tuple(s.encode() for s in COUCHES))
+
+
+def _patch_seul(parent: Path, nom: str) -> str | None:
+    """Le voisin `-patch` quand la salle ne monterait aucune mise à jour.
+
+    Les mêmes tests que la salle (`is_dir`, liens suivis): elle monte
+    `<nom>-UPDATE` s'il est un dossier, et rien d'autre.
+    """
+    if (parent / f"{nom}{PATCH}").is_dir() and not (parent / f"{nom}-UPDATE").is_dir():
+        return f"{nom}{PATCH}"
+    return None
+
+
 def inscrire(
     dossier: Path, regles: Regles, source: manifeste.Manifeste | None = None
 ) -> Inscription:
@@ -185,8 +222,12 @@ def inscrire(
     dossier = Path(os.path.abspath(dossier))
     nom = dossier.name
     parent = _dossier_de_jeux(dossier, regles, source)
-    if nom.upper().endswith("-UPDATE"):
-        raise Refus("refuse", f"« {nom} » est le dossier d'une mise à jour, jamais un jeu")
+    if _couche(nom):
+        raise Refus(
+            "refuse",
+            f"« {nom} » est une couche que shadPS4 pose sur un jeu (mise à jour ou mods: "
+            "-UPDATE, -patch, -mods), jamais un jeu",
+        )
     jeu = _ouvrir_jeu(parent, nom)
     try:
         _sans_lien(jeu, nom)
@@ -236,6 +277,7 @@ def inscrire(
         destination=destination,
         image=icone is not None and (parent / f"{nom}.nel3ab.png").is_file(),
         mise_a_jour=_mise_a_jour(parent, nom),
+        patch=_patch_seul(parent, nom),
     )
 
 
@@ -256,6 +298,11 @@ def main(argv: list[str]) -> int:
     sys.stdout.write("image: icon0.png posée à côté\n" if fait.image else "image: aucune\n")
     if fait.mise_a_jour:
         sys.stdout.write(f"mise à jour {fait.mise_a_jour} trouvée à côté, non inscrite\n")
+    if fait.patch:
+        sys.stdout.write(
+            f"« {fait.patch} » à côté ne sera pas montée: la salle ne lit que la mise à "
+            f"jour nommée « {fait.patch.removesuffix(PATCH)}-UPDATE », renomme-la ainsi\n"
+        )
     sys.stdout.write(f"{VISIBLE}\n")
     return 0
 

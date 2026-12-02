@@ -4,7 +4,10 @@ C3, C4, C6 et C7 pour shadPS4, le dossier de jeu, sa mise à jour voisine, le
 contenu additionnel de son seul titre, et l'environnement propre à ce moteur.
 """
 
+import contextlib
+import io
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -98,11 +101,47 @@ class MiseAJourEtContenu(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporaire:
             racine = Path(temporaire)
             plan = adaptateur.preparer(preparation(racine))
-            # Un fichier du même nom n'est pas une mise à jour.
-            (racine / "roms/CUSA20499-UPDATE").write_bytes(b"pas un dossier")
-            avec_fichier = adaptateur.preparer(preparation(racine / "b"))
+            # Un fichier du même nom n'est pas une mise à jour. Il est posé à côté
+            # de la ROM du contexte préparé ensuite, sinon `exists()` à la place de
+            # `is_dir()` passerait (relecture du 2 décembre 2026).
+            avec_fichier = preparation(racine / "b")
+            voisin = avec_fichier.rom.parent / f"{avec_fichier.rom.name}-UPDATE"
+            voisin.write_bytes(b"pas un dossier")
+            self.assertTrue(voisin.is_file())
+            avec_fichier = adaptateur.preparer(avec_fichier)
         for p in (plan, avec_fichier):
             self.assertEqual([c for _s, c in commun.montages(p) if c.endswith("-UPDATE")], [])
+
+    def test_un_voisin_patch_sans_update_n_est_pas_monte_et_la_salle_le_dit(self):
+        """shadPS4 v.0.21.0 prend `<jeu>-patch` quand `<jeu>-UPDATE` manque (fs.cpp).
+        La salle ne monte que `-UPDATE` (D8): sans un mot, le jeu partirait en 1.00."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine)
+            essai.jeu(racine / "roms/CUSA20499-patch", categorie="gp")
+            with contextlib.redirect_stderr(io.StringIO()) as dit:
+                plan = adaptateur.preparer(contexte)
+        self.assertEqual(
+            [c for _s, c in commun.montages(plan) if c.endswith(("-UPDATE", "-patch"))], []
+        )
+        (ligne,) = dit.getvalue().splitlines()
+        recu = json.loads(ligne)
+        self.assertEqual(recu["mise_a_jour_non_montee"], "CUSA20499-patch")
+        self.assertIn("CUSA20499-UPDATE", recu["raison"])
+
+    def test_sans_voisin_patch_ou_avec_une_vraie_mise_a_jour_la_salle_ne_dit_rien(self):
+        """Les jumeaux: aucun voisin, ou `-UPDATE` à côté de `-patch` (montée, elle)."""
+        for voisins in ((), ("CUSA20499-patch", "CUSA20499-UPDATE")):
+            with self.subTest(voisins=voisins), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                contexte = preparation(racine)
+                for voisin in voisins:
+                    essai.jeu(racine / "roms" / voisin, categorie="gp")
+                with contextlib.redirect_stderr(io.StringIO()) as dit:
+                    plan = adaptateur.preparer(contexte)
+                self.assertEqual(dit.getvalue(), "")
+                montees = [c for _s, c in commun.montages(plan) if "-" in c.rsplit("/", 1)[-1]]
+                self.assertEqual(montees, ["/game/input-UPDATE"] if voisins else [])
 
     def test_un_dossier_au_nom_pointe_garde_le_meme_suffixe_pour_sa_mise_a_jour(self):
         """serve monte la ROM à /game/input suivi de son suffixe: la mise à jour doit
@@ -192,6 +231,38 @@ class C4RefusAvantConteneur(unittest.TestCase):
                 self.assertIn(message, erreur or "")
                 self.assertTrue(erreur.startswith("ValueError"), erreur)
                 self.assertEqual((appels, servis, copies), ([], [], []))
+
+    def test_une_couche_que_shadps4_pose_sur_un_jeu_n_est_jamais_un_jeu(self):
+        """La règle du worker (switch.rs, `overlay`) et de `inscrire`: un dossier qui
+        finit par -UPDATE, -patch ou -mods, casse ASCII ignorée, n'est pas lancé."""
+        for nom in (
+            "CUSA20499-UPDATE",
+            "CUSA20499-update",
+            "CUSA20499-patch",
+            "CUSA20499-PATCH",
+            "CUSA20499-mods",
+        ):
+            with self.subTest(nom=nom), tempfile.TemporaryDirectory() as temporaire:
+                erreur, appels, servis, copies = self.lancer(Path(temporaire), rom=nom)
+                self.assertIn("overlay", erreur or "")
+                self.assertTrue(erreur.startswith("ValueError"), erreur)
+                self.assertEqual((appels, servis, copies), ([], [], []))
+        # Les jumeaux: la règle lit la fin du nom, et seulement sa casse ASCII
+        # (U+017F, le s long, devient « S » par str.upper(), pas par to_ascii_lowercase).
+        for nom in ("CUSA20499-UPDATE-copie", "CUSA20499-mod\u017f"):
+            with self.subTest(nom=nom), tempfile.TemporaryDirectory() as temporaire:
+                erreur, appels, servis, _copies = self.lancer(Path(temporaire), rom=nom)
+                self.assertIsNone(erreur)
+                self.assertEqual((appels, len(servis)), ([], 1))
+
+    def test_les_suffixes_des_couches_sont_ceux_du_worker(self):
+        """Trois copies de la même règle (worker, salle, salon): celle-ci et celle du
+        worker se lisent ici, celle du salon dans control/tests/imports."""
+        source = (DEPOT / "core/crates/emulator/src/switch.rs").read_text(encoding="utf-8")
+        corps = re.search(r"fn overlay\(path: &Path\) -> bool \{(.*?)\n\}", source, re.S)
+        self.assertIsNotNone(corps)
+        (liste,) = re.findall(r"\[([^\]]*)\]", corps.group(1))
+        self.assertEqual(tuple(re.findall(r'"([^"]*)"', liste)), adaptateur.COUCHES)
 
     def test_le_jumeau_valide_va_jusqu_a_serve_sans_aucune_commande_avant(self):
         with tempfile.TemporaryDirectory() as temporaire:

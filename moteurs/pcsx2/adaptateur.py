@@ -12,12 +12,17 @@ Les clés de la configuration (`NEL3AB_PS2_CONFIG`, ~/.config/nel3ab/ps2.json):
 - `engine`: le dossier extrait de l'AppImage Qt de PCSX2, monté en /emulator.
   La version se choisit après l'essai; le module ne dépend d'aucune.
 - `state`: la racine des emplacements, `<state>/<titre>/<emplacement>`.
-- `bios`: le fichier du BIOS, extrait de la PS2 du propriétaire. Lisible par
-  son seul propriétaire (0600), monté seul et en lecture seule.
+- `bios`: le chemin ABSOLU du fichier du BIOS, extrait de la PS2 du
+  propriétaire. Lisible par son seul propriétaire (0600), monté seul et en
+  lecture seule. Un chemin relatif est refusé: il s'ouvrirait depuis le dossier
+  du worker, et `docker -v` le lirait comme le nom d'un volume vide.
 - `bios_sha256`, facultative: son empreinte, vérifiée à chaque lancement.
 - `refresh_hz`, `hold_front_buffer`: la cadence de Sway (`engine_environment`).
 - `captures_s`: une capture d'écran toutes les N secondes, 0 pour aucune.
 - `mangohud`: true pour mesurer les images par /usr/bin/mangohud (éteint).
+- `verbose_logs`: true pour rallumer les journaux bavards de PCSX2 (`BAVARDS`:
+  verbeux, consoles EE et IOP, manettes, enregistrement des entrées). Éteints
+  par défaut: une salle ne garde que la console système et le fichier.
 - `cpuset`: les cœurs réservés au moteur (`cpu_pinning`, lu par `serve`).
 
 POURQUOI tant de contrôles avant le moteur. Chaque problème de démarrage vu au
@@ -34,9 +39,16 @@ de essais/ps2/outils/semer_ini.py, avec lesquelles aucune boîte ni aucun
 assistant n'a paru dans 28 essais. Une autre version de PCSX2 demandera son
 propre gabarit, écrit de la même façon.
 
-Ce qui reste à prouver à l'essai du BIOS: une partie, le multitap du port 1
-(places 3 et 4), la création des cartes mémoire, et l'écriture du fichier NVM
-que PCSX2 range à côté du BIOS, ici en lecture seule.
+Les places: 1 et 2 aux ports 1A et 2A, 3 et 4 au multitap du port 1 (1B et
+1C), selon la numérotation de PCSX2 v2.9.206 (`PLACES`). Ce que la source dit
+sans le prouver en jeu: un jeu qui n'envoie aucune commande de multitap reste
+sur l'emplacement A de chaque port, donc lit les places 1 et 2.
+
+Ce qui reste à prouver à l'essai du BIOS: une partie; un jeu à deux SANS
+multitap qui reçoit la place 2 sur le port 2 avec le multitap branché au port
+1; un jeu à quatre qui reçoit les places 3 et 4; la création des cartes
+mémoire; et l'écriture du fichier NVM que PCSX2 range à côté du BIOS, ici en
+lecture seule.
 """
 
 from __future__ import annotations
@@ -116,18 +128,39 @@ REGLAGES: dict[str, dict[str, str]] = {
     "Achievements": {"Enabled": "false"},
     # La console système sur la sortie standard: le garde du lanceur y lit
     # « ReportErrorAsync », 0,06 à 0,3 s après le départ d'un démarrage raté.
+    # C'est un ERROR_LOG (pcsx2-qt/QtHost.cpp, v2.9.206), écrit aussi au niveau
+    # INFO que la console prend sans EnableVerbose (pcsx2/VMManager.cpp,
+    # UpdateLoggingSettings). Les journaux bavards s'ajoutent dans `pcsx2_ini`.
     "Logging": {
         "EnableSystemConsole": "true",
         "EnableFileLogging": "true",
         "EnableTimestamps": "true",
-        "EnableVerbose": "true",
-        "EnableEEConsole": "true",
-        "EnableIOPConsole": "true",
-        "EnableControllerLogs": "true",
-        "EnableInputRecordingLogs": "true",
     },
     "InputSources": {"SDL": "true"},
 }
+
+#: Les journaux que PCSX2 n'écrit que sur demande (`verbose_logs`), clés lues
+#: par pcsx2/VMManager.cpp v2.9.206. Le 2 décembre 2026, avec eux allumés, les
+#: journaux de manette (EnableControllerLogs, les lignes « [PAD n:m] »,
+#: « [Buttons] » et « [Analogs] ») ont écrit 99 894 des 100 707 lignes de la
+#: sortie en 335 s, 9,3 des 9,4 Mo du journal horodaté (labo, essai x02, quatre
+#: manettes). Chaque ligne passe par le garde du lanceur, une écriture par
+#: ligne. Le gabarit de PCSX2 allume aussi EnableInputRecordingLogs: la salle
+#: ne fait aucun enregistrement d'entrées, il est éteint comme les autres.
+BAVARDS = (
+    "EnableVerbose",
+    "EnableEEConsole",
+    "EnableIOPConsole",
+    "EnableControllerLogs",
+    "EnableInputRecordingLogs",
+)
+
+#: Les sections de PCSX2 qui reçoivent les places 1 à 4 de la salle, dans leur
+#: ordre. PCSX2 v2.9.206 numérote Pad1 = 1A, Pad2 = 2A, Pad3 à Pad5 = 1B à 1D,
+#: Pad6 à Pad8 = 2B à 2D (pcsx2/SIO/Sio.cpp, sioConvertPadToPortAndSlot). Les
+#: places 1 et 2 sont les deux ports, ce que lit un jeu à deux sans multitap;
+#: les places 3 et 4 sont 1B et 1C, sur le multitap du port 1 (D4).
+PLACES = ("Pad1", "Pad2", "Pad3", "Pad4")
 
 #: Chaque bouton d'une DualShock 2 et ce que la SDL lui donne. FaceSouth (A) est
 #: la Croix: la disposition xbox de la fiche.
@@ -184,24 +217,33 @@ def section(sections: list[list], nom: str) -> list[list[str]]:
 
 
 def places(joueurs: int) -> list[str]:
-    """Les sections de PCSX2 qui reçoivent les manettes SDL-0, SDL-1...
-
-    Avec le multitap du port 1, les places 1A à 1D sont Pad1, Pad3, Pad4 et
-    Pad5 (Pad2 est le port 2). Sans lui, Pad1 et Pad2: les deux ports.
-    """
-    if joueurs == 4:
-        return ["Pad1", "Pad3", "Pad4", "Pad5"]
-    if joueurs in (1, 2):
-        return ["Pad1", "Pad2"][:joueurs]
-    raise ValueError(f"PlayStation 2 seats 1, 2 or 4 players, not {joueurs}")
+    """Les sections de PCSX2 qui reçoivent les manettes SDL-0, SDL-1..., place par place."""
+    if not 1 <= joueurs <= len(PLACES):
+        raise ValueError(f"PlayStation 2 seats 1 to {len(PLACES)} players, not {joueurs}")
+    return list(PLACES[:joueurs])
 
 
-def pcsx2_ini(gabarit: str, joueurs: int) -> str:
+def verbose_logs(config: dict) -> bool:
+    """Vrai seulement quand la configuration demande les journaux bavards."""
+    voulu = config.get("verbose_logs", False)
+    if type(voulu) is not bool:
+        raise ValueError(f"verbose_logs must be true or false, not {voulu!r}")
+    return voulu
+
+
+def pcsx2_ini(gabarit: str, joueurs: int, bavard: bool = False) -> str:
     """Le PCSX2.ini de la salle: le gabarit, les clés de `REGLAGES`, les manettes."""
     sections = lire_ini(gabarit)
-    # Le multitap du port 1 seulement pour quatre places; jamais celui du port 2.
-    multitap = {"MultitapPort1": "true" if joueurs == 4 else "false", "MultitapPort2": "false"}
-    for nom, valeurs in [*REGLAGES.items(), ("Pad", multitap)]:
+    assises = places(joueurs)
+    # Le multitap du port 1 dès qu'une place est au-delà des deux ports: sans
+    # MultitapPort1 (l'ini de MultitapPort0_Enabled, pcsx2/Pcsx2Config.cpp),
+    # Pad.cpp débranche Pad3 à Pad5 au chargement. Il ne retire pas la place 2:
+    # Pad2 est le port 2, et un jeu qui n'envoie aucune commande de multitap
+    # reste sur l'emplacement A (MultitapProtocol.cpp: FullReset met
+    # currentPadSlot à 0, seul Select le change). Jamais celui du port 2.
+    multitap = {"MultitapPort1": "true" if joueurs > 2 else "false", "MultitapPort2": "false"}
+    journaux = dict.fromkeys(BAVARDS, "true" if bavard else "false")
+    for nom, valeurs in [*REGLAGES.items(), ("Pad", multitap), ("Logging", journaux)]:
         cles = section(sections, nom)
         for cle, valeur in valeurs.items():
             trouvee = [paire for paire in cles if paire[0] == cle]
@@ -217,7 +259,6 @@ def pcsx2_ini(gabarit: str, joueurs: int) -> str:
         for paire in section(sections, "Pad1")
         if paire[0] != "Type" and paire[0] not in dict(BOUTONS)
     ]
-    assises = places(joueurs)
     for rang in range(1, 9):
         cles = section(sections, f"Pad{rang}")
         cles.clear()
@@ -273,6 +314,10 @@ def bios(config: dict) -> Path:
     chemin = Path(nomme)
     if ":" in nomme:
         raise ValueError(f"PlayStation 2 bios path {nomme!r} must not contain ':' (docker -v)")
+    # Relatif, il s'ouvrirait depuis le dossier du worker (core/), puis `docker -v`
+    # le lirait comme le nom d'un volume: un dossier vide monté à la place du BIOS.
+    if not chemin.is_absolute():
+        raise ValueError(f"PlayStation 2 bios path {nomme!r} must be absolute")
     try:
         fd = os.open(chemin, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
     except FileNotFoundError:
@@ -312,7 +357,7 @@ def preparer(contexte: Contexte) -> EngineLaunch:
         raise ValueError("PlayStation 2 engine must be an extracted PCSX2 AppImage")
     fichier_bios = bios(config)
     joueurs = contexte.console.players
-    texte = pcsx2_ini(GABARIT.read_text(encoding="utf-8"), joueurs)
+    texte = pcsx2_ini(GABARIT.read_text(encoding="utf-8"), joueurs, verbose_logs(config))
     environment = [
         *engine_environment(config),
         "-e",

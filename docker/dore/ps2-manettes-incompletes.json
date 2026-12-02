@@ -129,7 +129,7 @@
   "d 755 state/sles_549.45/neuve/pcsx2/",
   "d 755 state/sles_549.45/neuve/pcsx2/PCSX2/",
   "d 755 state/sles_549.45/neuve/pcsx2/PCSX2/inis/",
-  "f 644 8e9bfd06325fb6d0 state/sles_549.45/neuve/pcsx2/PCSX2/inis/PCSX2.ini",
+  "f 644 4149fb91f2bf4426 state/sles_549.45/neuve/pcsx2/PCSX2/inis/PCSX2.ini",
   "f 644 e3b0c44298fc1c14 state/sles_549.45/neuve/running.lock"
  ]
 }

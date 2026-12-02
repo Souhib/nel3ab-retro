@@ -25,6 +25,11 @@ capte (pas vérifié dans leurs sources: s'il survit 5 s, SIGKILL suit, et
 
 Le garde ne lève jamais d'exception sur une ligne illisible: il remplace les
 octets invalides, et un journal qu'il ne peut pas écrire n'arrête pas la partie.
+Une écriture refusée (disque plein, erreur du disque) l'abandonne pour le reste
+de la partie, le dit une fois sur la sortie, et le garde continue de relayer:
+s'il mourait, le moteur prendrait SIGPIPE à sa ligne suivante et la salle
+finirait sur 141, un code qu'aucune règle n'attend (relecture du 2 décembre
+2026, journal lié à /dev/full).
 """
 
 from __future__ import annotations
@@ -150,7 +155,14 @@ def principal() -> int:
         texte = brute.decode("utf-8", "replace").rstrip("\n")
         maintenant = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
         if journal is not None:
-            journal.write(f"{maintenant} {time.monotonic():.3f} {texte}\n")
+            try:
+                journal.write(f"{maintenant} {time.monotonic():.3f} {texte}\n")
+            except OSError as erreur:
+                sys.stdout.write(f"garde: journal horodaté abandonné ({erreur})\n")
+                # La fermeture vide le tampon de la ligne refusée, et échoue pareil.
+                with contextlib.suppress(OSError):
+                    journal.close()
+                journal = None
         sys.stdout.write(texte + "\n")
         sys.stdout.flush()
         garde.lire(texte, "sortie")

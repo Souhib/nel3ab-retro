@@ -67,6 +67,14 @@ describe("le jeu entre dans sa console (ADR D58)", () => {
     }
   });
 
+  it("chaque petite console a sa propre silhouette", () => {
+    // La petite console nomme la rangée avant son titre : deux consoles qui
+    // partagent la sienne se confondraient (la PS3 et la PS4 sont toutes deux
+    // noires et couchées). Les dessinées sont celles du manifeste (plus haut).
+    const silhouettes = CONSOLES_DESSINEES.map((code) => JSON.stringify(iconeDe(code)));
+    expect(new Set(silhouettes).size).toBe(CONSOLE_CODES.length);
+  });
+
   it("chaque dessin tient dans sa boîte, sa petite console dans la sienne", () => {
     // Une forme hors de la boîte serait coupée par le cadre du SVG.
     const dedans = (b: { w: number; h: number }) => (p: [number, number]) =>

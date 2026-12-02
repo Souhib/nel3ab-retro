@@ -7,10 +7,10 @@
  * deux fois par seconde (règle 8), et les dessins se peignent hors de React. */
 import { useEffect, useReducer, useRef, useState, type RefObject } from "react";
 import type { Game } from "../../client";
-import type { FamillePro, ProFace } from "../../lib/faces";
+import { shareAuPave, type FamillePro, type ProFace } from "../../lib/faces";
 import { REGLAGE } from "../../lib/mots";
 import { physicalMap } from "../../lib/padmap";
-import { physical, keyName } from "../../lib/switch-labels";
+import { physicalDe, keyName } from "../../lib/switch-labels";
 import { paintPro, restsOf } from "../../lib/wiring";
 import { secouer } from "../../retro/secousse";
 import { sonMenu } from "../../retro/sons";
@@ -224,6 +224,9 @@ export function ManettePro({
   const dessins = useRef<HTMLDivElement>(null);
   const changee = source.capturing?.source === "pad" ? pieceDe(source.capturing.target) : null;
   const horsDeVue = useHorsDeVue(dessins, changee);
+  // La croix de ta manette prend le mot de la salle : « Croix haut » se
+  // lisait, dans une salle PlayStation, comme ✕, la Croix du jeu.
+  const physical = physicalDe(noms("UP").nom);
   const valeur = (cible: SwitchTarget): string => {
     const entree = estBouton(cible)
       ? appareil?.buttons[cible]
@@ -358,7 +361,11 @@ export function ManettePro({
       {lecon ? null : (
         <>
           <h3>{REGLAGE.correspondances}</h3>
-          {table(SWITCH_BUTTONS, REGLAGE.correspondances)}
+          {table(
+            SWITCH_BUTTONS,
+            REGLAGE.correspondances,
+            shareAuPave(trame.face, identite, appareil) ? REGLAGE.shareAuPave : undefined,
+          )}
           <h3>{REGLAGE.sticks}</h3>
           {table(
             SWITCH_TARGETS.filter((cible) => !estBouton(cible)),

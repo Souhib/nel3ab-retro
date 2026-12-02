@@ -28,7 +28,6 @@ import {
   gapBetween,
   inscription,
   missingFaces,
-  motDeLaCroix,
   placePad,
   unitsFor,
   type Face,
@@ -48,7 +47,14 @@ import {
   mirrorX,
   type PadMap,
 } from "./padmap";
-import { labels as switchLabels, playstationLabels, ps4Labels, xboxLabels } from "./switch-labels";
+import {
+  CROIX_DIRECTIONNELLE,
+  labels as switchLabels,
+  playstationLabels,
+  ps4Labels,
+  TOUCHES_DIRECTIONNELLES,
+  xboxLabels,
+} from "./switch-labels";
 
 /** Les touches simples d'une face, par nom de trame. */
 /** Les touches d'une manette Pro dont le pavé dit un nom à voix haute. */
@@ -246,17 +252,52 @@ describe("une salle PlayStation (D11, D12)", () => {
     }
   });
 
-  it("appelle la croix directionnelle « flèches » là où ✕ s'appelle Croix", () => {
+  it("appelle la croix directionnelle « touches directionnelles », le mot de Sony", () => {
     // Le D-pad se dit « croix » dans une salle Switch ou Xbox. Dans une salle
-    // PlayStation, ✕ s'appelle Croix : la croix directionnelle y devient
-    // « flèches », sinon « Ta manette » dirait la même chose des deux (D12).
+    // PlayStation, ✕ s'appelle Croix, et « flèches », essayé le 2 décembre
+    // 2026, était déjà sur la carte du clavier pour les flèches du clavier.
     for (const face of [PS2_FACE, PS3_FACE, PS4_FACE]) {
-      expect(motDeLaCroix(face), face.title).toBe("flèches");
-      expect(inscription(face.names.A ?? "").toLowerCase()).not.toBe(motDeLaCroix(face));
+      expect(face.croix, face.title).toEqual({
+        nom: "touches directionnelles",
+        court: "touches dir.",
+      });
+      // Le panneau écrit le même mot : « Touches directionnelles · haut ».
+      expect(inscription(face.names.UP ?? "").toLowerCase(), face.title).toBe(face.croix.nom);
+      for (const mot of [face.croix.nom, face.croix.court]) {
+        expect(mot, face.title).not.toMatch(/croix|flèche/i);
+        expect(inscription(face.names.A ?? "").toLowerCase()).not.toBe(mot);
+      }
     }
-    // Le jumeau : la Switch et la Xbox gardent « croix ».
-    expect(motDeLaCroix(SWITCH_FACE)).toBe("croix");
-    expect(motDeLaCroix(XBOX_FACE)).toBe("croix");
+    // Le jumeau : la Switch et la Xbox gardent leur croix, dans le panneau
+    // (« Croix · haut ») comme sur la carte (« croix »).
+    for (const face of [SWITCH_FACE, XBOX_FACE]) {
+      expect(face.croix, face.title).toBe(CROIX_DIRECTIONNELLE);
+      expect(face.names.UP, face.title).toBe("Croix · haut");
+    }
+    expect(DOLPHIN_FACE.left.upper).toMatchObject({ kind: "croix", nom: "croix directionnelle" });
+  });
+
+  it("le mot court de la croix tient dans la vue des touches : douze caractères au plus", () => {
+    // La vue des touches coupe un mot trop long (`truncate`), et « touches
+    // directionnelles » n'y tient pas. Douze, c'est « stick gauche », le plus
+    // long mot que la carte du clavier écrivait déjà à droite avant les
+    // PlayStation ; aucune mesure dans un navigateur n'en dit plus ici.
+    const BORNE = "stick gauche".length;
+    for (const face of FACES_PRO) {
+      expect(face.croix.court.length, face.title).toBeLessThanOrEqual(BORNE);
+      // La forme courte commence comme le mot entier, pour qu'on les relie.
+      const debut = face.croix.court.replace(/\.$/u, "");
+      expect(face.croix.nom.startsWith(debut), face.title).toBe(true);
+    }
+    // Le jumeau : le mot entier ne tiendrait pas, d'où la forme courte.
+    expect(TOUCHES_DIRECTIONNELLES.nom.length).toBeGreaterThan(BORNE);
+  });
+
+  it("seule la salle PS4 donne au jeu le clic du pavé tactile, sur MOINS", () => {
+    // `shareAuPave` le lit pour dire que Share (Create) le fait.
+    expect(PS4_FACE.paveTactile).toBe("MINUS");
+    for (const face of [SWITCH_FACE, XBOX_FACE, PS2_FACE, PS3_FACE])
+      expect(face.paveTactile, face.title).toBeNull();
   });
 
   it("range chaque salle Pro dans sa famille : Switch, Xbox ou PlayStation", () => {

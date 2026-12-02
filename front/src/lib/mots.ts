@@ -727,6 +727,11 @@ export const REGLAGE = {
   /** Sous la table des touches : ce que la trame Pro ne porte pas de la
    * manette de la salle (`PAS_TRANSMIS`, choisi par la face). */
   nonTransmis: (quoi: string) => `Pas transmis au jeu : ${quoi}.`,
+  /** Sous les boutons d'une salle PS4, quand ta manette est une PlayStation
+   * (`shareAuPave`) : son propre pavé tactile n'envoie rien. « de ta
+   * manette », parce que la ligne d'en dessous dit que le Share de la PS4
+   * n'est pas transmis. */
+  shareAuPave: "Share (Create) de ta manette : clic du pavé tactile.",
   retablirManette: "Rétablir la manette",
   retablirClavier: "Rétablir le clavier",
   retablir: "Rétablir",

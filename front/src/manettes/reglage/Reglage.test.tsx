@@ -7,7 +7,7 @@ import type { Arbitre } from "../../lib/scenes-salle";
 import type { EvenementReglage, InputState } from "../../media/input";
 import { InputStream } from "../../media/input";
 import { standardProfile } from "../../media/pad";
-import { SwitchInput } from "../../media/switch";
+import { standardSwitchDevice, SwitchInput } from "../../media/switch";
 import type { Onglet } from "../entree";
 import type { EntreeDolphin, TrameDolphin } from "./Dolphin";
 import { montrerLaTete, Reglage } from "./Reglage";
@@ -504,9 +504,13 @@ describe("la trame Pro", () => {
       "L2",
       "Select",
       "Start",
-      "Flèches",
+      "Touches directionnelles",
     ])
       expect(table, mot).toContain(mot);
+    // La croix directionnelle dit le mot de Sony : ni « croix », pris par ✕,
+    // ni « flèches », pris par les flèches du clavier (relecture du
+    // 2 décembre 2026).
+    expect(table).not.toMatch(/flèches/i);
     expect(container.textContent).not.toMatch(/Switch|Home, Capture|Guide|\bZL\b|\bLB\b/);
   });
 
@@ -523,6 +527,96 @@ describe("la trame Pro", () => {
         "Pas transmis au jeu : le bouton PS, Share, le glissé sur le pavé tactile, les mouvements de la manette.",
       ).length,
     ).toBeGreaterThan(0);
+  });
+
+  describe("une manette tenue dans une salle PlayStation", () => {
+    const DUALSENSE = "DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)";
+    const MANETTE_XBOX = "Xbox 360 Controller (STANDARD GAMEPAD Vendor: 045e Product: 028e)";
+    const SHARE = "Share (Create) de ta manette : clic du pavé tactile.";
+    const monterTenue = (
+      console: "Switch" | "PlayStation 3" | "PlayStation 4",
+      id: string,
+      regler?: (source: SwitchInput) => void,
+    ) => {
+      const source = new SwitchInput();
+      const pad = {
+        id,
+        index: 0,
+        connected: true,
+        mapping: "standard",
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+        timestamp: 1,
+      } as unknown as Gamepad;
+      regler?.(source);
+      source.poll(new Set(), [pad]);
+      const face = FACE_DE[console]!;
+      const trame: TramePro = {
+        genre: "pro",
+        console,
+        face,
+        manette: face.name,
+        source,
+        input: { switchActive: () => true, surReglage: () => rien },
+        place: 1,
+      };
+      return render(
+        <Reglage
+          onglet="manette"
+          onOnglet={rien}
+          onFermer={rien}
+          autres={false}
+          vit
+          trame={trame}
+        />,
+      );
+    };
+    const valeur = (container: HTMLElement, cle: string) =>
+      container.querySelector(`.n3-correspondances tr[data-cle="${cle}"] td`)?.textContent;
+
+    it("dans une salle PS4, dit sous les boutons que Share (Create) fait le clic du pavé tactile", () => {
+      // Relecture du 2 décembre 2026 : le dessin de la salle met MOINS sur tout
+      // le pavé tactile, et la trame le prend au bouton 8 de la manette tenue,
+      // Share sur une DualShock 4, Create sur une DualSense. Qui pressait le
+      // vrai pavé, comme le dessin le montre, n'envoyait rien.
+      const { container } = monterTenue("PlayStation 4", DUALSENSE);
+      const boutons = container.querySelector(".n3-correspondances");
+      expect(boutons?.querySelector("tfoot")?.textContent).toBe(SHARE);
+      expect(valeur(container, "MINUS")).toBe("Select / Share");
+    });
+
+    it("le jumeau : ni en PS3, ni avec une manette Xbox, ni quand MOINS a changé de bouton", () => {
+      // En PS3, MOINS est Select : le bouton 8 n'est pas le pavé tactile.
+      const ps3 = monterTenue("PlayStation 3", DUALSENSE);
+      expect(valeur(ps3.container, "MINUS")).toBe("Select / Share");
+      expect(screen.queryByText(SHARE)).toBeNull();
+      ps3.unmount();
+      // Une manette Xbox n'a ni Share ni Create : son bouton 8 est View.
+      const xbox = monterTenue("PlayStation 4", MANETTE_XBOX);
+      expect(valeur(xbox.container, "MINUS")).toBe("Select / Share");
+      expect(screen.queryByText(SHARE)).toBeNull();
+      xbox.unmount();
+      // MOINS appris sur un autre bouton : la phrase dirait faux.
+      const appris = monterTenue("PlayStation 4", DUALSENSE, (source) => {
+        const regle = standardSwitchDevice();
+        regle.buttons.MINUS = { button: 17, rest: 0 };
+        source.profile.devices[DUALSENSE] = regle;
+      });
+      expect(valeur(appris.container, "MINUS")).toBe("Bouton 17");
+      expect(screen.queryByText(SHARE)).toBeNull();
+    });
+
+    it("la croix de ta manette porte le mot de la salle : jamais « Croix » sous ✕", () => {
+      const ps4 = monterTenue("PlayStation 4", DUALSENSE);
+      expect(valeur(ps4.container, "UP")).toBe("Touches directionnelles haut");
+      expect(valeur(ps4.container, "A")).toBe("Bas, A Xbox / ✕ PlayStation");
+      const lignes = [...ps4.container.querySelectorAll(".n3-correspondances tbody td")];
+      expect(lignes.map((td) => td.textContent).join(" | ")).not.toMatch(/croix/i);
+      ps4.unmount();
+      // Le jumeau : une salle Switch garde « Croix haut ».
+      const sw = monterTenue("Switch", DUALSENSE);
+      expect(valeur(sw.container, "UP")).toBe("Croix haut");
+    });
   });
 
   it("exporte un profil sous le nom de la famille de la salle", () => {

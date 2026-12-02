@@ -40,7 +40,7 @@
  */
 import { controlsFor, type ControlKey, type KeyProfile } from "../media/pad";
 import type { SwitchTarget } from "../media/switch";
-import { inscription, motDeLaCroix, type ProFace } from "./faces";
+import { inscription, type ProFace } from "./faces";
 import { EMULATED, GAMECUBE } from "./padmap";
 import type { Pad } from "./saves";
 
@@ -200,11 +200,13 @@ export function aidePro(
         : null,
     );
   }
+  // Le mot court : la colonne coupe un mot trop long, et « touches
+  // directionnelles » n'y tient pas (`MotsDeLaCroix`).
   lignes.push(
     stick(
       croix.map((cible) => keys[cible]),
       nom,
-      motDeLaCroix(face),
+      face.croix.court,
       croix,
     ),
   );

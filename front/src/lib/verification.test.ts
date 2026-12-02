@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aideDolphin, aidePro, type Ligne } from "./aide-clavier";
-import { faceProDe } from "./faces";
+import { FACES, faceProDe, type ProFace } from "./faces";
 import { activiteDolphin, activitePro } from "../media/activite";
 import { BUTTON, DEFAULT_KEYS, standardProfile, type PadReading } from "../media/pad";
 import { defaultSwitchProfile, emptySwitch } from "../media/switch";
@@ -110,20 +110,55 @@ describe("la vue de la manette, salle Switch, Xbox 360 ou PlayStation", () => {
     expect(ligne(lignes, /^stick gauche/).fait).toBe(RIEN);
   });
 
-  it("nomme pour une salle PlayStation : Croix, L1 et Start, et les flèches pour la croix", () => {
+  it("nomme pour une salle PlayStation : Croix, L1 et Start, et les touches directionnelles", () => {
     // D12 du 2 décembre 2026 : ✕ et la croix directionnelle ne se lisent pas
-    // pareil. Une Croix pressée dit « Croix », la croix « flèches ».
+    // pareil. Une Croix pressée dit « Croix », la croix de ta manette et celle
+    // du jeu « touches dir. », la forme courte du mot de Sony.
     const lignes = verificationPro(XBOX, profil, faceProDe("ps3"));
     expect(ligne(lignes, /^A /).fait).toBe("Croix");
     expect(ligne(lignes, /^B /).fait).toBe("Rond");
     expect(ligne(lignes, /^LB/).fait).toBe("L1");
     expect(ligne(lignes, /^Menu/).fait).toBe("Start");
-    expect(ligne(lignes, /^croix/).fait).toBe("flèches");
-    expect(ligne(lignes, /^A /).fait).not.toBe(ligne(lignes, /^croix/).fait);
+    expect(ligne(lignes, /^touches dir\.$/).fait).toBe("touches dir.");
+    expect(ligne(lignes, /^touches dir\.$/).commandes).toEqual(["UP", "DOWN", "LEFT", "RIGHT"]);
+    expect(lignes.map((l) => l.touches).join(" | ")).not.toMatch(/croix/i);
     const dits = lignes.map((l) => l.fait).join(" | ");
-    expect(dits).not.toMatch(/\bLB\b|\bZL\b|bouton [+−]|\bcroix\b/);
+    expect(dits).not.toMatch(/\bLB\b|\bZL\b|bouton [+−]|\bcroix\b|flèches/);
     // Une salle PS4 : PLUS est Options.
     expect(ligne(verificationPro(XBOX, profil, faceProDe("ps4")), /^Menu/).fait).toBe("Options");
+  });
+
+  it("aucune commande de ta manette ne porte le nom d'une autre commande de la salle", () => {
+    // Relecture du 2 décembre 2026 : dans une salle PlayStation, la vue
+    // disait « ✕ (bas) → Croix » et « croix → flèches ». La croix de ta
+    // manette et la Croix du jeu y étaient deux choses sous un même mot.
+    const DUALSENSE: ManetteLue = {
+      id: "DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)",
+      mapping: "standard",
+      boutons: 17,
+      axes: 4,
+    };
+    const pro = Object.entries(FACES).filter(
+      (entree): entree is [string, ProFace] => entree[1].frame === "pro",
+    );
+    expect(pro.length).toBe(6);
+    let comparees = 0;
+    for (const [code, face] of pro)
+      for (const manette of [DUALSENSE, XBOX]) {
+        const lignes = verificationPro(manette, profil, face);
+        lignes.forEach((une, i) =>
+          lignes.forEach((autre, j) => {
+            if (i === j) return;
+            comparees += 1;
+            expect(
+              une.touches.toLowerCase(),
+              `${code}, ${manette.id.slice(0, 9)} : « ${une.touches} » et « ${autre.fait} »`,
+            ).not.toBe(autre.fait.toLowerCase());
+          }),
+        );
+      }
+    // Six faces, deux manettes, quinze lignes comparées chacune aux quatorze autres.
+    expect(comparees).toBe(6 * 2 * 15 * 14);
   });
 
   it("dit les sticks et la croix par leur nom", () => {

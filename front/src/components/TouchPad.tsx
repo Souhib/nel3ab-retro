@@ -99,12 +99,16 @@ const DIRECTIONS = ["up", "down", "left", "right"] as const;
 function Croix<K extends string>({
   rect,
   keys,
+  nom,
   press,
   release,
   id,
 }: {
   rect: Rect;
   keys: Record<(typeof DIRECTIONS)[number], K>;
+  /** Le nom du groupe : « croix directionnelle », ou « touches
+   * directionnelles » dans une salle PlayStation (`lib/faces`). */
+  nom: string;
   press: (key: K) => void;
   release: (key: K) => void;
   id?: string;
@@ -149,7 +153,7 @@ function Croix<K extends string>({
       className="n3-pave-croix"
       data-touche="croix"
       role="group"
-      aria-label="croix directionnelle"
+      aria-label={nom}
       style={at(rect)}
       onPointerDown={(event) => {
         event.preventDefault();
@@ -165,8 +169,8 @@ function Croix<K extends string>({
       onLostPointerCapture={rest}
       onContextMenu={(event) => event.preventDefault()}
     >
-      {/* Du dessin : le groupe se nomme « croix directionnelle », et un lecteur
-          d'écran lisait sinon quatre triangles noirs. */}
+      {/* Du dessin : le groupe se nomme, et un lecteur d'écran lisait sinon
+          quatre triangles noirs. */}
       <span data-bras="up" aria-hidden="true">
         ▲
       </span>
@@ -439,6 +443,7 @@ export function Pave<K extends string>({
             id={idOf ? "touch-croix" : undefined}
             rect={piece.rect}
             keys={piece.groupe}
+            nom={piece.groupe.nom}
             press={press}
             release={release}
           />

@@ -5,6 +5,7 @@ conteneur remplacés par des dossiers jetables (NEL3AB_RUN_DATA, NEL3AB_PADS_DIR
 NEL3AB_<MOTEUR>), comme spikes/xbox360/test_xenia_sh.py le fait pour Xenia.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -132,6 +133,107 @@ class Lanceurs(unittest.TestCase):
         self.assertIn("PCSX2 requires a PlayStation 2 BIOS", etat["ligne"])
         self.assertEqual(etat["signal"], "SIGVTALRM")
         self.assertIn("garde: moteur arrêté", sortie.stdout)
+
+    #: Les lignes de PCSX2 v2.9.206 au départ du labo (essai x02), sauf le nom du
+    #: fichier: seule la troisième est une boîte (QtHost.cpp, Host::ReportErrorAsync).
+    MEC = (
+        "[    0.3383] Failed to open or read NVRAM at bios.nvm: errno 2: No such file",
+        "[    0.3383] Failed to open or read MEC file at bios.nvm: errno 2, creating default.",
+        "[    0.3383] ReportErrorAsync: Error: Failed to write MEC file. "
+        "Check your BIOS setup/permission settings.",
+    )
+
+    def test_pcsx2_note_une_autre_boite_une_fois_sans_arreter_la_partie(self):
+        """La boîte MEC du labo est passée sans trace dans 5 essais sur 5, et c'est elle
+        qui bloquait l'arrêt de la salle. Le garde la note dans garde.json, une fois même
+        si elle revient, et la partie va jusqu'à son propre code de sortie."""
+        lignes = [*self.MEC, self.MEC[2].replace("0.3383", "9.1200"), "partie"]
+        moteur = self.faux(
+            "pcsx2-qt",
+            "".join(f"echo '{ligne}'\nsleep 0.1\n" for ligne in lignes) + "exit 0\n",
+        )
+        sortie = self.lancer("pcsx2.sh", self.environ(NEL3AB_PCSX2=str(moteur)))
+        self.assertEqual(sortie.returncode, 0, sortie.stdout + sortie.stderr)
+        self.assertIn("partie", sortie.stdout)
+        etat = json.loads((self.run_data / "garde.json").read_text())
+        self.assertNotIn("signal", etat, "le moteur n'a pas été arrêté")
+        (avertissement,) = etat["avertissements"]
+        self.assertEqual(avertissement["ligne"], self.MEC[2])
+        self.assertEqual(avertissement["source"], "sortie")
+        self.assertRegex(avertissement["utc"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$")
+
+    def test_une_boite_de_demarrage_apres_un_avertissement_arrete_et_garde_les_deux(self):
+        moteur = self.faux(
+            "pcsx2-qt",
+            f"echo '{self.MEC[2]}'\n"
+            "sleep 0.2\n"
+            'echo "[    0.5000] ReportErrorAsync: Startup Error: Failed to boot."\n'
+            "exec sleep 30\n",
+        )
+        sortie = self.lancer("pcsx2.sh", self.environ(NEL3AB_PCSX2=str(moteur)))
+        self.assertEqual(sortie.returncode, ARRETE_PAR_LE_GARDE, sortie.stderr)
+        etat = json.loads((self.run_data / "garde.json").read_text())
+        self.assertEqual(etat["signal"], "SIGVTALRM")
+        self.assertIn("Startup Error", etat["ligne"])
+        self.assertEqual([a["ligne"] for a in etat["avertissements"]], [self.MEC[2]])
+
+    def test_le_garde_borne_les_avertissements_qu_il_note(self):
+        """Le garde lancé comme le lanceur le lance, sans moteur: garde.json se réécrit
+        entier à chaque nouvelle boîte, il en garde seize distinctes et dit qu'il en
+        a omis."""
+        sleep, python3 = shutil.which("sleep"), shutil.which("python3")
+        self.assertIsNotNone(sleep)
+        self.assertIsNotNone(python3)
+        cible = subprocess.Popen([sleep, "30"])  # noqa: S603 -- le pid que le garde surveille
+        self.addCleanup(cible.wait)
+        self.addCleanup(cible.kill)
+        entree = "".join(f"[ {n}.0] ReportErrorAsync: Error: boîte {n}\n" for n in range(20))
+        fini = subprocess.run(  # noqa: S603 -- le garde du dépôt
+            [
+                python3,
+                str(ICI / "garde.py"),
+                "--journal",
+                str(self.run_data / "horodate.log"),
+                "--pid",
+                str(cible.pid),
+                "--etat",
+                str(self.run_data / "garde.json"),
+                "--motif",
+                "ReportErrorAsync: Startup Error",
+                "--avertir",
+                "ReportErrorAsync: ",
+            ],
+            input=entree * 2,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        etat = json.loads((self.run_data / "garde.json").read_text())
+        self.assertEqual(
+            [a["ligne"] for a in etat["avertissements"]],
+            [f"[ {n}.0] ReportErrorAsync: Error: boîte {n}" for n in range(16)],
+        )
+        self.assertIs(etat["avertissements_omis"], True)
+        self.assertIsNone(cible.poll(), "un avertissement n'arrête rien")
+
+    def test_le_recu_de_pcsx2_dit_quel_nvm_et_quel_mec_ont_demarre(self):
+        """Le NVM de l'emplacement au départ: celui du propriétaire la première fois,
+        puis celui que PCSX2 a réécrit. Un fichier absent est noté absent."""
+        (self.racine / "bios.nvm").write_bytes(b"nvm du proprietaire")
+        moteur = self.faux("pcsx2-qt", "true\n")
+        sortie = self.lancer("pcsx2.sh", self.environ(NEL3AB_PCSX2=str(moteur)))
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        (recu,) = self.recus()
+        empreintes = recu["empreintes"]
+        self.assertEqual(
+            empreintes["nvm"], hashlib.sha256(b"nvm du proprietaire").hexdigest(), empreintes
+        )
+        self.assertEqual(
+            {nom: empreintes[nom] for nom in ("mec", "rom1", "rom2")},
+            {"mec": None, "rom1": None, "rom2": None},
+        )
 
     def test_le_code_de_sortie_du_moteur_passe_tel_quel(self):
         moteur = self.faux("pcsx2-qt", "echo fin\nexit 134\n")

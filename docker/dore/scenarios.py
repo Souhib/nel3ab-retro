@@ -229,6 +229,21 @@ def ps2_bios_relatif(racine: Path) -> dict:
     return ps2(racine, bios=str(relatif))
 
 
+def ps2_jeu_du_bios(racine: Path) -> dict:
+    """Le jeu du BIOS tel que l'outil d'extraction l'écrit, aux extensions en
+    capitales: le NVM et le MEC sont copiés dans `<emplacement>/bios/` en 0600, le
+    ROM1 est monté en lecture seule sur /bios/bios.rom1, l'EROM n'est pas monté."""
+    config = ps2(racine)
+    bios = Path(config["bios"])
+    for extension, taille in (("NVM", 1024), ("MEC", 4), ("ROM1", 512 * 1024), ("EROM", 1024)):
+        compagnon = bios.with_name(f"{bios.stem}.{extension}")
+        with compagnon.open("wb") as fichier:
+            fichier.write(extension.encode())
+            fichier.truncate(taille)
+        compagnon.chmod(0o400)
+    return config
+
+
 # --- PlayStation 3 (RPCS3) ------------------------------------------------------------
 
 
@@ -477,6 +492,7 @@ SCENARIOS_PS2 = [
     replace(P2, nom="ps2-defaut"),
     replace(P2, nom="ps2-majuscules", titre=BUDOKAI.upper()),
     replace(P2, nom="ps2-joueur", emplacement="joueur-ami"),
+    replace(P2, nom="ps2-jeu-du-bios", preparer=ps2_jeu_du_bios),
     *communs(P2),
     # Le titre d'un disque PS3, puis la forme de PCSX2: aucun n'est un titre PS2.
     replace(P2, nom="ps2-refus-titre", titre=NARUTO),

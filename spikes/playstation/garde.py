@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Le garde d'un moteur PlayStation: sortie horodatée, arrêt sur une ligne qui bloque la salle.
 
-    python3 garde.py --journal F --pid N --etat F [--motif RE]... [--suivre F]
+    python3 garde.py --journal F --pid N --etat F [--motif RE]... [--avertir RE]...
+        [--suivre F]
 
 Lit la sortie du moteur sur l'entrée standard. Chaque ligne repart telle quelle
 vers la sortie (le journal du conteneur, que `keep_crash` garde quand le moteur
@@ -22,6 +23,20 @@ ou 255, Docker 125 à 127, python3 1 ou 2, un arrêt forcé 137. Son action par
 défaut termine le processus sans fichier core, et aucun des trois moteurs ne la
 capte (pas vérifié dans leurs sources: s'il survit 5 s, SIGKILL suit, et
 `--etat` le dit).
+
+POURQUOI des avertissements. Une ligne d'un `--avertir` qui n'est pas d'un
+`--motif` est notée dans `--etat`, sans arrêter le moteur. Au labo, la boîte
+« Failed to write MEC file » de PCSX2 est passée sans trace dans 5 essais sur 5,
+cachée sous le jeu, et chaque arrêt de la salle a été forcé ensuite. Une boîte
+pendant une partie ne justifie pas de l'arrêter: elle doit seulement se lire
+après coup. Chaque texte n'est noté qu'une fois, compté depuis le début du
+motif: l'heure que PCSX2 met devant (« [    0.3383] ») ne fait pas un nouveau
+texte. Au-delà de `AVERTISSEMENTS_MAX` textes, le garde dit qu'il en a omis.
+
+`--etat` n'existe que si le garde a quelque chose à dire. `avertissements`
+liste les lignes notées (heure UTC, ligne entière, source); `signal`, `ligne`,
+`source` et `utc` au premier niveau ne sont là que si le garde a arrêté le
+moteur.
 
 Le garde ne lève jamais d'exception sur une ligne illisible: il remplace les
 octets invalides, et un journal qu'il ne peut pas écrire n'arrête pas la partie.
@@ -50,15 +65,34 @@ from pathlib import Path
 DELAI_AVANT_KILL = 5.0
 #: Le rythme de lecture du fichier suivi, et de la recherche du processus.
 PAS = 0.1
+#: Les textes d'avertissement distincts que `--etat` garde. Il se réécrit entier
+#: à chaque nouveau texte: la borne le garde à quelques Kio même si un moteur
+#: variait le sien à chaque ligne. Le labo en a vu un par départ (5 sur 5).
+AVERTISSEMENTS_MAX = 16
+
+
+def maintenant_utc() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 class Garde:
-    def __init__(self, pid: int, etat: Path, motifs: list[re.Pattern[str]]) -> None:
+    def __init__(
+        self,
+        pid: int,
+        etat: Path,
+        motifs: list[re.Pattern[str]],
+        avertir: list[re.Pattern[str]] | None = None,
+    ) -> None:
         self.pid = pid
         self.etat = etat
         self.motifs = motifs
+        self.avertir = avertir or []
         self.verrou = threading.Lock()
         self.declenche = False
+        #: Ce que `--etat` dit, réécrit entier sous le verrou: la sortie et le
+        #: fichier suivi peuvent écrire en même temps.
+        self.contenu: dict = {}
+        self.vus: set[str] = set()
 
     def vivant(self) -> bool:
         """Le moteur tourne encore. Un zombie n'est plus un moteur: son parent
@@ -76,6 +110,28 @@ class Garde:
     def lire(self, ligne: str, source: str) -> None:
         if any(motif.search(ligne) for motif in self.motifs):
             self.arreter(ligne, source)
+            return
+        for motif in self.avertir:
+            trouve = motif.search(ligne)
+            if trouve:
+                self.noter(ligne[trouve.start() :], ligne, source)
+                return
+
+    def noter(self, texte: str, ligne: str, source: str) -> None:
+        """Un avertissement, une fois par texte, sans toucher au moteur."""
+        with self.verrou:
+            if texte in self.vus:
+                return
+            if len(self.vus) >= AVERTISSEMENTS_MAX:
+                if not self.contenu.get("avertissements_omis"):
+                    self.contenu["avertissements_omis"] = True
+                    self.publier()
+                return
+            self.vus.add(texte)
+            self.contenu.setdefault("avertissements", []).append(
+                {"utc": maintenant_utc(), "ligne": ligne, "source": source}
+            )
+            self.publier()
 
     def arreter(self, ligne: str, source: str) -> None:
         with self.verrou:
@@ -83,7 +139,7 @@ class Garde:
                 return
             self.declenche = True
         recu = {
-            "utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+            "utc": maintenant_utc(),
             "ligne": ligne,
             "source": source,
             "signal": "SIGVTALRM",
@@ -104,8 +160,15 @@ class Garde:
                 os.kill(self.pid, signal.SIGKILL)
 
     def ecrire(self, recu: dict) -> None:
+        """L'arrêt au premier niveau, à côté des avertissements déjà notés."""
+        with self.verrou:
+            self.contenu.update(recu)
+            self.publier()
+
+    def publier(self) -> None:
+        """Réécrit `--etat`; l'appelant tient le verrou."""
         try:
-            self.etat.write_text(json.dumps(recu, ensure_ascii=False) + "\n")
+            self.etat.write_text(json.dumps(self.contenu, ensure_ascii=False) + "\n")
         except OSError as erreur:
             sys.stdout.write(f"garde: état non écrit ({erreur})\n")
 
@@ -139,9 +202,15 @@ def principal() -> int:
     analyse.add_argument("--pid", type=int, required=True)
     analyse.add_argument("--etat", type=Path, required=True)
     analyse.add_argument("--motif", action="append", default=[])
+    analyse.add_argument("--avertir", action="append", default=[])
     analyse.add_argument("--suivre", type=Path)
     options = analyse.parse_args()
-    garde = Garde(options.pid, options.etat, [re.compile(m) for m in options.motif])
+    garde = Garde(
+        options.pid,
+        options.etat,
+        [re.compile(m) for m in options.motif],
+        [re.compile(m) for m in options.avertir],
+    )
     suiveur = None
     if options.suivre is not None:
         suiveur = threading.Thread(target=suivre, args=(garde, options.suivre), daemon=True)
@@ -153,7 +222,7 @@ def principal() -> int:
         journal = None
     for brute in sys.stdin.buffer:
         texte = brute.decode("utf-8", "replace").rstrip("\n")
-        maintenant = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+        maintenant = maintenant_utc()
         if journal is not None:
             try:
                 journal.write(f"{maintenant} {time.monotonic():.3f} {texte}\n")

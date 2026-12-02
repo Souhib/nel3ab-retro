@@ -13,9 +13,11 @@ Les clés de la configuration (`NEL3AB_PS2_CONFIG`, ~/.config/nel3ab/ps2.json):
   La version se choisit après l'essai; le module ne dépend d'aucune.
 - `state`: la racine des emplacements, `<state>/<titre>/<emplacement>`.
 - `bios`: le chemin ABSOLU du fichier du BIOS, extrait de la PS2 du
-  propriétaire. Lisible par son seul propriétaire (0600), monté seul et en
-  lecture seule. Un chemin relatif est refusé: il s'ouvrirait depuis le dossier
-  du worker, et `docker -v` le lirait comme le nom d'un volume vide.
+  propriétaire. Aucun droit pour le groupe ni pour les autres: 0600 ou 0400
+  (lecture seule), et 0444 est refusé. Monté en lecture seule sur
+  /bios/bios.bin, dans le dossier `bios/` de l'emplacement, que PCSX2 peut
+  écrire. Un chemin relatif est refusé: il s'ouvrirait depuis le dossier du
+  worker, et `docker -v` le lirait comme le nom d'un volume vide.
 - `bios_sha256`, facultative: son empreinte, vérifiée à chaque lancement.
 - `refresh_hz`, `hold_front_buffer`: la cadence de Sway (`engine_environment`).
 - `captures_s`: une capture d'écran toutes les N secondes, 0 pour aucune.
@@ -24,6 +26,26 @@ Les clés de la configuration (`NEL3AB_PS2_CONFIG`, ~/.config/nel3ab/ps2.json):
   verbeux, consoles EE et IOP, manettes, enregistrement des entrées). Éteints
   par défaut: une salle ne garde que la console système et le fichier.
 - `cpuset`: les cœurs réservés au moteur (`cpu_pinning`, lu par `serve`).
+
+Le jeu du BIOS. L'outil d'extraction écrit à côté du BIOS des fichiers de même
+nom et d'une autre extension (le SCPH-70004 du propriétaire: .BIN, .NVM, .EROM,
+.ROM1, .ROM2; son SCPH-30004R: .bin, .MEC, .NVM). La salle les trouve par ce
+nom, l'extension en toutes casses (`COMPAGNONS`), avec la même règle de droits
+que le BIOS:
+
+- le .NVM (la mémoire de la console: langue, réglages) et le .MEC (la version
+  du Mechacon) sont copiés UNE fois dans `<emplacement>/bios/`, en bios.nvm et
+  bios.mec, mode 0600, seulement s'ils y manquent: à l'arrêt, PCSX2 crée
+  bios.nvm s'il manque, ou le réécrit quand le jeu l'a changé. Un NVM ajouté à
+  la configuration après une première partie n'entre donc pas dans cet
+  emplacement;
+- le .ROM1 (le lecteur DVD) et le .ROM2 (l'extension chinoise) sont montés en
+  lecture seule sur /bios/bios.rom1 et /bios/bios.rom2;
+- le .EROM n'est pas monté: PCSX2 v2.9.206 ne le lit nulle part.
+
+Sans .MEC, PCSX2 écrit le sien (la version 0x00020603) dans le dossier au
+premier départ. Sans .NVM, il en fait un par défaut, dans la langue de la
+région du BIOS.
 
 POURQUOI tant de contrôles avant le moteur. Chaque problème de démarrage vu au
 labo le 2 décembre 2026 ouvre une boîte modale que personne ne ferme dans une
@@ -44,11 +66,22 @@ Les places: 1 et 2 aux ports 1A et 2A, 3 et 4 au multitap du port 1 (1B et
 sans le prouver en jeu: un jeu qui n'envoie aucune commande de multitap reste
 sur l'emplacement A de chaque port, donc lit les places 1 et 2.
 
-Ce qui reste à prouver à l'essai du BIOS: une partie; un jeu à deux SANS
-multitap qui reçoit la place 2 sur le port 2 avec le multitap branché au port
-1; un jeu à quatre qui reçoit les places 3 et 4; la création des cartes
-mémoire; et l'écriture du fichier NVM que PCSX2 range à côté du BIOS, ici en
-lecture seule.
+Les cartes mémoire. PCSX2 crée Mcd001.ps2 et Mcd002.ps2 au premier départ,
+8 650 752 octets de 0xFF, donc NON formatées (pcsx2/SIO/Memcard/MemoryCardFile.cpp,
+FileMemoryCard::Open puis Create); aucun réglage de la v2.9.206 ne les crée
+formatées, et une carte « dossier » commence aussi sans format
+(MemoryCardFolder.cpp, IsFormatted lit son superbloc, vide à la création). Au
+premier « New Game », un jeu pose donc deux questions, « No » choisi par
+défaut: dans Budokai Tenkaichi 3 (labo, essai x02), « Do you wish to create a
+save file on the memory card (PS2)? » puis « Memory card (PS2) is unformatted.
+Format memory card (PS2)? ». Il faut répondre Yes aux deux; la carte reste
+ensuite formatée dans l'emplacement.
+
+Ce qui reste à prouver à l'essai du BIOS: une partie à deux; un jeu à deux
+SANS multitap qui reçoit la place 2 sur le port 2 avec le multitap branché au
+port 1; un jeu à quatre qui reçoit les places 3 et 4; la relecture d'une carte
+mémoire après un redémarrage; et un arrêt propre maintenant que /bios
+s'écrit.
 """
 
 from __future__ import annotations
@@ -91,6 +124,43 @@ BIOS = "bios.bin"
 #: Une ROM de BIOS de PS2 fait 4 Mio. Un fichier plus petit, vide ou coupé, n'en
 #: est pas un. Aucune borne haute: la source de la version choisie dira la sienne.
 TAILLE_BIOS = 4 * 1024 * 1024
+#: Le dossier du BIOS dans l'emplacement, monté en /bios et inscriptible. PCSX2
+#: v2.9.206 écrit à côté du BIOS: bios.mec au départ quand il manque
+#: (pcsx2/CDVD/CDVD.cpp, cdvdLoadNVRAM, l. 191-203) et bios.nvm à l'arrêt
+#: (cdvdSaveNVRAM, l. 207-239, appelée par pcsx2/VMManager.cpp l. 1775). Dans
+#: l'ancien /bios en lecture seule, l'écriture du MEC ratait, et
+#: Host::ReportErrorAsync ouvrait une boîte « Error » cachée sous le jeu, dans 5
+#: essais sur 5; les 5 arrêts ont été forcés (137 après 30 s; labo, 2 décembre
+#: 2026, essais x02 à b3). Le lien entre les deux reste à prouver.
+DOSSIER_BIOS = "bios"
+#: Le ROM1 et le ROM2: PCSX2 en lit 4 Mio au plus chacun (pcsx2/MemoryTypes.h
+#: l. 13-14, Ps2MemSize::Rom1 et Rom2), et saute un fichier de taille nulle
+#: (pcsx2/ps2/BiosTools.cpp, LoadExtraRom l. 219-228). Ceux du SCPH-70004 du
+#: propriétaire font 512 Kio.
+TAILLE_ROM_MAX = 4 * 1024 * 1024
+#: Ce que PCSX2 v2.9.206 lit à côté du BIOS, sous le nom du BIOS et une autre
+#: extension (Path::ReplaceExtension), et la taille qu'il en lit:
+#: - « nvm »: 1024 octets d'un bloc (CDVD.cpp l. 46, NVRAM_SIZE; l. 165-174). Un
+#:   autre fichier serait remplacé en silence par celui de PCSX2;
+#: - « mec »: 4 octets, la version du Mechacon (CDVD.cpp l. 50 et 191-195);
+#: - « rom1 » et « rom2 »: de 1 octet à `TAILLE_ROM_MAX` (BiosTools.cpp,
+#:   LoadExtraRom, appelée l. 366-367).
+#: Le NVM et le MEC sont COPIÉS: PCSX2 les écrit. Le ROM1 et le ROM2 sont MONTÉS
+#: en lecture seule, comme le BIOS. Aucun EROM: ni pcsx2/, ni pcsx2-qt/, ni
+#: common/ ne lisent un fichier .erom dans la v2.9.206.
+COMPAGNONS: dict[str, tuple[int, int]] = {
+    "nvm": (1024, 1024),
+    "mec": (4, 4),
+    "rom1": (1, TAILLE_ROM_MAX),
+    "rom2": (1, TAILLE_ROM_MAX),
+}
+#: Ceux que la salle copie au lieu de les monter: PCSX2 les écrit.
+COPIES = ("nvm", "mec")
+#: Les points de montage de /bios, que l'hôte crée vides à chaque départ. Créés
+#: par le compte de l'hôte: sinon Docker crée le point de montage du BIOS dans
+#: l'emplacement, sous root. Vidés: un fichier que le jeu y aurait écrit n'est
+#: jamais lu comme un ROM du propriétaire, car PCSX2 saute un module vide.
+SUPPORTS = (BIOS, "bios.rom1", "bios.rom2")
 
 #: Les clés que la salle change dans le gabarit, section par section.
 REGLAGES: dict[str, dict[str, str]] = {
@@ -117,6 +187,19 @@ REGLAGES: dict[str, dict[str, str]] = {
     "EmuCore/GS": {
         # 14: Vulkan, le moteur de rendu des autres salles.
         "Renderer": "14",
+        # Chaque image de la console, même répétée. Le gabarit dit true: le labo
+        # le gardait pour lire la cadence propre du jeu (25 images/s dans le film
+        # de Budokai Tenkaichi 3, 45 à 50 dans ses menus). Une salle compte les
+        # images REÇUES: la boîte noire dit « chute » sous 50 par défaut
+        # (control/nel3ab_control/boite_noire/declencheur.py, seuil), et un film à
+        # 25 serait une chute toutes les cinq minutes. Ce que la source dit
+        # (pcsx2/GS/Renderers/Common/GSRenderer.cpp l. 607-628, GSExtra.h l. 106):
+        # à true, PCSX2 saute au plus 3 images répétées de suite, donc un écran
+        # immobile envoie encore une image sur quatre (12,5 par seconde en PAL),
+        # pas rien; à false, il les présente toutes: 50 par seconde en PAL, 59,94
+        # en NTSC (pcsx2/Config.h l. 714-715). Un jeu PAL est alors pile au seuil
+        # de la boîte noire, que la salle ne règle pas.
+        "SkipDuplicateFrames": "false",
         "upscale_multiplier": "3",
         "OsdMessagesPos": "0",
         "OsdPerformancePos": "0",
@@ -301,23 +384,16 @@ def verifier_disque(rom: Path, extensions: tuple[str, ...]) -> None:
         raise ValueError(f"PlayStation 2 disc {rom.name} names no BOOT2 program in SYSTEM.CNF")
 
 
-def bios(config: dict) -> Path:
-    """Le BIOS que la configuration nomme, ou un refus qui dit pourquoi.
+def ouvrir_prive(chemin: Path) -> tuple[int, os.stat_result]:
+    """`chemin` ouvert en lecture sans suivre de lien: un fichier ordinaire, sans
+    aucun droit pour le groupe ni pour les autres, donc 0600 ou 0400.
 
-    Jamais FileNotFoundError: un refus avant conteneur est une ValueError,
-    comme les autres (docker/test_salles_dore.py). Le fichier est ouvert sans
-    suivre de lien, comme le lanceur du labo le demandait.
+    La règle du BIOS, et celle de son jeu: ce qui vient de la console du
+    propriétaire ne se lit que par son compte. 0400 passe: un fichier en
+    lecture seule pour son propriétaire est plus strict encore. Le message
+    disait « (0600) » seul, et les copies du labo, faites en 0444, ont été
+    refusées (essai x00 du 2 décembre 2026).
     """
-    nomme = config.get("bios")
-    if not isinstance(nomme, str) or not nomme:
-        raise ValueError("PlayStation 2 requires bios: the BIOS file dumped from your console")
-    chemin = Path(nomme)
-    if ":" in nomme:
-        raise ValueError(f"PlayStation 2 bios path {nomme!r} must not contain ':' (docker -v)")
-    # Relatif, il s'ouvrirait depuis le dossier du worker (core/), puis `docker -v`
-    # le lirait comme le nom d'un volume: un dossier vide monté à la place du BIOS.
-    if not chemin.is_absolute():
-        raise ValueError(f"PlayStation 2 bios path {nomme!r} must be absolute")
     try:
         fd = os.open(chemin, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
     except FileNotFoundError:
@@ -330,9 +406,32 @@ def bios(config: dict) -> Path:
     if not stat.S_ISREG(etat.st_mode):
         os.close(fd)
         raise ValueError(f"PlayStation 2 BIOS {chemin} must be a regular file")
+    if etat.st_mode & 0o077:
+        os.close(fd)
+        raise ValueError(f"{chemin} must be readable by its owner only (0600 ou 0400)")
+    return fd, etat
+
+
+def bios(config: dict) -> Path:
+    """Le BIOS que la configuration nomme, ou un refus qui dit pourquoi.
+
+    Jamais FileNotFoundError: un refus avant conteneur est une ValueError,
+    comme les autres (docker/test_salles_dore.py). Le fichier est ouvert sans
+    suivre de lien, comme le lanceur du labo le demandait, et refusé s'il donne
+    un droit au groupe ou aux autres (`ouvrir_prive`: 0600 ou 0400).
+    """
+    nomme = config.get("bios")
+    if not isinstance(nomme, str) or not nomme:
+        raise ValueError("PlayStation 2 requires bios: the BIOS file dumped from your console")
+    chemin = Path(nomme)
+    if ":" in nomme:
+        raise ValueError(f"PlayStation 2 bios path {nomme!r} must not contain ':' (docker -v)")
+    # Relatif, il s'ouvrirait depuis le dossier du worker (core/), puis `docker -v`
+    # le lirait comme le nom d'un volume: un dossier vide monté à la place du BIOS.
+    if not chemin.is_absolute():
+        raise ValueError(f"PlayStation 2 bios path {nomme!r} must be absolute")
+    fd, etat = ouvrir_prive(chemin)
     with os.fdopen(fd, "rb") as fichier:
-        if etat.st_mode & 0o077:
-            raise ValueError(f"{chemin} must be readable by its owner only (0600)")
         if etat.st_size < TAILLE_BIOS:
             raise ValueError(
                 f"PlayStation 2 BIOS {chemin} has {etat.st_size} bytes, a PS2 BIOS has "
@@ -349,6 +448,77 @@ def bios(config: dict) -> Path:
     return chemin
 
 
+def compagnons(fichier_bios: Path) -> tuple[dict[str, bytes], dict[str, Path]]:
+    """Le jeu du BIOS à côté de lui: les copies à faire (nom dans /bios, contenu) et
+    les fichiers à monter (nom dans /bios, chemin), ou un refus qui dit pourquoi.
+
+    Un compagnon a le nom du BIOS sans son extension, puis une extension de
+    `COMPAGNONS` en toutes casses: « SCPH-70004_BIOS_V12_PAL_200.NVM » pour
+    « SCPH-70004_BIOS_V12_PAL_200.BIN ». Deux fichiers pour la même extension
+    (.NVM et .nvm) sont refusés: aucun ne passe avant l'autre. Chacun suit la
+    règle du BIOS (`ouvrir_prive`) et a la taille que PCSX2 en lit.
+    """
+    dossier = fichier_bios.parent
+    try:
+        noms = sorted(os.listdir(dossier))
+    except OSError as erreur:
+        raise ValueError(
+            f"PlayStation 2 BIOS folder {dossier} cannot be listed: {erreur}"
+        ) from None
+    trouves: dict[str, Path] = {}
+    for nom in noms:
+        base, point, extension = nom.rpartition(".")
+        if not point or base != fichier_bios.stem or extension.lower() not in COMPAGNONS:
+            continue
+        if extension.lower() in trouves:
+            raise ValueError(
+                f"PlayStation 2 BIOS {fichier_bios} has two .{extension.lower()} files "
+                f"beside it: {trouves[extension.lower()].name} and {nom}"
+            )
+        trouves[extension.lower()] = dossier / nom
+    copies: dict[str, bytes] = {}
+    montes: dict[str, Path] = {}
+    for extension, chemin in sorted(trouves.items()):
+        minimum, maximum = COMPAGNONS[extension]
+        fd, etat = ouvrir_prive(chemin)
+        with os.fdopen(fd, "rb") as fichier:
+            if not minimum <= etat.st_size <= maximum:
+                attendu = f"{minimum} bytes" if minimum == maximum else f"1 to {maximum} bytes"
+                raise ValueError(
+                    f"PlayStation 2 BIOS file {chemin} has {etat.st_size} bytes, "
+                    f"PCSX2 reads {attendu}"
+                )
+            if extension in COPIES:
+                # Un octet de plus que la taille vue: un fichier qui grandit entre
+                # `fstat` et la lecture est refusé, pas coupé.
+                contenu = fichier.read(etat.st_size + 1)
+                if len(contenu) != etat.st_size:
+                    raise ValueError(f"PlayStation 2 BIOS file {chemin} changed while read")
+                copies[f"bios.{extension}"] = contenu
+            else:
+                montes[f"bios.{extension}"] = chemin
+    return copies, montes
+
+
+def dossier_bios(slot: Path, copies: dict[str, bytes]) -> Path:
+    """`<emplacement>/bios`: ses supports vidés, puis les copies du jeu du BIOS qui y
+    manquent, en 0600. Aucun lien n'est suivi: le conteneur écrit dans ce dossier
+    (D36). Un lien à la place d'un support est refusé (OSError); un lien à la place
+    d'une copie compte comme une copie déjà là, et l'hôte ne l'ouvre pas."""
+    for nom in SUPPORTS:
+        with ouvrir_sans_lien(slot, DOSSIER_BIOS, nom):
+            pass
+    for nom, contenu in copies.items():
+        try:
+            with ouvrir_sans_lien(slot, DOSSIER_BIOS, nom, mode="wb", neuf=True) as copie:
+                os.fchmod(copie.fileno(), 0o600)
+                copie.write(contenu)
+        except FileExistsError:
+            # Une fois seulement: PCSX2 réécrit bios.nvm à l'arrêt (cdvdSaveNVRAM).
+            continue
+    return slot / DOSSIER_BIOS
+
+
 def preparer(contexte: Contexte) -> EngineLaunch:
     """Tous les contrôles, puis toutes les écritures, avant la première copie."""
     config, rom, slot = contexte.config, contexte.rom, contexte.emplacement
@@ -356,6 +526,7 @@ def preparer(contexte: Contexte) -> EngineLaunch:
     if not (Path(config["engine"]) / contexte.fiche.executable).is_file():
         raise ValueError("PlayStation 2 engine must be an extracted PCSX2 AppImage")
     fichier_bios = bios(config)
+    copies, montes = compagnons(fichier_bios)
     joueurs = contexte.console.players
     texte = pcsx2_ini(GABARIT.read_text(encoding="utf-8"), joueurs, verbose_logs(config))
     environment = [
@@ -367,6 +538,7 @@ def preparer(contexte: Contexte) -> EngineLaunch:
     ]
     with ouvrir_sans_lien(slot, *DONNEES, "inis", "PCSX2.ini") as ini:
         ini.write(texte)
+    dossier = dossier_bios(slot, copies)
     command = [
         "bash",
         "/playstation/pcsx2.sh",
@@ -379,9 +551,15 @@ def preparer(contexte: Contexte) -> EngineLaunch:
         "--",
         jeu_dans_le_conteneur(rom),
     ]
+    # Le dossier avant les fichiers qu'il porte, dans l'ordre de demarrer.sh
+    # BIOS_RW=1 au labo. Ce que le conteneur monte vraiment se lit à l'essai,
+    # dans son /proc/self/mountinfo: cet ordre n'a pas encore tourné.
+    mounts = ["-v", f"{TOOLS}:/playstation:ro", "-v", f"{dossier}:/bios"]
+    for nom, chemin in [(BIOS, fichier_bios), *montes.items()]:
+        mounts += ["-v", f"{chemin}:/bios/{nom}:ro"]
     return EngineLaunch(
         environment,
-        ["-v", f"{TOOLS}:/playstation:ro", "-v", f"{fichier_bios}:/bios/{BIOS}:ro"],
+        mounts,
         command,
         joueurs,
         contexte.fiche.pad_layout,

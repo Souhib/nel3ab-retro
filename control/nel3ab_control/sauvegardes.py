@@ -9,7 +9,8 @@ centaines de dossiers d'essai Switch 2 qu'il contient (408 le 20 novembre
 
 - GameCube et Wii: `NEL3AB_PERSONAL_SAVE_ROOT/<clé du fichier>/joueur-…`
   (`core/crates/worker/src/main.rs`, chemin Dolphin);
-- Switch, Switch 2 et Xbox 360: `<state>/<titre>/joueur-…`, où `state` est lu
+- Switch, Switch 2, Xbox 360 et les trois PlayStation: `<state>/<titre>/joueur-…`,
+  où `state` est lu
   dans la configuration de l'adaptateur, comme le fait le worker
   (`unlocked::state_root`). Les consoles viennent du manifeste (`racines`), et
   le titre a la forme de sa console (`consoles.FORMES_TITRE`), en minuscules
@@ -35,6 +36,20 @@ lui-même: `data/bis/user` pour Ryubing (`switch-room.py`, `backup`), la NAND
 pour Xenia (`xbox360-room.py`), sans son journal, ses captures d'écran ni son
 cache de shaders. Pour Dolphin, l'emplacement entier, qui ne contient que la
 partie.
+
+Pour les PlayStation (2 décembre 2026), les dossiers que les essais du labo ont
+écrits, et que l'adaptateur de chacune doit copier dans `backup`:
+
+- PS2: `pcsx2/PCSX2/memcards`, les cartes mémoire que le `PCSX2.ini` de la salle
+  nomme (`MemoryCards = /run-data/pcsx2/PCSX2/memcards`). Aucun jeu n'y a encore
+  écrit dans une salle;
+- PS3: `home/.config/rpcs3/dev_hdd0/home`, les parties et les trophées des
+  utilisateurs de RPCS3. Pas `dev_hdd0` entier: `dev_hdd0/game` porte les 4,7 Go
+  que Naruto installe dans chaque emplacement, et `dev_flash` le système. Le
+  dossier d'une partie porte le titre de sa FAMILLE (`BLES01764-NARUTO_STORM3-`
+  pour le disque `BLES01951`): rien sous la partie n'est filtré par le titre;
+- PS4: `xdg/shadPS4/home`, les quatre utilisateurs de shadPS4 (1000 à 1003), chacun
+  avec ses parties, ses trophées et ses manettes.
 """
 
 import json
@@ -68,6 +83,9 @@ PARTIE = {
     "switch": Path("data/bis/user"),
     "switch2": Path("home/.local/share/eden/nand"),
     "x360": Path("xenia/content"),
+    "ps2": Path("pcsx2/PCSX2/memcards"),
+    "ps3": Path("home/.config/rpcs3/dev_hdd0/home"),
+    "ps4": Path("xdg/shadPS4/home"),
 }
 
 
@@ -76,7 +94,7 @@ class Trouvee:
     """Une sauvegarde personnelle sur le disque."""
 
     #: « dolphin » (GameCube ou Wii, que le dossier seul ne distingue pas), ou
-    #: le code de la console de l'adaptateur: « switch », « switch2 », « x360 ».
+    #: le code de la console de l'adaptateur: « switch », « x360 », « ps3 »...
     famille: str
     #: Le nom du dossier du jeu: la clé du fichier pour Dolphin, le titre pour
     #: une console d'adaptateur.

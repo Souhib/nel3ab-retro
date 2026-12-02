@@ -621,6 +621,194 @@ def test_le_reglage_xbox_360_de_la_fixture_est_jetable(settings: Settings, tmp_p
     assert settings.xbox360_config == tmp_path / "xbox360.json"
 
 
+# ---- Les sauvegardes PlayStation (2 décembre 2026) ----
+
+
+def playstation(settings: Settings, login: str, code: str, titre: str) -> Path:
+    """L'emplacement personnel d'une console PlayStation, sous la racine de sa configuration.
+
+    Comme `xbox360`: la configuration est écrite là où la fixture la place
+    (`<code>.json`), sans lire le réglage, pour qu'un salon qui ne le connaît
+    pas échoue ici.
+    """
+    racine = settings.personal_save_root.parent / f"etat-{code}"
+    (settings.personal_save_root.parent / f"{code}.json").write_text(
+        json.dumps({"state": str(racine)})
+    )
+    nom = dossier_personnel(login)
+    assert nom is not None
+    return racine / titre / nom
+
+
+def catalogue_de(settings: Settings, *jeux: tuple[str, str, str, str | None]) -> None:
+    """Le catalogue d'une salle: (nom, console, clé, titre) pour chaque jeu."""
+    (settings.salles_dir / "1").mkdir(parents=True, exist_ok=True)
+    (settings.salles_dir / "1" / NAME).write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "scanned_ms": 1,
+                "roms": [
+                    {
+                        "name": nom,
+                        "maker": None,
+                        "about": None,
+                        "art": True,
+                        "console": console,
+                        "key": cle,
+                        "title_id": titre,
+                    }
+                    for nom, console, cle, titre in jeux
+                ],
+            }
+        )
+    )
+
+
+#: Pour chaque PlayStation: le dossier du titre (en minuscules, comme l'adaptateur
+#: l'écrit), le nom au catalogue, la partie sous `PARTIE`, et ce qui n'en est pas.
+PLAYSTATION = [
+    (
+        "ps2",
+        "sles_549.45",
+        "Dragon Ball Z Budokai Tenkaichi 3",
+        "pcsx2/PCSX2/memcards/Mcd001.ps2",
+        "pcsx2/PCSX2/cache/gamelist.cache",
+    ),
+    (
+        "ps3",
+        "bles01951",
+        "NARUTO SHIPPUDEN: Ultimate Ninja STORM 3 Full Burst",
+        # Le dossier de la partie porte le titre de la famille, pas celui du
+        # disque: BLES01764 pour le disque BLES01951. Rien ne le filtre.
+        "home/.config/rpcs3/dev_hdd0/home/00000001/savedata/BLES01764-NARUTO_STORM3-/DATA.BIN",
+        # Les 4,7 Go que le jeu installe dans chaque emplacement.
+        "home/.config/rpcs3/dev_hdd0/game/BLES01951/USRDIR/DATA.CPK",
+    ),
+    (
+        "ps4",
+        "cusa20499",
+        "Cuphead",
+        "xdg/shadPS4/home/1000/savedata/CUSA20499/sce_sdmemory/memory.dat",
+        "xdg/shadPS4/shader/cache.bin",
+    ),
+]
+
+
+@pytest.mark.parametrize(("code", "titre", "nom", "partie", "dehors"), PLAYSTATION)
+async def test_une_sauvegarde_playstation_est_listee_et_porte_le_nom_de_son_jeu(
+    client: httpx.AsyncClient,
+    settings: Settings,
+    code: str,
+    titre: str,
+    nom: str,
+    partie: str,
+    dehors: str,
+) -> None:
+    alice = "alice@example.com"
+    catalogue_de(settings, (nom, code, f"{nom}.iso", titre))
+    emplacement = playstation(settings, alice, code, titre)
+    (emplacement / partie).parent.mkdir(parents=True)
+    (emplacement / partie).write_bytes(b"x" * 700)
+    (emplacement / dehors).parent.mkdir(parents=True, exist_ok=True)
+    (emplacement / dehors).write_bytes(b"d" * 9000)
+    (emplacement / "home/.cache/mesa_shader_cache").mkdir(parents=True)
+    (emplacement / "home/.cache/mesa_shader_cache/index").write_bytes(b"c" * 9000)
+
+    vues = (await client.get("/api/me/sauvegardes", headers=ALICE)).json()
+
+    assert len(vues) == 1, vues
+    (vue,) = vues
+    assert (vue["titre"], vue["relie"], vue["console"]["code"]) == (nom, True, code)
+    assert vue["console"]["experimental"] is True
+    assert vue["sauvegarde"]["octets"] == 700
+
+
+@pytest.mark.parametrize(
+    ("code", "titre", "montre"),
+    [
+        ("ps2", "sles_549.45", "SLES_549.45"),
+        ("ps3", "bles01951", "BLES01951"),
+        ("ps4", "cusa20499", "CUSA20499"),
+    ],
+)
+async def test_sans_le_jeu_au_catalogue_la_sauvegarde_playstation_garde_son_titre(
+    client: httpx.AsyncClient, settings: Settings, code: str, titre: str, montre: str
+) -> None:
+    catalogue_de(settings)
+    (playstation(settings, "alice@example.com", code, titre) / "home").mkdir(parents=True)
+
+    (vue,) = (await client.get("/api/me/sauvegardes", headers=ALICE)).json()
+
+    assert (vue["titre"], vue["relie"], vue["console"]["code"]) == (montre, False, code)
+
+
+@pytest.mark.parametrize(
+    ("code", "dossier"),
+    [
+        # Les majuscules, que l'adaptateur n'écrit pas; un chiffre de moins; et
+        # le titre d'une autre PlayStation sous la racine de celle-ci.
+        ("ps3", "BLES01951"),
+        ("ps3", "bles0195"),
+        ("ps3", "sles_549.45"),
+        ("ps2", "bles01951"),
+        ("ps2", "sles_549.45;1"),
+        ("ps4", "cusa20499-update"),
+    ],
+)
+async def test_un_dossier_qui_n_a_pas_la_forme_d_un_titre_playstation_n_est_pas_liste(
+    client: httpx.AsyncClient, settings: Settings, code: str, dossier: str
+) -> None:
+    (playstation(settings, "alice@example.com", code, dossier) / "home").mkdir(parents=True)
+
+    assert (await client.get("/api/me/sauvegardes", headers=ALICE)).json() == []
+
+
+async def test_une_ps3_et_une_ps4_au_meme_titre_gardent_chacune_leur_jeu(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """La PS3 et la PS4 partagent la forme de leur titre (D6): le catalogue relie
+    une sauvegarde par sa console ET son titre, jamais par le titre seul."""
+    alice = "alice@example.com"
+    catalogue_de(
+        settings,
+        ("Jeu PS3", "ps3", "Jeu PS3.iso", "bles01951"),
+        ("Jeu PS4", "ps4", "BLES01951", "bles01951"),
+    )
+    (playstation(settings, alice, "ps3", "bles01951") / "home").mkdir(parents=True)
+    (playstation(settings, alice, "ps4", "bles01951") / "xdg").mkdir(parents=True)
+
+    vues = (await client.get("/api/me/sauvegardes", headers=ALICE)).json()
+
+    assert sorted((vue["titre"], vue["console"]["code"], vue["cle"]) for vue in vues) == [
+        ("Jeu PS3", "ps3", "Jeu PS3.iso"),
+        ("Jeu PS4", "ps4", "BLES01951"),
+    ]
+
+
+async def test_un_titre_inscrit_pour_la_ps4_ne_relie_pas_une_sauvegarde_ps3(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """Le jumeau: le même titre, au catalogue pour la PS4 seulement, laisse la
+    sauvegarde PS3 sans jeu, sous son titre."""
+    catalogue_de(settings, ("Cuphead", "ps4", "CUSA20499", "cusa20499"))
+    (playstation(settings, "alice@example.com", "ps3", "cusa20499") / "home").mkdir(parents=True)
+
+    (vue,) = (await client.get("/api/me/sauvegardes", headers=ALICE)).json()
+
+    assert (vue["titre"], vue["relie"], vue["console"]["code"]) == ("CUSA20499", False, "ps3")
+
+
+def test_les_reglages_playstation_de_la_fixture_sont_jetables(
+    settings: Settings, tmp_path: Path
+) -> None:
+    assert (settings.ps2_config, settings.ps3_config, settings.ps4_config) == (
+        tmp_path / "ps2.json",
+        tmp_path / "ps3.json",
+        tmp_path / "ps4.json",
+    )
+
+
 # ---- Le carnet commun (D12, 24 novembre 2026): avec qui, et qui regardait ----
 
 CLARA = {"Tailscale-User-Login": "clara@example.com", "Tailscale-User-Name": "Clara"}

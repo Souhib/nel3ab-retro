@@ -135,6 +135,22 @@ class Settings(BaseSettings):
             "carnet de jeu ne montrait aucune sauvegarde Xbox 360."
         ),
     )
+    ps2_config: Path = Field(
+        default=Path.home() / ".config/nel3ab/ps2.json",
+        description=(
+            "Pareil pour l'adaptateur PlayStation 2, même tant que la console n'est "
+            "pas jouable: le carnet lit la configuration de CHAQUE adaptateur du "
+            "manifeste, et une console sans réglage le ferait répondre une erreur."
+        ),
+    )
+    ps3_config: Path = Field(
+        default=Path.home() / ".config/nel3ab/ps3.json",
+        description="Pareil pour l'adaptateur PlayStation 3.",
+    )
+    ps4_config: Path = Field(
+        default=Path.home() / ".config/nel3ab/ps4.json",
+        description="Pareil pour l'adaptateur PlayStation 4.",
+    )
     boite_noire_dir: Path = Field(
         default=Path.home() / ".local/state/nel3ab/boite-noire",
         description=(
@@ -302,8 +318,9 @@ class Settings(BaseSettings):
             "Les dossiers de jeux, séparés par deux-points, sous la MÊME forme que "
             "`NEL3AB_ROM_DIR` du worker: c'est la même liste, lue par deux services. "
             "L'import y range un jeu dans le dossier dont le NOM est celui de sa "
-            "console (`gc`, `wii`, `switch`, `switch2`, `xbox360`). Le défaut est "
-            "celui du worker, GameCube et Wii seulement."
+            "console (`gc`, `wii`, `switch`, `switch2`, `xbox360`, `ps2`, `ps3`, `ps4`: "
+            "le champ `folder` du manifeste). Le défaut est celui du worker, GameCube "
+            "et Wii seulement."
         ),
     )
     importeurs: list[str] = Field(

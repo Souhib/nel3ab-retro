@@ -29,11 +29,25 @@ export const MOI = "0123456789abcdef0123456789abcdef-1";
 /** Celle de Bo, l'autre joueur que le banc fait asseoir quand on le lui demande. */
 export const BO = "fedcba9876543210fedcba9876543210-2";
 
+// Un jeu PS3 AJOUTÉ à la fin le 2 décembre 2026, et non inséré : les étapes
+// nomment leurs jeux par index (`salle: { jeu: 1 }` est la Xbox 360 de
+// `reglage.mjs`), et un jeu inséré les décalerait sans rien dire.
 export const BIBLIOTHEQUE = [
   { index: 0, key: "mp4.iso", name: "Mario Party 4", console: "gc", art: false },
   { index: 1, key: "sonic.iso", name: "Sonic Generations", console: "x360", art: false },
   { index: 2, key: "mkw.rvz", name: "Mario Kart Wii", console: "wii", art: false },
+  { index: 3, key: "naruto.iso", name: "Naruto Shippuden Ultimate Ninja Storm 3", console: "ps3", art: false },
 ];
+
+/** Les consoles à trame Pro, lues dans le manifeste comme le worker les lit
+ * (`input: "pro"`), et non recopiées : jusqu'au 2 décembre 2026, la liste
+ * écrite ici s'arrêtait à la Xbox 360, et un jeu PlayStation du banc
+ * n'aurait jamais reçu « format switch ». */
+const PRO = new Set(
+  JSON.parse(readFileSync(new URL("../../consoles/consoles.json", import.meta.url), "utf-8"))
+    .consoles.filter((une) => une.input === "pro")
+    .map((une) => une.code),
+);
 
 const DEPART = {
   /** Le jeu en cours, par son index dans la bibliothèque, ou `null`. */
@@ -219,7 +233,7 @@ export async function demarrerParcours({ port: demande, page, flux }) {
       0;
     if (libre) places.set(libre, ws);
     const jeu = state.jeu === null ? null : BIBLIOTHEQUE[state.jeu];
-    if (jeu && ["switch", "switch2", "x360"].includes(jeu.console)) ws.send("format switch");
+    if (jeu && PRO.has(jeu.console)) ws.send("format switch");
     const occupe = tenues();
     ws.send(
       Buffer.from([4, libre, libre && state.decide ? 1 : 0, 0, ...[1, 2, 3, 4].map((n) => (occupe.has(n) ? 1 : 0)), 0]),

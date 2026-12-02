@@ -4,6 +4,25 @@ import { deviceLabel, faceOf } from "../lib/faces";
 import type { Pad } from "../lib/saves";
 import { appareilsDe } from "../lib/consoles";
 
+/** Qui a écrit le guide, lu dans l'adresse de sa source.
+ *
+ * Le lien disait « Source Nintendo » pour tout guide, ce qui était vrai tant
+ * que chaque guide venait de nintendo.com. Le 2 décembre 2026, un guide de
+ * jeu PlayStation l'aurait attribué à Nintendo. Les deux éditeurs connus se
+ * nomment ; une autre source se dit par son adresse, sans « www. ». */
+function auteurDuGuide(source: string): string {
+  let hote: string;
+  try {
+    hote = new URL(source).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+  const chez = (domaine: string) => hote === domaine || hote.endsWith(`.${domaine}`);
+  if (chez("nintendo.com")) return "Nintendo";
+  if (chez("playstation.com")) return "PlayStation";
+  return hote;
+}
+
 /** Une fiche inconnue reste inconnue, même si un jeu voisin a un manuel.
  *
  * Elle ne dit que ce qu'on sait (B5, 24 novembre 2026) : le nombre de
@@ -70,7 +89,8 @@ export function GameCard({
           ) : null}
           {guide.source ? (
             <a href={guide.source} target="_blank" rel="noreferrer">
-              Source Nintendo{guide.checked ? ` · vérifiée le ${guide.checked}` : ""}
+              {`Source ${auteurDuGuide(guide.source)}`.trim()}
+              {guide.checked ? ` · vérifiée le ${guide.checked}` : ""}
             </a>
           ) : null}
         </details>

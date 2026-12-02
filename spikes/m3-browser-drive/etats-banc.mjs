@@ -89,7 +89,9 @@ const DEPART = {
 /** Les jeux d'une soirée : autant par console que de disques dans les
  * dossiers de la salle le 29 novembre 2026, des noms de longueurs réelles, et
  * une jaquette servie pour tous sauf trois. Les index suivent ceux du banc :
- * 0 Xbox 360, 1 GameCube, 2 Wii. */
+ * 0 Xbox 360, 1 GameCube, 2 Wii. Les deux jeux PlayStation des essais du labo
+ * (2 décembre 2026) sont AJOUTÉS à la fin, en 20 et 21 : les étapes nomment
+ * les jeux par index. */
 const SOIREE = [
   { index: 0, name: "Sonic the Hedgehog", console: "x360", art: true },
   { index: 1, name: "Super Smash Bros. Melee", console: "gc", art: true },
@@ -114,6 +116,8 @@ const SOIREE = [
     "Mario Strikers: Battle League",
     "Looney Tunes: Wacky World of Sports",
   ].map((name, i) => ({ index: 14 + i, name, console: "switch", art: i !== 4 })),
+  { index: 20, name: "Naruto Shippuden: Ultimate Ninja Storm 3 Full Burst", console: "ps3", art: true },
+  { index: 21, name: "Cuphead", console: "ps4", art: true },
 ];
 
 /** Une jaquette du banc : une bannière de 96 sur 32 en PNG, d'une couleur

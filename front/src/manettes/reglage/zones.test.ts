@@ -1,7 +1,7 @@
 /** Les zones de clic des pièces, à la souris : 24 px là où la place existe,
  * jamais sur une voisine (changement 9 du plan). */
 import { describe, expect, it } from "vitest";
-import { GAMECUBE, SWITCH_PRO, XBOX_360 } from "../../lib/padmap";
+import { MAPS } from "../../lib/padmap";
 import { rayonsDesZones, type Piece } from "./zones";
 
 /** Deux zones se coupent-elles, ou une zone entre-t-elle dans une pièce ? */
@@ -53,7 +53,11 @@ describe("rayonsDesZones", () => {
   });
 
   it("aucune zone ne mord sur une voisine dans les vrais plans, à trois tailles", () => {
-    for (const plan of [GAMECUBE, XBOX_360, SWITCH_PRO])
+    // Tous les plans de la page, et non trois recopiés : les deux plans des
+    // salles PlayStation y entrent le 2 décembre 2026, le MOINS d'une PS4
+    // posé sur tout le pavé tactile.
+    expect(Object.keys(MAPS)).toContain("playstation4");
+    for (const plan of Object.values(MAPS))
       for (const pxParUnite of [1.2, 3, 6]) {
         const pieces = plan.parts.filter((p) => !p.under);
         expect(

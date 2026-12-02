@@ -586,7 +586,16 @@ const ETAPES = {
       await attendre(page, () =>
         [...document.querySelectorAll("#menuPanneau .n3-art img")].every((i) => i.complete), 3000);
       const lu = await lire();
-      const attendus = ["item-console-gc", "item-console-wii", "item-console-switch", "item-console-x360"];
+      // Les consoles de la soirée, dans l'ordre du manifeste : la PS3 et la
+      // PS4 AJOUTÉES après la Xbox 360 le 2 décembre 2026.
+      const attendus = [
+        "item-console-gc",
+        "item-console-wii",
+        "item-console-switch",
+        "item-console-x360",
+        "item-console-ps3",
+        "item-console-ps4",
+      ];
       if (lu.entetes.map((e) => e.id).join() !== attendus.join()) {
         fautes.push(`${nom}: pas un en-tête par console (${lu.entetes.map((e) => e.id).join(", ") || "aucun"})`);
         await page.close();
@@ -598,8 +607,8 @@ const ETAPES = {
       const sansIcone = lu.entetes.filter((e) => !e.icone).map((e) => e.id);
       if (sansIcone.length) fautes.push(`${nom}: sans petite console : ${sansIcone.join(", ")}`);
       const teintes = lu.blocs.filter((b) => b.console !== null);
-      if (teintes.length !== 4 || new Set(teintes.map((b) => b.filet)).size !== 4)
-        fautes.push(`${nom}: les blocs ne portent pas quatre teintes distinctes (${JSON.stringify(teintes.map((b) => [b.console, b.filet]))})`);
+      if (teintes.length !== attendus.length || new Set(teintes.map((b) => b.filet)).size !== attendus.length)
+        fautes.push(`${nom}: les blocs ne portent pas ${attendus.length} teintes distinctes (${JSON.stringify(teintes.map((b) => [b.console, b.filet]))})`);
       if (teintes.some((b) => b.epaisseur !== "4px"))
         fautes.push(`${nom}: un filet de console n'a pas 4 px (${teintes.map((b) => b.epaisseur).join(", ")})`);
       const gc = teintes.find((b) => b.console === "gc");

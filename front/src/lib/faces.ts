@@ -40,11 +40,20 @@
  * `spikes/m3-browser-drive/manette-garde.mjs` vérifie ensuite ce que le
  * navigateur en fait.
  */
+import type { PadIdentity } from "../media/families";
 import type { ButtonName } from "../media/pad";
-import type { SwitchButton } from "../media/switch";
+import type { SwitchButton, SwitchDevice } from "../media/switch";
 import { PLAYSTATION, PLAYSTATION_4, SWITCH_PRO, XBOX_360, type PadMap } from "./padmap";
 import { PADS, PRO_PAD } from "./saves";
-import { labels as switchLabels, playstationLabels, ps4Labels, xboxLabels } from "./switch-labels";
+import {
+  CROIX_DIRECTIONNELLE,
+  labels as switchLabels,
+  playstationLabels,
+  ps4Labels,
+  TOUCHES_DIRECTIONNELLES,
+  xboxLabels,
+  type MotsDeLaCroix,
+} from "./switch-labels";
 import { enBouton, PAS_TRANSMIS, TACTILE } from "./mots";
 
 /** La trame qu'un pavé écrit : celle de Dolphin, ou celle de la manette Pro. */
@@ -82,7 +91,17 @@ export type Cellule<K extends string> = {
 };
 
 export type Groupe<K extends string> =
-  | { kind: "croix"; up: K; down: K; left: K; right: K }
+  | {
+      kind: "croix";
+      up: K;
+      down: K;
+      left: K;
+      right: K;
+      /** Le nom du groupe, dit par un lecteur d'écran : ses quatre branches
+       * sont du dessin. « touches directionnelles » dans une salle
+       * PlayStation, où « croix » se confondrait avec ✕ (`MotsDeLaCroix`). */
+      nom: string;
+    }
   | { kind: "stick"; side: "l" | "r" }
   | { kind: "boutons"; spacing: number; cells: Cellule<K>[] };
 
@@ -130,6 +149,12 @@ export type ProFace = FaceOf<"pro", SwitchButton> & {
   courtes: Readonly<Partial<Record<SwitchButton, string>>>;
   /** Ce que la trame ne porte pas de cette manette (`PAS_TRANSMIS`). */
   pasTransmis: string;
+  /** Les mots de sa croix directionnelle : en entier sur le pavé tactile,
+   * en court dans la vue des touches (`MotsDeLaCroix`). */
+  croix: MotsDeLaCroix;
+  /** La commande de la trame que la salle donne au jeu comme le clic du
+   * pavé tactile : MOINS sur une PS4 (D11), rien ailleurs (`shareAuPave`). */
+  paveTactile: SwitchButton | null;
 };
 export type Face = DolphinFace | ProFace;
 
@@ -207,7 +232,14 @@ export const DOLPHIN_FACE: DolphinFace = {
     rows: [[{ key: "L", label: "L", spoken: "gâchette gauche", forme: "palette" }]],
     // La croix au-dessus du stick : elle sert surtout dans les menus, le stick
     // sert tout le temps, et c'est lui qui va sous le pouce au repos.
-    upper: { kind: "croix", up: "D_UP", down: "D_DOWN", left: "D_LEFT", right: "D_RIGHT" },
+    upper: {
+      kind: "croix",
+      up: "D_UP",
+      down: "D_DOWN",
+      left: "D_LEFT",
+      right: "D_RIGHT",
+      nom: CROIX_DIRECTIONNELLE.nom,
+    },
     lower: { kind: "stick", side: "l" },
   },
   right: {
@@ -258,8 +290,10 @@ function proFace(spec: {
   courtes?: Partial<Record<SwitchButton, string>>;
   inked: boolean;
   pasTransmis: string;
+  croix: MotsDeLaCroix;
+  paveTactile?: SwitchButton;
 }): ProFace {
-  const { name, title, famille, console, map, names, sticks, inked, pasTransmis } = spec;
+  const { name, title, famille, console, map, names, sticks, inked, pasTransmis, croix } = spec;
   const courtes = spec.courtes ?? {};
   type Rangee = "ZL" | "L" | "MINUS" | "LS" | "R" | "ZR" | "RS" | "PLUS";
   const key = (k: Rangee, forme: Forme): Touche<SwitchButton> => ({
@@ -278,12 +312,21 @@ function proFace(spec: {
     map,
     courtes,
     pasTransmis,
+    croix,
+    paveTactile: spec.paveTactile ?? null,
     left: {
       rows: [
         [key("ZL", "palette"), key("L", "palette")],
         [key("MINUS", "rond"), key("LS", "rond")],
       ],
-      upper: { kind: "croix", up: "UP", down: "DOWN", left: "LEFT", right: "RIGHT" },
+      upper: {
+        kind: "croix",
+        up: "UP",
+        down: "DOWN",
+        left: "LEFT",
+        right: "RIGHT",
+        nom: croix.nom,
+      },
       lower: { kind: "stick", side: "l" },
     },
     right: {
@@ -308,6 +351,7 @@ export const SWITCH_FACE: ProFace = proFace({
   sticks: { LS: "L3", RS: "R3" },
   inked: false,
   pasTransmis: PAS_TRANSMIS.switch,
+  croix: CROIX_DIRECTIONNELLE,
 });
 
 /** La manette d'une salle Xbox 360 : la même trame, ses propres noms. */
@@ -321,6 +365,7 @@ export const XBOX_FACE: ProFace = proFace({
   sticks: { LS: "LS", RS: "RS" },
   inked: true,
   pasTransmis: PAS_TRANSMIS.xbox,
+  croix: CROIX_DIRECTIONNELLE,
 });
 
 /** Une salle PS2 ou PS3 : la trame Pro, le dessin de la DualSense et ses
@@ -338,6 +383,7 @@ const playstation = (numero: 2 | 3): ProFace =>
     courtes: { MINUS: "Sel" },
     inked: true,
     pasTransmis: numero === 2 ? PAS_TRANSMIS.ps2 : PAS_TRANSMIS.ps3,
+    croix: TOUCHES_DIRECTIONNELLES,
   });
 export const PS2_FACE: ProFace = playstation(2);
 export const PS3_FACE: ProFace = playstation(3);
@@ -354,6 +400,8 @@ export const PS4_FACE: ProFace = proFace({
   courtes: { MINUS: "Pavé", PLUS: "Opt" },
   inked: true,
   pasTransmis: PAS_TRANSMIS.ps4,
+  croix: TOUCHES_DIRECTIONNELLES,
+  paveTactile: "MINUS",
 });
 
 /** Une face par console du manifeste. Un essai refuse une console sans face. */
@@ -386,11 +434,31 @@ export function faceProDe(code: string | undefined): ProFace {
   return face?.frame === "pro" ? face : SWITCH_FACE;
 }
 
-/** Le mot de la croix directionnelle dans les phrases : « croix » sur une
- * Switch ou une Xbox, « flèches » sur une PlayStation, où la Croix est le
- * bouton du bas (D12). Lu dans les noms de la face (« Flèches · haut »). */
-export function motDeLaCroix(face: ProFace): string {
-  return inscription(face.names.UP ?? "").toLowerCase();
+/** Le bouton 8 d'une manette en disposition standard : Share sur une
+ * DualShock 4, Create sur une DualSense (`media/families`). La trame y prend
+ * MOINS tant que la place ne l'a pas appris ailleurs (`standardSwitchDevice`). */
+const BOUTON_SHARE = 8;
+
+/** Vrai quand le panneau doit dire, sous les boutons, que Share (Create) de
+ * ta manette fait le clic du pavé tactile.
+ *
+ * Le dessin d'une salle PS4 met MOINS sur tout le pavé tactile, et une
+ * DualShock 4 ou une DualSense a le sien : qui le pressait n'envoyait rien,
+ * seul Share (Create) le faisait (relecture du 2 décembre 2026). La phrase
+ * n'est dite que si elle est vraie de ce que la trame lit : la salle a ce
+ * clic, ta manette est une PlayStation en disposition standard, et la
+ * commande du clic est prise à son bouton 8. Le clic du vrai pavé n'a pas
+ * d'indice mesuré dans un navigateur : le réglage par défaut ne change pas
+ * sans cette mesure. */
+export function shareAuPave(
+  face: ProFace,
+  identite: PadIdentity | null,
+  appareil: SwitchDevice | null,
+): boolean {
+  if (face.paveTactile === null || identite?.family !== "playstation" || !identite.standard)
+    return false;
+  const control = appareil?.buttons[face.paveTactile];
+  return control !== undefined && "button" in control && control.button === BOUTON_SHARE;
 }
 
 /** Les codes qui n'ont pas de face. Vide quand chaque console en a une. */

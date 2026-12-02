@@ -11,11 +11,30 @@ import { keyLabel } from "../media/describe";
 import { DEFAULT_KEYS, type KeyProfile } from "../media/pad";
 import { defaultSwitchProfile } from "../media/switch";
 import { aideDejaVue, aideDolphin, aidePro, retenirAideVue } from "./aide-clavier";
-import { faceProDe } from "./faces";
+import { FACES, faceProDe, PS3_FACE, type ProFace } from "./faces";
 
 const nom = (code: string) => keyLabel(code, null);
 const fait = (lignes: { touches: string; fait: string }[], quoi: string) =>
   lignes.find((ligne) => ligne.fait === quoi)?.touches;
+
+/** Les mots que la carte écrit des deux côtés de la flèche, et ce qu'elle
+ * dit deux fois à droite, sans casse. Un mot a deux caractères ou plus : une
+ * lettre seule est une touche à gauche et un bouton de la trame à droite, et
+ * la carte les sépare par sa flèche (« S → X » dit où est X). Un mot entier,
+ * lui, se lit pour ce qu'il veut dire : « flèches » à droite d'une carte qui
+ * écrit « Flèches » à gauche se lit comme les flèches du clavier. */
+function motsEnDouble(lignes: readonly { touches: string; fait: string }[]): string[] {
+  const mots = (texte: string) =>
+    texte
+      .toLowerCase()
+      .split(/\s+/u)
+      .filter((mot) => mot.length >= 2);
+  const aGauche = new Set(lignes.flatMap((ligne) => mots(ligne.touches)));
+  const croises = lignes.flatMap((ligne) => mots(ligne.fait)).filter((mot) => aGauche.has(mot));
+  const faits = lignes.map((ligne) => ligne.fait.toLowerCase());
+  const deuxFois = faits.filter((un, i) => faits.indexOf(un) !== i);
+  return [...new Set([...croises, ...deuxFois])];
+}
 
 describe("la carte d'une salle GameCube ou Wii", () => {
   it("dit les touches par défaut: flèches pour le stick, Entrée pour Start", () => {
@@ -178,17 +197,17 @@ describe("la carte d'une salle Switch, Xbox 360 ou PlayStation", () => {
     expect(fait(lignes, "croix")).toBeDefined();
   });
 
-  it("parle PlayStation dans une salle PS3 : L2, Start, Croix, et les flèches", () => {
-    // D12 du 2 décembre 2026 : jamais ZL, + ou LT, et la croix directionnelle
-    // se dit « flèches », la Croix étant le bouton du bas.
+  it("parle PlayStation dans une salle PS3 : L2, Start, Croix, et les touches directionnelles", () => {
+    // D12 du 2 décembre 2026 : jamais ZL, + ou LT. La croix directionnelle se
+    // dit avec le mot de Sony, en court ici, la Croix étant le bouton du bas.
     const lignes = aidePro(defaultSwitchProfile().keys, faceProDe("ps3"), nom);
     expect(fait(lignes, "Start")).toBe("Entrée");
     expect(fait(lignes, "L2")).toBe("Q");
     expect(fait(lignes, "Select")).toBeDefined();
     expect(fait(lignes, "Croix")).toBeDefined();
-    expect(fait(lignes, "flèches")).toBeDefined();
+    expect(fait(lignes, "touches dir.")).toBe("T R G Y");
     const dits = lignes.map((ligne) => ligne.fait).join(" | ");
-    expect(dits).not.toMatch(/\bZL\b|\bLT\b|bouton [+−]|\bcroix\b|Back/);
+    expect(dits).not.toMatch(/\bZL\b|\bLT\b|bouton [+−]|\bcroix\b|flèches|Back/);
   });
 
   it("dit Options et le pavé tactile dans une salle PS4", () => {
@@ -196,6 +215,49 @@ describe("la carte d'une salle Switch, Xbox 360 ou PlayStation", () => {
     expect(fait(lignes, "Options")).toBe("Entrée");
     expect(fait(lignes, "Pavé tactile")).toBeDefined();
     expect(fait(lignes, "Select")).toBeUndefined();
+  });
+
+  it("dans chaque salle Pro, aucun mot de la carte ne nomme deux choses", () => {
+    // Relecture du 2 décembre 2026 : une salle PlayStation écrivait
+    // « Flèches → stick gauche » et « T R G Y → flèches ». Qui voulait les
+    // flèches du jeu pressait celles du clavier et poussait le stick.
+    const pro = Object.entries(FACES).filter(
+      (entree): entree is [string, ProFace] => entree[1].frame === "pro",
+    );
+    // Les six consoles Pro du manifeste : Switch, Switch 2, Xbox 360, PS2,
+    // PS3 et PS4 (la Switch 2 partage la face de la Switch). Une console
+    // ajoutée sans face ici ferait échouer cette liste, pas passer la garde.
+    expect(pro.map(([code]) => code).sort()).toEqual(
+      ["ps2", "ps3", "ps4", "switch", "switch2", "x360"].sort(),
+    );
+    for (const [code, face] of pro)
+      expect(motsEnDouble(aidePro(defaultSwitchProfile().keys, face, nom)), code).toEqual([]);
+  });
+
+  it("le jumeau : la garde voit un mot des deux côtés, et deux fois le même à droite", () => {
+    expect(
+      motsEnDouble([
+        { touches: "Flèches", fait: "stick gauche" },
+        { touches: "T R G Y", fait: "flèches" },
+      ]),
+    ).toEqual(["flèches"]);
+    expect(
+      motsEnDouble([
+        { touches: "X", fait: "Croix" },
+        { touches: "T R G Y", fait: "croix" },
+      ]),
+    ).toEqual(["croix"]);
+    // Une lettre seule n'est pas un mot : « X → A » et « S → X » sont la
+    // forme même de la carte, une touche à gauche, un bouton à droite.
+    expect(
+      motsEnDouble([
+        { touches: "X", fait: "A" },
+        { touches: "S", fait: "X" },
+      ]),
+    ).toEqual([]);
+    // Sur une vraie carte : la face PS3 avec le mot du matin.
+    const matin: ProFace = { ...PS3_FACE, croix: { nom: "flèches", court: "flèches" } };
+    expect(motsEnDouble(aidePro(defaultSwitchProfile().keys, matin, nom))).toEqual(["flèches"]);
   });
 
   it("suit un profil changé", () => {

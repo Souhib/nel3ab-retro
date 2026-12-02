@@ -120,6 +120,29 @@ it("le jumeau : les pavés Switch et Xbox écrivent leurs lettres et ne dessinen
   }
 });
 
+it("dans une salle PlayStation, la croix se nomme « touches directionnelles », jamais croix", () => {
+  // Relecture du 2 décembre 2026 : ✕ s'y appelle Croix, et un lecteur d'écran
+  // disait « croix directionnelle » à côté de « Croix ». Le mot est celui de
+  // Sony.
+  for (const console of ["ps2", "ps3", "ps4"]) {
+    const { container, unmount } = render(
+      <SwitchTouchPad source={new SwitchInput()} console={console} bar={0} onFeuille={vi.fn()} />,
+    );
+    const croix = pieces(container).get("croix")?.el;
+    expect(croix?.getAttribute("aria-label"), console).toBe("touches directionnelles");
+    unmount();
+  }
+  // Le jumeau : la Switch et la Xbox gardent leur croix directionnelle.
+  for (const console of ["switch", "x360"]) {
+    const { container, unmount } = render(
+      <SwitchTouchPad source={new SwitchInput()} console={console} bar={0} onFeuille={vi.fn()} />,
+    );
+    const croix = pieces(container).get("croix")?.el;
+    expect(croix?.getAttribute("aria-label"), console).toBe("croix directionnelle");
+    unmount();
+  }
+});
+
 it("dans une salle PS4, MOINS est le clic du pavé tactile et PLUS Options", () => {
   const { container } = render(
     <SwitchTouchPad source={new SwitchInput()} console="ps4" bar={0} onFeuille={vi.fn()} />,

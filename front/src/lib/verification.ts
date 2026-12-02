@@ -51,7 +51,8 @@ import {
   type SwitchTarget,
 } from "../media/switch";
 import { lisible, nommerDolphin, type Lecture, type Ligne } from "./aide-clavier";
-import { inscription, motDeLaCroix, type ProFace } from "./faces";
+import { inscription, type ProFace } from "./faces";
+import { CROIX_DIRECTIONNELLE } from "./switch-labels";
 
 /** Deux périodes d'écho (`media/input.ts`, ECHO_EVERY_MS = 1000). */
 export const ECHO_FRAIS_MS = 2000;
@@ -64,8 +65,12 @@ type Commande = { nom: string; boutons: number[]; axes: { axe: number; sens: 1 |
 
 /** Les quinze commandes d'une manette standard : douze boutons, la croix et
  * les deux sticks. Une disposition inconnue n'a pas de nom : chaque bouton et
- * chaque axe y est dit par son numéro (`media/families`). */
-function commandesDe(manette: ManetteLue): Commande[] {
+ * chaque axe y est dit par son numéro (`media/families`).
+ *
+ * La croix de ta manette prend le mot de la salle (`croix`). Dans une salle
+ * PlayStation, ✕ s'appelle Croix, et la même vue disait « ✕ (bas) → Croix »
+ * et « croix → flèches » (relecture du 2 décembre 2026). */
+function commandesDe(manette: ManetteLue, croix: string): Commande[] {
   const identite = identify(manette.id, manette.mapping);
   if (manette.mapping === "standard") {
     const seuls: Commande[] = Array.from({ length: 12 }, (_, i) => ({
@@ -75,7 +80,7 @@ function commandesDe(manette: ManetteLue): Commande[] {
     }));
     return [
       ...seuls,
-      { nom: "croix", boutons: [12, 13, 14, 15], axes: [] },
+      { nom: croix, boutons: [12, 13, 14, 15], axes: [] },
       {
         nom: "stick gauche",
         boutons: [],
@@ -187,7 +192,7 @@ export function verificationDolphin(
   lecture: Lecture,
 ): Ligne[] {
   const dit = nommerDolphin(lecture);
-  return commandesDe(manette).map((commande) => {
+  return commandesDe(manette, CROIX_DIRECTIONNELLE.court).map((commande) => {
     const presse = sansDoublon(
       pressions(manette, commande).flatMap((pad) => presseDolphin(pad, profil)),
     );
@@ -198,8 +203,9 @@ export function verificationDolphin(
 
 /** La vue de la manette pour une salle Switch, Switch 2, Xbox 360 ou
  * PlayStation, nommée par la face de la salle (`faceProDe`). Dans une salle
- * PlayStation, la Croix pressée dit « Croix », et la croix directionnelle
- * « flèches » (D12 du 2 décembre 2026). */
+ * PlayStation, la Croix pressée dit « Croix », et la croix directionnelle,
+ * de ta manette comme du jeu, « touches dir. », la forme courte du mot de
+ * Sony (`TOUCHES_DIRECTIONNELLES`). */
 export function verificationPro(
   manette: ManetteLue,
   profil: SwitchProfile,
@@ -207,13 +213,13 @@ export function verificationPro(
 ): Ligne[] {
   const noms = face.names;
   const dit = (cible: SwitchTarget) => {
-    if (CROIX_PRO.includes(cible)) return motDeLaCroix(face);
+    if (CROIX_PRO.includes(cible)) return face.croix.court;
     // Les sens des sticks sont en minuscules (`lx+`), les boutons en capitales.
     const axe = SWITCH_AXES.find((a) => cible.startsWith(a));
     if (axe) return axe.startsWith("l") ? "stick gauche" : "stick droit";
     return lisible(inscription(noms[cible] ?? cible));
   };
-  return commandesDe(manette).map((commande) => {
+  return commandesDe(manette, face.croix.court).map((commande) => {
     const presse = sansDoublon(
       pressions(manette, commande).flatMap((pad) => presseSwitch(pad, profil)),
     );

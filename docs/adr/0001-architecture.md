@@ -5715,3 +5715,83 @@ scan threshold was first a total per reading, 40 ms: an idle reading covers
 is a rate since, 20 ms per second, with the idle reading as its test. The NAS is mounted with `fsc`, so
 what it serves may also be written to the SSD; that path is not measured
 apart.
+
+D71 corrects the chronology's wording: a wait the kernel counts as I/O is
+not necessarily the disk.
+
+### D71: A room's "disk" wait is read against what it read and wrote, and the black box counts the pages the kernel moves and who else takes a core, 2026-12-02
+
+The owner, 2026-12-01: « 22h36 et 22h37, j'ai eu deux freeze ».
+
+`just chronologie 2026-12-01 22:30-22:42` found them in room 1, Smash
+running: 22:35:52 → 22:35:57 (worst hole 339 ms, 72 of 301 images lost) and
+22:36:58 → 22:37:13 (159 of 903 lost, both pages short by the same amount,
+so not one link). It wrote « la salle a attendu le disque 135 ms », then
+« 502 ms ». The readings say otherwise. In the first freeze the room read
+and wrote nothing; in the second, one read of 128 KiB and three writes
+(372 KiB), its usual cadence of the minutes before, which caused no wait
+then. No major fault, no direct reclaim or compaction, no swap-in, 48 GB
+available; the SSD 1 to 1.5 % busy at about 1 ms an operation; the NAS idle.
+`sar -B` shows kswapd reclaiming nothing between 22:30 and 22:40. A guest
+thread, `<render dispatc`, was in state D at 22:35:55. During the second
+freeze one core rose from 25 to 80 % for ten seconds while the engine fell
+from 160 to 113-128 %, and no reading said who used it.
+
+Linux counts as I/O every wait that goes through `io_schedule`: a page being
+read, but also a page locked by someone else and a page being migrated. An
+experiment showed the second signature on lgf, with no room running and
+Jellyfin idle: a program touching 4 GiB with four threads, four alternated
+20 s phases, `vm.compact_memory` forced 5 s into the second and fourth.
+Compaction moved 614 000 and 342 000 pages; the program's cgroup counted 73
+and 26 ms of I/O wait, with 0 bytes read or written and no memory pressure;
+the two phases without compaction counted 0.0 ms. Since boot on 2026-11-17
+the kernel had moved 225 million pages and woken `kcompactd` 109 560 times.
+None of it was recorded per reading.
+
+Decisions:
+
+- The chronology no longer writes « a attendu le disque » for a room. It
+  writes the wait « comptés comme disque » and what the room read and wrote
+  during the moment, in operations and KiB (per reading, the larger device,
+  since LVM counts a read on the volume and on the disk), plus its major
+  faults; « sans rien lire ni écrire » when all are zero; « ses lectures
+  n'étaient pas relevées » when absent. It names no cause. The machine's
+  line reads « comptés comme disque (SSD, NAS ou pages de mémoire) », and
+  the blocked-thread line « bloqués dans le noyau ».
+- Each reading adds `pgmigrate_success`, `compact_daemon_wake`,
+  `compact_migrate_scanned`, `pgscan_kswapd` and `pgsteal_kswapd` to its
+  `vmstat` deltas. The chronology says « le noyau a déplacé N pages » and
+  « le noyau a libéré N pages (kswapd) » from 1 000 pages in a moment.
+- Each reading lists `autres`: the processes outside what it already follows
+  (engines, their surroundings, Jellyfin's transcodes, the black box), by
+  name, from 1 % of a core, the five largest, with the container or systemd
+  unit of the largest of each name. A process is identified by pid and start
+  time: a reused pid has no delta, nor a process born during the reading.
+  The field is always written; an empty list means measured, nobody. The
+  chronology names those averaging 30 % of a core or more over the readings
+  that carry the field.
+
+Cost, at idle on lgf, the reader at the service's `idle` priority: a reading
+takes 18.0 ms instead of 11.5 (medians of four alternated rounds of 25); the
+first version, through `pathlib` and `_lire`, took 21.6. In game a reading
+took 21.6 ms on 2026-11-30, so it stays near 28, under the 30 ms the reader
+keeps to.
+
+Proofs: the reading against the fake machine, a kernel thread at 80 %, a
+container's process, a sleeping service, a process at 0.5 % of a core, a
+reused pid and a newborn one; the chronology replays both freezes of
+2026-12-01 from their real readings and journal, reduced to the fields read
+(« sans rien lire ni écrire » for the first, « 1 lecture (128 Kio), 3
+écritures (372 Kio) » for the second, nothing about pages or other
+processes, which those readings did not carry). Mutants caught: no start
+time check, followed processes not excluded, no 1 % floor, the old counter
+list, summing LVM and disk, averaging over readings without the field,
+ignoring an empty list, no 1 000-page floor. Main's chronology fails twelve
+of the new and changed tests.
+
+Not proven: that compaction, or any other kernel activity, made Smash wait
+on 2026-12-01. The mechanism exists and leaves exactly this signature, but
+the counters were not recorded during those freezes, and which process took
+a core during the second is unknown. Settings that would change compaction
+(`vm.compaction_proactiveness`, `vm.watermark_boost_factor`) are a machine
+decision for the owner, after a freeze read with these fields.

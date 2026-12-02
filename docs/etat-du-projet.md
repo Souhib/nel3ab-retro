@@ -97,6 +97,20 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   le geste d'arrivée avant que la salle l'ait posé (16 fois sur 100 sur un
   cœur chargé) ; corrigé dans l'essai seul, le binaire en service ne change
   pas.
+- **Le 2 décembre (branche `chantier/compactage`, ADR D71) : une attente
+  « de disque » se lit contre ce que la salle a lu.** (Carnet : « deux gels
+  « de disque » sans disque ».) Les deux gels du 1er décembre à 22 h 36 et
+  22 h 37 : la salle a attendu 135 et 502 ms comptés comme disque, sans rien
+  lire pour le premier, une lecture de 128 Kio pour le second, le SSD à 1 %.
+  Un compactage forcé fait compter de l'attente « de disque » sans un octet
+  lu (73 et 26 ms, 0 sans compactage). La chronologie écrit désormais ce que
+  la salle a lu et écrit à côté de l'attente ; chaque relevé compte les
+  pages que le noyau déplace et ce que `kswapd` libère, et nomme les
+  programmes hors de la salle qui prennent un cœur. 6,5 ms de plus par
+  relevé. La cause de ces gels n'est pas établie ; les réglages du
+  compactage attendent un gel lu avec ces champs et la décision du
+  propriétaire. Pas en service avant la fusion et le redémarrage de la boîte
+  noire.
 - **Le 30 novembre, le soir (branche `chantier/chronologie`, ADR D70) : la
   boîte noire voit le disque, et `just chronologie` recoupe une plage.**
   (Carnet : « la boîte noire voit le disque ».) Toutes les 2 s en partie : le
@@ -105,8 +119,8 @@ deux fois par seconde si le moteur vit ». ADR D54.)
   disque quand la machine l'attend ; la part du jeu en mémoire toutes les
   5 minutes. 0,7 ms de plus par relevé, 1,7 Mo de plus par heure, sept jours
   gardés. La chronologie dit, pour chaque moment difficile d'une salle, ce
-  que les relevés qui le chevauchent ont mesuré. Pas en service avant la
-  fusion et le redémarrage de la boîte noire.
+  que les relevés qui le chevauchent ont mesuré. En service depuis le
+  30 novembre à 17 h 44 (`main` ce60296).
 - **Le 30 novembre, l'après-midi (branche `chantier/vibration`, ADR D69) :
   l'image agrandie au bureau ne laisse plus une pastille sans geste.**
   (Carnet : « une pastille qui ne menait nulle part ».) La pastille d'un état
@@ -3632,7 +3646,7 @@ d'une option réfutée par une expérience.
 | Sujet | Prochaine preuve utile |
 |---|---|
 | Switch ralentie en cours de partie | Le 14 septembre 2026, Mario Tennis à quatre passe de 60 à 40 images/s en 45 minutes. Le fil de rendu de Ryujinx crée 600 à 1 000 objets GPU de 4 Kio par seconde, et `drm_buddy` du noyau 6.8 les range dans une liste triée dont la longueur suit la fragmentation de la VRAM (16,3 % du temps de rendu à 6 457 blocs libres, 3 % à 3 240). `RADV_PERFTEST=nosam` est écarté (57 img/s au témoin, 56 avec). Le noyau 7.0.0-31 remplace cette liste par un arbre. Installé le 14 septembre 2026 avec l'accord de Souhib (`linux-generic-hwe-24.04`) ; le 6.8.0-139 reste dans GRUB. Mesuré après redémarrage : 59 img/s sur le même banc (57 au témoin du 6.8), allocation de la VRAM ramenée à 1,79 % du fil de rendu. Reste à vérifier sur une vraie soirée à quatre que la cadence ne baisse plus au bout de 45 minutes. La boîte noire relèvera cette soirée : `just boite-noire <jour> <plage>` montre la cadence, le fil de rendu et les captures. Le pilote de fréquence est passé à `amd-pstate-epp`, et l'audio HDMI du GPU est signalé non opérationnel (inutilisé par les salles). Preuves : Carnet, « Mario Tennis à quatre ralentit en cours de partie » ; relevés dans `~/.local/state/nel3ab/diagnostics/2026-09-14-lenteur-tennis/`. |
-| Attente du disque pendant les parties | Le 30 novembre 2026, Smash a gelé 56 s pendant que la machine attendait le disque (SSD ou NAS : on ne savait pas) ; ce jour-là, les attentes de plusieurs secondes en partie tombaient à 1 h 42 (48 s), 1 h 59, 10 h 36, 12 h 16 et 16 h 05. Depuis D70, la boîte noire dit le SSD, le NAS et qui attend : lire le prochain gel avec `just chronologie`. Seuls 2,5 à 5 % du fichier de Smash étaient en mémoire. |
+| Attente du disque pendant les parties | Le 30 novembre 2026, Smash a gelé 56 s pendant que la machine attendait le disque (SSD ou NAS : on ne savait pas) ; ce jour-là, les attentes de plusieurs secondes en partie tombaient à 1 h 42 (48 s), 1 h 59, 10 h 36, 12 h 16 et 16 h 05. Depuis D70, la boîte noire dit le SSD, le NAS et qui attend : lire le prochain gel avec `just chronologie`. Seuls 2,5 à 5 % du fichier de Smash étaient en mémoire. Le 1er décembre, deux gels de Smash ont compté 135 et 502 ms « de disque » pour la salle, sans lecture pour le premier et une seule de 128 Kio pour le second, le SSD à 1 % : Linux compte aussi comme disque une page verrouillée ou en cours de déplacement (compactage, mesuré). Depuis D71, les relevés comptent les pages déplacées et nomment qui d'autre prend un cœur ; la cause n'est pas établie. |
 | Sauvegardes « tout débloqué » GameCube et Wii, par salle | Elles vivent dans `salles/N/saves/<jeu>/debloquee` ; le 30 novembre 2026, celles de la salle 1 ont été copiées dans les salles 2 et 3. Un nouvel import doit être posé dans chaque salle (`tools/save-unlocked.py` dans chacune), ou devenir commun avec une copie au lancement. |
 | Lancement Switch refusé sans un mot | Une salle qui demande un jeu Switch pendant qu'une autre tient la Switch reste sur son menu (30 novembre 2026, Mario Kart 8 Deluxe en salle 2, Smash en salle 1 vide depuis 73 s). Le journal du worker le dit, la page non. Le menu des jeux pourrait dire quelle salle tient la Switch. |
 | Arrêts de Smash (code 134), 30 novembre 2026 | Le second arrêt est une lecture par le système de la console émulée (`nn::ro::detail::GetExceptionInfo`) d'une adresse que Ryubing ne connaît pas, refusée en mode HostMapped ; la cause du premier n'est pas établie. La prochaine fois, lire `plantages/<heure>-emulator.log` dans le dossier de la partie (sortie d'erreur du moteur) avec le journal de Ryubing de la même heure. Un abandon natif muet reste muet : seul un vidage complet de la mémoire le dirait, à mesurer d'abord (taille, durée de l'arrêt). Changer de mode mémoire ou de ramasse-miettes serait un essai à mesurer, pas un correctif. |

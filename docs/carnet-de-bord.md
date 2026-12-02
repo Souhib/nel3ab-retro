@@ -36782,6 +36782,70 @@ du même nom, et le premier relevé portant un disque aurait arrêté la lecture
 Ce qui reste à voir : quel disque et quel programme ont fait attendre la
 machine à 16 h 05. Le prochain gel le dira.
 
+### 1er décembre, le soir : deux gels « de disque » sans disque
+
+Le propriétaire a signalé deux gels, à 22 h 36 et 22 h 37, pendant une partie
+de Smash en salle 1. La chronologie de la veille les a retrouvés tout de
+suite : 22:35:52 → 22:35:57 (un trou de 339 ms, 72 images perdues sur 301) et
+22:36:58 → 22:37:13 (159 perdues sur 903). Les deux pages de la salle ont
+perdu les mêmes images : ce n'était pas la liaison d'un joueur. Pour les
+deux, elle a écrit « la salle a attendu le disque », 135 puis 502 ms.
+
+Les relevés disaient autre chose. Pendant le premier gel, la salle n'a rien
+lu ni écrit ; pendant le second, une lecture de 128 Kio et trois écritures,
+le rythme qu'elle avait déjà dans les minutes d'avant sans jamais attendre.
+Aucun défaut de page lu sur le disque. Le SSD était occupé à 1 % et répondait
+en une milliseconde, le NAS ne faisait rien, la machine avait 48 Go de libres.
+L'historique de `sar` montre que `kswapd`, qui libère de la mémoire en
+arrière-plan, n'a rien libéré entre 22 h 30 et 22 h 40. Attendre 502 ms pour
+une lecture d'une milliseconde ne tient pas.
+
+**Ce que Linux compte comme du disque.** Le noyau range dans « attente du
+disque » toute attente d'une **page de mémoire** qui n'est pas prête : une
+page qu'on lit sur le disque, mais aussi une page qu'un autre verrouille, et
+une page que le noyau est en train de déplacer. Le noyau déplace des pages
+pour faire de la place d'un seul tenant : c'est le **compactage**, fait en
+arrière-plan par `kcompactd`. Un fil qui touche une page pendant son
+déplacement attend qu'elle arrive à sa nouvelle place.
+
+Une expérience l'a montré sur lgf, sans salle ouverte et Jellyfin au repos.
+Un petit programme touchait sans arrêt 4 Gio de mémoire sur quatre fils.
+Quatre phases de 20 secondes, alternées : rien, compactage forcé, rien,
+compactage forcé. Le compactage a déplacé 614 000 puis 342 000 pages, et le
+noyau a compté au programme 73 puis 26 ms d'attente « de disque », pour zéro
+octet lu ou écrit. Les phases sans compactage : 0,0 ms. Depuis le démarrage
+du 17 novembre, la machine avait déplacé 225 millions de pages et réveillé
+son compacteur 109 560 fois, sans qu'aucun relevé ne dise quand.
+
+Un autre indice du second gel : un cœur est monté de 25 à 80 % pendant dix
+secondes, alors que le moteur calculait moins. Ce n'était ni le jeu, ni son
+entourage, ni Jellyfin ; personne ne relevait qui d'autre.
+
+**Ce qui change.** La chronologie n'écrit plus « la salle a attendu le
+disque ». Elle écrit l'attente « comptés comme disque » et, à côté, ce que la
+salle a lu et écrit pendant le moment, ou « sans rien lire ni écrire ». Elle
+ne choisit pas la cause : 502 ms pour une lecture se lisent d'elles-mêmes.
+Chaque relevé compte aussi les pages que le noyau déplace et ce que `kswapd`
+libère, et nomme les programmes hors de la salle qui ont pris au moins 1 %
+d'un cœur, avec leur conteneur ou leur service. La chronologie le dit au-delà
+de 1 000 pages, ou de 30 % d'un cœur en moyenne.
+
+Deux pièges en chemin. Le premier texte disait « sans rien lire ni écrire »
+pour le second gel : son rejeu sur les vrais relevés a trouvé la lecture de
+128 Kio, et la phrase est devenue un compte. Et la première version du
+relevé coûtait 10 ms de plus : lire les 502 processus de la machine par des
+chemins `pathlib` coûtait cher. Lus d'un seul appel par fichier, il reste
+6,5 ms (18,0 contre 11,5 ms au repos, quatre tours alternés) ; en partie, un
+relevé passe d'environ 22 à 28 ms.
+
+**Ce qui n'est pas prouvé.** Que le compactage ait fait attendre Smash ce
+soir-là : le mécanisme existe et laisse exactement cette trace, mais ses
+compteurs n'étaient pas relevés pendant ces gels. Qui a pris un cœur pendant
+le second non plus. Deux réglages du noyau changeraient le compactage
+(`vm.compaction_proactiveness`, `vm.watermark_boost_factor`). Ils touchent
+toute la machine, Jellyfin compris : c'est au propriétaire d'en décider,
+après un gel lu avec ces champs (ADR D71).
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -39127,3 +39191,16 @@ attend, à cet instant.
 
 **mincore** : un appel du noyau qui dit quelles pages d'un fichier projeté en
 mémoire sont dans son cache, sans les lire.
+
+**kcompactd** : le fil du noyau qui compacte la mémoire en arrière-plan : il
+déplace des pages pour libérer des blocs d'un seul tenant. Un programme qui
+touche une page pendant son déplacement attend, et Linux compte cette attente
+comme du disque.
+
+**kswapd** : le fil du noyau qui libère de la mémoire en arrière-plan quand
+elle vient à manquer, en évinçant du cache ou en écrivant dans le swap.
+
+**Attente comptée comme disque** : ce que `io.pressure` mesure. Toute attente
+d'une page qui n'est pas prête : lue sur le disque, verrouillée par un autre,
+ou en cours de déplacement. Le 1er décembre 2026, la salle en a compté 502 ms
+pour une seule lecture.

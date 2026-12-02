@@ -447,6 +447,16 @@ machine".
   black box records since D70, before blaming the disk; and an observer's
   loop over millions of items is a cost to measure (a Python count of
   Smash's 3.6 million pages took 650 ms).
+- **An I/O wait is not a disk read.** On 2026-12-01 the room's
+  `io.pressure` counted 135 and 502 ms during two Smash freezes, and the
+  chronology wrote « a attendu le disque »; the room had read nothing in the
+  first and one 128 KiB block in the second, on an SSD answering in 1 ms.
+  Linux counts a locked page and a page being migrated as I/O: a forced
+  compaction gave a program 73 ms of I/O wait for zero bytes (D71). Put the
+  bytes and operations next to the wait, and name no cause the readings do
+  not show. The first wording, « sans rien lire ni écrire », was itself
+  wrong for the second freeze; only the replay on the real readings found
+  its one read.
 - **A driver step gives back the browser it changed.** On 2026-11-30 two
   new steps changed settings the browser remembers for every page of a
   driver: one left the effects level at « sobre », and Aïn stayed silent in

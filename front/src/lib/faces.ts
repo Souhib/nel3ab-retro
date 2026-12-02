@@ -35,8 +35,10 @@
  * L sous START, R et Z sous « cacher », Y sous « cacher » en paysage, et la
  * rangée d'outils de la manette Switch posée sur L et L3. Un calcul se vérifie
  * sans navigateur sur 1 267 tailles d'écran, quatre formats d'image et trois
- * faces (`faces.test.ts`) ; la garde `spikes/m3-browser-drive/manette-garde.mjs`
- * vérifie ensuite ce que le navigateur en fait.
+ * faces (`faces.test.ts`) ; les faces PlayStation y posent pièce pour pièce
+ * comme la Xbox, et un essai le tient au lieu de refaire le balayage. La garde
+ * `spikes/m3-browser-drive/manette-garde.mjs` vérifie ensuite ce que le
+ * navigateur en fait.
  */
 import type { ButtonName } from "../media/pad";
 import type { SwitchButton } from "../media/switch";

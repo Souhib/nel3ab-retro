@@ -50,6 +50,7 @@ Ce n'est plus le tableau de bord du déploiement actuel.
 | [Touches et manettes](ecran-manettes.md) | invariants du configurateur, clavier et profils | français |
 | [Switch dans la salle](switch-room.md) | jeux inscrits, sauvegardes, exploitation et limites | français |
 | [Xbox 360 dans la salle](xbox360.md) | comment un jeu entre, ce qui est installé, ce qui reste à prouver | français |
+| [PlayStation dans la salle](playstation.md) | PS2, PS3 et PS4 : moteurs, firmware et BIOS, configurations, où vont les jeux, ce qui manque | français |
 | [Étude Switch](etude-switch-2026-09-07.md) | moteurs comparés, essais et mesures successives | français |
 | [Essais Switch 2](etude-switch2-2026-11-07.md) | versions Linux, préparation et observations du 7 novembre | français |
 | [Reprise Zelda vers 40 images/s](plan-60fps-switch2-2026-11-08.md) | prochaine expérience, hypothèses, résultats écartés et fichiers privés à conserver | français |

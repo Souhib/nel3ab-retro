@@ -13,6 +13,19 @@ La section suivante dit ce qui existe ; l'invariant vient ensuite, puis
 l'histoire datée, gardée telle qu'elle a été écrite. L'[état du
 projet](etat-du-projet.md) relie les parcours.
 
+**Depuis le 2 décembre 2026** (branche `chantier/playstation`), la trame Pro
+sert aussi les trois PlayStation. Une face par console (`faceProDe`,
+`lib/faces.ts`) remplace le booléen `xbox`, qui traitait toute autre salle Pro
+en Switch. Elle donne le dessin (`playstation` pour la PS2 et la PS3,
+`playstation4` pour la PS4, tous deux tirés de la DualSense), le nom de chaque
+bouton (« Croix », « Rond », « Carré », « Triangle », et « flèches » pour la
+croix directionnelle), les inscriptions courtes et ce qui n'est pas transmis.
+Un dessin de la trame Pro ne nomme que ses 16 touches : `padmap.test.ts` le
+vérifie depuis ce jour, avec ses jumeaux. Le profil exporté d'une salle
+PlayStation s'appelle `nel3ab-profil-playstation.json`. Aucune étape au
+navigateur ne prouve encore ce câblage dans une salle PlayStation (carnet,
+entrée « 2 décembre 2026 »).
+
 ## Ce qui existe, au 24 novembre 2026
 
 - **Un panneau, une entrée.** `ouvrirReglage(onglet)` (`manettes/entree.ts`)

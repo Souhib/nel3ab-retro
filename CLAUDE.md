@@ -796,12 +796,18 @@ binary, at the boundary.
 ### 7. A task is not done until CI is green — and CI cannot see the GPU
 
 Run **`just`** (which is `check` + `gpu-test` + `clip-audio-test` +
-`switch-saves-test` + `switch-capture-test` + `xbox360-test` + `abri-test` +
-`deploy-check` + `focus-navigateur` + `etats-navigateur` +
-`parcours-navigateur` + `salle-telephone` + `manette-garde` +
-`reglage-navigateur` + `salon-navigateur` + `cadre-navigateur` +
-`planche-garde`) locally, then watch the run. A failing early step means the
-later gates were **skipped, not passed**.
+`switch-saves-test` + `switch-capture-test` + `xbox360-test` +
+`playstation-test` + `abri-test` + `deploy-check` + `focus-navigateur` +
+`etats-navigateur` + `parcours-navigateur` + `salle-telephone` +
+`manette-garde` + `reglage-navigateur` + `salon-navigateur` +
+`cadre-navigateur` + `planche-garde`) locally, then watch the run. A failing
+early step means the later gates were **skipped, not passed**.
+
+`playstation-test` joined on 2026-12-02 with the three PlayStation rooms: the
+in-container launchers of `spikes/playstation/` (pad order, the watchdog that
+stops a start-up box, logs kept per start, MangoHud on request) are tested by
+no other recipe; it needs only bash and python3, and took about 4 s of tests
+that day (11 launcher tests in 2.8 s, 75 module tests in 0.9 s).
 
 The five browser proofs entered the local gate on 2026-11-22: jsdom has no
 layout, no modal dialog and no real focus. They need Chrome and ffmpeg, touch no
@@ -1052,8 +1058,9 @@ Markdown alone does not update the site.
 
 | | |
 |---|---|
-| **`just`** | **the gate before a commit: `check` + `gpu-test` + `clip-audio-test` + `switch-saves-test` + `switch-capture-test` + `xbox360-test` + `abri-test` + `deploy-check` + `focus-navigateur` + `etats-navigateur` + `parcours-navigateur` + `salle-telephone` + `manette-garde` + `reglage-navigateur` + `salon-navigateur` + `cadre-navigateur` + `planche-garde`** |
+| **`just`** | **the gate before a commit: `check` + `gpu-test` + `clip-audio-test` + `switch-saves-test` + `switch-capture-test` + `xbox360-test` + `playstation-test` + `abri-test` + `deploy-check` + `focus-navigateur` + `etats-navigateur` + `parcours-navigateur` + `salle-telephone` + `manette-garde` + `reglage-navigateur` + `salon-navigateur` + `cadre-navigateur` + `planche-garde`** |
 | `just abri-test` | the encrypted NAS copy of the saves, restored from a throwaway repository (needs restic) |
+| `just playstation-test` | the PS2, PS3 and PS4 rooms without an emulator or a GPU: the three engine modules, the disc reader, the title shapes tied to the shared vectors, the engine installer, and the in-container launchers against fake engines (in `local`, not in CI) |
 | `just check` | Rust + Python + page, with `salles-dore`, `moteurs-test` and `outils-test` (the Switch shader-compilation counter's own test, since 2026-11-27): the shared code-quality recipe used by CI |
 | `just salles-dore` | every external room script run as the worker runs it, under the machine's account, under another account and on a copy, compared with `docker/dore/*.json` (in `check`) |
 | `just salles-dore-ecrire` | rewrites the golden files and prints each changed line; refuses while any file outside `docker/dore/` is modified |

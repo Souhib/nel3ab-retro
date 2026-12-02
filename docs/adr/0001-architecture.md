@@ -5795,3 +5795,180 @@ the counters were not recorded during those freezes, and which process took
 a core during the second is unknown. Settings that would change compaction
 (`vm.compaction_proactiveness`, `vm.watermark_boost_factor`) are a machine
 decision for the owner, after a freeze read with these fields.
+
+### D72: The PlayStation 2, 3 and 4 are rooms born on the socle, and a PS3 room never runs RPCS3's shader interpreter, 2026-12-02
+
+The owner, 2026-12-02, asked for the PlayStation 2, 3 and 4 in the rooms,
+with three of his own games: Dragon Ball Z Budokai Tenkaichi 3, Naruto
+Shippuden Ultimate Ninja Storm 3 Full Burst and Cuphead. The logbook entry
+« 2 décembre 2026 » tells the lab trials, the GPU series and the traps;
+`docs/playstation.md` is the operating note.
+
+**What the lab showed.** Each engine ran outside the repository, in the
+Switch room's image (by digest), under its Sway, with its four virtual pads;
+no worker and no room capture ran. RPCS3 0.0.44-20683 booted Naruto from a
+decrypted ISO with firmware 4.93: two players, each pad proven by negative
+twins, 30 frames a second presented (MangoHud at RPCS3's swapchain), about
+4.4 cores and 2 GB. The first start of a title in a fresh slot compiles 179
+modules (about 95 s), then the game installs 4.7 GB, once per slot.
+shadPS4 v.0.21.0 played Cuphead 1.04 with its additional content (visible
+with it, absent from the twin without): two players, 60 frames a second
+presented, about 0.55 core. PCSX2 (v2.9.206 and v2.8.2) ran no game: there is
+no PS2 BIOS on the machine, and every failed start opened a modal box that
+nobody can close in a room without a screen.
+
+**The GPU risk, measured before deciding.** The kernel reset the GPU's
+graphics ring three times that day (12:18:20, 13:42:38 and 13:42:43 UTC),
+each time naming RPCS3's `rsx::thread` in its default shader mode, « Async
+Recompiler with Shader Interpreter ». amdgpu kills a GPU job that runs over
+2 s, its default since Linux 6.19. Two series followed from cold shader
+caches, guarded against the worker, Jellyfin, CI and unknown GPU clients,
+with a VAAPI H.264 encode and a Vulkan compute job as stand-ins for the
+neighbours:
+
+- RADV's hang report (`RADV_DEBUG=hang`) named the hung draw's pipeline. Its
+  stages declare `VertexInstructionBlock` and `FragmentInstructionBlock`, the
+  buffers RPCS3's shader interpreter reads the PS3 program from, and the
+  prefetch sizes match those stages. The twin in « Async Recompiler
+  (multi-threaded) », same tool, 300 s, wrote no report. The interpreter's
+  fragment loop, `while (!inst.end)`, has no other exit.
+- At 16 times fewer pixels (resolution scale 25 %) the hang came at the same
+  moment, with the same 2.1 s plateau and the same power: work that does not
+  end rather than slow work. One treated run.
+- Pooled: the interpreter modes hung in 6 runs of 6 (17.3 min); the
+  multi-threaded recompiler in 0 of 12 (84.5 min), an exact 95 % upper bound
+  of 26.5 % per run. Fisher p = 5.4e-5, with arms alternated only within
+  blocks: a strong trend, not one controlled comparison. Heat, power and the
+  stand-ins were refuted as causes within this sample.
+- Each hang held every graphics client of the shared ring until the reset,
+  up to 2 s: the compositor's screenshot finished 0.11 to 0.13 s after it, in
+  6 episodes of 6. When the hung draw filled the GPU (92 to 96 W, 3 of 3), the
+  stand-ins stalled 2.09 to 2.18 s and the kernel reset their compute rings
+  too; the VAAPI one died in 2 of 3, the Vulkan one lost its device in 1. At
+  37 to 62 W they lost nothing over 0.1 s. Every reset stayed per ring.
+  RPCS3 itself never got its picture back.
+
+**Decisions.** The integration numbered its points D1 to D16, and code
+comments cite them as « D<n> de l'intégration PlayStation » or « D<n> du
+2 décembre 2026 ». They are the parts of this decision, not ADR decisions
+D1 to D16.
+
+- **(D1) Codes.** `ps2`, `ps3`, `ps4`, labelled « PlayStation 2 » to
+  « PlayStation 4 », appended after `x360` in the manifest, so index-based
+  twins stay valid. Folders `~/roms/ps2`, `~/roms/ps3`, `~/roms/ps4`.
+- **(D2) Engines and rooms.** PCSX2 (`pcsx2-qt`), RPCS3 (`rpcs3`), shadPS4
+  (`shadps4`, which renames its main thread `shadPS4:Main`; both names reach
+  the black box). `docker/ps{2,3,4}-room.py` only call
+  `moteurs.socle.salle.principal`: the first rooms born on the socle, with no
+  older script. Each reads `~/.config/nel3ab/ps{2,3,4}.json`, written by the
+  owner; tests never read them.
+- **(D3) Playable.** PS3 and PS4 yes. PS2 no until a real PCSX2 game with two
+  players, but wired whole, so one manifest value and its proof flip it. All
+  three are experimental, and the experimental pin of the worker, the lobby
+  and the page follows the manifest instead of naming the Switch 2.
+- **(D4) Four seats each.** RPCS3 reads seven pads, shadPS4 opens four users,
+  PCSX2 would seat players 3 and 4 through a multitap on port 1. Two seats
+  were tried.
+- **(D5) No lock, format 16:9.** The format says what the stream carries:
+  Sway's output is 1280x720, and a 4:3 PS2 game arrives between black bars.
+  Two PlayStation rooms together, or one beside a Switch room, were not
+  measured.
+- **(D6) Titles.** PS2 `AAAA_999.99`, the BOOT2 form of SYSTEM.CNF that the
+  import already wrote; PS3 and PS4 `AAAA99999`. ASCII only, full match,
+  either case. PS3 and PS4 share one shape, so the lobby keys a registered
+  title by (console, title) everywhere. Each adapter's own pattern is tied to
+  `consoles/titres-vecteurs.json` by a test.
+- **(D7) Registration by sidecar.** `.iso` is shared by the GameCube, Wii,
+  Xbox 360, PS2 and PS3, and only `<file>.nel3ab.json` decides. A PS4 game
+  is an extracted folder named by its title, its sidecar beside it. Only a
+  console whose manifest lists `"folder"` may have one. A folder without a
+  sidecar is never a game, and shadPS4's overlay folders (`-UPDATE`,
+  `-patch`, `-mods`) are never listed.
+- **(D8) PS4 update and content.** The update is the sibling folder
+  `<TITLE>-UPDATE`, which shadPS4 finds by itself. Additional content comes
+  from the `addcont` key; only the played title's folder is mounted, read
+  only. A PS4 folder is registered by a lobby command that reads
+  `sce_sys/param.sfo` (`nel3ab_control.imports.inscrire`): the import page
+  refuses an archive of more than 64 files, and Cuphead has 543.
+- **(D9) Import.** A PS3 disc is filed with the TITLE_ID and TITLE of
+  `PS3_GAME/PARAM.SFO`, and `ICON0.PNG` as its picture. An encrypted PS3
+  disc waits « à confirmer » with a message instead of being refused: the
+  import keeps « refusé » for unreadable bytes, and a waiting upload can be
+  re-examined. The upload page called every PlayStation disc « ps1 »; it now
+  reads a PS2 disc as PS2.
+- **(D10) Engine settings**, each found in the pinned version's source or in
+  the lab's working files. RPCS3: Vulkan and « Async Recompiler
+  (multi-threaded) », written at every start so that a slot cannot undo it;
+  no `RADV_DEBUG`; pads bound by device name; firmware 4.93 copied into each
+  slot at its first start, without following links (D36); the game's
+  install data and caches left out of the NAS copy, the saves kept. shadPS4:
+  the lab's `config.json` and four users, « Joueur 1 » to « Joueur 4 ».
+  PCSX2: `PCSX2.ini` rewritten at every start from the template that v2.9.206
+  wrote itself (`-testconfig`); the owner's BIOS mounted alone and read only;
+  any BIOS problem a `ValueError` before any command. MangoHud only on
+  request, through `/usr/bin/mangohud` inside the engine's launcher:
+  `MANGOHUD=1` alone crashed RPCS3 in 2 runs of 2. Engine variables stay in
+  each adapter's launch, never in the shared `engine_environment`, and each
+  engine's own log is kept per start, eight at most.
+- **(D11) Controls.** Pad layout « xbox »: Cross on A, Circle on B, Square
+  on X, Triangle on Y. PLUS is Start (PS2, PS3) or Options (PS4); MINUS is
+  Select, or the touch-pad click on the PS4 (shadPS4's default). No PS
+  button: the frame has 16 buttons and no bit for it.
+- **(D12) Page words and drawings.** « Croix », « Rond », « Carré »,
+  « Triangle »; the D-pad becomes « flèches » in these rooms, because it was
+  already « croix ». The symbols are drawn, since the page's pixel font has
+  no such glyph. The `xbox` boolean, which treated every other Pro room as a
+  Switch, became a face per console that carries its family (switch, xbox,
+  playstation), with twins keeping the Switch and Xbox rooms unchanged. The
+  DualSense drawing serves the three rooms for now.
+- **(D13) Shelves.** Three tints after the Xbox 360, distinct from the
+  others, meeting the contrast tests in both themes.
+- **(D14) Launch drawings.** The original PS2 with its tray, the original
+  PS3 with its slot and the original PS4 with its light bar, each swallowing
+  its disc on the loading screen. The owner said « n'hésite pas », so no draft was shown.
+- **(D15) Fake codes.** Twins that used `ps2` or `ps3` as an unknown code
+  now use `zzz`.
+- **(D16) Black box.** A cap per console, `{"ps3": 30.0}`, under the game
+  table: a PS3 game at 30 frames a second no longer fires five-minute
+  « chute » captures. Its cost: a PS3 game at 60 that falls to 30 is not
+  captured unless the game table names it. The lobby's journal lines now
+  carry the room's console.
+
+**Decided in the layers, beyond the sixteen.** The worker hides a disc whose
+sidecar exists but is refused, with a warning, instead of handing it to
+Dolphin as a « ? » game; a sidecar without its game, or a link, registers
+nothing. The owner is to confirm the hiding. Each in-container launcher has
+a watchdog that stops an engine opening a start-up error box (PCSX2) or
+writing a fatal error (RPCS3); it exits 154 (SIGVTALRM), a code distinct
+from the engines', Docker's and Python's, and writes its reason to
+`garde.json`.
+
+**Weighed and rejected.** RPCS3's default mode, which hung 6 runs of 6. The
+RPCS3 settings the research named (Write Color Buffers, Relaxed ZCULL Sync,
+Multithreaded RSX, Asynchronous Texture Streaming): not tried, because the
+hung pipeline is the interpreter's own; the plan is written in the lab.
+Warming a PS3 title's first start in advance: refused by the owner on
+2026-11-27 (D54), so the cost is written in the note. A PS2 BIOS from
+anywhere but a PS2 the owner owns. A new image: the Switch room's image ran
+all three engines.
+
+**Not proven.** No real room has run a PlayStation game. The golden bench
+proves the Docker commands and slot files of 66 PlayStation scenarios, and
+the launchers ran against fake engines only; delivered pictures, pads in a
+room and the watchdog on a real box are unproven, and these are the first
+rooms in service through `moteurs/socle/salle.principal`. Seats 3 and 4 were
+never tried. The PS2 is unproven as a whole: BIOS, PCSX2 version, multitap,
+memory cards. The 30 frames cap comes from presented frames, not from
+pictures a room delivered. The multi-threaded recompiler is bounded, not
+cleared. shadPS4 and PCSX2 never ran under the GPU probes. The lobby home's
+cartridge still writes the raw console code. The browser proofs had not run
+on the merged tree when this entry was written.
+
+**Deployment order.** Build the worker (`cargo build --release`) before
+installing the units: an old worker reads a `ps3` sidecar as an unknown
+console, hands the disc to Dolphin, and does not list PS4 folders. Then
+restart the lobby first, since its journal lines and settings change; the
+rooms take the new worker at their next start; the black box restarts after
+the merge, because it reads the manifest's process names at import.
+`deploy/mettre-en-service.sh` installs the units and restarts the lobby and
+the black box together.

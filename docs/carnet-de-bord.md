@@ -36846,6 +36846,438 @@ le second non plus. Deux réglages du noyau changeraient le compactage
 toute la machine, Jellyfin compris : c'est au propriétaire d'en décider,
 après un gel lu avec ces champs (ADR D71).
 
+### 2 décembre 2026 : les trois PlayStation, et la carte graphique qui se bloque sous RPCS3
+
+**La demande.** Le 2 décembre, le propriétaire demande la PlayStation 2, la
+PlayStation 3 et la PlayStation 4 dans les salles. Trois de ses jeux servent
+d'essai : Dragon Ball Z Budokai Tenkaichi 3 sur PS2, Naruto Shippuden Ultimate
+Ninja Storm 3 Full Burst sur PS3, et Cuphead sur PS4, avec sa mise à jour et
+son contenu additionnel. Il faut trois émulateurs : PCSX2 pour la PS2, RPCS3
+pour la PS3, shadPS4 pour la PS4. La décision est l'ADR D72 ; le mode
+d'emploi est [Les PlayStation dans la salle](playstation.md).
+
+**Les essais au laboratoire.** Chaque émulateur a d'abord tourné hors du
+dépôt, dans un laboratoire à part (`~/nel3ab-labo/playstation/`). Il tournait
+dans l'image de la salle Switch, sous son compositeur Sway et avec ses quatre
+manettes virtuelles, mais sans worker ni capture de salle. Une garde vérifiait
+avant chaque départ qu'aucun worker, aucun transcodage Jellyfin et aucun
+travail de CI ne tournait. Chaque essai a laissé un `resume.json`.
+
+- **RPCS3 0.0.44-20683 et Naruto.** Le firmware 4.93 de la PS3 vient du
+  serveur de mises à jour de Sony, qui ne publie aucune empreinte. Naruto
+  démarre depuis son image ISO déchiffrée, sans clé. Le premier lancement
+  compile 179 modules du jeu pendant environ 95 s. Puis le jeu demande
+  d'installer 4,7 Go sur le disque de la console émulée : une fois par
+  emplacement de sauvegarde, et il faut appuyer sur Croix. Jeu installé mais
+  caches vides, l'écran titre arrive à 149 s ; caches pleins, en 55 s
+  environ. Deux joueurs se sont battus, chacun avec sa manette, et des
+  jumeaux l'ont prouvé : un appui du joueur 2 ne fait bouger que le second
+  personnage, un appui du joueur 1 que le premier. 30 images par seconde présentées, environ 4,4 cœurs du
+  processeur et 2 Go de mémoire.
+- **shadPS4 v.0.21.0 et Cuphead.** Cuphead 1.04 et son contenu additionnel :
+  l'écran titre montre Ms. Chalice, absente du jumeau lancé sans ce contenu.
+  Le joueur 2 rejoint en Mugman, et chacun ne déplace que son personnage.
+  60 images par seconde présentées, environ 0,55 cœur. shadPS4 n'a ni les
+  polices ni les modules système d'une vraie PS4 : il les imite (HLE) et le
+  dit dans son journal. Les textes de Cuphead s'affichent ; un texte du
+  système peut manquer.
+- **PCSX2 et Budokai Tenkaichi 3.** Deux versions essayées, v2.9.206 et
+  v2.8.2. Aucun jeu n'a tourné : PCSX2 ne démarre rien sans le BIOS d'une
+  PS2, et la machine n'en a aucun, exprès. Chaque démarrage raté ouvre une
+  boîte modale que personne ne peut fermer dans une salle sans écran. Le code
+  de sortie qui suit ne veut rien dire : sur treize démarrages ratés de la
+  v2.9.206, 134 dix fois, 0 une fois, et 137 deux fois après un arrêt forcé.
+  Le disque de Budokai Tenkaichi 3 n'a servi qu'à lire son titre,
+  `SLES_549.45`.
+
+Les images par seconde sont celles que MangoHud compte quand l'émulateur
+présente une image. Ce ne sont pas les images qu'une salle aurait reçues.
+
+**La règle du BIOS.** Le BIOS d'une PS2 est le programme de Sony gravé dans
+la console. La documentation de PCSX2 demande de l'extraire de sa propre
+console, avec un outil qui tourne sur la PS2. La règle retenue : seul le BIOS
+d'une PS2 que le propriétaire possède, extrait par lui. Il sert au laboratoire
+seulement, tant que la configuration de la salle (la clé `bios` de
+`ps2.json`) ne nomme pas ce fichier. Personne n'en a cherché ni téléchargé.
+Le soir, un essai de Play!, un émulateur PS2 qui imite lui-même son BIOS, a
+commencé au laboratoire. Il a attendu la fin d'un transcodage Jellyfin de
+20 h 36 à 21 h 53 UTC, et son résultat n'est pas dans cette entrée. La
+recherche du jour annonce deux limites, non essayées : deux manettes au plus,
+et des manettes virtuelles que Play! ne saurait pas distinguer.
+
+**MangoHud a fait planter RPCS3.** MangoHud est un petit outil qui compte
+les images qu'un programme présente. Le lanceur de mesure de la salle Switch
+l'active par la seule variable `MANGOHUD=1`. Ainsi lancé, RPCS3 s'est arrêté
+au bout d'une seconde environ, deux fois sur deux (essais j1 et j4), sous une
+fenêtre « Fatal Error ». La cause a été lue dans la table des projections
+mémoire du processus (`/proc/<pid>/maps`). RPCS3 ouvre d'abord une connexion
+à Vulkan qui ne sert qu'à lister les cartes ; la bibliothèque de MangoHud y
+est chargée. Elle est retirée quand
+cette connexion se ferme, puis rechargée à une autre adresse. Un fil de RPCS3
+exécute ensuite une adresse de la première copie, qui n'existe plus. Par le
+lanceur officiel de l'image, `/usr/bin/mangohud`, la bibliothèque est
+préchargée pour tout le processus (`LD_PRELOAD`) et ne bouge plus : aucun
+plantage en trois essais (j5 à j7). shadPS4 supporte la variable seule. La
+salle ne lance jamais MangoHud par défaut. La clé `mangohud: true` le fait
+passer par le lanceur officiel, dans le lanceur du moteur et nulle part
+ailleurs : `LD_PRELOAD` dans l'environnement du conteneur atteindrait aussi
+Sway.
+
+**Trois remises à zéro de la carte graphique.** Pendant ces essais, le noyau
+a remis à zéro trois fois l'anneau graphique de la carte, à 12:18:20,
+13:42:38 et 13:42:43 UTC. Le noyau Linux coupe un travail de la carte qui
+dure plus de 2 s : c'est sa limite par défaut depuis Linux 6.19, et lgf
+tourne sous 7.0. Chaque fois, il nommait RPCS3 et son fil de rendu
+(`rsx::thread`). Chaque fois, RPCS3 tournait dans son mode de shaders par
+défaut. Aucune remise à zéro en 42 minutes de l'autre mode essayé. La carte
+est partagée : Jellyfin, les autres salles et leur encodeur y passent aussi.
+Avant d'ouvrir une salle PS3, il fallait savoir ce qui se bloque, et ce que
+cela coûte aux voisins.
+
+RPCS3 a trois modes de shaders. Une PS3 a ses propres programmes graphiques,
+que RPCS3 traduit pour la carte ; la traduction prend du temps la première
+fois.
+
+- **M0**, « Async Recompiler with Shader Interpreter », le défaut : pendant
+  qu'un programme se traduit en arrière-plan, RPCS3 dessine avec un
+  interpréteur, un gros shader générique qui lit le programme de la PS3
+  instruction par instruction.
+- **M1**, « Async Recompiler (multi-threaded) » : pas d'interpréteur. Un objet
+  dont le shader n'est pas prêt manque quelques images.
+- **M2**, « Shader Interpreter only » : l'interpréteur pour tout.
+
+**Deux séries sur la carte, le soir.** Chaque run partait d'une graine
+froide : un emplacement copié, vérifié contre son manifeste, caches de
+shaders vides. Deux scènes : S1, le menu système de la PS3 sur sa boîte « The
+database on the system storage will be rebuilt », et S2, Naruto de l'intro au
+combat. Une sonde lisait la carte toutes les 100 ms (occupation, puissance,
+températures, bits de bridage). Son coût, mesuré d'avance en phases
+alternées : environ 1,8 % d'un cœur. Deux canaris tournaient à côté du jeu : un
+encodage vidéo H.264 par VAAPI, comme Jellyfin et l'encodeur des salles, et
+un calcul Vulkan, comme la conversion d'image des salles. Ils servent à voir
+ce que perdent les voisins. Une garde, toutes les 1,5 s, arrêtait tout si un
+worker, un transcodage Jellyfin, un travail de CI ou un client inconnu de la
+carte apparaissait. Un plafond arrêtait la série à 10 remises à zéro.
+
+La première série, de 17 h 28 à 18 h 42 UTC, a joué 10 runs :
+
+| Scène | Mode | Runs | Runs bloqués | Exposition |
+|---|---|---|---|---|
+| S1, menu système, 5 min | M0 | 1 | 1 | 2,14 min |
+| S1 | M1 | 3 | 0 | 15,03 min |
+| S1 | M2 | 1 | 1 | 2,13 min |
+| S2, Naruto, 8 min | M0 | 1 | 1 | 4,22 min |
+| S2 | M1 | 3 | 0 | 24,03 min |
+| S2 | M2 | 1 | 1 | 4,27 min |
+
+L'exposition court du départ du conteneur au premier blocage, ou à la fin du
+run. Les modes à interpréteur ont bloqué 4 runs sur 4, M1 aucun sur 6. Chaque
+blocage tombait au premier dessin d'une scène neuve, après 1,9 à 2,1 s de
+carte occupée à 99 %. Réserve : les modes n'ont alterné qu'au premier tour.
+La règle du banc retire un mode des tours suivants dès qu'il a compté trois
+lignes « ring … timeout » du noyau. M0 et M2 les ont atteintes dès le premier
+tour : un seul épisode de M0 en avait compté trois, celle de RPCS3 et celles
+des deux canaris. Les tours 2 et 3 n'ont donc joué que M1.
+
+La seconde série, de 18 h 57 à 20 h 12 UTC, cherchait ce qui bloque :
+
+- **Le travail bloqué a un nom.** Avec `RADV_DEBUG=hang`, le pilote attend la
+  fin de chaque envoi et écrit un rapport s'il ne vient pas. En M0, RPCS3 a
+  bloqué à 140,7 s et le rapport est tombé 42 ms plus tard. Le dessin bloqué,
+  un quadrilatère de 4 sommets, utilise le pipeline `bc54d9077d83e2c5`. Son
+  étage de sommets déclare `VertexInstructionBlock`, son étage de pixels
+  `FragmentInstructionBlock` : ce sont les tampons où l'interpréteur de RPCS3
+  lit le programme de la PS3. Le code SPIR-V porte les noms `fp_instructions`
+  et `inst_length` de l'interpréteur. Les tailles préchargées pour ce dessin
+  (94 688 et 36 128 octets) sont celles des deux étages, et l'outil de
+  lecture le vérifie au lieu de le supposer. Le jumeau en M1, même outil,
+  300 s, n'a écrit aucun rapport. La boucle de l'interpréteur de pixels,
+  `while (!inst.end)`, ne sort que sur le bit « fin » d'une instruction.
+- **Pas lent : sans fin.** À l'échelle 25 %, seize fois moins de pixels, le
+  blocage est venu au même moment, avec le même palier de 2,1 s et la même
+  puissance (92 W contre 93 à 94 W). Un travail lent mais fini, proportionnel
+  aux pixels, aurait fini sous les 2 s. Un seul run : son témoin à 100 %
+  n'a pas été joué, puisque le défaut du témoin avait déjà été vu le même
+  soir.
+- **Un réglage qui l'éviterait.** Pas essayé. Le dessin bloqué est celui de
+  l'interpréteur lui-même, et les réglages que citait la recherche agissent
+  ailleurs. Le plan est écrit au laboratoire.
+- **L'endurance de M1.** 5 runs à froid, 40,5 min, aucune remise à zéro, du
+  menu système jusqu'au « Go! » des combats de Naruto. Un transcodage Jellyfin
+  est apparu à 20 h 01 min 47 s ; la garde a arrêté le moteur en 1,76 s, et la
+  série s'est arrêtée là, à 4,5 min des 45 demandées.
+
+Les deux séries ensemble :
+
+| Modes | Runs | Runs bloqués | Exposition | Intervalle exact à 95 %, par run |
+|---|---|---|---|---|
+| Interpréteur (M0, M2) | 6 | 6 | 17,3 min | de 0,54 à 1 |
+| M1 | 12 | 0 | 84,5 min | de 0 à 0,265 |
+
+Le test exact de Fisher donne p = 0,000054. Les bras n'ont alterné qu'à
+l'intérieur des blocs : c'est une forte tendance, pas une comparaison
+contrôlée.
+
+**Les cinq hypothèses, et leur verdict.**
+
+- H1, l'interpréteur de RPCS3 occupe la carte au-delà de la limite :
+  **identifiée** par le rapport de RADV, pas seulement corrélée. Quelle donnée
+  l'interpréteur lisait quand sa boucle n'a pas fini reste inconnu.
+- H2, un travail précis de ces scènes bloque quel que soit le mode :
+  **réfutée**. M1 dessine les mêmes scènes à froid sans bloquer.
+- H3, un travail lent mais fini, que la limite de 2 s transforme en
+  remise à zéro : **réfutée dans cet échantillon**, par le run à 25 %. Une
+  boucle finie de plus de 2 s par pixel n'est pas exclue sans les compteurs
+  de programme de la carte, qui demandent root (UMR).
+- H4, la chaleur ou l'alimentation : **réfutée dans cet échantillon**.
+  Jonction à 66 °C au plus, 96 W au plus pour une carte qui en tient 180,
+  aucun bit de bridage.
+- H5, un autre client de la carte au même moment : **réfutée comme cause
+  nécessaire**. Les canaris tournaient aussi dans les 12 runs M1 sans
+  blocage, les blocages de l'après-midi n'avaient pas de canari, et RADV a vu
+  l'envoi de RPCS3 bloqué avant que les files des canaris dépassent leur
+  limite.
+
+**Ce que coûte un blocage aux voisins.** Six épisodes, mesurés à chaque
+remise à zéro. Le dessin de tous les programmes passe par un seul anneau
+graphique : derrière le travail bloqué, chacun attend la remise à zéro,
+jusqu'à 2 s d'image figée. Une capture d'écran de Sway, un autre processus
+que RPCS3, commencée pendant le blocage, a fini 0,11 à 0,13 s après la
+remise à zéro, dans les 6 épisodes. Le calcul et la vidéo ont leurs propres
+files. Quand le dessin bloqué remplissait la carte (92 à 96 W, 3 épisodes sur
+3), les canaris se sont arrêtés 2,09 à 2,18 s, et le noyau a remis à zéro la
+file de l'un ou des deux. Le canari VAAPI est mort 2 fois sur 3 ; le canari
+Vulkan a perdu sa carte (`VK_ERROR_DEVICE_LOST`) 1 fois sur 3. Un transcodage
+Jellyfin ou l'encodeur d'une salle perdrait probablement son flux à ce
+moment-là. À 37 à 62 W, les canaris n'ont rien perdu de plus de 0,1 s.
+Chaque remise à zéro est restée limitée à sa file : jamais toute la carte,
+jamais la mémoire vidéo. RPCS3, lui, n'a jamais retrouvé son image : pour
+les joueurs, la partie PS3 est perdue.
+
+**Un défaut du banc, trouvé en route.** Après le refus de la garde à
+20 h 01, le contrôle de santé de fin de run a attendu la garde, canaris
+allumés, à côté du transcodage Jellyfin, jusqu'à 20 h 11 min 42 s : 9 min
+54 s. L'effet sur Jellyfin n'a pas été mesuré. Le banc arrête maintenant les
+canaris dès qu'une garde refuse. Une garde qui refuse doit arrêter tout ce
+que le banc a lancé, pas seulement le moteur.
+
+**Les seize décisions.** Le chantier les a numérotées D1 à D16. Ce ne sont
+pas les décisions D1 à D16 de l'ADR : l'ADR les range toutes sous D72.
+
+- D1 : les codes `ps2`, `ps3`, `ps4`, ajoutés après la Xbox 360 dans le
+  manifeste des consoles. Ajouter plutôt qu'insérer garde valides les essais
+  qui désignent une console par son rang.
+- D2 : les trois salles naissent sur le socle des moteurs, plutôt qu'une
+  copie de plus du script de la salle Switch. Leurs scripts
+  (`docker/ps2-room.py` et ses deux frères) ne font qu'appeler le socle :
+  ce sont les premières salles sans ancien script.
+- D3 : la PS3 et la PS4 sont jouables ; la PS2 ne l'est pas, faute de jeu
+  prouvé. Elle est pourtant câblée entière, pour qu'une seule valeur du
+  manifeste et sa preuve la fassent basculer. Les trois restent
+  expérimentales.
+- D4 : quatre places chacune. RPCS3 lit sept manettes, shadPS4 ouvre quatre
+  utilisateurs, PCSX2 passerait par un multitap. Deux places seulement ont
+  été essayées.
+- D5 : aucun verrou, comme la Xbox 360, faute d'un coût mesuré qui en
+  demande un. Un format 16:9, celui que porte le flux : un jeu PS2 en 4:3
+  arrive entre deux bandes noires.
+- D6 : les formes de titre. La PS2 garde celle du `SYSTEM.CNF`,
+  `SLES_549.45`. La PS3 et la PS4 ont la même, quatre lettres et cinq
+  chiffres (`BLES01951`, `CUSA20499`) : seule la fiche du jeu dit la
+  console, et le salon range un titre par console et titre.
+- D7 : un jeu entre par sa fiche, parce que l'extension `.iso` ne dit pas la
+  console. Un jeu PS4 est un dossier extrait, et seule une console qui
+  l'annonce au manifeste peut en avoir.
+- D8 : la mise à jour d'un jeu PS4 est le dossier voisin `<TITRE>-UPDATE`,
+  que shadPS4 cherche lui-même ; son contenu additionnel vient d'un dossier
+  que la configuration nomme. Un jeu PS4 s'inscrit par une commande du salon.
+- D9 : l'import lit le `PARAM.SFO` d'un disque PS3 et pose son icône comme
+  image. Un disque chiffré attend avec un message au lieu d'être refusé :
+  « refusé » sert aux octets illisibles, et un dépôt qui attend peut être
+  réexaminé.
+- D10 : les réglages des moteurs viennent du laboratoire, chacun retrouvé
+  dans la source de la version épinglée ou dans un fichier qui a marché.
+  RPCS3 tourne toujours en M1, écrit à chaque lancement pour qu'un
+  emplacement ne puisse pas le défaire. MangoHud seulement sur demande, par
+  le lanceur officiel.
+- D11 : la disposition Xbox, celle où les trois moteurs lisent les manettes
+  virtuelles. Croix en bas, Rond à droite, Carré à gauche, Triangle en
+  haut. PLUS est Start (ou Options sur PS4), MOINS est Select
+  (ou le clic du pavé tactile sur PS4). Aucun bouton PS.
+- D12 : les mots de la page dans une salle PlayStation, et des symboles
+  dessinés, pour deux raisons racontées plus bas : le mot « croix » était
+  pris, et la police n'a pas les symboles.
+- D13 : trois teintes de rayon, après la Xbox 360, chacune vérifiée par les
+  essais de contraste dans les deux thèmes.
+- D14 : trois dessins de lancement, sans brouillon : le propriétaire a dit
+  « n'hésite pas ».
+- D15 : les essais qui prenaient `ps2` ou `ps3` pour un code inconnu
+  prennent `zzz`.
+- D16 : la boîte noire ne capture plus de « chute » sur un jeu PS3 à 30
+  images par seconde. Le prix : un jeu PS3 à 60 qui tombe à 30 n'est capturé
+  que si la table des jeux le nomme.
+
+**Ce que chaque couche a construit.** Cinq couches ont travaillé en
+parallèle, chacune dans sa copie de travail, avec un seul auteur par fichier.
+Elles ont été réunies sur `chantier/playstation`, et la page a été
+reconstruite une seule fois sur l'arbre réuni : 289 885 octets compressés,
+sous le plafond de 300 000.
+
+- **Le cœur** (le worker, en Rust). Trois consoles de plus, aux réponses
+  exhaustives : une console oubliée dans une réponse ne compile plus. Un jeu
+  peut être un dossier, seulement pour la PS4 et seulement avec sa fiche ;
+  un lien n'est jamais un jeu ; un dossier de mise à jour non plus. Un disque
+  dont la fiche existe mais est refusée est caché, avec un avertissement, au
+  lieu de partir chez Dolphin. Les unités balaient `~/roms/ps3` et
+  `~/roms/ps4` et nomment les trois configurations. 264 essais verts ; 13
+  défauts réintroduits, tous vus rouges.
+- **Les moteurs** (`moteurs/pcsx2`, `rpcs3`, `shadps4`). Trois modules qui
+  vérifient tout avant la première commande : le disque, son titre, un
+  disque PS3 chiffré, le firmware, le BIOS, le dossier PS4. Un lecteur de
+  disque commun lit l'ISO, le `PARAM.SFO` et le `SYSTEM.CNF`. Les lanceurs
+  du conteneur (`spikes/playstation/`) rangent le journal du moteur à chaque
+  départ, gardent les erreurs des captures, écrivent un reçu par départ, et
+  arrêtent un moteur qui ouvre une boîte qu'aucun joueur ne fermera. Un
+  installateur vérifie l'empreinte d'un moteur avant de le copier. La copie
+  sur le NAS laisse de côté ce que la salle refait (l'installation de 4,7 Go,
+  le firmware, les caches) et garde les sauvegardes. 66 scénarios dorés, 26
+  défauts réintroduits sur 26 vus rouges, `just playstation-test` nouveau.
+- **Le salon.** Le manifeste accepte les jeux en dossier. Le carnet de jeu
+  trouve les parties PlayStation. L'import range un disque PS3 avec sa fiche
+  et son image ; un paquet PS4 reste de côté et nomme la commande
+  d'inscription. La commande `inscrire` écrit la fiche d'un dossier PS4 ; sur
+  les fichiers réels de Cuphead, elle est identique, octet pour octet, à la
+  fiche attendue (`consoles/fiche-ps4.json`). La boîte noire a un plafond par console.
+  Le contrat de l'API et son client généré nomment les trois consoles.
+- **La page.** Trois rangées et leurs teintes, une face par console, les mots
+  PlayStation, les symboles dessinés sur la manette tactile, le dessin de la
+  DualSense dans « Touches et manettes ». Les listes de consoles des essais
+  et des bancs se lisent désormais dans le manifeste.
+- **Les dessins.** La PS2 « fat » à plat ouvre son tiroir et y reçoit le
+  disque, puis allume un multitap à quatre prises. La PS3 « fat » avale son
+  disque par la fente et allume ses ports USB. La PS4 avale le sien entre ses
+  deux plaques et allume sa barre lumineuse, un segment par joueur. Coût :
+  1 517 octets compressés.
+
+**Ce qui a résisté.** Chaque fois, une règle écrite pour les consoles d'avant.
+
+- **Un jeu en dossier.** Le worker ne gardait que les fichiers ordinaires, et
+  il ne lisait une fiche qu'à côté d'un fichier qui a une extension. Un
+  dossier PS4 n'est ni l'un ni l'autre. Le jumeau qui existait déjà reste
+  vrai : un dossier nommé `saves.iso` n'est toujours pas un jeu. Et un dossier sans fiche
+  n'en est jamais un : sinon `CUSA20499-UPDATE` et le dossier du contenu
+  additionnel seraient devenus des jeux.
+- **Une extension partagée.** `.iso` sert au GameCube, à la Wii, à la
+  Xbox 360, à la PS2 et à la PS3. Seule la fiche décide. Sans fiche valide,
+  un disque PS3 part chez Dolphin et devient un jeu « ? ». D'où l'ordre de
+  mise en service : un worker d'avant qui lirait les nouvelles unités ferait
+  exactement cela.
+- **Deux consoles, une forme de titre.** `BLES01951` et `CUSA20499` ont la
+  même forme. Trois endroits du salon rangeaient un titre inscrit par son
+  titre seul ; l'un disait même, en commentaire, que deux formes n'ont jamais
+  la même longueur. Ils rangent maintenant par console et titre, avec un
+  jumeau : un jeu PS4 au catalogue ne cache pas un jeu PS3 du même titre.
+- **Le nom d'une sauvegarde PS3.** La partie de Naruto se range sous
+  `BLES01764-NARUTO_STORM3-`, pas sous le titre du disque, `BLES01951`. La
+  copie de l'adaptateur et le carnet de jeu prennent donc tout le dossier
+  `dev_hdd0/home` de l'emplacement, sans filtrer par titre.
+- **Une police sans symbole PlayStation.** La police en pixels de la page ne
+  couvre que l'ASCII, le Latin-1 et quelques signes : un ✕ écrit en texte
+  deviendrait un carré vide, sans erreur. Les symboles sont dessinés.
+- **Le mot « croix ».** La croix directionnelle s'appelait déjà « croix »
+  dans la page. Un bouton ✕ nommé « Croix » se serait lu comme elle dans
+  « Ta manette » et dans l'aide du clavier. Dans une salle PlayStation, la
+  croix directionnelle devient « flèches ».
+- **Cinq caractères sur la manette tactile.** Une inscription y tient en cinq
+  caractères au plus ; « Select » en a six, « Options » sept. Elles
+  deviennent « Sel », « Opt » et « Pavé » ; le nom entier est dit et écrit
+  dans le panneau.
+- **L'archive de 64 fichiers.** La page de dépôt refuse en entier une archive
+  de plus de 64 fichiers, et le jeu de Cuphead en a 543. Un jeu PS4 entre
+  donc par une commande du salon, sur un dossier déjà posé.
+- **Un booléen `xbox`.** Toute salle Pro qui n'était pas une Xbox 360 était
+  traitée en Switch : dessin de manette Pro, mots ZL, ZR, plus et moins. Une
+  face par console le remplace, et des jumeaux gardent les salles Switch et
+  Xbox telles qu'elles étaient.
+- **Le seuil de la boîte noire.** Elle capture une « chute » sous 50 images
+  par seconde. Naruto en fait 30 : elle aurait capturé toutes les cinq
+  minutes, l'erreur déjà faite pour Zelda en novembre.
+- **Des émulateurs qui attendent un clic.** PCSX2 ouvre une boîte modale à
+  chaque démarrage raté. RPCS3 ouvre une « Fatal Error » depuis un autre
+  processus et ne sort jamais. L'installation du firmware de RPCS3 réussit,
+  puis sort sur 134. shadPS4 sort sur 0 quand un jeu demande à redémarrer, et
+  la salle se termine. Chaque moteur réécrit son journal à chaque départ.
+  D'où la garde des lanceurs et les journaux rangés par départ.
+- **L'observateur qui coûte.** Lire `/proc/<pid>/smaps_rollup` de shadPS4
+  prenait 97 ms et faisait sauter une image de 54 à 55 ms, 2 fois sur 4. Le
+  relevé du laboratoire a cessé de le lire.
+
+**Des essais qui passaient pour une mauvaise raison.**
+
+- Un essai Rust des sauvegardes débloquées attendait « rien » pour la
+  Xbox 360, avec le message « une console non jouable ». Il passait parce
+  que son titre avait la forme de la Switch, refusée pour la Xbox 360. Chaque
+  console y a maintenant son propre titre, et un jumeau par console donne le
+  titre d'une autre famille.
+- Un essai de la page exigeait une icône distincte par console pour une icône
+  que plus rien n'affichait depuis le 24 novembre. La petite console que la
+  page montre vraiment n'avait aucun garde. L'icône morte est retirée, et le
+  garde porte sur celle qui s'affiche.
+- Des jumeaux prenaient `ps2` ou `ps3` pour un code que personne ne connaît.
+  Le jour où ces consoles entrent au manifeste, ils ne prouvent plus rien.
+  Ils prennent `zzz`.
+- La page de dépôt appelait « ps1 » tout disque PlayStation, PS2 comprise.
+  L'essai de parité entre la page et le salon n'avait pas de disque PS2 : la
+  différence ne se voyait pas.
+- Un essai de nom trop long acceptait un nom de 3 800 octets que le worker
+  aurait ignoré. Il exige maintenant aussi la borne de 200 octets du worker.
+- Des listes de consoles écrites à la main dans les essais de la page
+  restaient vertes quand une console manquait : une teinte absente passait.
+  Elles se lisent maintenant dans le manifeste.
+- Deux défauts réintroduits dans les moteurs ont d'abord survécu : le
+  numéro de version des réglages de PCSX2, déjà juste dans le gabarit, et un
+  enregistrement de répertoire mal formé dans une ISO. Les essais écrits pour
+  les tuer ont trouvé deux vrais défauts : un dossier donné comme BIOS levait
+  `IsADirectoryError`, et un gabarit sans `MultitapPort1` laissait le
+  multitap éteint.
+- L'ancien garde des dessins restait vert sur une règle CSS qui anime une
+  pièce que rien ne dessine. Un nouveau garde la refuse.
+- Au banc de la carte, l'analyse d'un canari ne comptait pas comme arrêté un
+  canari qui se tait puis meurt. Corrigé pendant la série.
+
+**Ce qui n'est pas prouvé.**
+
+- **Aucune vraie salle n'a encore joué un jeu PlayStation.** Aucun worker et
+  aucune capture n'ont tourné au laboratoire. Le banc doré prouve les
+  commandes Docker et l'emplacement de 66 scénarios ; les lanceurs n'ont
+  tourné qu'avec de faux moteurs. Les images reçues par une salle, les
+  manettes passées par le worker et la garde devant une vraie boîte restent à
+  voir. Ce seront aussi les premières salles en service par le socle des
+  moteurs. La preuve en salle réelle est le prochain pas, à faire par le
+  propriétaire.
+- **La PS2 n'est pas jouable.** La version de PCSX2 n'est pas choisie, et
+  l'essai avec le BIOS du propriétaire attend. Restent aussi à voir le
+  multitap, les cartes mémoire et le fichier que PCSX2 écrit à côté d'un BIOS
+  monté en lecture seule.
+- **Les places 3 et 4** n'ont été essayées sur aucune des trois consoles.
+- **M1 n'est pas sûr, il est borné.** 0 blocage en 12 runs, ce n'est pas
+  zéro : la borne haute reste de 26,5 % par run. shadPS4 et PCSX2 n'ont pas
+  tourné sous les sondes de la série.
+- **Le plafond de 30** de la boîte noire vient des images présentées par
+  RPCS3, pas d'images reçues par une salle PS3.
+- **Deux salles PlayStation ensemble**, ou une à côté d'une salle Switch,
+  n'ont pas été mesurées.
+- **La cartouche de l'accueil du salon** écrit le code brut de la console,
+  `ps3`, et non son nom : changer ce libellé de 11 px demande la preuve au
+  navigateur de l'accueil.
+- **Les preuves au navigateur** n'avaient pas tourné sur l'arbre réuni au
+  moment d'écrire, ni la porte complète `just`. Les pilotes des parcours et
+  du focus ont changé : leurs contrôles négatifs doivent tourner aussi. Les
+  étapes au navigateur propres aux salles PlayStation ne sont pas écrites.
+- **Les couleurs des symboles** sont approchées, pas relevées sur une photo.
+  Les phrases « pas transmis au jeu » de chaque manette restent à confirmer
+  contre le fichier de manettes de chaque moteur.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -39204,3 +39636,139 @@ elle vient à manquer, en évinçant du cache ou en écrivant dans le swap.
 d'une page qui n'est pas prête : lue sur le disque, verrouillée par un autre,
 ou en cours de déplacement. Le 1er décembre 2026, la salle en a compté 502 ms
 pour une seule lecture.
+
+**PCSX2** : l'émulateur de PlayStation 2 de la salle PS2, une application Qt
+dont le processus s'appelle `pcsx2-qt`.
+
+**RPCS3** : l'émulateur de PlayStation 3 de la salle PS3. Il traduit les
+programmes du processeur de la PS3 et ceux de sa puce graphique.
+
+**shadPS4** : l'émulateur de PlayStation 4 de la salle PS4. Son processus
+s'appelle `shadps4`, puis son fil principal se renomme `shadPS4:Main`.
+
+**BIOS (d'une PS2)** : le programme de Sony gravé dans la console, qui la
+démarre. PCSX2 ne lance rien sans une copie, extraite d'une PS2 réelle. À ne
+pas confondre avec le BIOS d'un PC, défini plus haut.
+
+**Firmware de la PS3, PS3UPDAT.PUP, dev_flash** : le système de la PS3.
+Sony le distribue en un fichier, `PS3UPDAT.PUP` ; RPCS3 l'installe dans un
+dossier `dev_flash` (195 Mo, 1 075 fichiers pour la version 4.93).
+
+**PARAM.SFO** : la petite fiche binaire d'un jeu PS3 ou PS4. Elle porte son
+identifiant (`TITLE_ID`), son nom (`TITLE`) et sa catégorie : `gd` pour un
+jeu, `gp` pour une mise à jour, `ac` pour un contenu additionnel.
+
+**SYSTEM.CNF** : le fichier texte d'un disque PS2 qui nomme le programme à
+démarrer. Sa ligne `BOOT2` donne aussi le titre du jeu, `SLES_549.45` pour
+Budokai Tenkaichi 3.
+
+**TITLE_ID** : l'identifiant d'un jeu PlayStation, quatre lettres et cinq
+chiffres (`BLES01951` sur PS3, `CUSA20499` sur PS4). La PS3 et la PS4 ont la
+même forme.
+
+**PKG** : le format des paquets d'installation PS3 et PS4. La salle n'en
+lance aucun : un jeu PS4 y entre extrait, en dossier.
+
+**ISO, ISO 9660** : une image ISO est la copie octet pour octet d'un disque.
+ISO 9660 est le système de fichiers des CD et des DVD, celui des disques PS2
+et de la partie lisible des disques PS3.
+
+**Disque PS3 chiffré** : une copie brute d'un disque PS3 garde ses programmes
+chiffrés ; RPCS3 ne la lit qu'avec la clé du disque. Une image déchiffrée
+démarre sans clé.
+
+**Multitap** : un adaptateur qui branche quatre manettes sur un seul port
+d'une PS2. Les places 3 et 4 d'une salle PS2 en dépendent, et chaque jeu
+l'accepte ou non.
+
+**DualShock** : la manette des PS1 à PS4, avec ses symboles croix, rond,
+carré et triangle. La DualShock 4 de la PS4 a un pavé tactile.
+
+**DualSense** : la manette de la PS5. La page en reprend le dessin pour les
+trois salles PlayStation.
+
+**Bouton PS** : le bouton central d'une manette PlayStation, qui ouvre le
+menu du système. La trame des manettes de la salle n'a pas de bit pour lui.
+
+**Pavé tactile** : la surface tactile au centre d'une DualShock 4. Son clic
+est le seul geste qu'une salle PS4 transmet, sur la touche MOINS.
+
+**Face (d'une salle Pro), famille** : ce que la page sait de la manette d'une
+salle Pro : son dessin, le nom de chaque bouton, ses inscriptions courtes, ce
+qui n'est pas transmis. La famille (Switch, Xbox ou PlayStation) choisit
+aussi le nom du fichier de profil exporté.
+
+**Fiche (d'un jeu)** : le fichier `<jeu>.nel3ab.json` posé à côté d'un jeu.
+Il dit sa console et son titre ; sans lui, un `.iso` reste sur le chemin de
+Dolphin.
+
+**Interpréteur de shaders** : un gros shader générique qui lit un programme
+graphique de la console instruction par instruction, au lieu de le traduire
+d'abord. Il dessine tout de suite, mais plus lourdement.
+
+**Modes de shaders de RPCS3** : « Async Recompiler with Shader Interpreter »,
+le défaut, dessine avec l'interpréteur pendant que la traduction se fait en
+arrière-plan. « Async Recompiler (multi-threaded) » n'a pas d'interpréteur :
+un objet pas encore traduit manque quelques images. « Shader Interpreter
+only » n'utilise que l'interpréteur.
+
+**RSX** : la puce graphique de la PS3. Le fil de rendu de RPCS3 s'appelle
+`rsx::thread`.
+
+**VSH, XMB** : le menu système de la PS3. VSH est son programme, XMB sa
+présentation en croix.
+
+**SPIR-V** : la forme compilée des shaders que Vulkan reçoit. Les noms des
+variables y restent lisibles, ce qui a permis de reconnaître l'interpréteur de
+RPCS3.
+
+**Remise à zéro de la carte graphique (reset)** : quand un travail reste plus
+de 2 s sur un anneau de la carte (`lockup_timeout`, 2 000 ms par défaut depuis
+Linux 6.19), le noyau le tue et réinitialise cet anneau. Le journal du noyau
+écrit alors une ligne `ring … timeout`.
+
+**Rapport de blocage de RADV** : avec `RADV_DEBUG=hang`, le pilote attend la
+fin de chaque envoi à la carte ; s'il ne vient pas, il écrit un dossier qui
+dit le dernier dessin atteint et son pipeline, puis arrête le programme.
+
+**devcoredump** : la copie de l'état de la carte graphique que le noyau garde
+après une remise à zéro. Lisible par root seulement, une à la fois, effacée
+au bout d'environ cinq minutes.
+
+**uevent, WEDGED** : un événement que le noyau envoie aux programmes qui
+l'écoutent (`udevadm monitor`). À chaque remise à zéro, il porte `WEDGED`, le
+processus et le fil fautifs ; il se lit sans root.
+
+**UMR** : l'outil d'AMD qui lit les registres de la carte, dont l'endroit où
+chaque groupe de pixels en est de son programme. Il demande root.
+
+**Canari (du banc de la carte graphique)** : un client témoin que le banc fait
+tourner à côté du jeu, pour voir ce que perdent les voisins : un encodage
+vidéo par VAAPI, un calcul Vulkan. À ne pas confondre avec le canari d'une
+nouvelle version, défini plus haut.
+
+**Graine froide** : un emplacement de départ copié à chaque run et vérifié
+contre son manifeste, caches de shaders vides, pour que chaque run reparte du
+même état.
+
+**Intervalle de confiance exact à 95 %** : les valeurs d'un taux que les
+observations n'excluent pas. 0 blocage en 12 runs laisse un taux de 0 à
+26,5 % par run : « pas vu » n'est pas « zéro ».
+
+**MangoHud** : un outil qui s'accroche à un programme Vulkan et compte les
+images qu'il présente. Il peut aussi les écrire dans un fichier.
+
+**LD_PRELOAD** : une variable qui fait charger une bibliothèque à un programme
+avant toutes les autres, pour toute sa vie. Le lanceur de MangoHud s'en sert.
+
+**HLE** : *high-level emulation*. L'émulateur remplace une partie du système
+de la console par son propre code, au lieu d'exécuter l'originale. shadPS4 le
+fait pour les modules système de la PS4, et Play! pour le BIOS de la PS2.
+
+**Play!** : un émulateur de PlayStation 2 qui n'a pas besoin de BIOS, parce
+qu'il en imite un.
+
+**Garde (d'un lanceur PlayStation)** : le petit programme qui lit la sortie
+du moteur dans le conteneur et l'arrête s'il ouvre une boîte qu'aucun joueur
+ne pourrait fermer. Il sort alors sur 154 et écrit sa raison dans
+`garde.json`.

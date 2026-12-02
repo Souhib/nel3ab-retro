@@ -25,6 +25,24 @@
       "role": "x360",
       "processes": ["xenia_edge"],
       "why": "Le nom que le noyau donne au programme (/proc/<pid>/comm) : celui de l'exécutable, xenia_edge, 10 caractères. Relevé le 21 novembre 2026 dans l'essai avec Sonic : `pgrep xenia`, qui compare ce nom et pas la ligne de commande, trouvait le processus /xenia/usr/bin/xenia_edge."
+    },
+    {
+      "name": "pcsx2",
+      "role": "ps2",
+      "processes": ["pcsx2-qt"],
+      "why": "Le nom que le noyau donne à l'exécutable usr/bin/pcsx2-qt : relevé dans /proc/<pid>/comm aux 41 observations de l'essai du 2 décembre 2026 (labo, sous Wayland et sous Xwayland). Ses fils s'appellent autrement (« CPU Thread », MTVU, GS) : la boîte noire cherche le processus, pas ses fils."
+    },
+    {
+      "name": "rpcs3",
+      "role": "ps3",
+      "processes": ["rpcs3"],
+      "why": "Le nom que le noyau donne à usr/bin/rpcs3, lancé directement et pas par son AppRun : le journal du noyau l'écrit « process rpcs3 » aux trois réinitialisations de la carte du 2 décembre 2026, avec le fil rsx::thread."
+    },
+    {
+      "name": "shadps4",
+      "role": "ps4",
+      "processes": ["shadps4", "shadPS4:Main"],
+      "why": "shadPS4 v.0.21.0 renomme son fil principal : /proc/<pid>/comm lit « shadPS4:Main » pendant la partie (165 relevés de l'essai Cuphead du 2 décembre 2026), « shadps4 » avant ce renommage. Les deux noms, pour que la boîte noire voie la partie dès le démarrage."
     }
   ],
   "consoles": [
@@ -163,6 +181,107 @@
         "containers": "GOD (Games on Demand) : un fichier d'en-tête sans extension, à côté d'un dossier <même nom>.data. Xenia ouvre le fichier d'en-tête (wiki Xenia, Quickstart). Le balayage devra le reconnaître à ce dossier voisin, pas à une extension. Rien de cela n'est lu ni vérifié ici.",
         "lock": "Aucun verrou décidé. La partie du 21 novembre 2026 sous X11 a relevé, pour une salle seule, 155 % de processeur pour Xenia et 19 % de la carte ; deux salles Xbox 360 ensemble, ou une à côté d'une salle Switch, n'ont pas été mesurées.",
         "input": "Une manette de type Xbox 360 sur le chemin Pro existant, comme les quatre manettes virtuelles de la salle Switch, avec X et Y à leur place Xbox (la Switch les échange)."
+      }
+    },
+    {
+      "code": "ps2",
+      "label": "PlayStation 2",
+      "note": "image 4:3 entre deux bandes noires",
+      "players": 4,
+      "engine": "pcsx2",
+      "form": {
+        "kind": "external",
+        "script": "docker/ps2-room.py",
+        "script_env": "NEL3AB_PS2_ADAPTER",
+        "config_env": "NEL3AB_PS2_CONFIG"
+      },
+      "input": "pro",
+      "devices": [4],
+      "lock": null,
+      "art": "sidecar",
+      "format": "16:9",
+      "media": "disc",
+      "folder": "ps2",
+      "registration": "sidecar",
+      "extensions": ["iso"],
+      "experimental": true,
+      "playable": false,
+      "why": {
+        "playable": "Faux le 2 décembre 2026 : aucun jeu PS2 n'a encore tourné jusqu'au bout dans une salle. PCSX2 demande le BIOS d'une PS2 que le propriétaire possède, et l'essai de Budokai Tenkaichi 3 avec ce BIOS attend sa série. La console est décrite pour que chaque couche la connaisse ; elle passe à vrai avec la preuve d'une partie à deux.",
+        "players": "Quatre places, à confirmer par l'essai PCSX2 : la PS2 a deux ports, et les places 3 et 4 demandent un multitap que chaque jeu accepte ou non. Les jeux essayés se jouent à deux.",
+        "format": "Ce que porte le flux, pas ce que montre le jeu : la sortie de Sway fait toujours 1280x720. Un jeu PS2 en 4:3 y arrive entre deux bandes noires, d'où la note.",
+        "registration": "Par fiche (<fichier>.nel3ab.json), avec le titre lu dans le SYSTEM.CNF du disque (BOOT2), sous la forme que l'import écrit déjà : SLES_549.45. Un .iso sans fiche reste sur le chemin de Dolphin, qui partage l'extension.",
+        "experimental": "Premières salles servies par moteurs/socle en service, et un moteur jamais essayé dans une vraie salle.",
+        "lock": "Aucun verrou, comme la Xbox 360. Deux salles PlayStation ensemble, ou une à côté d'une salle Switch, n'ont pas été mesurées. Un jeu PS2 a coûté moins d'un cœur dans le labo.",
+        "input": "La trame Pro : Croix, Rond, Carré et Triangle aux places A, B, X et Y d'une manette Xbox, comme la Xbox 360. Pas de bouton PS ni de pression analogique des boutons."
+      }
+    },
+    {
+      "code": "ps3",
+      "label": "PlayStation 3",
+      "note": "premier lancement long, à-coups possibles",
+      "players": 4,
+      "engine": "rpcs3",
+      "form": {
+        "kind": "external",
+        "script": "docker/ps3-room.py",
+        "script_env": "NEL3AB_PS3_ADAPTER",
+        "config_env": "NEL3AB_PS3_CONFIG"
+      },
+      "input": "pro",
+      "devices": [4],
+      "lock": null,
+      "art": "sidecar",
+      "format": "16:9",
+      "media": "disc",
+      "folder": "ps3",
+      "registration": "sidecar",
+      "extensions": ["iso"],
+      "experimental": true,
+      "playable": true,
+      "why": {
+        "playable": "Vrai le 2 décembre 2026 : Naruto Shippuden Ultimate Ninja Storm 3 Full Burst joué à deux dans le labo par RPCS3 0.0.44-20683, image de la salle Switch, ISO déchiffré, firmware 4.93. 30 images par seconde, environ 4,4 cœurs et 2 Go.",
+        "players": "Quatre places : RPCS3 lit jusqu'à sept manettes. Deux seulement ont été essayées, dans un combat.",
+        "registration": "Par fiche (<fichier>.nel3ab.json), avec le TITLE_ID lu dans PS3_GAME/PARAM.SFO (BLES01951). La forme est celle d'un titre PS4 (4 lettres, 5 chiffres) : seule la fiche sépare les deux. Un .iso sans fiche reste sur le chemin de Dolphin.",
+        "experimental": "Premières salles servies par moteurs/socle en service. Le premier lancement d'un titre par une personne compile environ 95 s puis installe 4,7 Go dans le jeu. Le mode de shaders par défaut de RPCS3 a bloqué la carte graphique dans 6 essais sur 6 le 2 décembre 2026 ; le mode Async Recompiler (multi-threaded), le seul que la salle lance, dans 0 sur 12 (84,5 min), ce qui borne le risque à moins de 27 % par partie, pas à zéro.",
+        "note": "Le menu coupe une note de plus de 41 caractères (la Xbox 360) : celle-ci en a 41.",
+        "lock": "Aucun verrou, comme la Xbox 360. Deux salles PlayStation ensemble, ou une à côté d'une salle Switch, n'ont pas été mesurées. Une salle seule prend environ 4,4 cœurs sur 12 et 2 Go.",
+        "input": "La trame Pro, comme la Xbox 360 : RPCS3 reconnaît chaque manette virtuelle à son nom (« nel3ab <jeton> P<n> »). Pas de bouton PS : un dialogue système qui le demande bloquerait la manette."
+      }
+    },
+    {
+      "code": "ps4",
+      "label": "PlayStation 4",
+      "note": "textes système parfois manquants",
+      "players": 4,
+      "engine": "shadps4",
+      "form": {
+        "kind": "external",
+        "script": "docker/ps4-room.py",
+        "script_env": "NEL3AB_PS4_ADAPTER",
+        "config_env": "NEL3AB_PS4_CONFIG"
+      },
+      "input": "pro",
+      "devices": [4],
+      "lock": null,
+      "art": "sidecar",
+      "format": "16:9",
+      "media": "disc",
+      "folder": "ps4",
+      "registration": "sidecar",
+      "extensions": [],
+      "containers": ["folder"],
+      "experimental": true,
+      "playable": true,
+      "why": {
+        "playable": "Vrai le 2 décembre 2026 : Cuphead 1.04 avec son contenu additionnel joué à deux dans le labo par shadPS4 v.0.21.0, image de la salle Switch. 60 images par seconde, 0,55 cœur.",
+        "players": "Quatre places : shadPS4 ouvre quatre utilisateurs (users.json). Deux ont été essayées.",
+        "containers": "Un jeu PS4 est un dossier extrait, nommé par son titre (CUSA20499), pas un fichier : le balayage le reconnaît à sa fiche <dossier>.nel3ab.json, seulement pour une console qui liste « folder » ici. Sa mise à jour est le dossier voisin <TITRE>-UPDATE, que shadPS4 cherche lui-même et qui n'a pas de fiche. Aucune extension : un dossier sans fiche n'est jamais un jeu.",
+        "registration": "Par fiche écrite à côté du dossier, avec le TITLE_ID lu dans sce_sys/param.sfo. La page d'import refuse une archive de plus de 64 fichiers (Cuphead en a 543) : la fiche s'écrit par une commande du salon.",
+        "note": "shadPS4 n'a pas les polices système d'une PS4 : il les remplace, et un texte du système peut manquer.",
+        "experimental": "Premières salles servies par moteurs/socle en service. Un jeu qui demande à redémarrer termine la salle.",
+        "lock": "Aucun verrou, comme la Xbox 360. Deux salles PlayStation ensemble, ou une à côté d'une salle Switch, n'ont pas été mesurées. Une salle seule prend environ 0,55 cœur.",
+        "input": "La trame Pro, comme la Xbox 360. MOINS est le clic du pavé tactile, la touche que shadPS4 y met par défaut : Share n'a pas de bouton."
       }
     }
   ]

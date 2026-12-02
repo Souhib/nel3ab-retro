@@ -3,7 +3,9 @@
  * jeu lancé, en pixels (ADR D58, choix du propriétaire du 28 novembre 2026).
  *
  * Le disque, la carte ou le mini-disque entre, la console s'allume, puis les
- * places des joueurs assis s'éclairent. L'écran de chargement couvre la zone
+ * places des joueurs assis s'éclairent. Chaque console du manifeste a son
+ * dessin (`ConsoleLancement.test` le vérifie) : la console « à classer » et un
+ * code inconnu n'en ont pas. L'écran de chargement couvre la zone
  * de jeu tant qu'aucune image n'est peinte, et disparaît à la première : la
  * console ne passe jamais sur l'image. Sans l'effet « lancement » (niveau
  * sobre) ou en mouvement réduit, la pose finale seule, immobile : le jeu est
@@ -58,7 +60,7 @@ export function ConsoleLancement({
   places,
 }: {
   /** Le code de la console du jeu lancé (`gc`, `wii`, `switch`, `switch2`,
-   * `x360`), ou rien quand la page ne le sait pas. */
+   * `x360`, `ps2`, `ps3`, `ps4`), ou rien quand la page ne le sait pas. */
   console: string | undefined;
   /** Les places tenues de la salle, 1 à 4. */
   places: readonly number[];

@@ -18,7 +18,16 @@
  * essais lisent ses formes.
  */
 
-export const CONSOLES_DESSINEES = ["gc", "wii", "switch", "switch2", "x360"] as const;
+export const CONSOLES_DESSINEES = [
+  "gc",
+  "wii",
+  "switch",
+  "switch2",
+  "x360",
+  "ps2",
+  "ps3",
+  "ps4",
+] as const;
 export type ConsoleDessinee = (typeof CONSOLES_DESSINEES)[number];
 
 export const estDessinee = (code: unknown): code is ConsoleDessinee =>
@@ -61,6 +70,9 @@ export const DECOUPES: Record<string, { x: number; y: number; w: number; h: numb
   "lancement-sw-dessus": { x: 0, y: 0, w: 128, h: 30 },
   "lancement-sw2-dessus": { x: 0, y: 0, w: 128, h: 26 },
   "lancement-x-avant": { x: 0, y: 50, w: 128, h: 30 },
+  "lancement-ps2-avant": { x: 0, y: 47, w: 128, h: 33 },
+  "lancement-ps3-avant": { x: 0, y: 56, w: 128, h: 24 },
+  "lancement-ps4-avant": { x: 0, y: 55, w: 128, h: 25 },
 };
 
 const ombre = (cx: number, w: number): Forme[] => [
@@ -661,6 +673,440 @@ function xbox360(places: readonly number[]): Forme[] {
   ];
 }
 
+/* Une place des PlayStation : une prise, un port ou un segment, à la
+   couleur du joueur assis, éteint pour une place libre. Ces consoles n'ont
+   pas de voyant par manette : on éclaire ce qui reçoit la manette, comme
+   les prises de la GameCube. La pièce éteinte est dessinée dessous : avant
+   son palier, une place assise a l'air d'une place libre, et non d'un
+   trou. */
+const place = (
+  piece: string,
+  n: number,
+  places: readonly number[],
+  eteinte: string,
+  forme: (f: string) => Forme,
+): Forme[] => {
+  const assise = places.includes(n);
+  return [
+    forme(eteinte),
+    G(`${piece} ${piece}-${n}${assise ? "" : " lancement-libre"}`, [
+      forme(assise ? `var(--p${n})` : eteinte),
+    ]),
+  ];
+};
+
+/* ── PlayStation 2, le premier modèle (« fat »), couchée. Noire, le dessus
+   rainuré de bandes, le tiroir en haut de la face avant, des bandes
+   verticales en bas. Le tiroir sort, le disque s'y pose, le tiroir rentre ;
+   la diode verte et le voyant bleu d'éjection s'allument. La PS2 n'a que
+   deux prises de manette : à quatre, on passe par l'adaptateur quatre
+   joueurs (multitap), branché sur la première prise (décision D4 du
+   chantier PlayStation, que l'essai de PCSX2 doit encore confirmer). Il est
+   posé à sa gauche, et ses quatre prises s'éclairent une par joueur assis.
+   Le dessin ne dit pas quelle prise du moteur tient quelle place. ── */
+function playstation2(places: readonly number[]): Forme[] {
+  const noir = "#20232c";
+  const dessus = "#2a2e3a";
+  const flanc = "#14151b";
+  const rainure = "#0c0d11";
+  const arete = "#565d70";
+  const prise = (x: number, n: number): Forme[] => [
+    R(x, 62, 5, 5, "#07080b"),
+    ...place("lancement-ps2-prise", n, places, "#2c303c", (f) => R(x + 1, 63, 3, 3, f)),
+  ];
+  return [
+    ...ombre(66, 54),
+    // L'adaptateur quatre joueurs, posé à gauche, et son câble.
+    P(
+      [
+        [4, 61],
+        [7, 58],
+        [31, 58],
+        [28, 61],
+      ],
+      dessus,
+    ),
+    R(4, 61, 24, 9, noir),
+    R(4, 61, 24, 1, arete),
+    P(
+      [
+        [28, 61],
+        [31, 58],
+        [31, 67],
+        [28, 70],
+      ],
+      flanc,
+    ),
+    ...prise(5, 1),
+    ...prise(11, 2),
+    ...prise(17, 3),
+    ...prise(23, 4),
+    R(31, 61, 5, 1, "#3a3f4c"),
+    R(35, 60, 1, 1, "#3a3f4c"),
+    // Le dessus, rainuré de l'avant vers l'arrière.
+    P(
+      [
+        [34, 46],
+        [42, 39],
+        [116, 39],
+        [108, 46],
+      ],
+      dessus,
+    ),
+    ...[40, 47, 54, 61, 68, 75, 82, 89, 96, 103].map((x) =>
+      P(
+        [
+          [x, 46],
+          [x + 1, 46],
+          [x + 9, 39],
+          [x + 8, 39],
+        ],
+        rainure,
+      ),
+    ),
+    R(34, 46, 74, 1, arete),
+    // Le flanc droit.
+    P(
+      [
+        [108, 46],
+        [116, 39],
+        [116, 57],
+        [108, 64],
+      ],
+      flanc,
+    ),
+    R(108, 47, 1, 17, "#2c303c"),
+    // La face avant : le tiroir en haut, les prises et les bandes en bas.
+    R(34, 47, 74, 17, noir),
+    R(34, 55, 74, 9, "#17191f"),
+    R(34, 55, 74, 1, "#0c0d11"),
+    ...[58, 62, 66, 70, 74, 78, 82, 86, 90, 94, 98, 102].map((x) => R(x, 57, 2, 6, rainure)),
+    // Les deux prises de manette, la première tenue par l'adaptateur, et les
+    // fentes des cartes mémoire au-dessus.
+    R(38, 56, 6, 1, rainure),
+    R(46, 56, 6, 1, rainure),
+    R(38, 58, 6, 5, rainure),
+    R(46, 58, 6, 5, rainure),
+    R(39, 59, 4, 3, "#5a6072"),
+    // L'ouverture du tiroir, sombre quand il sort.
+    R(38, 47, 56, 7, "#050608"),
+    // Les boutons : marche (diode verte) et éjection (voyant bleu).
+    R(97, 48, 7, 2, "#2c303c"),
+    R(97, 51, 7, 2, "#2c303c"),
+    R(98, 48, 2, 2, "#3a1416"),
+    R(98, 51, 2, 2, "#10203a"),
+    G("lancement-ps2-diode", [
+      R(98, 48, 2, 2, "#5bd66a"),
+      R(98, 48, 1, 1, "#c4f5cb"),
+      R(98, 51, 2, 2, "#3d7bff"),
+      R(98, 51, 1, 1, "#b9d0ff"),
+    ]),
+    // Le tiroir : son plateau, le disque qui rentre avec lui, sa façade.
+    G(
+      "lancement-ps2-fente",
+      [
+        G("lancement-ps2-tiroir", [R(39, 38, 54, 9, "#2b2e38"), E(65, 42, 13, 3.4, "#171920")]),
+        G("lancement-ps2-dedans", [
+          E(65, 41.5, 12, 3, "#c7ced8"),
+          E(62, 40.8, 7, 1.3, "#f4f6fa"),
+          E(68, 42.2, 4, 0.9, "#8fb0ff"),
+          E(65, 41.5, 1.8, 0.6, "#050509"),
+        ]),
+        G("lancement-ps2-tiroir", [
+          R(38, 47, 56, 7, noir),
+          R(38, 47, 56, 1, arete),
+          R(38, 53, 56, 1, rainure),
+        ]),
+      ],
+      "lancement-ps2-avant",
+    ),
+    // Le disque, posé d'en haut sur le tiroir sorti.
+    G("lancement-ps2-disque", [
+      E(65, 51.5, 12, 3, "#c7ced8"),
+      E(62, 50.8, 7, 1.3, "#f4f6fa"),
+      E(68, 52.2, 4, 0.9, "#8fb0ff"),
+      E(65, 51.5, 1.8, 0.6, "#050509"),
+    ]),
+  ];
+}
+
+/** Un arc bombé de `x0` à `x1`, à la hauteur `y` aux deux bouts et `h` plus
+ * haut au milieu, en points tous les 5 pixels. */
+function bombe(x0: number, x1: number, y: number, h: number): Point[] {
+  const out: Point[] = [];
+  for (let x = x0; x <= x1; x += 5) {
+    const u = (2 * (x - x0)) / (x1 - x0) - 1;
+    out.push([x, Math.round((y - h * (1 - u * u)) * 2) / 2]);
+  }
+  return out;
+}
+
+/* ── PlayStation 3, le premier modèle (« fat »), couchée. Noire et
+   brillante, le dessus bombé d'un côté à l'autre, la fente du disque en
+   façade. Le disque arrive de devant, s'arrête à la fente, y entre ; la
+   diode passe au vert, puis les quatre ports USB de la façade s'éclairent,
+   un par joueur assis, comme une manette qu'on y branche. ── */
+function playstation3(places: readonly number[]): Forme[] {
+  const avant = bombe(20, 100, 50, 6);
+  const arriere = avant.map(([x, y]): Point => [x + 10, y - 8]);
+  const reflet = avant.map(([x, y]): Point => [x + 3, y - 2.5]);
+  const port = (x: number, n: number): Forme[] => [
+    R(x, 60, 5, 4, "#050608"),
+    ...place("lancement-ps3-port", n, places, "#2a2e38", (f) => R(x + 1, 61, 3, 2, f)),
+  ];
+  return [
+    ...ombre(66, 50),
+    // Le dessus bombé, brillant : un reflet suit sa courbe.
+    P([...avant, ...[...arriere].reverse()], "#262a34"),
+    P(
+      [
+        ...reflet.slice(1, 10),
+        ...reflet
+          .slice(1, 10)
+          .map(([x, y]): Point => [x + 2, y - 2])
+          .reverse(),
+      ],
+      "#3a3f4c",
+    ),
+    P(
+      [
+        ...reflet.slice(2, 7).map(([x, y]): Point => [x + 1, y - 1]),
+        ...reflet
+          .slice(2, 7)
+          .map(([x, y]): Point => [x + 1.5, y - 2])
+          .reverse(),
+      ],
+      "#7a8194",
+    ),
+    // Le flanc droit.
+    P(
+      [
+        [100, 50],
+        [110, 42],
+        [110, 58],
+        [100, 66],
+      ],
+      "#121318",
+    ),
+    R(100, 50, 1, 16, "#2e323c"),
+    // La façade, sous la courbe du dessus, son arête claire.
+    P([...avant, [100, 66], [20, 66]], "#1b1d24"),
+    ...avant.slice(0, -1).map(([x, y], k): Forme => {
+      const [x2, y2] = avant[k + 1]!;
+      return P(
+        [
+          [x, y],
+          [x2, y2],
+          [x2, y2 + 1],
+          [x, y + 1],
+        ],
+        "#565d70",
+      );
+    }),
+    R(20, 65, 80, 1, "#0d0e12"),
+    // La fente, sa lèvre, les touches marche et éjection, la diode.
+    R(26, 55, 48, 2, "#020203"),
+    R(26, 57, 48, 1, "#353a46"),
+    R(84, 54, 7, 1, "#5a6072"),
+    R(84, 57, 7, 1, "#5a6072"),
+    R(93, 54, 3, 1, "#4a1a1c"),
+    G("lancement-ps3-diode", [R(93, 54, 3, 1, "#5bd66a")]),
+    // Les quatre ports USB.
+    ...port(74, 1),
+    ...port(80, 2),
+    ...port(86, 3),
+    ...port(92, 4),
+    // Le disque, de devant jusque dans la fente.
+    G(
+      "lancement-ps3-fente",
+      [
+        G("lancement-ps3-disque", [
+          E(50, 60, 14, 3.2, "#c7ced8"),
+          E(47, 59.3, 8, 1.4, "#f4f6fa"),
+          E(54, 60.8, 5, 1, "#b7a8ff"),
+          E(50, 60, 2, 0.6, "#050509"),
+        ]),
+      ],
+      "lancement-ps3-avant",
+    ),
+  ];
+}
+
+/* ── PlayStation 4, le premier modèle, couchée : deux plaques décalées, le
+   dessus brillant sur un tiers et mat sur le reste, la barre de lumière
+   dans la rainure qui les sépare, la fente du disque entre les plaques. Le
+   disque entre par la fente ; la lumière bleue s'allume en façade, puis la
+   barre s'éclaire d'un segment par joueur assis, à sa couleur, comme la
+   barre de lumière d'une manette. ── */
+function playstation4(places: readonly number[]): Forme[] {
+  const brillant = "#2d313c";
+  const mat = "#1d1f26";
+  // La barre va de l'avant (46, 46) à l'arrière (60, 34) : un quart par place.
+  const segment = (n: number): Forme[] => {
+    const t0 = (n - 1) / 4 + 0.03;
+    const t1 = n / 4 - 0.05;
+    const pt = (t: number, dx: number): Point => [
+      Math.round((46 + dx + 14 * t) * 2) / 2,
+      Math.round((46 - 12 * t) * 2) / 2,
+    ];
+    return place("lancement-ps4-barre", n, places, "#2e3b57", (f) =>
+      P([pt(t0, 0), pt(t0, 2.5), pt(t1, 2.5), pt(t1, 0)], f),
+    );
+  };
+  return [
+    ...ombre(66, 48),
+    // Le dessus : un tiers brillant, avec ses reflets, le reste mat.
+    P(
+      [
+        [20, 46],
+        [34, 34],
+        [60, 34],
+        [46, 46],
+      ],
+      brillant,
+    ),
+    P(
+      [
+        [27, 44],
+        [37, 36],
+        [39, 36],
+        [29, 44],
+      ],
+      "#4a5060",
+    ),
+    P(
+      [
+        [32, 44],
+        [40, 37.5],
+        [41, 37.5],
+        [33, 44],
+      ],
+      "#3c414e",
+    ),
+    P(
+      [
+        [48, 46],
+        [62, 34],
+        [110, 34],
+        [96, 46],
+      ],
+      mat,
+    ),
+    // La rainure, et la barre de lumière en quatre segments.
+    P(
+      [
+        [46, 46],
+        [60, 34],
+        [62, 34],
+        [48, 46],
+      ],
+      "#0b0c10",
+    ),
+    ...segment(1),
+    ...segment(2),
+    ...segment(3),
+    ...segment(4),
+    // Les flancs droits des deux plaques, et la rainure entre elles.
+    P(
+      [
+        [96, 46],
+        [110, 34],
+        [112, 42],
+        [98, 54],
+      ],
+      "#14151b",
+    ),
+    P(
+      [
+        [98, 54],
+        [112, 42],
+        [112, 44],
+        [98, 56],
+      ],
+      "#050608",
+    ),
+    P(
+      [
+        [98, 56],
+        [112, 44],
+        [110, 49],
+        [96, 61],
+      ],
+      "#101116",
+    ),
+    // Les façades : la plaque du haut penche vers l'avant, celle du bas
+    // rentre ; entre elles, la fente et les deux ports USB.
+    P(
+      [
+        [20, 46],
+        [96, 46],
+        [98, 54],
+        [22, 54],
+      ],
+      mat,
+    ),
+    P(
+      [
+        [20, 46],
+        [46, 46],
+        [48, 54],
+        [22, 54],
+      ],
+      "#262a34",
+    ),
+    R(20, 46, 76, 1, "#4a5062"),
+    R(22, 54, 76, 2, "#050608"),
+    R(28, 54, 44, 2, "#000000"),
+    R(82, 55, 4, 1, "#4a5062"),
+    R(88, 55, 4, 1, "#4a5062"),
+    P(
+      [
+        [24, 56],
+        [98, 56],
+        [96, 61],
+        [22, 61],
+      ],
+      "#17181e",
+    ),
+    R(24, 56, 74, 1, "#2a2d36"),
+    // La lumière en façade : le bout de la barre, bleu à l'allumage.
+    P(
+      [
+        [46, 47],
+        [48, 47],
+        [49.5, 53],
+        [47.5, 53],
+      ],
+      "#0f1830",
+    ),
+    G("lancement-ps4-lumiere", [
+      P(
+        [
+          [46, 47],
+          [48, 47],
+          [49.5, 53],
+          [47.5, 53],
+        ],
+        "#3d8bff",
+      ),
+      R(46, 47, 2, 1, "#b9d6ff"),
+    ]),
+    // Le disque, de devant jusque dans la fente.
+    G(
+      "lancement-ps4-fente",
+      [
+        G("lancement-ps4-disque", [
+          E(50, 59, 14, 3.2, "#c7ced8"),
+          E(47, 58.3, 8, 1.4, "#f4f6fa"),
+          E(54, 59.8, 5, 1, "#8fd0ff"),
+          E(50, 59, 2, 0.6, "#050509"),
+        ]),
+      ],
+      "lancement-ps4-avant",
+    ),
+  ];
+}
+
 /** Les formes d'une console, ses places assises éclairées. */
 export function formesDe(code: ConsoleDessinee, places: readonly number[]): Forme[] {
   switch (code) {
@@ -674,6 +1120,12 @@ export function formesDe(code: ConsoleDessinee, places: readonly number[]): Form
       return switch2(places);
     case "x360":
       return xbox360(places);
+    case "ps2":
+      return playstation2(places);
+    case "ps3":
+      return playstation3(places);
+    case "ps4":
+      return playstation4(places);
   }
 }
 
@@ -747,6 +1199,43 @@ export function iconeDe(code: ConsoleDessinee): Forme[] {
         R(0, 3, 12, 4, "#f2f4f7"),
         R(1, 4, 6, 1, "#3a4050"),
         R(9, 4, 2, 2, "#6fd12f"),
+      ];
+    case "ps2":
+      return [
+        R(1, 2, 11, 1, "#2a2e3a"),
+        R(3, 2, 1, 1, "#0c0d11"),
+        R(6, 2, 1, 1, "#0c0d11"),
+        R(9, 2, 1, 1, "#0c0d11"),
+        R(0, 3, 11, 5, "#20232c"),
+        R(0, 3, 11, 1, "#565d70"),
+        R(1, 4, 7, 2, "#121419"),
+        R(9, 4, 1, 1, "#5bd66a"),
+        R(9, 5, 1, 1, "#3d7bff"),
+        R(4, 6, 1, 2, "#0c0d11"),
+        R(6, 6, 1, 2, "#0c0d11"),
+        R(8, 6, 1, 2, "#0c0d11"),
+        R(11, 2, 1, 5, "#14151b"),
+      ];
+    case "ps3":
+      return [
+        R(3, 2, 6, 1, "#3a3f4c"),
+        R(4, 2, 2, 1, "#7a8194"),
+        R(1, 3, 10, 1, "#262a34"),
+        R(0, 4, 12, 5, "#1b1d24"),
+        R(0, 4, 12, 1, "#565d70"),
+        R(2, 6, 6, 1, "#020203"),
+        R(10, 6, 1, 1, "#5bd66a"),
+      ];
+    case "ps4":
+      return [
+        R(1, 2, 4, 2, "#2d313c"),
+        R(5, 2, 1, 2, "#3d8bff"),
+        R(6, 2, 6, 2, "#1d1f26"),
+        R(0, 4, 12, 2, "#1d1f26"),
+        R(0, 4, 5, 2, "#262a34"),
+        R(5, 4, 1, 2, "#3d8bff"),
+        R(1, 6, 11, 1, "#050608"),
+        R(1, 7, 10, 2, "#17181e"),
       ];
   }
 }

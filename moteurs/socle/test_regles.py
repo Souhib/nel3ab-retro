@@ -28,7 +28,8 @@ MOTEURS = DEPOT / "moteurs"
 ESSAIS = {
     "differentiel.py": "script d'essai du test différentiel",
     "conformite.py": "la série de conformité, qui lit le manifeste",
-    "essai.py": "les réglages d'essai d'un moteur",
+    "essai.py": "les réglages d'essai d'un moteur, et les aides d'essai du socle",
+    "installer.py": "l'installation d'un moteur par le propriétaire, hors de toute salle",
 }
 INTERDITS = ("consoles.json", "nel3ab_control")
 DOSSIERS_INTERDITS = ("consoles", "control")
@@ -115,7 +116,11 @@ class Regles(unittest.TestCase):
                 "moteurs.socle.lancement",
                 "moteurs.socle.consoles",
                 "moteurs.socle.fiche",
+                "moteurs.socle.disque",
                 "moteurs.xenia.adaptateur",
+                "moteurs.pcsx2.adaptateur",
+                "moteurs.rpcs3.adaptateur",
+                "moteurs.shadps4.adaptateur",
             }
             <= noms,
             noms,

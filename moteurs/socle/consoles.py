@@ -10,6 +10,10 @@ suit de la même façon: cette table est écrite à la main, et
 
 Le libellé sert au message de refus (« Invalid Xbox 360 title or save slot »):
 c'est celui des adaptateurs d'aujourd'hui, et le banc doré le fige.
+
+`extensions` et `containers` ont un lecteur: les adaptateurs PlayStation
+vérifient la ROM par eux (un .iso pour la PS2 et la PS3, un dossier pour la
+PS4). Un champ que rien ne lit pourrait être faux sans qu'aucun essai ne rougisse.
 """
 
 from dataclasses import dataclass
@@ -29,6 +33,10 @@ class Console:
     config_env: str
     players: int
     extensions: tuple[str, ...]
+    #: Les formes de jeu autres qu'un fichier à extension (`containers` du
+    #: manifeste): « folder » pour la PS4, dont un jeu est un dossier extrait, et
+    #: « god » pour la Xbox 360, qu'aucun adaptateur ne lit encore. Vide sinon.
+    containers: tuple[str, ...] = ()
 
 
 CONSOLES: dict[str, Console] = {
@@ -63,6 +71,38 @@ CONSOLES: dict[str, Console] = {
             "NEL3AB_XBOX360_CONFIG",
             4,
             ("iso",),
+            ("god",),
+        ),
+        Console(
+            "ps2",
+            "PlayStation 2",
+            "pcsx2",
+            "docker/ps2-room.py",
+            "NEL3AB_PS2_ADAPTER",
+            "NEL3AB_PS2_CONFIG",
+            4,
+            ("iso",),
+        ),
+        Console(
+            "ps3",
+            "PlayStation 3",
+            "rpcs3",
+            "docker/ps3-room.py",
+            "NEL3AB_PS3_ADAPTER",
+            "NEL3AB_PS3_CONFIG",
+            4,
+            ("iso",),
+        ),
+        Console(
+            "ps4",
+            "PlayStation 4",
+            "shadps4",
+            "docker/ps4-room.py",
+            "NEL3AB_PS4_ADAPTER",
+            "NEL3AB_PS4_CONFIG",
+            4,
+            (),
+            ("folder",),
         ),
     )
 }

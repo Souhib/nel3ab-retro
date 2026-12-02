@@ -13,7 +13,12 @@ ENVELOPPE = 'from moteurs.socle.salle import principal\n\nprincipal("{code}")\n'
 
 
 class FauxDepot:
-    """Le manifeste, les fiches et les scripts du dépôt, recopiés pour être cassés."""
+    """Le manifeste, les fiches et les scripts du dépôt, recopiés pour être cassés.
+
+    Chaque enveloppe externe qui existe et chaque module de moteur: une console
+    née sur le socle (la PS3 du 2 décembre 2026) n'est pas en migration, et C2
+    exige son module et son enveloppe. Sans eux, le faux dépôt intact rougirait.
+    """
 
     def __enter__(self) -> Path:
         self.temporaire = tempfile.TemporaryDirectory()
@@ -25,8 +30,12 @@ class FauxDepot:
             cible.parent.mkdir(parents=True)
             shutil.copy(chemin, cible)
         (racine / "docker").mkdir()
-        for script in conformite.EN_MIGRATION.values():
-            shutil.copy(DEPOT / script, racine / script)
+        scripts = {c["form"]["script"] for c in conformite.externes(conformite.manifeste())}
+        for script in sorted(scripts | set(conformite.EN_MIGRATION.values())):
+            if (DEPOT / script).is_file():
+                shutil.copy(DEPOT / script, racine / script)
+        for module in DEPOT.glob("moteurs/*/adaptateur.py"):
+            shutil.copy(module, racine / module.relative_to(DEPOT))
         for script, _motif in conformite.LANCEURS.values():
             (racine / script).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(DEPOT / script, racine / script)
@@ -91,6 +100,8 @@ class C2(unittest.TestCase):
 
     def test_un_moteur_sorti_de_migration_sans_module_ni_enveloppe_est_nomme(self):
         with FauxDepot() as racine:
+            # Le faux dépôt copie chaque module de moteur: celui-ci le retire.
+            (racine / "moteurs/xenia/adaptateur.py").unlink()
             hors = {k: v for k, v in conformite.EN_MIGRATION.items() if k != "xenia"}
             self.assertEqual(
                 conformite.c2_consoles(racine, hors),
@@ -116,10 +127,47 @@ class C2(unittest.TestCase):
             (racine / "docker/xbox360-room.py").write_text(ENVELOPPE.format(code="x360"))
             self.assertEqual(conformite.c2_consoles(racine, hors), [])
 
+    def test_une_enveloppe_ps3_qui_lance_la_ps4_est_nommee(self):
+        """Même forme de titre pour la PS3 et la PS4: une enveloppe qui se tromperait de
+        console ne serait vue par aucun refus de titre."""
+        with FauxDepot() as racine:
+            (racine / "docker/ps3-room.py").write_text(ENVELOPPE.format(code="ps4"))
+            self.assertEqual(
+                conformite.c2_consoles(racine),
+                ["C2 ps3: docker/ps3-room.py doit appeler principal(\"ps3\"), il appelle ['ps4']"],
+            )
+
+    def test_une_console_nee_sur_le_socle_sans_module_est_nommee(self):
+        with FauxDepot() as racine:
+            (racine / "moteurs/shadps4/adaptateur.py").unlink()
+            self.assertEqual(
+                conformite.c2_consoles(racine),
+                ["C2 ps4: aucun module moteurs/shadps4/adaptateur.py"],
+            )
+
 
 class C8(unittest.TestCase):
     def test_le_lanceur_de_xenia_nomme_l_executable_de_sa_fiche(self):
         self.assertEqual(conformite.c8_lanceurs(), [])
+        self.assertEqual(sorted(conformite.LANCEURS), ["pcsx2", "rpcs3", "shadps4", "xenia"])
+
+    def test_une_fiche_ou_un_lanceur_playstation_change_seul_est_nomme(self):
+        for moteur, lanceur, avant, apres in (
+            ("rpcs3", "rpcs3.sh", "usr/bin/rpcs3}", "AppRun}"),
+            ("pcsx2", "pcsx2.sh", "usr/bin/pcsx2-qt}", "usr/bin/pcsx2}"),
+            ("shadps4", "shadps4.sh", "usr/bin/shadps4}", "usr/bin/shadPS4}"),
+        ):
+            with self.subTest(moteur=moteur, change="fiche"), FauxDepot() as racine:
+                changer_fiche(racine, moteur, executable="usr/bin/autre")
+                (ecart,) = conformite.c8_lanceurs(racine)
+                self.assertTrue(ecart.startswith(f"C8 {moteur}:"), ecart)
+            with self.subTest(moteur=moteur, change="lanceur"), FauxDepot() as racine:
+                chemin = racine / "spikes/playstation" / lanceur
+                texte = chemin.read_text(encoding="utf-8")
+                self.assertEqual(texte.count(avant), 1)
+                chemin.write_text(texte.replace(avant, apres), encoding="utf-8")
+                (ecart,) = conformite.c8_lanceurs(racine)
+                self.assertIn(f"lance ['{apres[:-1]}']", ecart)
 
     def test_une_fiche_modifiee_seule_est_nommee(self):
         with FauxDepot() as racine:

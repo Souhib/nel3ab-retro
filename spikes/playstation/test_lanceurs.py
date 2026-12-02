@@ -1,0 +1,282 @@
+"""Les lanceurs PlayStation, avec de faux moteurs: manettes, garde, journaux, reçus, MangoHud.
+
+Aucun conteneur ni émulateur: chaque lanceur tourne sous bash, ses chemins de
+conteneur remplacés par des dossiers jetables (NEL3AB_RUN_DATA, NEL3AB_PADS_DIR,
+NEL3AB_<MOTEUR>), comme spikes/xbox360/test_xenia_sh.py le fait pour Xenia.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ICI = Path(__file__).resolve().parent
+#: Le code de sortie d'un moteur arrêté par le garde: 128 + SIGVTALRM (26).
+ARRETE_PAR_LE_GARDE = 154
+
+
+class Lanceurs(unittest.TestCase):
+    def setUp(self):
+        self.temporaire = tempfile.TemporaryDirectory()
+        self.racine = Path(self.temporaire.name)
+        (self.racine / "pads").mkdir()
+        # Un ordre que les numéros d'événement ne donnent pas: P1 est event12.
+        (self.racine / "pads/devices.json").write_text(
+            json.dumps(
+                [
+                    "/dev/input/event12",
+                    "/dev/input/event13",
+                    "/dev/input/event9",
+                    "/dev/input/event10",
+                ]
+            )
+        )
+        self.run_data = self.racine / "run-data"
+        self.run_data.mkdir()
+        self.bash = shutil.which("bash")
+        self.assertIsNotNone(self.bash)
+
+    def tearDown(self):
+        self.temporaire.cleanup()
+
+    def faux(self, nom: str, corps: str) -> Path:
+        chemin = self.racine / "moteurs" / nom
+        chemin.parent.mkdir(exist_ok=True)
+        chemin.write_text("#!/bin/sh\n" + corps)
+        chemin.chmod(0o755)
+        return chemin
+
+    def environ(self, **plus) -> dict:
+        return {
+            "PATH": os.environ["PATH"],
+            "HOME": str(self.run_data / "home"),
+            "XDG_RUNTIME_DIR": str(self.racine),
+            "NEL3AB_PADS_DIR": str(self.racine / "pads"),
+            "NEL3AB_RUN_DATA": str(self.run_data),
+            "NEL3AB_BIOS_FICHIER": str(self.racine / "bios.bin"),
+            "NEL3AB_CAPTURES_S": "0",
+            **plus,
+        }
+
+    def lancer(self, script: str, environ: dict, *arguments: str, attente: float = 30):
+        """Le lanceur comme supervise.py le lance, avec le code qu'il en rapporte: un
+        moteur tué par un signal s'y lit 128 + signal (`wait_game`), pas -signal."""
+        # Le script et ses arguments sont ceux du dépôt, pas une entrée extérieure.
+        fini = subprocess.run(  # noqa: S603
+            [self.bash, str(ICI / script), *arguments],
+            env=environ,
+            capture_output=True,
+            text=True,
+            timeout=attente,
+            check=False,
+        )
+        if fini.returncode < 0:
+            fini.returncode = 128 - fini.returncode
+        return fini
+
+    def journal(self, nom: str, lignes: int) -> list[str]:
+        """Le journal horodaté, attendu jusqu'à `lignes` lignes (le garde l'écrit seul)."""
+        chemin = self.run_data / nom
+        for _ in range(50):
+            if chemin.exists() and len(chemin.read_text().splitlines()) >= lignes:
+                break
+            time.sleep(0.1)
+        return chemin.read_text().splitlines()
+
+    def recus(self) -> list[dict]:
+        return [
+            json.loads(ligne)
+            for ligne in (self.run_data / "demarrages.jsonl").read_text().splitlines()
+        ]
+
+    # --- PCSX2 ----------------------------------------------------------------------
+
+    def test_pcsx2_recoit_les_places_dans_l_ordre_et_sa_sortie_est_horodatee(self):
+        moteur = self.faux(
+            "pcsx2-qt",
+            'echo "pads=$SDL_JOYSTICK_DEVICE udev=$SDL_JOYSTICK_DISABLE_UDEV '
+            'qt=${QT_QPA_PLATFORM:-} args=$*"\n',
+        )
+        sortie = self.lancer(
+            "pcsx2.sh", self.environ(NEL3AB_PCSX2=str(moteur)), "-nogui", "--", "/game/input.iso"
+        )
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        attendu = (
+            "pads=/dev/input/event12:/dev/input/event13:/dev/input/event9:/dev/input/event10 "
+            "udev=1 qt= args=-nogui -- /game/input.iso"
+        )
+        self.assertIn(attendu, sortie.stdout)
+        (ligne,) = self.journal("pcsx2-horodate.log", 1)
+        self.assertRegex(ligne, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z \d+\.\d{3} pads=")
+        self.assertFalse((self.run_data / "garde.json").exists())
+
+    def test_pcsx2_qui_ouvre_une_boite_de_demarrage_est_arrete_par_le_garde(self):
+        """Au labo, la boîte restait ouverte jusqu'à l'arrêt forcé de la salle (30 s)."""
+        moteur = self.faux(
+            "pcsx2-qt",
+            'echo "[    0.0598] ReportErrorAsync: Startup Error: '
+            'PCSX2 requires a PlayStation 2 BIOS in order to run."\n'
+            "exec sleep 30\n",
+        )
+        debut = time.monotonic()
+        sortie = self.lancer(
+            "pcsx2.sh", self.environ(NEL3AB_PCSX2=str(moteur)), "--", "/game/input.iso"
+        )
+        self.assertLess(time.monotonic() - debut, 15)
+        self.assertEqual(sortie.returncode, ARRETE_PAR_LE_GARDE, sortie.stderr)
+        etat = json.loads((self.run_data / "garde.json").read_text())
+        self.assertIn("PCSX2 requires a PlayStation 2 BIOS", etat["ligne"])
+        self.assertEqual(etat["signal"], "SIGVTALRM")
+        self.assertIn("garde: moteur arrêté", sortie.stdout)
+
+    def test_le_code_de_sortie_du_moteur_passe_tel_quel(self):
+        moteur = self.faux("pcsx2-qt", "echo fin\nexit 134\n")
+        sortie = self.lancer("pcsx2.sh", self.environ(NEL3AB_PCSX2=str(moteur)))
+        self.assertEqual(sortie.returncode, 134)
+
+    def test_pcsx2_sous_xwayland_passe_qt_en_xcb_et_refuse_sans_display(self):
+        moteur = self.faux("pcsx2-qt", 'echo "qt=$QT_QPA_PLATFORM session=$XDG_SESSION_TYPE"\n')
+        environ = self.environ(NEL3AB_PCSX2=str(moteur), NEL3AB_SWAY_X11="1")
+        sans = self.lancer("pcsx2.sh", environ)
+        self.assertNotEqual(sans.returncode, 0)
+        self.assertIn("DISPLAY", sans.stderr)
+        self.assertNotIn("qt=", sans.stdout)
+        avec = self.lancer("pcsx2.sh", {**environ, "DISPLAY": ":0"})
+        self.assertIn("qt=xcb session=x11", avec.stdout)
+
+    # --- RPCS3 ----------------------------------------------------------------------
+
+    def rpcs3(self, corps: str) -> dict:
+        moteur = self.faux("rpcs3", corps)
+        config = self.run_data / "home/.config/rpcs3"
+        (config / "dev_flash/vsh/etc").mkdir(parents=True)
+        (config / "dev_flash/vsh/etc/version.txt").write_text("release:04.9300:\nbuild:68500\n")
+        (config / "config.yml").write_text(
+            "Video:\n  Renderer: Vulkan\n  Shader Mode: Async Recompiler (multi-threaded)\n"
+        )
+        return self.environ(NEL3AB_RPCS3=str(moteur))
+
+    def test_rpcs3_dont_le_journal_ecrit_une_erreur_fatale_est_arrete_par_le_garde(self):
+        """Une fenêtre « Fatal Error » d'un autre processus ne s'est jamais fermée au
+        labo: la salle a été tuée au bout de 30 s (essai d1). RPCS3 l'écrit dans son
+        propre journal, pas sur sa sortie: le garde suit le fichier."""
+        environ = self.rpcs3(
+            'mkdir -p "$HOME/.cache/rpcs3"\n'
+            'printf "\\357\\273\\277RPCS3 v0.0.44\\n" > "$HOME/.cache/rpcs3/RPCS3.log"\n'
+            "sleep 0.3\n"
+            'printf "\\302\\267F 0:00:01.068730 {TID: 60} SYS: \\nSegfault executing location\\n" '
+            '>> "$HOME/.cache/rpcs3/RPCS3.log"\n'
+            "exec sleep 30\n"
+        )
+        sortie = self.lancer("rpcs3.sh", environ, "--no-gui", "/game/input.iso")
+        self.assertEqual(sortie.returncode, ARRETE_PAR_LE_GARDE, sortie.stderr)
+        etat = json.loads((self.run_data / "garde.json").read_text())
+        self.assertTrue(etat["ligne"].startswith("·F 0:00:01.068730"), etat)
+        self.assertTrue(etat["source"].endswith("RPCS3.log"), etat)
+
+    def test_rpcs3_sans_erreur_fatale_va_jusqu_au_bout(self):
+        """Le jumeau: une erreur ordinaire (·E) ne fait rien arrêter."""
+        environ = self.rpcs3(
+            'mkdir -p "$HOME/.cache/rpcs3"\n'
+            'printf "\\302\\267E 0:00:00.090504 SYS: Failed to open something\\n" '
+            '> "$HOME/.cache/rpcs3/RPCS3.log"\n'
+            "sleep 0.5\n"
+        )
+        sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        self.assertFalse((self.run_data / "garde.json").exists())
+
+    def test_rpcs3_qui_rate_son_demarrage_est_arrete(self):
+        environ = self.rpcs3(
+            'mkdir -p "$HOME/.cache/rpcs3"\n'
+            "echo \"·E 0:00:00.090524 SYS: Booting '/game/absent.elf' with cli argument failed: "
+            'reason: Invalid file or folder" > "$HOME/.cache/rpcs3/RPCS3.log"\n'
+            "exec sleep 30\n"
+        )
+        sortie = self.lancer("rpcs3.sh", environ, "/game/absent.elf")
+        self.assertEqual(sortie.returncode, ARRETE_PAR_LE_GARDE, sortie.stderr)
+
+    def test_le_journal_d_hier_survit_a_la_relance_et_les_plus_anciens_partent(self):
+        """Le 30 novembre 2026, chaque relance de Smash a réécrit le journal de la
+        précédente. Le lanceur range l'ancien journal sous son heure, et en garde huit."""
+        environ = self.rpcs3("echo partie\n")
+        journal = self.run_data / "home/.cache/rpcs3/RPCS3.log"
+        journal.parent.mkdir(parents=True)
+        for numero in range(10):
+            journal.write_text(f"partie {numero}\n")
+            os.utime(journal, (1_700_000_000 + numero, 1_700_000_000 + numero))
+            sortie = self.lancer("rpcs3.sh", environ)
+            self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        gardes = sorted((self.run_data / "journaux").glob("*-RPCS3.log"))
+        self.assertEqual(len(gardes), 8)
+        self.assertEqual([g.read_text() for g in gardes], [f"partie {n}\n" for n in range(2, 10)])
+        self.assertRegex(gardes[0].name, r"^\d{8}T\d{6}\.\d{9}Z-RPCS3\.log$")
+
+    def test_le_recu_dit_quel_moteur_et_quels_reglages_ont_demarre(self):
+        environ = self.rpcs3("true\n")
+        sortie = self.lancer("rpcs3.sh", environ)
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        (recu,) = self.recus()
+        self.assertEqual(recu["moteur"], "rpcs3")
+        self.assertRegex(recu["executable_sha256"], r"^[0-9a-f]{64}$")
+        self.assertIn("Shader Mode: Async Recompiler (multi-threaded)", recu["textes"]["config"])
+        self.assertEqual(recu["lignes"]["firmware"], "release:04.9300:")
+        self.assertEqual(recu["affichage"], "wayland")
+        self.assertIs(recu["mangohud"], False)
+        self.assertEqual(len(recu["manettes"]), 4)
+        self.assertIsNone(recu["empreintes"]["manettes"], "un fichier absent est noté absent")
+
+    # --- MangoHud -------------------------------------------------------------------
+
+    def test_mangohud_seulement_sur_demande_et_par_son_lanceur(self):
+        moteur = self.faux(
+            "shadps4",
+            'echo "mango=${MANGOHUD:-} preload=${LD_PRELOAD:-} conf=${MANGOHUD_CONFIG:-}"\n',
+        )
+        sans = self.lancer("shadps4.sh", self.environ(NEL3AB_SHADPS4=str(moteur)))
+        self.assertIn("mango= preload= conf=", sans.stdout)
+        lanceur = self.faux(
+            "mangohud",
+            'export MANGOHUD=1 LD_PRELOAD=/usr/lib/mangohud/libMangoHud.so\nexec "$@"\n',
+        )
+        avec = self.lancer(
+            "shadps4.sh",
+            self.environ(
+                NEL3AB_SHADPS4=str(moteur),
+                NEL3AB_MANGOHUD="1",
+                NEL3AB_MANGOHUD_LANCEUR=str(lanceur),
+            ),
+        )
+        self.assertEqual(avec.returncode, 0, avec.stderr)
+        self.assertIn(
+            "mango=1 preload=/usr/lib/mangohud/libMangoHud.so conf=no_display,", avec.stdout
+        )
+        self.assertIn(f"output_folder={self.run_data}/performance", avec.stdout)
+        self.assertIs(self.recus()[-1]["mangohud"], True)
+
+    # --- shadPS4 --------------------------------------------------------------------
+
+    def test_shadps4_recoit_les_places_dans_l_ordre_et_range_son_journal(self):
+        moteur = self.faux("shadps4", 'echo "pads=$SDL_JOYSTICK_DEVICE args=$*"\n')
+        journal = self.run_data / "xdg/shadPS4/log/shad_log.txt"
+        journal.parent.mkdir(parents=True)
+        journal.write_text("partie d'hier\n")
+        environ = self.environ(NEL3AB_SHADPS4=str(moteur), XDG_DATA_HOME=str(self.run_data / "xdg"))
+        sortie = self.lancer("shadps4.sh", environ, "--fullscreen", "true", "/game/input")
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        self.assertIn(
+            "pads=/dev/input/event12:/dev/input/event13:/dev/input/event9:/dev/input/event10 "
+            "args=--fullscreen true /game/input",
+            sortie.stdout,
+        )
+        self.assertFalse(journal.exists())
+        (garde,) = (self.run_data / "journaux").glob("*-shad_log.txt")
+        self.assertEqual(garde.read_text(), "partie d'hier\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

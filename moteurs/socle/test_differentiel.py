@@ -33,6 +33,8 @@ sys.path.insert(0, str(DEPOT / "docker/dore"))
 import banc  # noqa: E402 -- docker/dore n'est pas un paquet: son chemin vient d'être posé
 import scenarios  # noqa: E402 -- même raison que banc, juste au-dessus
 
+from moteurs.socle import conformite  # noqa: E402 -- après le chemin du banc, comme ses voisins
+
 PILOTE = "moteurs/socle/differentiel.py"
 SWITCH = "docker/switch-room.py"
 
@@ -45,12 +47,19 @@ def par_le_socle(scenario: banc.Scenario, script: str) -> banc.Scenario:
     )
 
 
+def ne_sur_le_socle(script: str) -> bool:
+    """Une enveloppe qui appelle `principal`: elle n'a ni `main` ni `serve` à remplacer,
+    et son doré passe déjà par le `serve` du socle (la PS2, la PS3 et la PS4)."""
+    return bool(conformite.appels_de_principal((DEPOT / script).read_text(encoding="utf-8")))
+
+
 def cas() -> list[tuple[str, str]]:
-    """Chaque scénario doré servi par un adaptateur d'aujourd'hui, la sonde exceptée."""
+    """Chaque scénario doré servi par un adaptateur d'aujourd'hui, la sonde et les
+    consoles nées sur le socle exceptées."""
     return [
         (nom, scripts[0])
         for nom, scripts in scenarios.SCRIPTS.items()
-        if scripts[0].startswith("docker/")
+        if scripts[0].startswith("docker/") and not ne_sur_le_socle(scripts[0])
     ]
 
 
@@ -71,6 +80,14 @@ class MemesCommandes(unittest.TestCase):
     def test_chaque_scenario_dore_rend_son_dore_avec_le_serve_du_socle(self):
         paires = cas()
         self.assertGreaterEqual(len(paires), 45)
+        # Le jumeau du filtre: les enveloppes du socle sont écartées, les anciens
+        # scripts gardés, et le canari de la Xbox 360 n'y est jamais (second script).
+        scripts = {script for _nom, script in paires}
+        self.assertEqual(
+            scripts, {"docker/switch-room.py", "docker/switch2-room.py", "docker/xbox360-room.py"}
+        )
+        self.assertTrue(ne_sur_le_socle("docker/ps3-room.py"))
+        self.assertFalse(ne_sur_le_socle("docker/xbox360-room.py"))
         with ThreadPoolExecutor(max_workers=min(16, os.cpu_count() or 2)) as executeur:
             futurs = {
                 nom: executeur.submit(

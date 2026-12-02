@@ -1,0 +1,18 @@
+{
+  "name": "shadps4",
+  "executable": "usr/bin/shadps4",
+  "display": "wayland",
+  "pad_layout": "xbox",
+  "paquet": {
+    "version": "v.0.21.0",
+    "source": "https://github.com/shadps4-emu/shadPS4/releases/download/v.0.21.0/shadps4-linux-sdl-0.21.0.zip",
+    "archive_sha256": "7c41c58254461d742b5edf564e23795697b63e9e46de11d0e1ed67bd2cbaae68",
+    "executable_sha256": "1f9861192311392ee2fab0f48849819f6388650e768e1060aafbaded04370cd1"
+  },
+  "why": {
+    "executable": "Lancé directement, pas par l'AppRun : le noyau nomme le processus « shadps4 » jusqu'à ce que le moteur renomme son fil principal « shadPS4:Main » (les deux sont au manifeste). Le RUNPATH $ORIGIN/../lib donne libudev et libcap (labo du 2 décembre 2026).",
+    "display": "Wayland natif, avec SDL_VIDEO_DRIVER=wayland posé par l'adaptateur : sans lui, la SDL3 du moteur retombe sur Xwayland parce que le Sway de l'image n'a pas wp_fifo_manager_v1. Cuphead joué à deux ainsi à 60 images par seconde (labo du 2 décembre 2026).",
+    "pad_layout": "La SDL du moteur lit a, b, x et y comme Croix, Rond, Carré et Triangle : la place Xbox (essai h3 du labo, chaque bouton entouré sur le dessin de la manette).",
+    "paquet": "Le zip de la version v.0.21.0, dont l'empreinte est celle que GitHub publie ; l'exécutable est usr/bin/shadps4 extrait de l'AppImage de ce zip (sha256 relevé le 2 décembre 2026)."
+  }
+}

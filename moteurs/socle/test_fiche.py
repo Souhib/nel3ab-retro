@@ -15,14 +15,28 @@ BONNE = {
     "pad_layout": "xbox",
     "why": {"display": "Une raison mesurée.", "pad_layout": "Une autre raison."},
 }
+PAQUET = {
+    "version": "0.0.44-20683-26c0f450",
+    "source": "https://github.com/RPCS3/rpcs3-binaries-linux/releases/download/x/rpcs3.AppImage",
+    "archive_sha256": "25fab3765de1439149494921db6bf0bc228aff56ddb45ee89bdacd776fef1ce1",
+    "executable_sha256": "259d1c9ad100cf5043137fab8db2c0e61af9838b9140572f1727b1b9f180af8b",
+}
 
 
 class Lecture(unittest.TestCase):
-    def test_les_trois_fiches_du_depot_se_lisent(self):
+    def test_les_fiches_du_depot_se_lisent(self):
         lues = {chemin.parent.name: fiche.lire(chemin) for chemin in MOTEURS.glob("*/moteur.json")}
-        self.assertEqual(sorted(lues), ["eden", "ryubing", "xenia"])
+        self.assertEqual(sorted(lues), ["eden", "pcsx2", "rpcs3", "ryubing", "shadps4", "xenia"])
         self.assertEqual(lues["xenia"].process, "xenia_edge")
         self.assertEqual(lues["ryubing"].executable, PurePosixPath("publish/Ryujinx"))
+        # La boîte noire lit « shadps4 » avant que le moteur renomme son fil
+        # principal « shadPS4:Main »: le nom dérivé de la fiche est le premier.
+        self.assertEqual(lues["shadps4"].process, "shadps4")
+        self.assertEqual(lues["pcsx2"].process, "pcsx2-qt")
+        self.assertEqual(lues["rpcs3"].process, "rpcs3")
+        # La version de PCSX2 se choisit après l'essai du BIOS: aucun paquet épinglé.
+        self.assertIsNone(lues["pcsx2"].paquet)
+        self.assertEqual(lues["rpcs3"].paquet["version"], "0.0.44-20683-26c0f450")
 
     def test_le_processus_est_le_nom_tronque_a_quinze_caracteres(self):
         longue = fiche.depuis({**BONNE, "executable": "bin/dolphin-emu-nogui"}, "xenia")
@@ -33,6 +47,30 @@ class Lecture(unittest.TestCase):
         # Wayland est le cas commun des salles: il ne demande pas de raison.
         commune = {**BONNE, "display": "wayland", "why": {}}
         self.assertEqual(fiche.depuis(commune, "xenia").why, {})
+        self.assertIsNone(fiche.depuis(BONNE, "xenia").paquet)
+
+    def test_un_paquet_bien_forme_passe(self):
+        why = {**BONNE["why"], "paquet": "Le labo."}
+        lue = fiche.depuis({**BONNE, "paquet": PAQUET, "why": why}, "xenia")
+        self.assertEqual(lue.paquet, PAQUET)
+
+    def test_chaque_faute_du_paquet_est_refusee_et_nommee(self):
+        sans_version = {k: v for k, v in PAQUET.items() if k != "version"}
+        for nom, paquet, motif in (
+            ("pas un objet", ["x"], "paquet est un objet"),
+            ("clé manquante", sans_version, "paquet: clés manquantes \\['version'\\]"),
+            ("clé inconnue", {**PAQUET, "md5": "x"}, "inconnues \\['md5'\\]"),
+            ("empreinte courte", {**PAQUET, "archive_sha256": "25fab3"}, "archive_sha256"),
+            (
+                "empreinte en majuscules",
+                {**PAQUET, "executable_sha256": PAQUET["executable_sha256"].upper()},
+                "executable_sha256",
+            ),
+            ("source en clair", {**PAQUET, "source": "http://exemple/x"}, "source"),
+            ("version vide", {**PAQUET, "version": " "}, "version"),
+        ):
+            with self.subTest(faute=nom), self.assertRaisesRegex(fiche.FicheInvalideError, motif):
+                fiche.depuis({**BONNE, "paquet": paquet}, "xenia")
 
     def test_chaque_faute_est_refusee_et_nommee(self):
         sans_why = {cle: valeur for cle, valeur in BONNE.items() if cle != "why"}

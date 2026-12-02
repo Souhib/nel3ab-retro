@@ -1,0 +1,361 @@
+"""PCSX2 pour la salle PlayStation 2: disque, BIOS, PCSX2.ini, multitap, copie.
+
+Né sur le socle (moteurs/socle/salle.py), sans ancien script: `docker/ps2-room.py`
+n'est qu'une enveloppe qui appelle `principal("ps2")`. La PS2 n'est pas
+jouable au manifeste: aucun jeu n'a tourné dans une salle, faute de BIOS. Ce
+module la câble entière, pour qu'elle bascule par une valeur du manifeste et
+la preuve d'une partie à deux.
+
+Les clés de la configuration (`NEL3AB_PS2_CONFIG`, ~/.config/nel3ab/ps2.json):
+
+- `image`: l'image Docker de la salle (lue par `serve`), celle de la Switch.
+- `engine`: le dossier extrait de l'AppImage Qt de PCSX2, monté en /emulator.
+  La version se choisit après l'essai; le module ne dépend d'aucune.
+- `state`: la racine des emplacements, `<state>/<titre>/<emplacement>`.
+- `bios`: le fichier du BIOS, extrait de la PS2 du propriétaire. Lisible par
+  son seul propriétaire (0600), monté seul et en lecture seule.
+- `bios_sha256`, facultative: son empreinte, vérifiée à chaque lancement.
+- `refresh_hz`, `hold_front_buffer`: la cadence de Sway (`engine_environment`).
+- `captures_s`: une capture d'écran toutes les N secondes, 0 pour aucune.
+- `mangohud`: true pour mesurer les images par /usr/bin/mangohud (éteint).
+- `cpuset`: les cœurs réservés au moteur (`cpu_pinning`, lu par `serve`).
+
+POURQUOI tant de contrôles avant le moteur. Chaque problème de démarrage vu au
+labo le 2 décembre 2026 ouvre une boîte modale que personne ne ferme dans une
+salle sans écran: dossier de données absent, ini absent (l'assistant de
+réglage), ini de version 0, image absente, BIOS absent. Son code de sortie
+après coup ne dit rien (134, 0 ou 137). Le garde du lanceur (spikes/playstation)
+arrête le moteur s'il en ouvre une quand même.
+
+PCSX2.ini se réécrit à chaque lancement depuis le gabarit que la v2.9.206 a
+écrit elle-même par `-testconfig` (PCSX2-testconfig-2.9.206.ini, labo, essai
+r02). Seules les clés de `REGLAGES` et les manettes changent; ce sont celles
+de essais/ps2/outils/semer_ini.py, avec lesquelles aucune boîte ni aucun
+assistant n'a paru dans 28 essais. Une autre version de PCSX2 demandera son
+propre gabarit, écrit de la même façon.
+
+Ce qui reste à prouver à l'essai du BIOS: une partie, le multitap du port 1
+(places 3 et 4), la création des cartes mémoire, et l'écriture du fichier NVM
+que PCSX2 range à côté du BIOS, ici en lecture seule.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import shutil
+import stat
+import time
+from pathlib import Path
+
+from moteurs.socle import disque
+from moteurs.socle.emplacement import dossier_sans_lien, ouvrir_sans_lien, sans_lien
+from moteurs.socle.lancement import (
+    DEPOT,
+    EngineLaunch,
+    captures_s,
+    engine_environment,
+    jeu_dans_le_conteneur,
+    mangohud,
+)
+from moteurs.socle.salle import Contexte
+
+#: La forme BOOT2 du SYSTEM.CNF (SLES_549.45), celle que l'import écrit; ASCII,
+#: les deux casses, le worker l'envoie en minuscules.
+TITRE = re.compile(r"[A-Za-z]{4}_[0-9]{3}\.[0-9]{2}")
+#: Les lanceurs qui tournent DANS le conteneur, communs aux trois PlayStation.
+TOOLS = DEPOT / "spikes" / "playstation"
+#: Le gabarit, à côté de ce module.
+GABARIT = Path(__file__).with_name("PCSX2-testconfig-2.9.206.ini")
+#: Le dossier de données: `-datapath /run-data/pcsx2`. PCSX2 n'en crée que le
+#: dernier niveau (PCSX2/): sans le premier, une boîte « Failed to create data
+#: directory » (labo, essai r01).
+DONNEES = ("pcsx2", "PCSX2")
+DANS_LE_CONTENEUR = "/run-data/pcsx2/PCSX2"
+#: Le BIOS dans le conteneur: un nom fixe, pour qu'aucun nom de l'hôte n'entre
+#: dans l'ini ni dans un `-v` où un deux-points le couperait.
+BIOS = "bios.bin"
+#: Une ROM de BIOS de PS2 fait 4 Mio. Un fichier plus petit, vide ou coupé, n'en
+#: est pas un. Aucune borne haute: la source de la version choisie dira la sienne.
+TAILLE_BIOS = 4 * 1024 * 1024
+
+#: Les clés que la salle change dans le gabarit, section par section.
+REGLAGES: dict[str, dict[str, str]] = {
+    "UI": {
+        # Sans ces deux-là: l'assistant de réglage, ou « Settings failed to load »
+        # (labo, essais f1 et f2).
+        "SettingsVersion": "1",
+        "SetupWizardIncomplete": "false",
+        "HideMouseCursor": "true",
+        "ConfirmShutdown": "false",
+        "StartFullscreen": "true",
+        "InhibitScreensaver": "false",
+    },
+    "Folders": {
+        "Bios": "/bios",
+        "MemoryCards": f"{DANS_LE_CONTENEUR}/memcards",
+        "Savestates": f"{DANS_LE_CONTENEUR}/sstates",
+        "Cache": f"{DANS_LE_CONTENEUR}/cache",
+        "Logs": f"{DANS_LE_CONTENEUR}/logs",
+        "Snapshots": f"{DANS_LE_CONTENEUR}/snaps",
+    },
+    "Filenames": {"BIOS": BIOS},
+    "EmuCore": {"EnableFastBoot": "true", "EnableDiscordPresence": "false", "EnablePINE": "false"},
+    "EmuCore/GS": {
+        # 14: Vulkan, le moteur de rendu des autres salles.
+        "Renderer": "14",
+        "upscale_multiplier": "3",
+        "OsdMessagesPos": "0",
+        "OsdPerformancePos": "0",
+        "OsdShowIndicators": "false",
+        "OsdShowVideoCapture": "false",
+        "OsdShowInputRec": "false",
+    },
+    "SPU2/Output": {"Backend": "Cubeb", "DriverName": "pulse"},
+    "Achievements": {"Enabled": "false"},
+    # La console système sur la sortie standard: le garde du lanceur y lit
+    # « ReportErrorAsync », 0,06 à 0,3 s après le départ d'un démarrage raté.
+    "Logging": {
+        "EnableSystemConsole": "true",
+        "EnableFileLogging": "true",
+        "EnableTimestamps": "true",
+        "EnableVerbose": "true",
+        "EnableEEConsole": "true",
+        "EnableIOPConsole": "true",
+        "EnableControllerLogs": "true",
+        "EnableInputRecordingLogs": "true",
+    },
+    "InputSources": {"SDL": "true"},
+}
+
+#: Chaque bouton d'une DualShock 2 et ce que la SDL lui donne. FaceSouth (A) est
+#: la Croix: la disposition xbox de la fiche.
+BOUTONS: tuple[tuple[str, str], ...] = (
+    ("Up", "DPadUp"),
+    ("Right", "DPadRight"),
+    ("Down", "DPadDown"),
+    ("Left", "DPadLeft"),
+    ("Triangle", "FaceNorth"),
+    ("Circle", "FaceEast"),
+    ("Cross", "FaceSouth"),
+    ("Square", "FaceWest"),
+    ("Select", "Back"),
+    ("Start", "Start"),
+    ("L1", "LeftShoulder"),
+    ("L2", "+LeftTrigger"),
+    ("R1", "RightShoulder"),
+    ("R2", "+RightTrigger"),
+    ("L3", "LeftStick"),
+    ("R3", "RightStick"),
+    ("LUp", "-LeftY"),
+    ("LRight", "+LeftX"),
+    ("LDown", "+LeftY"),
+    ("LLeft", "-LeftX"),
+    ("RUp", "-RightY"),
+    ("RRight", "+RightX"),
+    ("RDown", "+RightY"),
+    ("RLeft", "-RightX"),
+    ("Analog", "Guide"),
+    ("LargeMotor", "LargeMotor"),
+    ("SmallMotor", "SmallMotor"),
+)
+
+
+def lire_ini(texte: str) -> list[list]:
+    """Les sections de l'ini, dans leur ordre: [nom, [[clé, valeur], ...]]."""
+    sections: list[list] = []
+    for ligne in texte.splitlines():
+        nette = ligne.strip()
+        if nette.startswith("[") and nette.endswith("]"):
+            sections.append([nette[1:-1], []])
+        elif "=" in nette and sections:
+            cle, valeur = nette.split("=", 1)
+            sections[-1][1].append([cle.strip(), valeur.strip()])
+    return sections
+
+
+def section(sections: list[list], nom: str) -> list[list[str]]:
+    for nom_lu, cles in sections:
+        if nom_lu == nom:
+            return cles
+    sections.append([nom, []])
+    return sections[-1][1]
+
+
+def places(joueurs: int) -> list[str]:
+    """Les sections de PCSX2 qui reçoivent les manettes SDL-0, SDL-1...
+
+    Avec le multitap du port 1, les places 1A à 1D sont Pad1, Pad3, Pad4 et
+    Pad5 (Pad2 est le port 2). Sans lui, Pad1 et Pad2: les deux ports.
+    """
+    if joueurs == 4:
+        return ["Pad1", "Pad3", "Pad4", "Pad5"]
+    if joueurs in (1, 2):
+        return ["Pad1", "Pad2"][:joueurs]
+    raise ValueError(f"PlayStation 2 seats 1, 2 or 4 players, not {joueurs}")
+
+
+def pcsx2_ini(gabarit: str, joueurs: int) -> str:
+    """Le PCSX2.ini de la salle: le gabarit, les clés de `REGLAGES`, les manettes."""
+    sections = lire_ini(gabarit)
+    # Le multitap du port 1 seulement pour quatre places; jamais celui du port 2.
+    multitap = {"MultitapPort1": "true" if joueurs == 4 else "false", "MultitapPort2": "false"}
+    for nom, valeurs in [*REGLAGES.items(), ("Pad", multitap)]:
+        cles = section(sections, nom)
+        for cle, valeur in valeurs.items():
+            trouvee = [paire for paire in cles if paire[0] == cle]
+            if trouvee:
+                trouvee[0][1] = valeur
+            else:
+                cles.append([cle, valeur])
+    # Aucun raccourci clavier: la salle n'a pas de clavier pour le joueur, et
+    # Échap ouvrirait le menu de pause par-dessus le jeu.
+    section(sections, "Hotkeys").clear()
+    communes = [
+        list(paire)
+        for paire in section(sections, "Pad1")
+        if paire[0] != "Type" and paire[0] not in dict(BOUTONS)
+    ]
+    assises = places(joueurs)
+    for rang in range(1, 9):
+        cles = section(sections, f"Pad{rang}")
+        cles.clear()
+        nom = f"Pad{rang}"
+        if nom not in assises:
+            cles.append(["Type", "None"])
+            continue
+        manette = assises.index(nom)
+        cles.append(["Type", "DualShock2"])
+        cles.extend(list(paire) for paire in communes)
+        cles.extend([bouton, f"SDL-{manette}/{element}"] for bouton, element in BOUTONS)
+    lignes = []
+    for nom, cles in sections:
+        lignes.append(f"[{nom}]")
+        # « clé = valeur » même vide (« BIOS = »), comme PCSX2 écrit son gabarit.
+        lignes.extend(f"{cle} = {valeur}" for cle, valeur in cles)
+        lignes += ["", ""]
+    return "\n".join(lignes)
+
+
+def verifier_disque(rom: Path, extensions: tuple[str, ...]) -> None:
+    """Un disque PS2: une image ISO 9660 dont le SYSTEM.CNF nomme un programme BOOT2.
+
+    PCSX2 ne vérifie que l'existence du chemin avant de chercher le BIOS (labo):
+    un fichier vide ou un disque PS1 irait jusqu'à une boîte modale. Le BOOT2
+    n'est pas comparé au titre: un jeu sur deux disques pourrait garder le titre
+    du premier dans la fiche du second (question ouverte au propriétaire).
+    """
+    if rom.suffix.lower().lstrip(".") not in extensions or not rom.is_file():
+        raise ValueError("PlayStation 2 requires an existing registered ISO")
+    if rom.stat().st_size == 0:
+        raise ValueError("PlayStation 2 requires an existing registered ISO, not an empty file")
+    try:
+        cnf = disque.fichier_iso(rom, "SYSTEM.CNF")
+    except disque.DisqueInvalideError as erreur:
+        raise ValueError(f"PlayStation 2 disc {rom.name} is not ISO 9660: {erreur}") from None
+    if cnf is None:
+        raise ValueError(f"PlayStation 2 disc {rom.name} has no SYSTEM.CNF")
+    if disque.boot2(cnf) is None:
+        raise ValueError(f"PlayStation 2 disc {rom.name} names no BOOT2 program in SYSTEM.CNF")
+
+
+def bios(config: dict) -> Path:
+    """Le BIOS que la configuration nomme, ou un refus qui dit pourquoi.
+
+    Jamais FileNotFoundError: un refus avant conteneur est une ValueError,
+    comme les autres (docker/test_salles_dore.py). Le fichier est ouvert sans
+    suivre de lien, comme le lanceur du labo le demandait.
+    """
+    nomme = config.get("bios")
+    if not isinstance(nomme, str) or not nomme:
+        raise ValueError("PlayStation 2 requires bios: the BIOS file dumped from your console")
+    chemin = Path(nomme)
+    if ":" in nomme:
+        raise ValueError(f"PlayStation 2 bios path {nomme!r} must not contain ':' (docker -v)")
+    try:
+        fd = os.open(chemin, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    except FileNotFoundError:
+        raise ValueError(f"PlayStation 2 BIOS {chemin} does not exist") from None
+    except OSError as erreur:
+        raise ValueError(f"PlayStation 2 BIOS {chemin} must be a regular file: {erreur}") from None
+    # Le type se lit sur le descripteur, avant `fdopen`, qui refuserait un
+    # dossier par sa propre erreur (IsADirectoryError) au lieu de ce refus.
+    etat = os.fstat(fd)
+    if not stat.S_ISREG(etat.st_mode):
+        os.close(fd)
+        raise ValueError(f"PlayStation 2 BIOS {chemin} must be a regular file")
+    with os.fdopen(fd, "rb") as fichier:
+        if etat.st_mode & 0o077:
+            raise ValueError(f"{chemin} must be readable by its owner only (0600)")
+        if etat.st_size < TAILLE_BIOS:
+            raise ValueError(
+                f"PlayStation 2 BIOS {chemin} has {etat.st_size} bytes, a PS2 BIOS has "
+                f"{TAILLE_BIOS}"
+            )
+        attendue = config.get("bios_sha256")
+        if attendue is not None:
+            if not isinstance(attendue, str) or not re.fullmatch(r"[0-9a-f]{64}", attendue):
+                raise ValueError("bios_sha256 must be a lowercase sha256")
+            if hashlib.sha256(fichier.read()).hexdigest() != attendue:
+                raise ValueError(
+                    f"PlayStation 2 BIOS {chemin} does not have the sha256 bios_sha256"
+                )
+    return chemin
+
+
+def preparer(contexte: Contexte) -> EngineLaunch:
+    """Tous les contrôles, puis toutes les écritures, avant la première copie."""
+    config, rom, slot = contexte.config, contexte.rom, contexte.emplacement
+    verifier_disque(rom, contexte.console.extensions)
+    if not (Path(config["engine"]) / contexte.fiche.executable).is_file():
+        raise ValueError("PlayStation 2 engine must be an extracted PCSX2 AppImage")
+    fichier_bios = bios(config)
+    joueurs = contexte.console.players
+    texte = pcsx2_ini(GABARIT.read_text(encoding="utf-8"), joueurs)
+    environment = [
+        *engine_environment(config),
+        "-e",
+        f"NEL3AB_CAPTURES_S={captures_s(config)}",
+        *(["-e", "NEL3AB_SWAY_X11=1"] if contexte.fiche.display == "x11" else []),
+        *mangohud(config),
+    ]
+    with ouvrir_sans_lien(slot, *DONNEES, "inis", "PCSX2.ini") as ini:
+        ini.write(texte)
+    command = [
+        "bash",
+        "/playstation/pcsx2.sh",
+        "-nogui",
+        "-fullscreen",
+        "-datapath",
+        "/run-data/pcsx2",
+        "-logfile",
+        "/run-data/pcsx2-run.log",
+        "--",
+        jeu_dans_le_conteneur(rom),
+    ]
+    return EngineLaunch(
+        environment,
+        ["-v", f"{TOOLS}:/playstation:ro", "-v", f"{fichier_bios}:/bios/{BIOS}:ro"],
+        command,
+        joueurs,
+        contexte.fiche.pad_layout,
+    )
+
+
+def backup(slot: Path) -> Path | None:
+    """Copie les cartes mémoire, et elles seules, avant et après la partie."""
+    source = sans_lien(slot, *DONNEES, "memcards")
+    if not source.exists():
+        return None
+    copies = dossier_sans_lien(slot, "backups")
+    target = copies / f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime())}-{time.time_ns()}"
+    target.mkdir()
+    # Un lien de la partie est copié comme un lien: jamais lu, jamais suivi.
+    shutil.copytree(source, target / "memcards", symlinks=True)
+    return target
+
+
+def choisir(config: dict, titre: str) -> dict:
+    """Un seul moteur pour tous les jeux PlayStation 2."""
+    return config

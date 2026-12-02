@@ -75,6 +75,15 @@ MOTEUR_PART = 0.7
 #: - la mémoire: une compaction isolée tombe dans un relevé sur cent en jeu;
 #:   une rafale en compte des dizaines (constat MACH-6, 27 novembre 2026).
 MEMOIRE_DIRECTES = 10
+#: - les pages que le noyau déplace (compactage) ou libère (kswapd) en
+#:   arrière-plan: un compactage forcé de 342 000 pages a fait attendre 26 ms un
+#:   programme qui touchait sa mémoire (2 décembre 2026). Rien n'est encore
+#:   mesuré en partie; sous 1 000 pages (4 Mio), le compte ne se compare à rien
+#:   de ce qui a été vu coûter.
+PAGES_NOYAU = 1000
+#: - un processus hors de la salle: le 1er décembre 2026, pendant le second gel,
+#:   un cœur est monté de 25 à 80 % sans que le moteur le prenne.
+AUTRES_PCT = 30.0
 
 
 @dataclass(frozen=True)
@@ -334,6 +343,108 @@ def _qui_attend(releves: list[dict[str, Any]]) -> str | None:
     return ", ".join(f"{nom} ({nombre} fil{'s' if nombre > 1 else ''})" for nom, nombre in rangs)
 
 
+def _pluriel(nombre: float, mot: str) -> str:
+    return f"{nombre:.0f} {mot}{'s' if round(nombre) >= 2 else ''}"
+
+
+def _echanges_de_la_salle(dedans: list[dict[str, Any]], salle: int) -> dict[str, float] | None:
+    """Ce que la salle a lu et écrit pendant le moment, en Kio et en opérations.
+
+    Par relevé, le plus grand des périphériques et pas leur somme: un conteneur
+    sur LVM compte chaque lecture deux fois, sur le volume et sur le disque.
+    Rien quand aucun relevé ne portait le disque de la salle.
+    """
+    total = {"lu": 0.0, "ecrit": 0.0, "lectures": 0.0, "ecritures": 0.0}
+    vu = False
+    for releve in dedans:
+        duree = _nombre(releve.get("intervalle_s"))
+        if duree is None:
+            continue
+        for moteur in _moteurs_de(releve, salle):
+            par = [x for x in (moteur.get("disque") or {}).values() if isinstance(x, dict)]
+            if not par:
+                continue
+            vu = True
+            for cle, nom in (
+                ("lu", "lu_kio_s"),
+                ("ecrit", "ecrit_kio_s"),
+                ("lectures", "lectures_s"),
+                ("ecritures", "ecritures_s"),
+            ):
+                total[cle] += duree * max(_nombre(x.get(nom)) or 0.0 for x in par)
+    return total if vu else None
+
+
+def _attente_de_la_salle(
+    attente: float, dedans: list[dict[str, Any]], salle: int, bloques: list[str]
+) -> str:
+    """L'attente « disque » de la salle, et ce qu'elle a lu et écrit pendant ce temps.
+
+    Le texte dit les deux et ne choisit pas: 502 ms pour une lecture se lisent
+    d'elles-mêmes. Sans lecture, sans écriture et sans défaut de page majeur, il
+    le dit en clair, sans nommer de cause.
+    """
+    echanges = _echanges_de_la_salle(dedans, salle)
+    majeurs = _somme(
+        _nombre((moteur.get("memoire") or {}).get("defauts_majeurs"))
+        for releve in dedans
+        for moteur in _moteurs_de(releve, salle)
+    )
+    texte = f"la salle a attendu {attente:.0f} ms comptés comme disque"
+    if echanges is None:
+        texte += " (ses lectures n'étaient pas relevées)"
+    elif not any(echanges.values()) and not majeurs:
+        texte += (
+            " sans rien lire ni écrire (une page de mémoire verrouillée ou déplacée"
+            " se compte ainsi)"
+        )
+    else:
+        faits = [
+            f"{_pluriel(echanges['lectures'], 'lecture')} ({echanges['lu']:.0f} Kio)",
+            f"{_pluriel(echanges['ecritures'], 'écriture')} ({echanges['ecrit']:.0f} Kio)",
+        ]
+        if majeurs:
+            faits.append(f"{_pluriel(majeurs, 'défaut')} de page lu sur le disque")
+        texte += ", pour " + ", ".join(faits)
+    if bloques:
+        texte += f", fils bloqués : {', '.join(bloques[:4])}"
+    return texte
+
+
+def _autres(releves: list[dict[str, Any]]) -> str | None:
+    """Les processus hors de la salle qui ont pris au moins `AUTRES_PCT` d'un cœur.
+
+    La moyenne porte sur les relevés qui les mesuraient: un relevé sans le champ
+    `autres` (d'avant le 2 décembre 2026) ne compte ni pour zéro ni pour rien.
+    """
+    mesures = [releve for releve in releves if isinstance(releve.get("autres"), list)]
+    if not mesures:
+        return None
+    totaux: dict[str, float] = {}
+    lieux: dict[str, str] = {}
+    for releve in mesures:
+        for un in releve["autres"]:
+            if not isinstance(un, dict) or not isinstance(un.get("nom"), str):
+                continue
+            pct = _nombre(un.get("cpu_pct"))
+            if pct is None:
+                continue
+            totaux[un["nom"]] = totaux.get(un["nom"], 0.0) + pct
+            if lieu := un.get("conteneur") or un.get("unite"):
+                lieux[un["nom"]] = str(lieu)
+    forts = sorted(
+        ((total / len(mesures), nom) for nom, total in totaux.items()),
+        reverse=True,
+    )
+    forts = [(pct, nom) for pct, nom in forts if pct >= AUTRES_PCT][:3]
+    if not forts:
+        return None
+    return ", ".join(
+        f"{nom}{f' ({lieux[nom]})' if nom in lieux else ''} {pct:.0f} % d'un cœur"
+        for pct, nom in forts
+    )
+
+
 def constats(
     moment: Moment,
     releves: list[dict[str, Any]],
@@ -356,7 +467,11 @@ def constats(
         return dits
     moteurs = [moteur for releve in dedans for moteur in _moteurs_de(releve, moment.salle)]
 
-    # Le disque: la salle elle-même, puis la machine (SSD ou NAS), puis qui.
+    # Le disque: la salle elle-même, puis la machine (SSD ou NAS), puis qui. Le
+    # noyau compte comme « disque » toute attente d'une page: lue sur le disque,
+    # mais aussi verrouillée ou en cours de déplacement. Le 1er décembre 2026, la
+    # salle a attendu 502 ms ainsi sans lire ni écrire un octet: ce qu'elle a lu
+    # pendant le moment dit lequel des deux on regarde.
     salle_disque = _somme(
         _nombre((moteur.get("disque_attente_ms") or {}).get("some")) for moteur in moteurs
     )
@@ -366,12 +481,12 @@ def constats(
     )
     bloques = sorted({nom for moteur in moteurs for nom in moteur.get("fils_bloques") or []})
     if salle_disque is not None and salle_disque >= ATTENTE_DISQUE_MS:
-        texte = f"la salle a attendu le disque {salle_disque:.0f} ms"
-        if bloques:
-            texte += f" (fils endormis dessus : {', '.join(bloques[:4])})"
-        dits.append(texte)
+        dits.append(_attente_de_la_salle(salle_disque, dedans, moment.salle, bloques))
     if machine_disque is not None and machine_disque >= ATTENTE_DISQUE_MS:
-        texte = f"la machine a attendu le disque, SSD ou NAS, {machine_disque:.0f} ms"
+        texte = (
+            f"la machine a attendu {machine_disque:.0f} ms comptés comme disque "
+            "(SSD, NAS ou pages de mémoire)"
+        )
         if salle_disque is None:
             texte += " (l'attente de la salle seule n'était pas encore relevée)"
         dits.append(texte)
@@ -402,7 +517,7 @@ def constats(
             f"NAS : un aller-retour jusqu'à {aller or 0:.0f} ms, {delais:.0f} délai(s) dépassé(s)"
         )
     if qui := _qui_attend(dedans):
-        dits.append(f"endormis sur le disque : {qui}")
+        dits.append(f"bloqués dans le noyau : {qui}")
 
     # Le processeur.
     file = _pire(
@@ -428,6 +543,26 @@ def constats(
     relues = _somme(_nombre((moteur.get("memoire") or {}).get("relues")) for moteur in moteurs)
     if relues is not None and relues >= 1000:
         dits.append(f"la salle a relu {relues:.0f} pages de fichier évincées de la mémoire")
+    deplacees = _somme(
+        _nombre((releve.get("vmstat") or {}).get("pgmigrate_success")) for releve in dedans
+    )
+    if deplacees is not None and deplacees >= PAGES_NOYAU:
+        texte = (
+            f"le noyau a déplacé {deplacees:.0f} pages de mémoire ({deplacees * 4 / 1024:.0f} Mio)"
+        )
+        reveils = _somme(
+            _nombre((releve.get("vmstat") or {}).get("compact_daemon_wake")) for releve in dedans
+        )
+        if reveils:
+            texte += f", son compacteur réveillé {reveils:.0f} fois"
+        dits.append(texte)
+    liberees = _somme(
+        _nombre((releve.get("vmstat") or {}).get("pgsteal_kswapd")) for releve in dedans
+    )
+    if liberees is not None and liberees >= PAGES_NOYAU:
+        dits.append(f"le noyau a libéré {liberees:.0f} pages de mémoire en arrière-plan (kswapd)")
+    if autres := _autres(dedans):
+        dits.append(f"hors de la salle : {autres}")
 
     # La carte graphique.
     voisins: set[str] = set()

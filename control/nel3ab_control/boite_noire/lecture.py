@@ -92,6 +92,18 @@ def pression_totale(texte: str) -> dict[str, int]:
 #: 17 novembre 2026 et le 27, la machine avait fait 56 369 compactions directes,
 #: 15 953 réclamations directes et relu 488 907 pages du swap, et aucun relevé
 #: ne disait si l'une d'elles était tombée pendant un trou (constat MACH-6).
+#:
+#: Depuis le 2 décembre 2026, aussi ce que le noyau fait EN ARRIÈRE-PLAN: les pages
+#: qu'il déplace (`pgmigrate_success`, surtout le compactage de `kcompactd`), ses
+#: réveils pour compacter, les pages qu'il examine pour cela, et ce que `kswapd`
+#: examine et libère. Un fil qui touche une page en cours de déplacement attend
+#: dans le noyau, et cette attente se compte comme du disque: un compactage forcé
+#: a déplacé 614 000 puis 342 000 pages, et un programme qui touchait sa mémoire
+#: a attendu 73 puis 26 ms « de disque » sans lire ni écrire un octet (0 ms dans
+#: les deux phases sans compactage, alternées). Le 1er décembre, pendant deux gels
+#: de Smash, la salle avait ainsi attendu 135 et 502 ms sans lire ni écrire. Ces
+#: compteurs n'étaient pas relevés: depuis le démarrage du 17 novembre, la machine
+#: avait déplacé 225 millions de pages, sans qu'aucun relevé ne dise quand.
 VMSTAT_GARDES = (
     "compact_stall",
     "allocstall_normal",
@@ -99,6 +111,11 @@ VMSTAT_GARDES = (
     "pgmajfault",
     "pswpin",
     "thp_fault_fallback",
+    "pgmigrate_success",
+    "compact_daemon_wake",
+    "compact_migrate_scanned",
+    "pgscan_kswapd",
+    "pgsteal_kswapd",
 )
 
 
@@ -264,6 +281,21 @@ def fil(stat: str, status: str = "") -> dict[str, Any] | None:
         "preemptions": int(forcees.group(1)) if forcees else 0,
         "attentes": int(rendues.group(1)) if rendues else 0,
     }
+
+
+def processus(stat: str) -> tuple[str, int, int] | None:
+    """Le nom, le temps processeur en tics et l'instant de naissance d'un processus.
+
+    L'instant de naissance (`starttime`, vingt-deuxième champ) distingue deux
+    processus qui ont porté le même pid: un pid réutilisé ne prouve pas que
+    c'est le même processus, même sous le même nom.
+    """
+    try:
+        nom = stat[stat.index("(") + 1 : stat.rindex(")")]
+        champs = stat[stat.rindex(")") + 2 :].split()
+        return nom, int(champs[11]) + int(champs[12]), int(champs[19])
+    except (ValueError, IndexError):
+        return None
 
 
 def parent(stat: str) -> int | None:

@@ -2,6 +2,8 @@
 
 Le rejeu du gel de Smash du 30 novembre 2026 (16:05:55 → 16:06:51, heure de
 Paris) part de ses relevés et du journal de sa salle, réduits aux champs lus.
+Celui du second gel du 1er décembre 2026 (22:36:58 → 22:37:13) aussi: la salle
+y a attendu 502 ms « de disque » sans lire ni écrire un octet.
 Les autres essais construisent les relevés à la main, avec leurs jumeaux: un
 seuil non atteint, un relevé qui ne chevauche pas le moment, une page cachée.
 """
@@ -48,10 +50,17 @@ def test_le_gel_du_30_novembre_se_retrouve_avec_l_attente_du_disque() -> None:
     assert gel.fin.astimezone(PARIS).strftime("%H:%M:%S") == "16:06:51"
     assert gel.pire_ms == 1298.9
     dits = c.constats(gel, releves, 177.0, [], c.evenements_worker(texte, 1))
-    assert any(dit.startswith("la machine a attendu le disque") for dit in dits)
+    assert any(
+        dit.startswith("la machine a attendu") and "comptés comme disque" in dit for dit in dits
+    )
     assert any(dit.startswith("le moteur a moins calculé") for dit in dits)
     # Les jumeaux: ni le processeur, ni la mémoire, ni la carte n'y sont pour rien.
-    assert not any("cœur" in dit or "mémoire" in dit or "carte" in dit for dit in dits)
+    assert not any(
+        dit.startswith(
+            ("un fil du jeu", "le conteneur", "la mémoire", "la salle a relu", "la carte")
+        )
+        for dit in dits
+    )
 
 
 def test_les_accrocs_d_avant_le_gel_sont_des_chargements() -> None:
@@ -66,6 +75,51 @@ def test_les_accrocs_d_avant_le_gel_sont_des_chargements() -> None:
         dits = c.constats(moment, releves, 177.0, [], [])
         assert any(dit.startswith("le jeu chargeait") for dit in dits)
         assert not any("disque" in dit for dit in dits)
+
+
+def _gels_du_1er_decembre() -> tuple[list[c.Moment], list[dict]]:
+    texte = (ECHANTILLONS / "worker_2026-12-01_gel.log").read_text(encoding="utf-8")
+    releves = charger(ECHANTILLONS / "releves_2026-12-01_gel.jsonl")
+    return c.moments(fenetres_capture(texte), 1), releves
+
+
+def _a_paris(moment: c.Moment) -> tuple[str, str]:
+    return (
+        moment.debut.astimezone(PARIS).strftime("%H:%M:%S"),
+        moment.fin.astimezone(PARIS).strftime("%H:%M:%S"),
+    )
+
+
+def test_le_premier_gel_du_1er_decembre_est_une_attente_sans_lecture() -> None:
+    """La salle a attendu 135 ms comptés comme disque sans lire ni écrire un octet:
+    le texte ne dit pas « le disque »."""
+    trouves, releves = _gels_du_1er_decembre()
+
+    gel = next(m for m in trouves if _a_paris(m) == ("22:35:52", "22:35:57"))
+    dits = c.constats(gel, releves, 160.0, [], [])
+    assert (
+        "la salle a attendu 135 ms comptés comme disque sans rien lire ni écrire "
+        "(une page de mémoire verrouillée ou déplacée se compte ainsi), "
+        "fils bloqués : <render dispatc"
+    ) in dits
+
+
+def test_le_second_gel_du_1er_decembre_dit_sa_seule_lecture() -> None:
+    """502 ms pour une lecture de 128 Kio et trois écritures, sur un SSD qui
+    répondait en une à deux millisecondes. Ces relevés ne portaient ni les pages
+    que le noyau déplace ni les autres processus: rien n'en est dit, pas même
+    zéro."""
+    trouves, releves = _gels_du_1er_decembre()
+
+    gel = next(m for m in trouves if _a_paris(m) == ("22:36:58", "22:37:13"))
+    dits = c.constats(gel, releves, 160.0, [], [])
+    assert (
+        "la salle a attendu 502 ms comptés comme disque, pour 1 lecture (128 Kio), "
+        "3 écritures (372 Kio)"
+    ) in dits
+    assert "la machine a attendu 407 ms comptés comme disque (SSD, NAS ou pages de mémoire)" in dits
+    assert not any("le disque" in dit for dit in dits)
+    assert not any(dit.startswith(("le noyau", "hors de la salle")) for dit in dits)
 
 
 # -- les moments ---------------------------------------------------------------------
@@ -148,19 +202,62 @@ def test_une_page_cachee_ou_un_trou_de_la_salle_ne_sont_pas_la_liaison() -> None
 # -- les constats --------------------------------------------------------------------
 
 
-def test_l_attente_du_disque_de_la_salle_et_ses_fils_endormis() -> None:
-    releves = [
-        _releve(
-            t,
-            moteurs=[
-                {"salle": 1, "disque_attente_ms": {"some": 60.0}, "fils_bloques": ["<MainThread>"]}
-            ],
-        )
-        for t in (12, 14)
-    ]
+def _salle(attente: float, lu: float | None, majeurs: int | None = 0) -> dict:
+    """Une salle qui a attendu `attente` ms et lu `lu` Kio/s en une lecture par
+    seconde, sur le volume LVM et sur le disque (rien: pas relevé)."""
+    moteur: dict = {"salle": 1, "disque_attente_ms": {"some": attente}}
+    moteur["fils_bloques"] = ["<MainThread>"]
+    if lu is not None:
+        par = {"lu_kio_s": lu, "ecrit_kio_s": 0.0, "lectures_s": 1.0 if lu else 0.0}
+        moteur["disque"] = {"nvme0n1": par, "dm-0": dict(par)}
+    if majeurs is not None:
+        moteur["memoire"] = {"defauts_majeurs": majeurs}
+    return moteur
+
+
+def test_l_attente_de_la_salle_dit_ce_qu_elle_a_lu_une_seule_fois() -> None:
+    """Deux relevés de 2 s à 150 Kio/s: 600 Kio en 4 lectures, pas 1 200 en 8,
+    quoique le volume LVM et le disque comptent chacun la même lecture."""
+    releves = [_releve(t, moteurs=[_salle(60.0, lu=150.0)]) for t in (12, 14)]
     dits = c.constats(_moment(), releves, None, [], [])
 
-    assert "la salle a attendu le disque 120 ms (fils endormis dessus : <MainThread>)" in dits
+    assert (
+        "la salle a attendu 120 ms comptés comme disque, pour 4 lectures (600 Kio), "
+        "0 écriture (0 Kio), fils bloqués : <MainThread>"
+    ) in dits
+
+
+def test_l_attente_de_la_salle_dit_ses_defauts_de_page_majeurs() -> None:
+    """Un défaut de page majeur lit le disque, même quand `io.stat` n'a encore
+    rien compté."""
+    releves = [_releve(t, moteurs=[_salle(60.0, lu=0.0, majeurs=t - 11)]) for t in (12, 14)]
+    dits = c.constats(_moment(), releves, None, [], [])
+
+    assert (
+        "la salle a attendu 120 ms comptés comme disque, pour 0 lecture (0 Kio), "
+        "0 écriture (0 Kio), 4 défauts de page lu sur le disque, fils bloqués : <MainThread>"
+    ) in dits
+
+
+def test_l_attente_de_la_salle_sans_rien_lire_le_dit_en_clair() -> None:
+    releves = [_releve(t, moteurs=[_salle(60.0, lu=0.0)]) for t in (12, 14)]
+    dits = c.constats(_moment(), releves, None, [], [])
+
+    assert (
+        "la salle a attendu 120 ms comptés comme disque sans rien lire ni écrire "
+        "(une page de mémoire verrouillée ou déplacée se compte ainsi), "
+        "fils bloqués : <MainThread>"
+    ) in dits
+
+
+def test_l_attente_de_la_salle_sans_ses_lectures_le_dit() -> None:
+    releves = [_releve(t, moteurs=[_salle(60.0, lu=None, majeurs=None)]) for t in (12, 14)]
+    dits = c.constats(_moment(), releves, None, [], [])
+
+    assert (
+        "la salle a attendu 120 ms comptés comme disque (ses lectures n'étaient pas "
+        "relevées), fils bloqués : <MainThread>"
+    ) in dits
 
 
 def test_sous_cent_millisecondes_l_attente_du_disque_ne_se_dit_pas() -> None:
@@ -200,8 +297,72 @@ def test_qui_dormait_sur_le_disque_par_conteneur() -> None:
     releves = [_releve(14, en_attente_disque=attente, pression_ms={"io": {"full": 150.0}})]
     dits = c.constats(_moment(), releves, None, [], [])
 
-    assert "endormis sur le disque : jellyfin (3 fils), qbittorrent (1 fil)" in dits
-    assert any(dit.startswith("la machine a attendu le disque, SSD ou NAS, 150 ms") for dit in dits)
+    assert "bloqués dans le noyau : jellyfin (3 fils), qbittorrent (1 fil)" in dits
+    assert any(dit.startswith("la machine a attendu 150 ms comptés comme disque") for dit in dits)
+
+
+def _noyau(t: float, deplacees: int, reveils: int = 1, liberees: int = 0) -> dict:
+    vmstat = {"pgmigrate_success": deplacees, "compact_daemon_wake": reveils}
+    vmstat["pgsteal_kswapd"] = liberees
+    return _releve(t, vmstat=vmstat)
+
+
+def test_les_pages_deplacees_par_le_noyau_se_disent_au_dela_de_mille() -> None:
+    dits = c.constats(_moment(), [_noyau(12, 600), _noyau(14, 600)], None, [], [])
+
+    assert (
+        "le noyau a déplacé 1200 pages de mémoire (5 Mio), son compacteur réveillé 2 fois" in dits
+    )
+
+
+def test_sous_mille_pages_deplacees_rien_ne_se_dit() -> None:
+    dits = c.constats(_moment(), [_noyau(12, 400), _noyau(14, 500)], None, [], [])
+    sans = c.constats(_moment(), [_releve(12, vmstat={"compact_stall": 0})], None, [], [])
+
+    assert not any(dit.startswith("le noyau") for dit in dits + sans)
+
+
+def test_les_pages_liberees_par_kswapd_se_disent_au_dela_de_mille() -> None:
+    assez = [_noyau(12, 0, 0, liberees=700), _noyau(14, 0, 0, liberees=700)]
+    peu = [_noyau(12, 0, 0, liberees=400), _noyau(14, 0, 0, liberees=500)]
+
+    assert "le noyau a libéré 1400 pages de mémoire en arrière-plan (kswapd)" in c.constats(
+        _moment(), assez, None, [], []
+    )
+    assert not any("kswapd" in dit for dit in c.constats(_moment(), peu, None, [], []))
+
+
+def test_un_processus_hors_de_la_salle_se_nomme_par_sa_moyenne() -> None:
+    """80 puis 60 % font 70 %; `cron`, 2 %, ne se dit pas; le conteneur suit le nom."""
+    releves = [
+        _releve(
+            12,
+            autres=[
+                {"nom": "kcompactd0", "cpu_pct": 80.0},
+                {"nom": "ffmpeg", "cpu_pct": 45.0, "conteneur": "jellyfin"},
+                {"nom": "cron", "cpu_pct": 2.0},
+            ],
+        ),
+        _releve(14, autres=[{"nom": "kcompactd0", "cpu_pct": 60.0}]),
+    ]
+    dits = c.constats(_moment(), releves, None, [], [])
+
+    assert "hors de la salle : kcompactd0 70 % d'un cœur" in dits
+
+
+def test_un_releve_sans_le_champ_autres_ne_compte_pas_pour_zero() -> None:
+    """Le jumeau: un relevé d'avant le champ ne divise pas la moyenne, mais un
+    relevé qui a mesuré « personne » (liste vide) la divise."""
+    ancien = [
+        _releve(12),
+        _releve(14, autres=[{"nom": "ffmpeg", "cpu_pct": 50.0, "conteneur": "jellyfin"}]),
+    ]
+    vide = [_releve(12, autres=[]), _releve(14, autres=[{"nom": "ffmpeg", "cpu_pct": 50.0}])]
+
+    assert "hors de la salle : ffmpeg (jellyfin) 50 % d'un cœur" in c.constats(
+        _moment(), ancien, None, [], []
+    )
+    assert not any(dit.startswith("hors") for dit in c.constats(_moment(), vide, None, [], []))
 
 
 def test_le_ssd_et_le_nas_se_disent_au_dela_de_leurs_seuils() -> None:

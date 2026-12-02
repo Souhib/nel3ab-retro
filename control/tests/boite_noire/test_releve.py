@@ -26,6 +26,9 @@ DOCKER_ID = "c0" * 32
 DOCKER_JELLYFIN = "d1" * 32
 RYUJINX, RENDU, AUTRE_FIL = 4242, 4250, 4251
 WORKER, TIERS, SOI = 900, 700, 1
+#: Le compacteur de mémoire du noyau, un service qui dort, et un processus qui
+#: naît entre deux relevés: ce que `autres` doit voir ou taire.
+KCOMPACTD, DORMEUR, NOUVEAU, CRON = 101, 300, 5000, 310
 
 
 def _ecrire(chemin: Path, texte: str) -> None:
@@ -33,9 +36,20 @@ def _ecrire(chemin: Path, texte: str) -> None:
     chemin.write_text(texte, encoding="utf-8")
 
 
-def _stat(pid: int, nom: str, tics: int, coeur: int = 0, etat: str = "S") -> str:
-    # utime au rang 11, stime au rang 12, cœur au rang 36 après la parenthèse.
-    champs = [etat] + ["0"] * 10 + [str(tics), "0"] + ["0"] * 23 + [str(coeur)]
+def _stat(
+    pid: int, nom: str, tics: int, coeur: int = 0, etat: str = "S", naissance: int = 0
+) -> str:
+    # utime au rang 11, stime au rang 12, naissance au rang 19, cœur au rang 36
+    # après la parenthèse.
+    champs = (
+        [etat]
+        + ["0"] * 10
+        + [str(tics), "0"]
+        + ["0"] * 6
+        + [str(naissance)]
+        + ["0"] * 16
+        + [str(coeur)]
+    )
     return f"{pid} ({nom}) " + " ".join(champs) + "\n"
 
 
@@ -59,6 +73,9 @@ class Machine:
         self.etat_autre_fil = "S"
         #: Un fil de `bash` qui dort sur le disque, dans le conteneur de Jellyfin.
         self.bash_bloque = False
+        #: La naissance du processus qui porte le pid `DORMEUR`: la changer, c'est
+        #: donner ce pid à un autre processus.
+        self.naissance_dormeur = 1234
         # Le disque entier, son volume LVM, une boucle et une partition: seuls
         # les deux premiers sont des disques pour `/sys/block`.
         for nom in ("nvme0n1", "dm-0", "loop0"):
@@ -204,6 +221,22 @@ class Machine:
         _ecrire(p / str(WORKER) / "stat", _stat(WORKER, "nel3ab-worker", 9 * pas))
         _ecrire(p / str(TIERS) / "stat", _stat(TIERS, "bash", 1000 * pas))
         _ecrire(p / str(SOI) / "stat", _stat(SOI, "python3", 1 * pas))
+        # Le compacteur du noyau prend 80 % d'un cœur; le dormeur, rien, sauf
+        # quand un autre processus a repris son pid avec 5 000 tics de vie.
+        _ecrire(p / str(KCOMPACTD) / "stat", _stat(KCOMPACTD, "kcompactd0", 80 * pas))
+        _ecrire(p / str(KCOMPACTD) / "cgroup", "0::/\n")
+        _ecrire(
+            p / str(DORMEUR) / "stat",
+            _stat(
+                DORMEUR,
+                "sshd",
+                5000 if self.naissance_dormeur != 1234 else 0,
+                naissance=self.naissance_dormeur,
+            ),
+        )
+        _ecrire(p / str(DORMEUR) / "cgroup", "0::/system.slice/ssh.service\n")
+        # Un tic par pas: 1 % d'un cœur en une seconde, 0,5 % en deux.
+        _ecrire(p / str(CRON) / "stat", _stat(CRON, "cron", pas))
         _ecrire(
             p / "net/dev",
             "Inter-|   Receive\n face |bytes\n"
@@ -500,7 +533,10 @@ def _voler(machine: Machine, file_ns: int, compact: int, pression_us: int) -> No
         p / "vmstat",
         f"nr_free_pages 1423206\npswpin 488907\nallocstall_normal 300\n"
         f"allocstall_movable 15653\npgmajfault 19387135\ncompact_stall {compact}\n"
-        "thp_fault_fallback 3966\n",
+        "thp_fault_fallback 3966\n"
+        f"pgmigrate_success {1000 * compact}\ncompact_daemon_wake {2 * compact}\n"
+        f"compact_migrate_scanned {5000 * compact}\npgscan_kswapd {100 * compact}\n"
+        f"pgsteal_kswapd {90 * compact}\nnr_dirty 12\n",
     )
     for genre in ("cpu", "memory", "io"):
         _ecrire(
@@ -563,6 +599,13 @@ def test_les_compactions_de_la_memoire_se_comptent_par_releve(tmp_path: Path) ->
         "pgmajfault": 0,
         "pswpin": 0,
         "thp_fault_fallback": 0,
+        # Ce que le noyau fait en arrière-plan (2 décembre 2026): les pages qu'il
+        # déplace, ses réveils pour compacter, et ce que kswapd examine et libère.
+        "pgmigrate_success": 3000,
+        "compact_daemon_wake": 6,
+        "compact_migrate_scanned": 15000,
+        "pgscan_kswapd": 300,
+        "pgsteal_kswapd": 270,
     }
 
 
@@ -614,6 +657,70 @@ def test_un_compteur_lu_seulement_au_second_releve_n_a_pas_d_ecart(tmp_path: Pat
     assert "cgroup_pression_ms" not in second["moteurs"][0]
     rendu = next(fil for fil in second["moteurs"][0]["fils"] if fil["tid"] == RENDU)
     assert "file_ms_s" not in rendu
+
+
+# --- Qui d'autre prend le processeur -------------------------------------------
+#
+# Le 1er décembre 2026, pendant le second gel de Smash, un cœur est monté à 80 %
+# pendant dix secondes alors que le moteur calculait moins, et aucun relevé ne
+# disait qui le prenait.
+
+
+def test_les_autres_processus_se_disent_par_nom_avec_leur_conteneur(tmp_path: Path) -> None:
+    """Le compacteur du noyau à 80 %, le `bash` du conteneur Jellyfin; ni le moteur,
+    ni le worker, ni la boîte noire, que le relevé suit ailleurs, ni le service
+    qui dort."""
+    _, premier, second = _deux_releves(tmp_path)
+
+    assert "autres" not in premier
+    assert second["autres"] == [
+        {"nom": "bash", "cpu_pct": 1000.0, "processus": 1, "conteneur": "jellyfin"},
+        {"nom": "kcompactd0", "cpu_pct": 80.0, "processus": 1},
+        {"nom": "cron", "cpu_pct": 1.0, "processus": 1},
+    ]
+
+
+def test_un_processus_sous_un_pour_cent_d_un_coeur_n_y_est_pas(tmp_path: Path) -> None:
+    """En deux secondes, `cron` prend un tic: 0,5 % d'un cœur, sous le seuil; le
+    compacteur, 40 %, y reste."""
+    _, _, second = _deux_releves_voles(tmp_path)
+
+    noms = [autre["nom"] for autre in second["autres"]]
+    assert "cron" not in noms
+    assert "kcompactd0" in noms
+
+
+def test_un_pid_repris_par_un_autre_processus_n_a_pas_d_ecart(tmp_path: Path) -> None:
+    """Le jumeau: `sshd` meurt et un autre processus du même nom reprend son pid
+    avec 5 000 tics de vie. Compter l'écart lui donnerait 5 000 % d'un cœur."""
+    machine = Machine(tmp_path)
+    horloge = Horloge()
+    releveur = Releveur(machine.r, horloge=horloge, soi=SOI, tics_par_seconde=100)
+    releveur.prendre()
+    machine.naissance_dormeur = 99999
+    machine.avancer(1)
+    horloge.t += 1.0
+
+    second = releveur.prendre()
+
+    assert "sshd" not in [autre["nom"] for autre in second["autres"]]
+    assert "kcompactd0" in [autre["nom"] for autre in second["autres"]]
+
+
+def test_un_processus_ne_pendant_le_releve_n_a_pas_d_ecart(tmp_path: Path) -> None:
+    """Le second jumeau: un processus absent de la première lecture n'y est pas,
+    quel que soit le temps qu'il a déjà pris."""
+    machine = Machine(tmp_path)
+    horloge = Horloge()
+    releveur = Releveur(machine.r, horloge=horloge, soi=SOI, tics_par_seconde=100)
+    releveur.prendre()
+    _ecrire(machine.r.proc / str(NOUVEAU) / "stat", _stat(NOUVEAU, "qbittorrent", 900))
+    machine.avancer(1)
+    horloge.t += 1.0
+
+    second = releveur.prendre()
+
+    assert "qbittorrent" not in [autre["nom"] for autre in second["autres"]]
 
 
 def test_les_pages_sales_se_relevent_a_chaque_releve(tmp_path: Path) -> None:

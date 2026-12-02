@@ -106,6 +106,16 @@ JEU_EN_MEMOIRE_S = 300.0
 #: Un fichier plus petit n'est pas le jeu: une sauvegarde, une configuration.
 TAILLE_MIN_JEU = 32 * 1024 * 1024
 
+#: Combien de noms garder parmi ceux qui ont pris du processeur HORS de ce que le
+#: relevé suit déjà (moteurs, entourage, voisins de la carte, la boîte noire), et
+#: à partir de quelle part d'un cœur. Le 1er décembre 2026, pendant le second gel
+#: de Smash, un cœur est monté de 25 à 80 % pendant dix secondes alors que le
+#: moteur calculait moins; aucun relevé ne disait qui le prenait. Le coût de ce
+#: balayage est mesuré dans `Releveur._tous`; un pour cent d'un cœur écarte les
+#: services qui dorment.
+AUTRES_GARDES = 5
+AUTRES_MIN_PCT = 1.0
+
 
 @dataclass(frozen=True)
 class Racines:
@@ -156,6 +166,9 @@ class _Instant:
     cgroups_io_pression: dict[int, dict[str, int]] = field(default_factory=dict)
     cgroups_memoire: dict[int, dict[str, int]] = field(default_factory=dict)
     cgroups_memoire_pression: dict[int, dict[str, int]] = field(default_factory=dict)
+    #: Chaque processus de la machine, son nom, son temps processeur en tics et
+    #: sa naissance, noyau compris (`kcompactd0`, `kswapd0` sont des processus).
+    tous: dict[int, tuple[str, int, int]] = field(default_factory=dict)
 
 
 def _lire(chemin: Path) -> str | None:
@@ -365,7 +378,41 @@ class Releveur:
             disque = lecture.io_processus(_lire(base / "io") or "")
             if disque:
                 instant.disque[pid] = disque
+        instant.tous = self._tous()
         return instant
+
+    def _tous(self) -> dict[int, tuple[str, int, int]]:
+        """Le nom, le temps processeur et la naissance de chaque processus.
+
+        Une seule lecture de 4 Kio par fichier, par des chemins en texte: un
+        `stat` tient en moins de 1 Kio. Pour les 502 processus de lgf, ce
+        balayage ajoute 6,5 ms au relevé (18,0 contre 11,5 ms sans lui), et la
+        première écriture, par `_lire` et `pathlib`, en ajoutait 9,7: médianes
+        de quatre tours alternés de vingt-cinq relevés, au repos, en priorité
+        « idle » comme le service, le 2 décembre 2026. En partie, le relevé
+        prenait 21,6 ms le 30 novembre: il reste sous les 30 ms.
+        """
+        tous: dict[int, tuple[str, int, int]] = {}
+        racine = os.fspath(self._r.proc)
+        try:
+            pids = [nom for nom in os.listdir(racine) if nom.isdigit()]
+        except OSError:
+            return tous
+        for pid in pids:
+            try:
+                fd = os.open(f"{racine}/{pid}/stat", os.O_RDONLY | os.O_CLOEXEC)
+            except OSError:
+                continue
+            try:
+                donnees = os.read(fd, 4096)
+            except OSError:
+                continue
+            finally:
+                os.close(fd)
+            lu = lecture.processus(donnees.decode("utf-8", errors="replace"))
+            if lu:
+                tous[int(pid)] = lu
+        return tous
 
     def _fils(self, base: Path) -> dict[int, dict[str, Any]]:
         fils: dict[int, dict[str, Any]] = {}
@@ -654,6 +701,45 @@ class Releveur:
                 if etat["role"] == role and pid in avant.processus
             )
             infos["cpu_pct"] = self._pct(total, duree)
+        # Toujours écrit, même vide: une liste vide dit « mesuré, personne »,
+        # l'absence du champ « pas mesuré ».
+        ligne["autres"] = self._autres(avant, apres, duree)
+
+    def _autres(self, avant: _Instant, apres: _Instant, duree: float) -> list[dict[str, Any]]:
+        """Qui d'autre a pris du processeur pendant le relevé, par nom de processus.
+
+        Ce que le relevé suit déjà en est écarté: les moteurs et leur entourage,
+        les transcodages de Jellyfin, et la boîte noire elle-même. Un processus
+        né pendant le relevé n'a pas d'écart et n'y est pas: compter depuis zéro
+        lui donnerait toute sa vie. Le plus gourmand de chaque nom dit son
+        conteneur ou son unité systemd. Un pid repris par un autre processus,
+        reconnu à sa naissance, n'a pas d'écart non plus.
+        """
+        suivis = set(apres.processus) | {self._soi}
+        par_nom: dict[str, dict[str, Any]] = {}
+        for pid, (nom, tics, naissance) in apres.tous.items():
+            if pid in suivis or pid not in avant.tous or avant.tous[pid][2] != naissance:
+                continue
+            ecart = tics - avant.tous[pid][1]
+            if ecart <= 0:
+                continue
+            groupe = par_nom.setdefault(nom, {"tics": 0, "processus": 0, "pid": pid, "pire": 0})
+            groupe["tics"] += ecart
+            groupe["processus"] += 1
+            if ecart > groupe["pire"]:
+                groupe["pid"], groupe["pire"] = pid, ecart
+        autres: list[dict[str, Any]] = []
+        for nom, groupe in sorted(par_nom.items(), key=lambda un: -un[1]["tics"]):
+            pct = self._pct(groupe["tics"], duree)
+            if pct < AUTRES_MIN_PCT or len(autres) >= AUTRES_GARDES:
+                break
+            un: dict[str, Any] = {"nom": nom, "cpu_pct": pct, "processus": groupe["processus"]}
+            qui = self._qui(self._r.proc / str(groupe["pid"]))
+            for cle in ("conteneur", "unite"):
+                if qui.get(cle):
+                    un[cle] = qui[cle]
+            autres.append(un)
+        return autres
 
     def _conteneur_ecarts(
         self, moteur: dict[str, Any], pid: int, avant: _Instant, apres: _Instant, duree: float

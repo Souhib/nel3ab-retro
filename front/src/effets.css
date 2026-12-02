@@ -893,9 +893,11 @@ h3,
    dedans, la console est allumée, les places assises sont éclairées. Avec
    lui, une fois, en 3,2 s et par paliers : le couvercle de la GameCube se
    lève et le mini-disque y descend, le disque entre dans la fente de la
-   Wii, la carte descend dans la Switch, le tiroir de la Xbox 360 sort et
-   rentre ; puis la diode, l'écran ou l'anneau s'allument, et une place après
-   l'autre. Ensuite, seuls la fente de la Wii et l'œil d'Aïn sur l'écran de
+   Wii, la carte descend dans la Switch, le tiroir de la Xbox 360 et celui
+   de la PS2 sortent et rentrent, le disque de la PS3 et de la PS4 entre par
+   leur fente ; puis la diode, l'écran, l'anneau ou la lumière s'allument, et
+   une place après l'autre : prise de l'adaptateur quatre joueurs de la PS2,
+   port USB de la PS3, segment de la barre de lumière de la PS4. Ensuite, seuls la fente de la Wii et l'œil d'Aïn sur l'écran de
    la Switch respirent, une fois toutes les deux secondes au plus, jusqu'à
    la première image, qui ferme l'écran. */
 .rt-lancement :is(.lancement-gc-ouvert, .lancement-gc-disque, .lancement-wii-disque),
@@ -904,6 +906,10 @@ h3,
 }
 .rt-lancement .lancement-x-tiroir {
   transform: translateY(-10px);
+}
+.rt-lancement :is(.lancement-ps2-disque, .lancement-ps2-dedans),
+.rt-lancement :is(.lancement-ps3-disque, .lancement-ps4-disque) {
+  opacity: 0;
 }
 .rt-lancement .lancement-sw2-barre.lancement-libre {
   opacity: 0.35;
@@ -993,6 +999,44 @@ h3,
 }
 .fx-lancement .rt-lancement .lancement-x-disque {
   animation-name: rt-lancement-x-disque;
+}
+/* Les PlayStation : la diode, puis une place après l'autre, aux mêmes
+   paliers que les autres consoles. */
+.fx-lancement .rt-lancement :is(.lancement-ps2-diode, .lancement-ps3-diode),
+.fx-lancement .rt-lancement .lancement-ps4-lumiere {
+  animation-name: rt-lancement-56;
+}
+.fx-lancement .rt-lancement .lancement-ps2-prise-1:not(.lancement-libre),
+.fx-lancement .rt-lancement .lancement-ps3-port-1:not(.lancement-libre),
+.fx-lancement .rt-lancement .lancement-ps4-barre-1:not(.lancement-libre) {
+  animation-name: rt-lancement-62;
+}
+.fx-lancement .rt-lancement .lancement-ps2-prise-2:not(.lancement-libre),
+.fx-lancement .rt-lancement .lancement-ps3-port-2:not(.lancement-libre),
+.fx-lancement .rt-lancement .lancement-ps4-barre-2:not(.lancement-libre) {
+  animation-name: rt-lancement-68;
+}
+.fx-lancement .rt-lancement .lancement-ps2-prise-3:not(.lancement-libre),
+.fx-lancement .rt-lancement .lancement-ps3-port-3:not(.lancement-libre),
+.fx-lancement .rt-lancement .lancement-ps4-barre-3:not(.lancement-libre) {
+  animation-name: rt-lancement-74;
+}
+.fx-lancement .rt-lancement .lancement-ps2-prise-4:not(.lancement-libre),
+.fx-lancement .rt-lancement .lancement-ps3-port-4:not(.lancement-libre),
+.fx-lancement .rt-lancement .lancement-ps4-barre-4:not(.lancement-libre) {
+  animation-name: rt-lancement-80;
+}
+.fx-lancement .rt-lancement .lancement-ps2-tiroir {
+  animation-name: rt-lancement-ps2-tiroir;
+}
+.fx-lancement .rt-lancement .lancement-ps2-disque {
+  animation-name: rt-lancement-ps2-disque;
+}
+.fx-lancement .rt-lancement .lancement-ps2-dedans {
+  animation-name: rt-lancement-ps2-dedans;
+}
+.fx-lancement .rt-lancement :is(.lancement-ps3-disque, .lancement-ps4-disque) {
+  animation-name: rt-lancement-fente-disque;
 }
 @keyframes rt-lancement-gc-ferme {
   0%,
@@ -1336,6 +1380,138 @@ h3,
   100% {
     opacity: 0;
     transform: translateY(-10px);
+  }
+}
+/* Le tiroir de la PS2 sort vers l'avant, donc vers le bas du dessin, en
+   même temps et au même pas que celui de la Xbox 360. */
+@keyframes rt-lancement-ps2-tiroir {
+  0%,
+  6% {
+    transform: translateY(0);
+  }
+  9% {
+    transform: translateY(3px);
+  }
+  12% {
+    transform: translateY(6px);
+  }
+  15%,
+  40% {
+    transform: translateY(10px);
+  }
+  44% {
+    transform: translateY(7px);
+  }
+  48% {
+    transform: translateY(4px);
+  }
+  52%,
+  100% {
+    transform: translateY(0);
+  }
+}
+/* Le disque descend d'en haut, devant la console, sur le tiroir sorti. Il
+   passe la main à son double découpé (« dedans ») au moment où le tiroir
+   rentre : le premier n'a pas de découpe, il resterait sur la façade. */
+@keyframes rt-lancement-ps2-disque {
+  0%,
+  17% {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(-16px);
+  }
+  21% {
+    transform: translateY(-12px);
+  }
+  24% {
+    transform: translateY(-8px);
+  }
+  27% {
+    transform: translateY(-4px);
+  }
+  30%,
+  40% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  41%,
+  100% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+}
+@keyframes rt-lancement-ps2-dedans {
+  0%,
+  40% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  41% {
+    opacity: 1;
+    transform: translateY(10px);
+  }
+  44% {
+    transform: translateY(7px);
+  }
+  48% {
+    transform: translateY(4px);
+  }
+  52% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  53%,
+  100% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+}
+/* La PS3 et la PS4 avalent le disque par une fente : il arrive de devant,
+   donc d'en bas, s'arrête à la fente, puis y entre et disparaît derrière
+   son bord. */
+@keyframes rt-lancement-fente-disque {
+  0%,
+  9% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  10% {
+    opacity: 1;
+    transform: translateY(8px);
+  }
+  14% {
+    transform: translateY(6px);
+  }
+  18% {
+    transform: translateY(4px);
+  }
+  22% {
+    transform: translateY(2px);
+  }
+  26%,
+  30% {
+    transform: translateY(0);
+  }
+  34% {
+    transform: translateY(-2px);
+  }
+  38% {
+    transform: translateY(-4px);
+  }
+  42% {
+    transform: translateY(-6px);
+  }
+  46% {
+    opacity: 1;
+    transform: translateY(-8px);
+  }
+  47%,
+  100% {
+    opacity: 0;
+    transform: translateY(-8px);
   }
 }
 

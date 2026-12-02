@@ -1,14 +1,53 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { CONSOLES_DESSINEES, classesDe, formesDe } from "../lib/dessin-consoles";
-import { ConsoleLancement } from "./ConsoleLancement";
+import { CONSOLE_CODES } from "../lib/consoles";
+import {
+  BOITE,
+  BOITE_ICONE,
+  CONSOLES_DESSINEES,
+  classesDe,
+  formesDe,
+  iconeDe,
+  type Forme,
+} from "../lib/dessin-consoles";
+import { ConsoleLancement, IconeConsole } from "./ConsoleLancement";
 
 const svgDe = (code: string | undefined, places: readonly number[] = []) =>
   render(<ConsoleLancement console={code} places={places} />).container.querySelector("svg");
+const iconeSvg = (code: string | undefined) =>
+  render(<IconeConsole console={code} />).container.querySelector("svg");
+
+/** Les coins d'une forme, pour savoir si elle tient dans sa boîte. Un chemin
+ * donne ses couples « x,y », rayons d'arc compris : ils sont petits et
+ * positifs, ils tiennent toujours. */
+function coins(f: Forme): [number, number][] {
+  switch (f.t) {
+    case "r":
+      return [
+        [f.x, f.y],
+        [f.x + f.w, f.y + f.h],
+      ];
+    case "p":
+      return f.pts.map(([x, y]) => [x, y]);
+    case "e":
+      return [
+        [f.cx - f.rx, f.cy - f.ry],
+        [f.cx + f.rx, f.cy + f.ry],
+      ];
+    case "a":
+      return [...f.d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    case "g":
+      return f.kids.flatMap(coins);
+  }
+}
 
 describe("le jeu entre dans sa console (ADR D58)", () => {
-  it("dessine chacune des cinq consoles, décorative", () => {
-    for (const code of CONSOLES_DESSINEES) {
+  it("dessine chaque console du manifeste, décorative", () => {
+    // Une console du manifeste sans dessin n'aurait ni console au
+    // chargement ni petite console devant sa rangée, sans un mot : le
+    // dessin et l'icône rendent `null` (PlayStation, 2 décembre 2026).
+    expect([...CONSOLES_DESSINEES].sort()).toEqual([...CONSOLE_CODES].sort());
+    for (const code of CONSOLE_CODES) {
       const svg = svgDe(code, [1]);
       expect(svg, code).not.toBeNull();
       expect(svg?.dataset.console).toBe(code);
@@ -17,11 +56,37 @@ describe("le jeu entre dans sa console (ADR D58)", () => {
       expect(svg?.querySelectorAll("rect, polygon, ellipse, path").length, code).toBeGreaterThan(
         20,
       );
+      expect(iconeSvg(code)?.querySelectorAll("rect, polygon").length, code).toBeGreaterThan(2);
     }
   });
 
   it("ne dessine rien pour une console sans dessin ou inconnue", () => {
-    for (const code of [undefined, "?", "ps2", ""]) expect(svgDe(code), String(code)).toBeNull();
+    for (const code of [undefined, "?", "zzz", ""]) {
+      expect(svgDe(code), String(code)).toBeNull();
+      expect(iconeSvg(code), String(code)).toBeNull();
+    }
+  });
+
+  it("chaque dessin tient dans sa boîte, sa petite console dans la sienne", () => {
+    // Une forme hors de la boîte serait coupée par le cadre du SVG.
+    const dedans = (b: { w: number; h: number }) => (p: [number, number]) =>
+      p[0] >= 0 && p[1] >= 0 && p[0] <= b.w && p[1] <= b.h;
+    for (const code of CONSOLES_DESSINEES) {
+      const hors = formesDe(code, [1, 2, 3, 4])
+        .flatMap(coins)
+        .filter((p) => !dedans(BOITE)(p));
+      expect(hors, code).toEqual([]);
+      expect(
+        iconeDe(code)
+          .flatMap(coins)
+          .filter((p) => !dedans(BOITE_ICONE)(p)),
+        code,
+      ).toEqual([]);
+    }
+    // Le jumeau : un rectangle qui déborde est vu.
+    expect(
+      coins({ t: "r", x: 120, y: 0, w: 9, h: 4, f: "#000" }).filter((p) => !dedans(BOITE)(p)),
+    ).toHaveLength(1);
   });
 
   it("la GameCube éclaire la prise de chaque joueur assis, et elle seule", () => {
@@ -56,6 +121,37 @@ describe("le jeu entre dans sa console (ADR D58)", () => {
     }
   });
 
+  // Les PlayStation n'ont pas de voyant par manette : la console éclaire
+  // une prise par joueur assis, à sa couleur, comme la GameCube, et laisse
+  // les autres éteintes. La PS2 a deux prises ; ses quatre places passent
+  // par l'adaptateur quatre joueurs (multitap, D4), dessiné à côté d'elle.
+  // La PS3 éclaire ses quatre ports USB de face, la PS4 les quatre segments
+  // de sa barre de lumière.
+  for (const [code, piece] of [
+    ["ps2", "lancement-ps2-prise"],
+    ["ps3", "lancement-ps3-port"],
+    ["ps4", "lancement-ps4-barre"],
+  ] as const) {
+    it(`la ${code} éclaire la place de chaque joueur assis, à sa couleur`, () => {
+      const svg = svgDe(code, [1, 4])!;
+      const couleur = (n: number) =>
+        svg.querySelector(`.${piece}-${n} :is(rect, polygon)`)?.getAttribute("fill");
+      expect(couleur(1)).toBe("var(--p1)");
+      expect(couleur(4)).toBe("var(--p4)");
+      for (const n of [2, 3]) {
+        expect(couleur(n), String(n)).toBeTruthy();
+        expect(couleur(n), String(n)).not.toMatch(/--p/);
+        expect(svg.querySelector(`.${piece}-${n}`)?.classList.contains("lancement-libre")).toBe(
+          true,
+        );
+      }
+      // Le jumeau : personne d'assis, quatre places libres, aucune couleur.
+      const vide = svgDe(code, [])!;
+      expect(vide.querySelectorAll(`.${piece}.lancement-libre`)).toHaveLength(4);
+      expect(vide.querySelector(`.${piece} [fill^="var(--p"]`)).toBeNull();
+    });
+  }
+
   it("chaque découpe nommée par un groupe est déclarée", () => {
     for (const code of CONSOLES_DESSINEES) {
       const svg = svgDe(code, [1, 2, 3, 4])!;
@@ -83,7 +179,10 @@ describe("la feuille de l'effet « lancement »", () => {
     // pièce sans règle resterait figée dans sa pose de repos.
     const animees = new Set(
       CONSOLES_DESSINEES.flatMap((code) => classesDe(formesDe(code, [1, 2, 3, 4]))).filter(
-        (c) => !/^lancement-(libre|sw-fente|x-fente|gc-prise|x-quart|sw2-barre)$/.test(c),
+        (c) =>
+          !/^lancement-(libre|sw-fente|x-fente|gc-prise|x-quart|sw2-barre|ps2-fente|ps2-prise|ps3-fente|ps3-port|ps4-fente|ps4-barre)$/.test(
+            c,
+          ),
       ),
     );
     for (const classe of animees)
@@ -107,6 +206,10 @@ describe("la feuille de l'effet « lancement »", () => {
       "lancement-sw-eclair",
       "lancement-sw-carte",
       "lancement-x-disque",
+      "lancement-ps2-disque",
+      "lancement-ps2-dedans",
+      "lancement-ps3-disque",
+      "lancement-ps4-disque",
     ])
       expect(css, piece).toMatch(
         new RegExp(`\\.rt-lancement[^{]*\\.${piece}[^{]*\\{[^}]*opacity: 0`),

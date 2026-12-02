@@ -78,7 +78,13 @@ Environment=NEL3AB_PERSONAL_SAVE_ROOT=/home/souhib/.local/state/nel3ab/personal-
 # même pour tout le monde, et la deuxième salle gèlerait la première.
 Environment=NEL3AB_CONTAINER=nel3ab-dolphin-%i
 Environment="NEL3AB_ROM=/home/souhib/roms/gc/Super Smash Bros Melee.rvz"
-Environment="NEL3AB_ROM_DIR=/home/souhib/roms/gc:/home/souhib/roms/wii:/home/souhib/roms/switch:/home/souhib/roms/switch2:/home/souhib/roms/xbox360"
+# Le dossier de chaque console JOUABLE, dans l'ordre du manifeste
+# (consoles/consoles.json): `test_consoles.py` et `test_unite_salon.py` le
+# comparent, et le salon porte la même liste. La PS3 et la PS4 depuis le
+# 2 décembre 2026. La PS2 n'y est pas: décrite et pas jouable, aucun jeu PS2
+# n'a tourné jusqu'au bout dans une salle. Un dossier absent est un dossier
+# vide, pas une erreur.
+Environment="NEL3AB_ROM_DIR=/home/souhib/roms/gc:/home/souhib/roms/wii:/home/souhib/roms/switch:/home/souhib/roms/switch2:/home/souhib/roms/xbox360:/home/souhib/roms/ps3:/home/souhib/roms/ps4"
 # LA place de la Switch, partagée par TOUTES les salles de la machine.
 #
 # Une seule salle à la fois peut faire tourner un jeu Switch: Ryubing coûte bien
@@ -94,5 +100,22 @@ Environment=NEL3AB_SWITCH_LOCK=/home/souhib/.local/state/nel3ab/switch.lock
 Environment=NEL3AB_SWITCH_CONFIG=/home/souhib/.config/nel3ab/switch.json
 Environment=NEL3AB_SWITCH2_CONFIG=/home/souhib/.config/nel3ab/switch2.json
 Environment=NEL3AB_XBOX360_CONFIG=/home/souhib/.config/nel3ab/xbox360.json
+# Les configurations privées des adaptateurs PlayStation (décidées le
+# 2 décembre 2026), écrites par le propriétaire comme xbox360.json. Le worker y
+# lit la racine d'état de la console (`state`), où vont les imports débloqués
+# et les emplacements personnels; l'adaptateur y lit son image et son moteur.
+# Le script de chaque salle n'a pas de ligne ici, comme celui de la Xbox 360:
+# son chemin par défaut est celui du manifeste (`form.script`), et une seconde
+# écriture du même chemin pourrait diverger sans bruit.
+#
+# La PS2 a sa configuration alors qu'elle n'est pas jouable: le salon lit
+# chaque configuration que le manifeste nomme (`test_unite_salon.py`), et la
+# console s'ouvrira par une seule valeur du manifeste et sa preuve.
+# PCSX2: elle nomme aussi le BIOS de la PS2 du propriétaire (`bios`).
+Environment=NEL3AB_PS2_CONFIG=/home/souhib/.config/nel3ab/ps2.json
+# RPCS3: elle nomme aussi le firmware installé (`firmware`).
+Environment=NEL3AB_PS3_CONFIG=/home/souhib/.config/nel3ab/ps3.json
+# shadPS4: elle nomme aussi le dossier des contenus additionnels (`addcont`).
+Environment=NEL3AB_PS4_CONFIG=/home/souhib/.config/nel3ab/ps4.json
 Environment=NEL3AB_PLAYERS=4
 Environment=NEL3AB_INTERNAL_RES=2

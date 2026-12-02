@@ -60,6 +60,16 @@ pub enum Console {
     /// Inscrite par fiche (titre de 8 chiffres hexadécimaux lu dans le
     /// `default.xex` du disque), lancée par l'adaptateur Xenia Edge.
     Xbox360,
+    /// Un `.iso` inscrit par fiche, avec le titre du `SYSTEM.CNF` de son
+    /// disque (`SLES_549.45`), lancé par l'adaptateur PCSX2. Décrite et pas
+    /// jouable depuis le 2 décembre 2026: voir [`Console::playable`].
+    PlayStation2,
+    /// Un `.iso` déchiffré inscrit par fiche, avec le `TITLE_ID` de son
+    /// `PARAM.SFO` (`BLES01951`), lancé par l'adaptateur RPCS3.
+    PlayStation3,
+    /// Un DOSSIER extrait, nommé par son titre (`CUSA20499`) et inscrit par
+    /// la fiche posée à côté de lui, lancé par l'adaptateur shadPS4.
+    PlayStation4,
     /// Le disque n'a pas répondu. Voir le module: ce n'est pas « GameCube ».
     Unknown,
 }
@@ -185,12 +195,15 @@ impl Registration {
 impl Console {
     /// Les consoles du manifeste, dans son ordre. [`Console::Unknown`] n'y est
     /// pas: c'est une réponse de l'outil, pas une console.
-    pub const KNOWN: [Self; 5] = [
+    pub const KNOWN: [Self; 8] = [
         Self::GameCube,
         Self::Wii,
         Self::Switch,
         Self::Switch2,
         Self::Xbox360,
+        Self::PlayStation2,
+        Self::PlayStation3,
+        Self::PlayStation4,
     ];
 
     /// Ce qu'on en écrit sur le fil et dans le cache.
@@ -202,6 +215,9 @@ impl Console {
             Self::Switch => "switch",
             Self::Switch2 => "switch2",
             Self::Xbox360 => "x360",
+            Self::PlayStation2 => "ps2",
+            Self::PlayStation3 => "ps3",
+            Self::PlayStation4 => "ps4",
             Self::Unknown => "?",
         }
     }
@@ -221,7 +237,12 @@ impl Console {
     #[must_use]
     pub const fn input_frame(self) -> InputFrame {
         match self {
-            Self::Switch | Self::Switch2 | Self::Xbox360 => InputFrame::Pro,
+            Self::Switch
+            | Self::Switch2
+            | Self::Xbox360
+            | Self::PlayStation2
+            | Self::PlayStation3
+            | Self::PlayStation4 => InputFrame::Pro,
             Self::GameCube | Self::Wii | Self::Unknown => InputFrame::Dolphin,
         }
     }
@@ -245,16 +266,41 @@ impl Console {
                 script_env: "NEL3AB_XBOX360_ADAPTER",
                 config_env: "NEL3AB_XBOX360_CONFIG",
             }),
+            Self::PlayStation2 => Some(Adapter {
+                script: "docker/ps2-room.py",
+                script_env: "NEL3AB_PS2_ADAPTER",
+                config_env: "NEL3AB_PS2_CONFIG",
+            }),
+            Self::PlayStation3 => Some(Adapter {
+                script: "docker/ps3-room.py",
+                script_env: "NEL3AB_PS3_ADAPTER",
+                config_env: "NEL3AB_PS3_CONFIG",
+            }),
+            Self::PlayStation4 => Some(Adapter {
+                script: "docker/ps4-room.py",
+                script_env: "NEL3AB_PS4_ADAPTER",
+                config_env: "NEL3AB_PS4_CONFIG",
+            }),
             Self::GameCube | Self::Wii | Self::Unknown => None,
         }
     }
 
     /// Le verrou de machine que cette console prend avant de démarrer.
+    ///
+    /// Aucun pour les trois PlayStation, comme la Xbox 360 (manifeste, `lock`):
+    /// deux salles PlayStation ensemble n'ont pas été mesurées, et aucun verrou
+    /// n'a été décidé le 2 décembre 2026.
     #[must_use]
     pub const fn lock_group(self) -> Option<LockGroup> {
         match self {
             Self::Switch | Self::Switch2 => Some(LockGroup::Switch),
-            Self::GameCube | Self::Wii | Self::Xbox360 | Self::Unknown => None,
+            Self::GameCube
+            | Self::Wii
+            | Self::Xbox360
+            | Self::PlayStation2
+            | Self::PlayStation3
+            | Self::PlayStation4
+            | Self::Unknown => None,
         }
     }
 
@@ -262,7 +308,12 @@ impl Console {
     #[must_use]
     pub const fn art_source(self) -> ArtSource {
         match self {
-            Self::Switch | Self::Switch2 | Self::Xbox360 => ArtSource::Sidecar,
+            Self::Switch
+            | Self::Switch2
+            | Self::Xbox360
+            | Self::PlayStation2
+            | Self::PlayStation3
+            | Self::PlayStation4 => ArtSource::Sidecar,
             Self::Wii => ArtSource::WiiSave,
             Self::GameCube | Self::Unknown => ArtSource::Banner,
         }
@@ -273,7 +324,12 @@ impl Console {
     pub const fn registration(self) -> Registration {
         match self {
             Self::GameCube | Self::Wii => Registration::DolphinHeader,
-            Self::Switch | Self::Switch2 | Self::Xbox360 => Registration::Sidecar,
+            Self::Switch
+            | Self::Switch2
+            | Self::Xbox360
+            | Self::PlayStation2
+            | Self::PlayStation3
+            | Self::PlayStation4 => Registration::Sidecar,
             Self::Unknown => Registration::None,
         }
     }
@@ -286,9 +342,34 @@ impl Console {
             Self::Switch => &["xci", "nsp"],
             Self::Switch2 => &["nup"],
             // Un disque entier seulement: un `default.xex` seul n'a pas le reste
-            // de son jeu, et Xenia ne lancerait rien.
-            Self::Xbox360 => &["iso"],
-            Self::Unknown => &[],
+            // de son jeu, et Xenia ne lancerait rien. Pour la PS2 et la PS3,
+            // une image d'un seul fichier: un `.bin` et son `.cue` en font
+            // deux, et la salle n'en monte qu'un.
+            Self::Xbox360 | Self::PlayStation2 | Self::PlayStation3 => &["iso"],
+            // Un jeu PS4 est un dossier: voir `folder_games`.
+            Self::PlayStation4 | Self::Unknown => &[],
+        }
+    }
+
+    /// Vrai quand un jeu de cette console est un DOSSIER, et pas un fichier.
+    ///
+    /// Le manifeste le dit par le conteneur « folder » (`containers`). La PS4
+    /// seule au 2 décembre 2026: shadPS4 lance un jeu extrait (`eboot.bin`
+    /// et `sce_sys/`), dossier nommé par son titre. Un dossier n'est un jeu que
+    /// par sa fiche, et seulement pour une console qui répond vrai ici
+    /// ([`crate::switch::registered`]).
+    #[must_use]
+    pub const fn folder_games(self) -> bool {
+        match self {
+            Self::PlayStation4 => true,
+            Self::GameCube
+            | Self::Wii
+            | Self::Switch
+            | Self::Switch2
+            | Self::Xbox360
+            | Self::PlayStation2
+            | Self::PlayStation3
+            | Self::Unknown => false,
         }
     }
 
@@ -304,6 +385,9 @@ impl Console {
             Self::Switch => Some("switch"),
             Self::Switch2 => Some("switch2"),
             Self::Xbox360 => Some("xbox360"),
+            Self::PlayStation2 => Some("ps2"),
+            Self::PlayStation3 => Some("ps3"),
+            Self::PlayStation4 => Some("ps4"),
             Self::Unknown => None,
         }
     }
@@ -311,56 +395,91 @@ impl Console {
     /// Faux quand la salle doit refuser de lancer un jeu de cette console.
     ///
     /// Un disque inconnu reste jouable: Dolphin le lance depuis toujours, par le
-    /// chemin en deux pressions de la page. Toutes les consoles décrites le sont
-    /// depuis le 21 novembre 2026, Xbox 360 comprise; la capacité reste pour la
-    /// prochaine console décrite avant d'avoir son adaptateur.
+    /// chemin en deux pressions de la page. La PS2 est la console décrite avant
+    /// d'être jouable, depuis le 2 décembre 2026: aucun jeu PS2 n'a encore
+    /// tourné jusqu'au bout dans une salle, et PCSX2 attend le BIOS d'une PS2
+    /// du propriétaire. Elle passe à vrai avec la preuve d'une partie à deux.
+    ///
+    /// Un `match` entier plutôt que `matches!`: une console ajoutée sans son
+    /// bras ne compile pas, au lieu de devenir non jouable sans bruit.
     #[must_use]
     pub const fn playable(self) -> bool {
-        matches!(
-            self,
+        match self {
             Self::GameCube
-                | Self::Wii
-                | Self::Switch
-                | Self::Switch2
-                | Self::Xbox360
-                | Self::Unknown
-        )
+            | Self::Wii
+            | Self::Switch
+            | Self::Switch2
+            | Self::Xbox360
+            | Self::PlayStation3
+            | Self::PlayStation4
+            | Self::Unknown => true,
+            Self::PlayStation2 => false,
+        }
     }
 
     /// Vrai pour un identifiant de titre que cette console peut porter.
     ///
     /// Une Switch écrit 16 chiffres hexadécimaux, dont les trois derniers à zéro
     /// pour un jeu de base (une mise à jour finit par 800). Une Xbox 360 en écrit
-    /// 8, lus dans l'en-tête d'exécution de son `default.xex`. Les consoles de
-    /// Dolphin n'en ont pas: le disque répond lui-même.
+    /// 8, lus dans l'en-tête d'exécution de son `default.xex`. Une PS2 écrit le
+    /// nom de démarrage de son `SYSTEM.CNF` (`SLES_549.45`); une PS3 et une PS4
+    /// quatre lettres et cinq chiffres (`BLES01951`, `CUSA20499`), une forme
+    /// qu'elles partagent: seule la fiche les sépare (décidé le 2 décembre
+    /// 2026). Les consoles de Dolphin n'en ont pas: le disque répond lui-même.
+    ///
+    /// Octet par octet et en ASCII seulement: un chiffre pleine chasse ou une
+    /// lettre accentuée ne passe jamais, et le titre entier doit suivre la
+    /// forme, sans fin de ligne. Le même titre nomme un dossier de sauvegarde.
     #[must_use]
     pub fn valid_title(self, title: &str) -> bool {
-        let hex = title.bytes().all(|c| c.is_ascii_hexdigit());
+        let hex =
+            |length: usize| title.len() == length && title.bytes().all(|c| c.is_ascii_hexdigit());
         match self {
-            Self::Switch | Self::Switch2 => hex && title.len() == 16 && title.ends_with("000"),
-            Self::Xbox360 => hex && title.len() == 8,
+            Self::Switch | Self::Switch2 => hex(16) && title.ends_with("000"),
+            Self::Xbox360 => hex(8),
+            Self::PlayStation2 => follows(title, b"AAAA_999.99"),
+            Self::PlayStation3 | Self::PlayStation4 => follows(title, b"AAAA99999"),
             Self::GameCube | Self::Wii | Self::Unknown => false,
         }
     }
 
     /// Vrai pour une console que la page doit dire expérimentale.
     ///
-    /// La Switch 2 seule depuis le 22 novembre 2026. La Xbox 360 a perdu la
-    /// mention à la demande du propriétaire, après une partie de Sonic de douze
-    /// minutes et demie sans gel sous X11. Ce qui reste à prouver pour elle est
-    /// dans sa note du manifeste, pas ici.
+    /// La Switch 2 depuis le 22 novembre 2026, et les trois PlayStation depuis
+    /// leur entrée le 2 décembre 2026: les premières salles servies par
+    /// `moteurs/socle`, avec des moteurs jamais essayés dans une vraie salle.
+    /// La Xbox 360 a perdu la mention à la demande du propriétaire, après une
+    /// partie de Sonic de douze minutes et demie sans gel sous X11. Ce qui
+    /// reste à prouver pour chacune est dans sa note du manifeste, pas ici.
     #[must_use]
     pub const fn experimental(self) -> bool {
-        matches!(self, Self::Switch2)
+        match self {
+            Self::Switch2 | Self::PlayStation2 | Self::PlayStation3 | Self::PlayStation4 => true,
+            Self::GameCube | Self::Wii | Self::Switch | Self::Xbox360 | Self::Unknown => false,
+        }
     }
 
     /// The validated room limit, bounded again by the operator's configuration.
     ///
     /// The initial Switch 2 integration validates one player and spectators.
     /// This is a limit of our adapter, not a claim about the physical console.
+    /// The three PlayStation rooms open four seats (manifest, `why.players`):
+    /// RPCS3 reads up to seven pads and shadPS4 opens four users; only two
+    /// seats were tried in the lab on 2 December 2026, and the PS2's seats 3
+    /// and 4 need a multitap that each game accepts or not.
     #[must_use]
     pub const fn player_limit(self) -> u8 {
-        if matches!(self, Self::Switch2) { 1 } else { 4 }
+        match self {
+            Self::Switch2 => 1,
+            Self::GameCube
+            | Self::Wii
+            | Self::Switch
+            | Self::Xbox360
+            | Self::PlayStation2
+            | Self::PlayStation3
+            | Self::PlayStation4
+            | Self::Unknown => 4,
+        }
     }
 
     /// Ce que le disque a répondu, tel que `dolphin-tool header` l'écrit.
@@ -372,6 +491,24 @@ impl Console {
     pub fn from_header(said: &str) -> Self {
         Disc::from_header(said).console
     }
+}
+
+/// Vrai quand `title` suit `pattern` octet pour octet: `A` une lettre ASCII,
+/// `9` un chiffre ASCII, tout autre octet lui-même.
+///
+/// Sur les octets et pas sur les caractères: une lettre accentuée ou un
+/// chiffre pleine chasse occupe plusieurs octets dont aucun n'est ASCII, donc
+/// il échoue à sa place au lieu de passer pour un caractère de la forme.
+fn follows(title: &str, pattern: &[u8]) -> bool {
+    title.len() == pattern.len()
+        && title
+            .bytes()
+            .zip(pattern)
+            .all(|(byte, &wanted)| match wanted {
+                b'A' => byte.is_ascii_alphabetic(),
+                b'9' => byte.is_ascii_digit(),
+                literal => byte == literal,
+            })
 }
 
 impl Disc {
@@ -710,6 +847,18 @@ mod tests {
                 json(console.experimental().into()),
             ),
         ];
+        // Le seul conteneur que le crate lit: « folder », un jeu qui est un
+        // dossier (ADR D22, la PS4 au 2 décembre 2026). « god » (la Xbox 360)
+        // n'est lu par rien ici, donc pas comparé: le comparer obligerait le
+        // crate à décrire une forme qu'aucun de ses chemins ne sait ouvrir.
+        let folder_listed = entry["containers"]
+            .as_array()
+            .is_some_and(|listed| listed.iter().any(|it| it == "folder"));
+        pairs.push((
+            "containers.folder",
+            json(folder_listed.into()),
+            json(console.folder_games().into()),
+        ));
         // L'appareil imposé par la trame Pro est la liste entière du manifeste.
         if let Some(device) = console.input_frame().device() {
             pairs.push((
@@ -773,21 +922,88 @@ mod tests {
         Ok(())
     }
 
-    /// La Xbox 360 perd la mention « expérimental » le 22 novembre 2026, à la
-    /// demande du propriétaire, après une partie de Sonic de douze minutes et
-    /// demie sans gel sous X11. La Switch 2 la garde: c'est le jumeau qui prouve
-    /// que la mention existe encore, et pas qu'elle est tombée pour tout le monde.
+    /// Une entrée du manifeste, cherchée par son code et pas par sa place: un
+    /// jumeau écrit avec un indice changerait de console le jour d'un ajout.
+    fn entry_of<'m>(
+        manifest: &'m mut serde_json::Value,
+        code: &str,
+    ) -> Result<&'m mut serde_json::Value, Box<dyn std::error::Error>> {
+        manifest["consoles"]
+            .as_array_mut()
+            .ok_or("le manifeste n'a pas de liste « consoles »")?
+            .iter_mut()
+            .find(|entry| entry["code"] == code)
+            .ok_or_else(|| format!("{code} absente du manifeste").into())
+    }
+
+    /// Le jumeau du conteneur « folder », dans les deux sens. Sans lui, la
+    /// comparaison ajoutée pourrait lire un champ vide des deux côtés et
+    /// passer: un dossier PS4 inscrit sans que le manifeste le dise, ou une
+    /// Xbox 360 à qui le seul manifeste prêterait des jeux en dossier.
     #[test]
-    fn only_the_switch_2_is_still_marked() {
-        let marked: Vec<Console> = Console::KNOWN
+    fn a_folder_container_changed_on_one_side_is_named() -> Result<(), Box<dyn std::error::Error>> {
+        let mut without: serde_json::Value = serde_json::from_str(MANIFEST)?;
+        entry_of(&mut without, "ps4")?["containers"] = serde_json::json!([]);
+        assert_eq!(
+            disagreements(&without),
+            ["ps4.containers.folder: manifeste false, crate true"]
+        );
+
+        let mut with: serde_json::Value = serde_json::from_str(MANIFEST)?;
+        entry_of(&mut with, "x360")?["containers"] = serde_json::json!(["god", "folder"]);
+        assert_eq!(
+            disagreements(&with),
+            ["x360.containers.folder: manifeste true, crate false"]
+        );
+        Ok(())
+    }
+
+    /// Les consoles que la page dit expérimentales: la Switch 2 depuis le
+    /// 22 novembre 2026, et les trois PlayStation depuis leur entrée le
+    /// 2 décembre 2026 (premières salles servies par `moteurs/socle`). La Xbox
+    /// 360 a perdu la mention à la demande du propriétaire, après une partie de
+    /// Sonic de douze minutes et demie sans gel sous X11: c'est le jumeau qui
+    /// prouve que la mention ne s'étend pas à toute console servie par un
+    /// adaptateur.
+    #[test]
+    fn the_marked_consoles_are_the_switch_2_and_the_playstations() {
+        let marked: Vec<&str> = Console::KNOWN
             .into_iter()
             .filter(|console| console.experimental())
+            .map(Console::code)
             .collect();
-        assert_eq!(marked, [Console::Switch2]);
+        assert_eq!(marked, ["switch2", "ps2", "ps3", "ps4"]);
         assert!(!Console::Xbox360.experimental());
+        assert!(!Console::Switch.experimental());
         assert!(Console::Switch2.experimental());
         // Un disque muet n'est pas une console: aucune mention.
         assert!(!Console::Unknown.experimental());
+    }
+
+    /// La PS2 est décrite et pas jouable: aucun jeu PS2 n'a tourné jusqu'au
+    /// bout dans une salle (manifeste, `why.playable`). La PS3 et la PS4 le
+    /// sont. Le jumeau dans les deux sens: une règle « toute console décrite
+    /// est jouable » passerait la moitié de ce test, pas l'autre.
+    #[test]
+    fn the_playstation_2_is_described_and_waits_for_its_proof() {
+        let playable: Vec<(&str, bool)> = ["ps2", "ps3", "ps4"]
+            .into_iter()
+            .map(|code| {
+                (
+                    code,
+                    Console::from_code(code).is_some_and(Console::playable),
+                )
+            })
+            .collect();
+        assert_eq!(playable, [("ps2", false), ("ps3", true), ("ps4", true)]);
+        // Décrite quand même: son adaptateur, sa trame et sa forme de titre
+        // sont ceux qu'une valeur du manifeste suffira à ouvrir.
+        let ps2 = Console::from_code("ps2");
+        assert_eq!(
+            ps2.and_then(Console::adapter).map(|adapter| adapter.script),
+            Some("docker/ps2-room.py")
+        );
+        assert!(ps2.is_some_and(|console| console.valid_title("SLES_549.45")));
     }
 
     /// Les cinq sens de l'ancien `is_switch()`, tenus séparément. Le cas qui a
@@ -806,6 +1022,18 @@ mod tests {
         assert!(Console::Unknown.playable());
         assert!(Console::Xbox360.playable());
         assert_eq!(Console::from_code("?"), None);
+        // Les trois PlayStation parlent la trame Pro sans prendre le verrou
+        // (manifeste, `lock` nul: deux salles PlayStation ensemble n'ont pas
+        // été mesurées, et aucun verrou n'a été décidé le 2 décembre 2026).
+        for code in ["ps2", "ps3", "ps4"] {
+            let console = Console::from_code(code);
+            assert_eq!(
+                console.map(Console::input_frame),
+                Some(InputFrame::Pro),
+                "{code}"
+            );
+            assert_eq!(console.map(Console::lock_group), Some(None), "{code}");
+        }
     }
 
     /// Chaque console a la forme de titre de sa propre famille. Le worker
@@ -825,6 +1053,44 @@ mod tests {
         assert!(Console::Switch2.valid_title("0400486024DEC000"));
         assert!(!Console::GameCube.valid_title("534507D6"));
         assert!(!Console::Unknown.valid_title("0100BDE00862A000"));
+        assert!(!Console::Switch.valid_title("BLES01951"));
+        assert!(!Console::Xbox360.valid_title("BLES01951"));
+        assert!(!Console::Xbox360.valid_title("SLES_549.45"));
+    }
+
+    /// Les formes décidées le 2 décembre 2026, en ASCII seulement et sur
+    /// tout le titre. Chaque ligne nomme la console par son code: une console
+    /// absente du crate rend `None`, et la ligne échoue sur son nom.
+    #[test]
+    fn each_playstation_accepts_only_its_own_title_shape() {
+        for (code, title, valid) in [
+            ("ps2", "SLES_549.45", true),
+            ("ps2", "slus_200.62", true),
+            // La forme de PCSX2, avec un tiret: pas celle que l'import écrit.
+            ("ps2", "SLES-54945", false),
+            ("ps2", "SLES_549.45\n", false),
+            ("ps2", "SLES_549,45", false),
+            ("ps2", "SLES_5４9.45", false),
+            ("ps2", "ÉLE_549.45", false),
+            ("ps2", "BLES01951", false),
+            ("ps2", "0100BDE00862A000", false),
+            ("ps3", "BLES01951", true),
+            ("ps3", "bles01951", true),
+            ("ps3", "SLES_549.45", false),
+            ("ps3", "534507D6", false),
+            ("ps3", "BLES0195", false),
+            ("ps3", "BLES0195١", false),
+            ("ps3", "BLES01951 ", false),
+            ("ps4", "CUSA20499", true),
+            ("ps4", "cusa20499", true),
+            ("ps4", "CUSA20499-UPDATE", false),
+            ("ps4", "../CUSA2049", false),
+            ("ps4", "CUSA204990", false),
+            ("ps4", "SLES_549.45", false),
+        ] {
+            let said = Console::from_code(code).map(|console| console.valid_title(title));
+            assert_eq!(said, Some(valid), "{code} {title:?}");
+        }
     }
 
     /// Les titres que le salon relit aussi (`control/tests/test_titres.py`).
@@ -944,6 +1210,100 @@ mod tests {
         // Le titre inscrit voyage, en minuscules comme les dossiers de
         // sauvegarde qui portent son nom.
         assert_eq!(catalogue["roms"][0]["title_id"], "0400486024dec000");
+        Ok(())
+    }
+
+    /// Un `dolphin-tool` de remplacement qui laisse une trace à chaque appel et
+    /// répond comme pour un disque GameCube.
+    fn tracing_tool(dir: &Path) -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::PermissionsExt as _;
+        let trace = dir.join("appels-de-l-outil");
+        let tool = dir.join("dolphin-tool");
+        std::fs::write(
+            &tool,
+            format!(
+                "#!/bin/sh\necho \"$3\" >> '{}'\nprintf 'Game ID: GMPP01\\nRegion: PAL\\n'\n",
+                trace.display()
+            ),
+        )?;
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755))?;
+        Ok((tool, trace))
+    }
+
+    /// Un `.iso` PS2 ou PS3 suivi de sa fiche est un jeu de cette console, et
+    /// `dolphin-tool` n'est jamais appelé pour lui: l'extension est partagée
+    /// avec la GameCube, la Wii et la Xbox 360, et seule la fiche décide
+    /// (décidé le 2 décembre 2026). Un dossier PS4 suivi de la sienne aussi.
+    /// Le jumeau: un `.iso` sans fiche reste sur le chemin de Dolphin, et la
+    /// trace prouve que l'outil de remplacement aurait vu un appel.
+    #[test]
+    fn a_registered_playstation_game_never_asks_dolphin() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = tempfile::tempdir()?;
+        let games = dir.path().join("jeux");
+        std::fs::create_dir(&games)?;
+        let (tool, trace) = tracing_tool(dir.path())?;
+        std::fs::write(games.join("Budokai.iso"), b"PS2 disc fixture")?;
+        std::fs::write(
+            games.join("Budokai.iso.nel3ab.json"),
+            r#"{"console":"ps2","name":"Budokai Tenkaichi 3","title":"SLES_549.45"}"#,
+        )?;
+        std::fs::write(games.join("Naruto.iso"), b"PS3 disc fixture")?;
+        std::fs::write(
+            games.join("Naruto.iso.nel3ab.json"),
+            r#"{"console":"ps3","name":"Naruto Storm 3","title":"BLES01951"}"#,
+        )?;
+        std::fs::create_dir(games.join("CUSA20499"))?;
+        std::fs::write(
+            games.join("CUSA20499.nel3ab.json"),
+            r#"{"console":"ps4","name":"Cuphead","title":"CUSA20499"}"#,
+        )?;
+        std::fs::write(games.join("Melee.iso"), b"GameCube disc fixture")?;
+
+        let library = crate::library::scan(&games);
+        let found: Vec<(&str, String)> = library
+            .iter()
+            .map(|rom| rom.file.as_str())
+            .zip(
+                super::discs(&library, &tool, dir.path())
+                    .into_iter()
+                    .map(|disc| {
+                        format!(
+                            "{} {}",
+                            disc.console.code(),
+                            disc.title.as_deref().unwrap_or("-")
+                        )
+                    }),
+            )
+            .collect();
+
+        assert_eq!(
+            found,
+            [
+                ("Budokai.iso", "ps2 sles_549.45".to_owned()),
+                ("CUSA20499", "ps4 cusa20499".to_owned()),
+                ("Melee.iso", "gc -".to_owned()),
+                ("Naruto.iso", "ps3 bles01951".to_owned()),
+            ]
+        );
+        let asked = std::fs::read_to_string(&trace)?;
+        assert_eq!(
+            asked.lines().collect::<Vec<_>>(),
+            [games.join("Melee.iso").to_string_lossy()],
+            "l'outil n'est appelé que pour le disque sans fiche"
+        );
+        let consoles: Vec<Console> = super::consoles(&library, &tool, dir.path());
+        let catalogue: serde_json::Value = serde_json::from_str(&crate::library::catalogue_json(
+            &library,
+            &[],
+            &consoles,
+            None,
+            4,
+        ))?;
+        assert_eq!(catalogue["roms"][1]["console"], "ps4");
+        assert_eq!(catalogue["roms"][1]["key"], "CUSA20499");
+        assert_eq!(catalogue["roms"][1]["title_id"], "cusa20499");
+        assert_eq!(catalogue["roms"][3]["title_id"], "bles01951");
         Ok(())
     }
 }

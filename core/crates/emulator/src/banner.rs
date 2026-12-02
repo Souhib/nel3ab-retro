@@ -843,6 +843,10 @@ mod tests {
             name: "Mario Tennis Aces".into(),
             file: "tennis.xci".into(),
         };
+        // Le jeu existe, comme tout chemin que le balayage rend: depuis le
+        // 2 décembre 2026, une fiche sans son jeu n'inscrit rien
+        // (`switch::registered` lit ce qu'est le chemin, fichier ou dossier).
+        std::fs::write(&rom.path, b"registration fixture").unwrap();
         let registration = dir.path().join("tennis.xci.nel3ab.json");
         std::fs::write(
             &registration,

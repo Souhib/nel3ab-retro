@@ -291,10 +291,12 @@ def mega_drive() -> bytes:
     return bytes(tampon)
 
 
-def iso9660(*, systeme: str, boot: str | None, brut: bool = False) -> bytes:
+def iso9660(*, systeme: str, boot: str | None, brut: bool = False, lba_cnf: int = 19) -> bytes:
     """Un disque ISO 9660: descripteur au secteur 16, racine, et SYSTEM.CNF.
 
     En secteurs de 2048 octets, ou bruts de 2352 en mode 2 (données à +24).
+    `lba_cnf` place SYSTEM.CNF: au secteur 307 sur le disque de Budokai
+    Tenkaichi 3 (2 décembre 2026), bien après ce que la page lit.
     """
     taille_secteur = 2352 if brut else 2048
     debut = 24 if brut else 0
@@ -306,7 +308,7 @@ def iso9660(*, systeme: str, boot: str | None, brut: bool = False) -> bytes:
     poser(pvd, 40, b"ESSAI_DISQUE".ljust(32, b" "))
     racine = bytearray(2048)
     enregistrements = b""
-    for nom, lba in ((b"\0", 18), (b"\1", 18)) + (((b"SYSTEM.CNF;1", 19),) if boot else ()):
+    for nom, lba in ((b"\0", 18), (b"\1", 18)) + (((b"SYSTEM.CNF;1", lba_cnf),) if boot else ()):
         longueur = 33 + len(nom) + (len(nom) + 1) % 2
         rec = bytearray(longueur)
         rec[0] = longueur
@@ -320,11 +322,12 @@ def iso9660(*, systeme: str, boot: str | None, brut: bool = False) -> bytes:
     secteurs[16] = bytes(pvd)
     secteurs[18] = bytes(racine)
     if boot:
-        secteurs[19] = boot.encode().ljust(64, b"\n")
-    tampon = bytearray(20 * taille_secteur)
+        secteurs[lba_cnf] = boot.encode().ljust(64, b"\n")
+    nombre = max(20, lba_cnf + 1)
+    tampon = bytearray(nombre * taille_secteur)
     if brut:
         # Chaque secteur brut commence par sa synchronisation et son mode.
-        for lba in range(20):
+        for lba in range(nombre):
             poser(tampon, lba * taille_secteur, b"\0" + b"\xff" * 10 + b"\0")
             tampon[lba * taille_secteur + 15] = 2
     for lba, donnees in secteurs.items():

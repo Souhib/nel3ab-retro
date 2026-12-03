@@ -392,14 +392,15 @@ async def test_la_page_dit_ce_qui_se_range_d_apres_le_manifeste(client: httpx.As
     page = " ".join((await client.get("/importer")).text.split())
 
     assert "GameCube, Wii et jeux Switch" not in page
+    # La PS2 depuis le 3 décembre 2026, jour où elle est devenue jouable.
     assert (
-        "Les jeux GameCube, Wii, Switch, Xbox 360 et PlayStation 3 sont rangés tout de suite"
-        in page
+        "Les jeux GameCube, Wii, Switch, Xbox 360, PlayStation 2 et PlayStation 3 sont "
+        "rangés tout de suite" in page
     )
     # Le jumeau: la Switch 2 s'inscrit encore à la main, elle reste de côté.
     assert "Switch 2 sont" not in page and "Switch 2 et" not in page
-    # Ni la PS2, pas encore jouable, ni la PS4, dont un paquet n'est jamais rangé.
-    assert "PlayStation 2," not in page and "PlayStation 4 sont" not in page
+    # Ni la PS4, dont un paquet n'est jamais rangé.
+    assert "PlayStation 4 sont" not in page and "PlayStation 4," not in page
 
 
 async def test_la_page_porte_les_noms_du_manifeste_et_le_module_n_en_recopie_aucun(

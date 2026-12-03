@@ -81,10 +81,10 @@ Environment="NEL3AB_ROM=/home/souhib/roms/gc/Super Smash Bros Melee.rvz"
 # Le dossier de chaque console JOUABLE, dans l'ordre du manifeste
 # (consoles/consoles.json): `test_consoles.py` et `test_unite_salon.py` le
 # comparent, et le salon porte la même liste. La PS3 et la PS4 depuis le
-# 2 décembre 2026. La PS2 n'y est pas: décrite et pas jouable, aucun jeu PS2
-# n'a tourné jusqu'au bout dans une salle. Un dossier absent est un dossier
-# vide, pas une erreur.
-Environment="NEL3AB_ROM_DIR=/home/souhib/roms/gc:/home/souhib/roms/wii:/home/souhib/roms/switch:/home/souhib/roms/switch2:/home/souhib/roms/xbox360:/home/souhib/roms/ps3:/home/souhib/roms/ps4"
+# 2 décembre 2026, la PS2 depuis le 3 (Budokai Tenkaichi 3 joué à deux au
+# labo par l'adaptateur). Un dossier absent est un dossier vide, pas une
+# erreur.
+Environment="NEL3AB_ROM_DIR=/home/souhib/roms/gc:/home/souhib/roms/wii:/home/souhib/roms/switch:/home/souhib/roms/switch2:/home/souhib/roms/xbox360:/home/souhib/roms/ps2:/home/souhib/roms/ps3:/home/souhib/roms/ps4"
 # LA place de la Switch, partagée par TOUTES les salles de la machine.
 #
 # Une seule salle à la fois peut faire tourner un jeu Switch: Ryubing coûte bien
@@ -108,9 +108,8 @@ Environment=NEL3AB_XBOX360_CONFIG=/home/souhib/.config/nel3ab/xbox360.json
 # son chemin par défaut est celui du manifeste (`form.script`), et une seconde
 # écriture du même chemin pourrait diverger sans bruit.
 #
-# La PS2 a sa configuration alors qu'elle n'est pas jouable: le salon lit
-# chaque configuration que le manifeste nomme (`test_unite_salon.py`), et la
-# console s'ouvrira par une seule valeur du manifeste et sa preuve.
+# La PS2 avait sa configuration avant d'être jouable (3 décembre 2026): le
+# salon lit chaque configuration que le manifeste nomme (`test_unite_salon.py`).
 # PCSX2: elle nomme aussi le BIOS de la PS2 du propriétaire (`bios`).
 Environment=NEL3AB_PS2_CONFIG=/home/souhib/.config/nel3ab/ps2.json
 # RPCS3: elle nomme aussi le firmware installé (`firmware`).

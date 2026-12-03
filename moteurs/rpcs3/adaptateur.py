@@ -36,12 +36,23 @@ LE PARTAGE D'UN TITRE (décision du propriétaire, 2 décembre 2026). Ce que cha
 personne referait se garde une fois par titre, à côté de ses emplacements:
 l'installation que le jeu fait au premier lancement (dev_hdd0/game, 4,7 Go pour
 Naruto, environ 20 s de copie après une question à l'écran), la compilation de
-RPCS3 (home/.cache/rpcs3/cache: 179 modules en 95 s au premier lancement, labo
-j1 et j6) et le cache de Mesa. L'emplacement d'une personne ne garde que ses
-sauvegardes, ses réglages et ce que RPCS3 écrit pour lui seul (dev_flash2 et son
-registre, dev_hdd1, le reste de dev_hdd0). Rien n'est compilé à l'avance: la
-première vraie partie fait ce travail, comme le `Cache/` de Dolphin d'une salle
-(ADR D60). Ce n'est pas le préchauffage refusé le 28 novembre.
+RPCS3 (home/.cache/rpcs3/cache) et le cache de Mesa. L'emplacement d'une
+personne ne garde que ses sauvegardes, ses réglages et ce que RPCS3 écrit pour
+lui seul (dev_flash2 et son registre, dev_hdd1, le reste de dev_hdd0). Rien
+n'est compilé à l'avance: la première vraie partie fait ce travail, comme le
+`Cache/` de Dolphin d'une salle (ADR D60). Ce n'est pas le préchauffage refusé
+le 28 novembre.
+
+Ce que coûte la compilation, mesuré au labo le 3 décembre 2026 avec Naruto, à
+la fin de l'initialisation PPU. Un partage vide: 276 modules, les 97 du
+firmware puis les 179 du jeu, fin à 140,4 s (b1, sous la charge d'un autre
+agent). Une salle lectrice paie la même chose dans son cache privé: 276
+modules, fin à 183,8 s pendant qu'une autre salle jouait (c5b). Une seconde
+personne sur un partage déjà écrit: aucun module, fin à 11,6 s (b2, sous la
+même charge que b1). Un démarrage chaud: 8,7 à 9,0 s, sans autre charge que la
+salle. Le cache est celui du titre: les 97 modules du firmware se recompilent
+donc dans le partage de chaque titre. Les « 179 modules en 95 s » des essais j1
+et j6 du 2 décembre venaient d'un cache où le firmware était déjà compilé.
 
 Une seule salle écrit le partage d'un titre: celle qui tient son verrou
 (`ecrivain.lock`, flock), pris par le script de la salle et rendu par `principal`

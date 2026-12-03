@@ -138,9 +138,10 @@ class Settings(BaseSettings):
     ps2_config: Path = Field(
         default=Path.home() / ".config/nel3ab/ps2.json",
         description=(
-            "Pareil pour l'adaptateur PlayStation 2, même tant que la console n'est "
-            "pas jouable: le carnet lit la configuration de CHAQUE adaptateur du "
-            "manifeste, et une console sans réglage le ferait répondre une erreur."
+            "Pareil pour l'adaptateur PlayStation 2, présent avant même que la console "
+            "soit jouable (3 décembre 2026): le carnet lit la configuration de CHAQUE "
+            "adaptateur du manifeste, et une console sans réglage le ferait répondre "
+            "une erreur."
         ),
     )
     ps3_config: Path = Field(
@@ -226,7 +227,7 @@ class Settings(BaseSettings):
         ),
     )
     boite_noire_plafonds_console: dict[str, float] = Field(
-        default={"ps3": 30.0},
+        default={"ps3": 30.0, "ps2": 50.0},
         description=(
             "Les consoles dont les jeux sont plafonnés sous 60 images par seconde: leur "
             "code et leur plafond, pour tous leurs jeux qui ne sont pas dans "
@@ -235,7 +236,16 @@ class Settings(BaseSettings):
             "le labo le 2 décembre 2026 (compteur de RPCS3, pas les images reçues par "
             "une page, jamais mesurées dans une vraie salle PS3), et sans ce plafond la "
             "règle de 50 referait l'erreur du 11 novembre. Ce que ça coûte: un jeu PS3 "
-            "à 60 qui tombe à 30 n'est pas capturé, sauf s'il est dans la table des jeux."
+            "à 60 qui tombe à 30 n'est pas capturé, sauf s'il est dans la table des jeux. "
+            "La PS2 à 50: PCSX2 présente 50,00 images par seconde pour un jeu PAL "
+            "(Budokai Tenkaichi 3, 9 297 images de Sway en 185,9 s, labo, 3 décembre "
+            "2026; jamais mesuré par une page). Sans plafond, une salle PAL vivrait sur "
+            "le seuil strict de 50, et la page, qui arrondit 1000 / l'écart médian, lit "
+            "déjà 49 à 20,3 ms. Le seuil devient 45. Ce que ça coûte: un jeu NTSC, à "
+            "59,94, qui tombe entre 45 et 49 n'est plus capturé, sauf s'il est dans la "
+            "table des jeux. Ce que ça ne règle pas: les films de Budokai Tenkaichi 3 "
+            "tournent à 25 (labo, 2 décembre 2026), et un film de plus de trente "
+            "secondes chute encore, avec ou sans ce plafond."
         ),
     )
     boite_noire_part_plafond: float = Field(

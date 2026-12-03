@@ -163,7 +163,8 @@ def _room_now(rooms: RoomController, people: PeopleController) -> dict[str, Any]
     return {
         "jeu": rooms.known_game(),
         # La console du jeu: la boîte noire y lit le plafond d'une console dont
-        # les jeux tournent à 30 images par seconde (la PS3, 2 décembre 2026).
+        # les jeux tournent sous 60 images par seconde (la PS3 à 30 le 2 décembre
+        # 2026, la PS2 à 50 le 3).
         "console": rooms.known_console(),
         "présents": len(people.present()),
         "places": {

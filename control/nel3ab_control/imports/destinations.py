@@ -93,8 +93,9 @@ def _depuis(entree: manifeste.Console) -> Console:
 def console(code: str | None, source: manifeste.Manifeste | None = None) -> Console | None:
     """La console de ce code: celle du manifeste d'abord, sinon un simple nom.
 
-    Le manifeste est lu à l'appel, pas à l'import de ce module: un essai qui rend
-    la PS2 jouable dans `consoles.CONSOLES` la voit ici.
+    Le manifeste est lu à l'appel, pas à l'import de ce module: un essai qui
+    change une console dans `consoles.CONSOLES` (la PS2 remise à « pas jouable »,
+    le jumeau de `test_imports.py`) la voit ici.
     """
     source = manifeste.CONSOLES if source is None else source
     entree = source.console(code or "")

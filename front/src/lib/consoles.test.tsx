@@ -108,19 +108,19 @@ it("sépare les sens de l'ancien isSwitchConsole", () => {
   expect(
     ["gc", "wii", "switch", "switch2", "x360", "ps2", "ps3", "ps4", "?"].map(smoothArt),
   ).toEqual([false, false, true, true, true, true, true, true, false]);
-  // La préparation: les consoles jouables du manifeste, pas « ? ». La PS2 est
-  // décrite et pas encore jouable le 2 décembre 2026 (D3).
+  // La préparation: les consoles jouables du manifeste, pas « ? ». La PS2
+  // depuis le 3 décembre 2026, jouée à deux au labo (D3).
   expect(CONSOLE_CODES.filter(preparable)).toEqual([
     "gc",
     "wii",
     "switch",
     "switch2",
     "x360",
+    "ps2",
     "ps3",
     "ps4",
   ]);
   expect(preparable("?")).toBe(false);
-  expect(preparable("ps2")).toBe(false);
 });
 
 it("lit le format attendu de chaque console dans le manifeste", () => {
@@ -148,12 +148,23 @@ it("lit le format attendu de chaque console dans le manifeste", () => {
 });
 
 it("grise une console décrite mais pas jouable, et pas un disque muet", () => {
-  // La Xbox 360 servait d'exemple jusqu'au 21 novembre 2026; la PS2 le
-  // reprend le 2 décembre 2026, décrite sans jeu prouvé (D3).
-  expect(launchable("ps2")).toBe(false);
-  expect(launchable("x360")).toBe(true);
-  expect(launchable("ps3")).toBe(true);
-  // Le jumeau: « ? » garde son chemin en deux pressions, le worker décide.
+  // Plus aucune console du manifeste n'est grisée depuis le 3 décembre 2026,
+  // quand la PS2 est devenue jouable (D3). La Xbox 360 l'était jusqu'au
+  // 21 novembre 2026, la PS2 du 2 au 3 décembre.
+  expect(CONSOLE_CODES.filter((code) => !launchable(code))).toEqual([]);
+  // Le jumeau: la page lit la valeur du manifeste, pas la présence d'une
+  // entrée. La PS2 remise à faux le temps d'un essai est grisée, et elle seule.
+  const ps2 = manifest.consoles.find((one) => one.code === "ps2");
+  if (ps2 === undefined) throw new Error("ps2 absente du manifeste");
+  const avant = ps2.playable;
+  ps2.playable = false;
+  try {
+    expect(CONSOLE_CODES.filter((code) => !launchable(code))).toEqual(["ps2"]);
+    expect(preparable("ps2")).toBe(false);
+  } finally {
+    ps2.playable = avant;
+  }
+  // « ? » garde son chemin en deux pressions, le worker décide.
   expect(launchable("?")).toBe(true);
   expect(launchable("gc")).toBe(true);
 });

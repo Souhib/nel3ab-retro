@@ -137,8 +137,10 @@ def lu(console: str | None, format_: str, *drapeaux: str, **details: str) -> Ide
         (lu("x360", "god", "plusieurs-fichiers"), "pas-jouable"),
         (lu("nes", "ines"), "pas-jouable"),
         (lu("ps1", "bin"), "pas-jouable"),
-        # La PS2 est au manifeste, pas encore jouable (D3): rien ne se range.
-        (lu("ps2", "iso"), "pas-jouable"),
+        # Jouable depuis le 3 décembre 2026: un disque sans titre lisible attend
+        # sa fiche, une image BIN n'est pas l'ISO que la salle range.
+        (lu("ps2", "iso"), "a-confirmer"),
+        (lu("ps2", "bin"), "pas-jouable"),
         # Un paquet PS4 n'est jamais rangé: la salle lance un dossier extrait.
         (lu("ps4", "pkg"), "pas-jouable"),
         (lu("ps4", "pkg", "a-verifier"), "pas-jouable"),
@@ -187,8 +189,8 @@ def playstation(tmp_path: Path) -> tuple[str, Path]:
             "a-confirmer",
             "",
         ),
-        # Le décideur PS2, essayé seul: la console n'est pas jouable, et `decider`
-        # répond « pas jouable » avant lui (ligne du dessus).
+        # Le décideur PS2, comme celui de la PS3. `decider` l'appelle depuis que la
+        # PS2 est jouable (3 décembre 2026): voir l'essai qui suit celui-ci.
         ("ps2", disque_ps("ps2"), "range", VISIBLE),
         ("ps2", Identification("ps2", "bin", identifiant="SLES_549.45"), "pas-jouable", "ISO"),
         (
@@ -217,6 +219,31 @@ def test_chaque_playstation_a_sa_decision(
     assert decision.etat == etat
     assert dans_le_message in decision.message
     assert decision.dossier == (racine / console if etat == "range" else None)
+
+
+def ps2_fermee() -> manifeste.Manifeste:
+    """Le manifeste du 2 décembre 2026: la même PS2, pas jouable."""
+    return dataclasses.replace(
+        manifeste.CONSOLES,
+        consoles=tuple(
+            dataclasses.replace(one, playable=False) if one.code == "ps2" else one
+            for one in manifeste.CONSOLES.consoles
+        ),
+    )
+
+
+def test_un_disque_ps2_titre_se_range_depuis_que_la_ps2_est_jouable(
+    playstation: tuple[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Par `decider`, comme l'import: le manifeste dit jouable, le décideur PS2 range."""
+    rom_dir, racine = playstation
+
+    decision = decider(disque_ps("ps2"), rom_dir)
+
+    assert (decision.etat, decision.dossier) == ("range", racine / "ps2")
+    # Le jumeau: le même disque, la PS2 remise à faux au seul manifeste, attend.
+    monkeypatch.setattr(manifeste, "CONSOLES", ps2_fermee())
+    assert decider(disque_ps("ps2"), rom_dir).etat == "pas-jouable"
 
 
 @pytest.mark.parametrize("console", ["ps2", "ps3"])
@@ -321,7 +348,7 @@ def test_jouable_dossier_et_formats_viennent_du_manifeste() -> None:
     assert "ps2" not in destinations.RECONNUES
     ps2 = destinations.console("ps2")
     assert ps2 is not None
-    assert (ps2.libelle, ps2.dossier, ps2.jouable) == ("PlayStation 2", "ps2", False)
+    assert (ps2.libelle, ps2.dossier, ps2.jouable) == ("PlayStation 2", "ps2", True)
     # `gcm` est au manifeste, mais l'identifiant le lit comme un `iso`.
     assert gc.formats == {"iso", "rvz", "gcz", "ciso"}
     assert gc.inscription == "dolphin-header"
@@ -884,8 +911,16 @@ def test_ce_qui_se_range_tout_de_suite_suit_le_manifeste_et_l_import(
     from nel3ab_control.imports.traitement import FICHE_ECRITE_PAR_L_IMPORT, rangees
 
     rom_dir, _ = bibliotheque
-    # La PS3 se range avec sa fiche; la PS2 aussi, mais elle n'est pas jouable.
-    assert rangees() == ["GameCube", "Wii", "Switch", "Xbox 360", "PlayStation 3"]
+    # La PS2 et la PS3 se rangent avec leur fiche, la PS2 depuis qu'elle est
+    # jouable (3 décembre 2026).
+    assert rangees() == [
+        "GameCube",
+        "Wii",
+        "Switch",
+        "Xbox 360",
+        "PlayStation 2",
+        "PlayStation 3",
+    ]
     assert "ps2" in FICHE_ECRITE_PAR_L_IMPORT
     # La PS4 a un décideur, qui ne range jamais: elle n'est pas dans la phrase.
     assert "ps4" not in FICHE_ECRITE_PAR_L_IMPORT
@@ -900,16 +935,10 @@ def test_ce_qui_se_range_tout_de_suite_suit_le_manifeste_et_l_import(
         manifeste.CONSOLES,
         consoles=tuple(one for one in manifeste.CONSOLES.consoles if one.code != "x360"),
     )
-    assert rangees(sans) == ["GameCube", "Wii", "Switch", "PlayStation 3"]
-    # Et la PS2, rendue jouable au manifeste, y entre sans toucher à ce module.
-    ps2_jouable = dataclasses.replace(
-        manifeste.CONSOLES,
-        consoles=tuple(
-            dataclasses.replace(one, playable=True) if one.code == "ps2" else one
-            for one in manifeste.CONSOLES.consoles
-        ),
-    )
-    assert "PlayStation 2" in rangees(ps2_jouable)
+    assert rangees(sans) == ["GameCube", "Wii", "Switch", "PlayStation 2", "PlayStation 3"]
+    # Et une console que le manifeste dit pas jouable en sort sans toucher à ce
+    # module: la PS2 remise à faux, comme elle l'était le 2 décembre 2026.
+    assert "PlayStation 2" not in rangees(ps2_fermee())
 
 
 @pytest.mark.parametrize(

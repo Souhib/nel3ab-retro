@@ -1,9 +1,9 @@
 """Le module PCSX2 de la salle PS2, sans émulateur ni carte: la série de conformité.
 
-La PS2 n'est pas jouable (manifeste): aucun jeu n'a encore tourné avec un BIOS.
-Ces essais prouvent que la salle est câblée pour basculer le jour de la preuve:
-le disque, le BIOS, le PCSX2.ini réécrit à chaque lancement, les places 1 et 2
-aux deux ports et les places 3 et 4 au multitap du port 1, la copie des cartes
+La PS2 est jouable au manifeste depuis le 3 décembre 2026 (une partie à deux au
+labo, voir la note du module). Ces essais tiennent ce que la salle câble: le
+disque, le BIOS, le PCSX2.ini réécrit à chaque lancement, les places 1 et 2 aux
+deux ports et les places 3 et 4 au multitap du port 1, la copie des cartes
 mémoire.
 """
 

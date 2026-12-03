@@ -603,7 +603,7 @@ def test_le_declencheur_du_service_connait_le_plafond_de_la_ps3(tmp_path: Path) 
     """Le câblage du plafond par console: le réglage par défaut porte la PS3 à 30,
     et c'est lui que le service donne au déclencheur."""
     reglages = Settings(journal_dir=tmp_path / "sessions", boite_noire_dir=tmp_path / "bn")
-    assert reglages.boite_noire_plafonds_console == {"ps3": 30.0}
+    assert reglages.boite_noire_plafonds_console["ps3"] == 30.0
 
     def trois_mesures(console: str, cadence: float) -> list[Chute]:
         declencheur = declencheur_depuis(reglages)
@@ -623,6 +623,51 @@ def test_le_declencheur_du_service_connait_le_plafond_de_la_ps3(tmp_path: Path) 
     assert trois_mesures("ps3", 30) == []
     assert [chute.mediane for chute in trois_mesures("ps3", 16)] == [16.0]
     assert [chute.mediane for chute in trois_mesures("x360", 30)] == [30.0]
+
+
+def test_un_jeu_ps2_pal_a_cinquante_ne_chute_pas_et_sa_vraie_chute_est_prise(
+    tmp_path: Path,
+) -> None:
+    """PCSX2 présente 50,00 images par seconde pour un jeu PAL: 9 297 images de Sway
+    en 185,9 s pendant le combat de Budokai Tenkaichi 3 du 3 décembre 2026 (labo,
+    essai a4). La règle de 50 est stricte, et une salle PS2 PAL vivrait sur le
+    seuil: la page arrondit 1000 / l'écart médian entre images, et 20,3 ms y
+    donnent déjà 49. Une fenêtre comme celle-là ouvrirait une capture et cinq
+    minutes de silence, l'erreur du 11 novembre avec Zelda. Le plafond de la
+    console, 50, met le seuil à 45 (la part de 0,9)."""
+    reglages = Settings(journal_dir=tmp_path / "sessions", boite_noire_dir=tmp_path / "bn")
+
+    def trois_mesures(console: str, cadences: tuple[float, float, float]) -> list[Chute]:
+        declencheur = declencheur_depuis(reglages)
+        for seconde, cadence in zip((0, 10, 20), cadences, strict=True):
+            declencheur.lire(
+                {
+                    "quand": (DEBUT + timedelta(seconds=seconde)).isoformat(),
+                    "quoi": "mesures",
+                    "visite": "a",
+                    "banc": False,
+                    "vu": {"jeuHz": cadence},
+                    "salle": {"jeu": "Budokai Tenkaichi 3", "console": console, "numéro": 1},
+                }
+            )
+        return declencheur.evaluer(DEBUT + timedelta(seconds=21))
+
+    # Un jeu PAL tenu, avec les 49 d'un arrondi: rien.
+    assert trois_mesures("ps2", (50, 49, 49)) == []
+    # Une vraie chute, à la façon des 41 à 47 images par seconde de la fenêtre
+    # gâchée de a1 (images de Sway, pas d'une page): elle est prise.
+    assert [chute.mediane for chute in trois_mesures("ps2", (47, 44, 41))] == [44.0]
+    # Le seuil exact: 45 ne chute pas, 44 chute.
+    assert trois_mesures("ps2", (45, 45, 45)) == []
+    assert [chute.mediane for chute in trois_mesures("ps2", (44, 44, 44))] == [44.0]
+    # Le jumeau: les mêmes 49 chutent pour une console sans plafond. Le plafond
+    # est celui de la PS2, pas un seuil abaissé pour tous.
+    assert [chute.mediane for chute in trois_mesures("x360", (50, 49, 49))] == [49.0]
+    # Ce que coûte le plafond, écrit pour qu'il se voie: un jeu PS2 NTSC, à 59,94,
+    # qui tombe à 47 n'est plus capturé, alors que la règle de 50 l'aurait pris.
+    assert trois_mesures("ps2", (47, 47, 47)) == []
+    # Le réglage lu après le comportement: sans lui, l'essai rougit sur la capture.
+    assert reglages.boite_noire_plafonds_console.get("ps2") == 50.0
 
 
 def test_le_plafond_par_console_ne_nomme_que_des_consoles_du_manifeste() -> None:

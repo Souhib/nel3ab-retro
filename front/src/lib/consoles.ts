@@ -101,7 +101,8 @@ export function preparable(code: string | undefined): boolean {
 }
 
 /** Faux pour une console décrite mais pas encore jouable, comme la Xbox 360
- * avant le 21 novembre 2026, et la PS2 le 2 décembre 2026.
+ * avant le 21 novembre 2026, et la PS2 du 2 au 3 décembre 2026. Aucune ne
+ * l'est depuis.
  *
  * Un code que le manifeste ne connaît pas, « ? » compris, reste lançable par le
  * chemin en deux pressions: c'est le worker qui décide, comme avant. */

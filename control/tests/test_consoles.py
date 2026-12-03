@@ -129,12 +129,27 @@ def test_only_adapter_consoles_have_a_screen_to_grab() -> None:
     assert "CONSOLES.roles_with_a_screen()" in Path(capture.__file__).read_text(encoding="utf-8")
 
 
-def test_a_preparation_accepts_exactly_the_playable_consoles() -> None:
-    assert CONSOLES.preparable() == {"gc", "wii", "switch", "switch2", "x360", "ps3", "ps4"}
+def test_a_preparation_accepts_exactly_the_playable_consoles(tmp_path: Path) -> None:
+    # La PS2 depuis le 3 décembre 2026: Budokai Tenkaichi 3 joué à deux au labo.
+    assert CONSOLES.preparable() == {
+        "gc",
+        "wii",
+        "switch",
+        "switch2",
+        "x360",
+        "ps2",
+        "ps3",
+        "ps4",
+    }
     assert "?" not in CONSOLES.preparable()
-    # Le jumeau: la PS2 est décrite mais pas jouable tant qu'aucune partie à deux
-    # n'est prouvée (D3).
-    assert "ps2" not in CONSOLES.preparable()
+
+    # Le jumeau: toutes les consoles du manifeste sont jouables, mais la liste suit
+    # la valeur et pas la présence. La PS2 remise à faux sort de la préparation.
+    def fermer_la_ps2(brut: dict) -> None:
+        next(one for one in brut["consoles"] if one["code"] == "ps2")["playable"] = False
+
+    sans = lire(faux(tmp_path, fermer_la_ps2))
+    assert sans.preparable() == CONSOLES.preparable() - {"ps2"}
 
 
 @pytest.mark.parametrize(
@@ -209,9 +224,9 @@ def test_the_room_unit_configures_every_playable_adapter() -> None:
             assert console.config_env in environment, console.code
     # Rendue jouable le 21 novembre 2026: son adaptateur a sa configuration.
     assert "NEL3AB_XBOX360_CONFIG" in environment
-    # Les trois PlayStation, la PS2 comprise bien qu'elle ne soit pas jouable:
-    # le salon lit la configuration de chaque adaptateur du manifeste pour
-    # trouver ses sauvegardes (`test_unite_salon.py`).
+    # Les trois PlayStation: le salon lit aussi la configuration de chaque
+    # adaptateur du manifeste pour trouver ses sauvegardes (`test_unite_salon.py`).
+    # La PS2 avait la sienne avant d'être jouable, le 3 décembre 2026.
     for variable in ("NEL3AB_PS2_CONFIG", "NEL3AB_PS3_CONFIG", "NEL3AB_PS4_CONFIG"):
         assert variable in environment, variable
 

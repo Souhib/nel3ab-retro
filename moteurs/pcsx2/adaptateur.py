@@ -1,16 +1,17 @@
 """PCSX2 pour la salle PlayStation 2: disque, BIOS, PCSX2.ini, multitap, copie.
 
 Né sur le socle (moteurs/socle/salle.py), sans ancien script: `docker/ps2-room.py`
-n'est qu'une enveloppe qui appelle `principal("ps2")`. La PS2 n'est pas
-jouable au manifeste: aucun jeu n'a tourné dans une salle, faute de BIOS. Ce
-module la câble entière, pour qu'elle bascule par une valeur du manifeste et
-la preuve d'une partie à deux.
+n'est qu'une enveloppe qui appelle `principal("ps2")`. La PS2 est jouable au
+manifeste depuis le 3 décembre 2026, après la partie à deux décrite en fin de
+cette note. Elle ne l'était pas la veille, faute de BIOS.
 
 Les clés de la configuration (`NEL3AB_PS2_CONFIG`, ~/.config/nel3ab/ps2.json):
 
 - `image`: l'image Docker de la salle (lue par `serve`), celle de la Switch.
 - `engine`: le dossier extrait de l'AppImage Qt de PCSX2, monté en /emulator.
-  La version se choisit après l'essai; le module ne dépend d'aucune.
+  La v2.9.206, une version de développement (nightly), choisie pour son
+  correctif de sécurité. Le module ne dépend d'aucune version, mais son
+  gabarit est celui de la v2.9.206 (plus bas).
 - `state`: la racine des emplacements, `<state>/<titre>/<emplacement>`.
 - `bios`: le chemin ABSOLU du fichier du BIOS, extrait de la PS2 du
   propriétaire. Aucun droit pour le groupe ni pour les autres: 0600 ou 0400
@@ -62,9 +63,10 @@ assistant n'a paru dans 28 essais. Une autre version de PCSX2 demandera son
 propre gabarit, écrit de la même façon.
 
 Les places: 1 et 2 aux ports 1A et 2A, 3 et 4 au multitap du port 1 (1B et
-1C), selon la numérotation de PCSX2 v2.9.206 (`PLACES`). Ce que la source dit
-sans le prouver en jeu: un jeu qui n'envoie aucune commande de multitap reste
-sur l'emplacement A de chaque port, donc lit les places 1 et 2.
+1C), selon la numérotation de PCSX2 v2.9.206 (`PLACES`). Ce que la source dit:
+un jeu qui n'envoie aucune commande de multitap reste sur l'emplacement A de
+chaque port, donc lit les places 1 et 2. Budokai Tenkaichi 3 le confirme en jeu
+pour les places 1 et 2 (plus bas).
 
 Les cartes mémoire. PCSX2 crée Mcd001.ps2 et Mcd002.ps2 au premier départ,
 8 650 752 octets de 0xFF, donc NON formatées (pcsx2/SIO/Memcard/MemoryCardFile.cpp,
@@ -77,11 +79,27 @@ save file on the memory card (PS2)? » puis « Memory card (PS2) is unformatted.
 Format memory card (PS2)? ». Il faut répondre Yes aux deux; la carte reste
 ensuite formatée dans l'emplacement.
 
-Ce qui reste à prouver à l'essai du BIOS: une partie à deux; un jeu à deux
-SANS multitap qui reçoit la place 2 sur le port 2 avec le multitap branché au
-port 1; un jeu à quatre qui reçoit les places 3 et 4; la relecture d'une carte
-mémoire après un redémarrage; et un arrêt propre maintenant que /bios
-s'écrit.
+Ce que la preuve du 3 décembre 2026 a montré (labo, essais a1 à a4, ce module
+à 38feac6, PCSX2 v2.9.206, le BIOS SCPH-70004 du propriétaire, Budokai
+Tenkaichi 3, SLES_549.45, `players` 4):
+
+- une partie à deux. « 1P VS 2P » s'ouvre, et chaque place ne pilote que son
+  combattant: au choix des personnages, en combat et au menu « 2P PAUSE »
+  (jumeaux vus à l'écran, a1 et a4). La place 2 arrive donc au port 2A avec le
+  multitap branché au port 1, dans un jeu à deux;
+- un combat de 3 minutes (a4) à 50,00 images par seconde de Sway, pire écart
+  28 ms, son pendant 180 s sur 180, 2,03 cœurs et 1,01 Go au plus;
+- la carte mémoire: Mcd001 écrite au premier « New Game » (a1, après les deux
+  questions), relue par « Continue » après un redémarrage (a2), et un
+  emplacement neuf qui repose la question (a3);
+- quatre arrêts propres maintenant que /bios s'écrit: `docker stop` rend 0,
+  code de sortie 0, fenêtre fermée en 0,5 s, jamais forcés. Aucune ligne
+  « Failed to write », « read-only » ou « permission denied »; bios.nvm reste
+  celui du propriétaire, octet pour octet.
+
+Ce qui reste à prouver: les places 3 et 4 au multitap (1B, 1C), que ce jeu à
+deux ne lit pas; un autre jeu; et une vraie salle, avec sa capture et la boîte
+noire, absentes du labo.
 """
 
 from __future__ import annotations

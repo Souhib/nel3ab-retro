@@ -138,9 +138,10 @@ class Settings(BaseSettings):
     ps2_config: Path = Field(
         default=Path.home() / ".config/nel3ab/ps2.json",
         description=(
-            "Pareil pour l'adaptateur PlayStation 2, même tant que la console n'est "
-            "pas jouable: le carnet lit la configuration de CHAQUE adaptateur du "
-            "manifeste, et une console sans réglage le ferait répondre une erreur."
+            "Pareil pour l'adaptateur PlayStation 2, présent avant même que la console "
+            "soit jouable (3 décembre 2026): le carnet lit la configuration de CHAQUE "
+            "adaptateur du manifeste, et une console sans réglage le ferait répondre "
+            "une erreur."
         ),
     )
     ps3_config: Path = Field(

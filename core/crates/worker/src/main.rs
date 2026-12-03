@@ -1202,9 +1202,9 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
     }
     if !disc.console.playable() {
         // Une console décrite mais pas encore jouable: la Xbox 360 le
-        // 21 novembre 2026, la PS2 depuis le 2 décembre 2026 (aucun jeu PS2
-        // n'a tourné jusqu'au bout dans une salle). Son dossier n'est pas dans
-        // `NEL3AB_ROM_DIR`, mais un jeu PS2 avec sa fiche posé dans un dossier
+        // 21 novembre 2026, la PS2 du 2 au 3 décembre 2026. Aucune ne l'est
+        // depuis; la branche reste pour la prochaine. Son dossier n'est pas
+        // dans `NEL3AB_ROM_DIR`, mais un jeu avec sa fiche posé dans un dossier
         // balayé est inscrit: la salle reste alors sur son menu plutôt que de
         // lancer un adaptateur que rien n'a prouvé et de boucler sur ses
         // redémarrages.

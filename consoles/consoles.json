@@ -205,14 +205,14 @@
       "registration": "sidecar",
       "extensions": ["iso"],
       "experimental": true,
-      "playable": false,
+      "playable": true,
       "why": {
-        "playable": "Faux le 2 décembre 2026 : aucun jeu PS2 n'a encore tourné jusqu'au bout dans une salle. PCSX2 demande le BIOS d'une PS2 que le propriétaire possède, et l'essai de Budokai Tenkaichi 3 avec ce BIOS attend sa série. La console est décrite pour que chaque couche la connaisse ; elle passe à vrai avec la preuve d'une partie à deux.",
-        "players": "Quatre places, à confirmer par l'essai PCSX2 : la PS2 a deux ports, et les places 3 et 4 demandent un multitap que chaque jeu accepte ou non. Les jeux essayés se jouent à deux.",
+        "playable": "Vrai le 3 décembre 2026, faux la veille faute de BIOS. Budokai Tenkaichi 3 (SLES_549.45) joué à deux dans le labo par l'adaptateur docker/ps2-room.py : PCSX2 v2.9.206, image de la salle Switch, BIOS SCPH-70004 extrait de la PS2 du propriétaire (essais a1 à a4, labo playstation/essais/preuve-adaptateurs). « 1P VS 2P » s'ouvre et chaque place ne pilote que son combattant, jumeaux vus à l'écran. Un combat de 3 minutes à 50,00 images par seconde (images de Sway), pire écart 28 ms, son pendant 180 s sur 180. La carte mémoire écrite se relit après un redémarrage. Quatre arrêts propres : code 0, fenêtre fermée en 0,5 s, jamais forcés. Pas prouvé : les places 3 et 4 au multitap (le jeu se joue à deux), un autre jeu, et une vraie salle (ni sa capture ni la boîte noire au labo). PCSX2 v2.9.206 est une version de développement (nightly), choisie pour son correctif de sécurité.",
+        "players": "Quatre places, le multitap au port 1 : les places 1 et 2 aux ports 1A et 2A, les places 3 et 4 en 1B et 1C (numérotation de PCSX2 v2.9.206). Prouvé le 3 décembre 2026 pour les places 1 et 2 : avec quatre places, Budokai Tenkaichi 3 ouvre « 1P VS 2P » et chaque place pilote son combattant. Les places 3 et 4 n'ont jamais été essayées : ce jeu se joue à deux, et chaque jeu accepte le multitap ou non.",
         "format": "Ce que porte le flux, pas ce que montre le jeu : la sortie de Sway fait toujours 1280x720. Un jeu PS2 en 4:3 y arrive entre deux bandes noires, d'où la note.",
         "registration": "Par fiche (<fichier>.nel3ab.json), avec le titre lu dans le SYSTEM.CNF du disque (BOOT2), sous la forme que l'import écrit déjà : SLES_549.45. Un .iso sans fiche reste sur le chemin de Dolphin, qui partage l'extension.",
-        "experimental": "Premières salles servies par moteurs/socle en service, et un moteur jamais essayé dans une vraie salle.",
-        "lock": "Aucun verrou, comme la Xbox 360. Deux salles PlayStation ensemble, ou une à côté d'une salle Switch, n'ont pas été mesurées. Un jeu PS2 a coûté moins d'un cœur dans le labo.",
+        "experimental": "Premières salles servies par moteurs/socle en service. PCSX2 n'a tourné qu'au labo, par l'adaptateur, jamais dans une vraie salle, et un seul jeu le prouve.",
+        "lock": "Aucun verrou, comme la Xbox 360. Deux salles PlayStation ensemble, ou une à côté d'une salle Switch, n'ont pas été mesurées. Une salle seule a pris 2,03 cœurs et 1,01 Go au plus pendant le combat mesuré du 3 décembre 2026 (labo, essai a4).",
         "input": "La trame Pro : Croix, Rond, Carré et Triangle aux places A, B, X et Y d'une manette Xbox, comme la Xbox 360. Pas de bouton PS ni de pression analogique des boutons."
       }
     },

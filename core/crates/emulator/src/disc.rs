@@ -61,8 +61,8 @@ pub enum Console {
     /// `default.xex` du disque), lancée par l'adaptateur Xenia Edge.
     Xbox360,
     /// Un `.iso` inscrit par fiche, avec le titre du `SYSTEM.CNF` de son
-    /// disque (`SLES_549.45`), lancé par l'adaptateur PCSX2. Décrite et pas
-    /// jouable depuis le 2 décembre 2026: voir [`Console::playable`].
+    /// disque (`SLES_549.45`), lancé par l'adaptateur PCSX2. Décrite le
+    /// 2 décembre 2026, jouable depuis le 3: voir [`Console::playable`].
     PlayStation2,
     /// Un `.iso` déchiffré inscrit par fiche, avec le `TITLE_ID` de son
     /// `PARAM.SFO` (`BLES01951`), lancé par l'adaptateur RPCS3.
@@ -395,13 +395,15 @@ impl Console {
     /// Faux quand la salle doit refuser de lancer un jeu de cette console.
     ///
     /// Un disque inconnu reste jouable: Dolphin le lance depuis toujours, par le
-    /// chemin en deux pressions de la page. La PS2 est la console décrite avant
-    /// d'être jouable, depuis le 2 décembre 2026: aucun jeu PS2 n'a encore
-    /// tourné jusqu'au bout dans une salle, et PCSX2 attend le BIOS d'une PS2
-    /// du propriétaire. Elle passe à vrai avec la preuve d'une partie à deux.
+    /// chemin en deux pressions de la page. Plus aucune console connue n'est
+    /// refusée depuis le 3 décembre 2026. La dernière était la PS2, décrite le
+    /// 2 décembre sans BIOS, et jouable le lendemain après une partie à deux au
+    /// labo (manifeste, `why.playable`). La fonction reste pour la prochaine
+    /// console décrite avant d'être jouable, comme la Xbox 360 avant le
+    /// 21 novembre 2026.
     ///
     /// Un `match` entier plutôt que `matches!`: une console ajoutée sans son
-    /// bras ne compile pas, au lieu de devenir non jouable sans bruit.
+    /// bras ne compile pas, au lieu de devenir jouable ou non sans bruit.
     #[must_use]
     pub const fn playable(self) -> bool {
         match self {
@@ -410,10 +412,10 @@ impl Console {
             | Self::Switch
             | Self::Switch2
             | Self::Xbox360
+            | Self::PlayStation2
             | Self::PlayStation3
             | Self::PlayStation4
             | Self::Unknown => true,
-            Self::PlayStation2 => false,
         }
     }
 
@@ -465,8 +467,10 @@ impl Console {
     /// This is a limit of our adapter, not a claim about the physical console.
     /// The three PlayStation rooms open four seats (manifest, `why.players`):
     /// RPCS3 reads up to seven pads and shadPS4 opens four users; only two
-    /// seats were tried in the lab on 2 December 2026, and the PS2's seats 3
-    /// and 4 need a multitap that each game accepts or not.
+    /// seats were tried in the lab on 2 December 2026. The PS2 seats 3 and 4
+    /// on a multitap on port 1: seats 1 and 2 were proven that way on
+    /// 3 December 2026 with a two-player game, and seats 3 and 4 were never
+    /// tried, since each game accepts the multitap or not.
     #[must_use]
     pub const fn player_limit(self) -> u8 {
         match self {
@@ -980,12 +984,12 @@ mod tests {
         assert!(!Console::Unknown.experimental());
     }
 
-    /// La PS2 est décrite et pas jouable: aucun jeu PS2 n'a tourné jusqu'au
-    /// bout dans une salle (manifeste, `why.playable`). La PS3 et la PS4 le
-    /// sont. Le jumeau dans les deux sens: une règle « toute console décrite
-    /// est jouable » passerait la moitié de ce test, pas l'autre.
+    /// La PS2 est jouable depuis le 3 décembre 2026: Budokai Tenkaichi 3 joué à
+    /// deux au labo par l'adaptateur (manifeste, `why.playable`). Elle était
+    /// décrite et pas jouable depuis le 2 décembre; la PS3 et la PS4 l'étaient
+    /// déjà. Aucune console connue n'est plus refusée.
     #[test]
-    fn the_playstation_2_is_described_and_waits_for_its_proof() {
+    fn the_playstation_2_is_playable_since_its_proof() {
         let playable: Vec<(&str, bool)> = ["ps2", "ps3", "ps4"]
             .into_iter()
             .map(|code| {
@@ -995,15 +999,29 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(playable, [("ps2", false), ("ps3", true), ("ps4", true)]);
-        // Décrite quand même: son adaptateur, sa trame et sa forme de titre
-        // sont ceux qu'une valeur du manifeste suffira à ouvrir.
+        assert_eq!(playable, [("ps2", true), ("ps3", true), ("ps4", true)]);
+        assert!(Console::KNOWN.into_iter().all(Console::playable));
+        // Elle passe par son adaptateur, avec sa forme de titre.
         let ps2 = Console::from_code("ps2");
         assert_eq!(
             ps2.and_then(Console::adapter).map(|adapter| adapter.script),
             Some("docker/ps2-room.py")
         );
         assert!(ps2.is_some_and(|console| console.valid_title("SLES_549.45")));
+    }
+
+    /// Le jumeau: plus aucune console ne rend `playable()` faux, mais le champ
+    /// reste gardé. Un manifeste qui remettrait la PS2 à faux sans le crate (ou
+    /// l'inverse) est nommé, au lieu d'ouvrir une salle que la page grise.
+    #[test]
+    fn a_playable_value_changed_on_one_side_is_named() -> Result<(), Box<dyn std::error::Error>> {
+        let mut closed: serde_json::Value = serde_json::from_str(MANIFEST)?;
+        entry_of(&mut closed, "ps2")?["playable"] = serde_json::Value::Bool(false);
+        assert_eq!(
+            disagreements(&closed),
+            ["ps2.playable: manifeste false, crate true"]
+        );
+        Ok(())
     }
 
     /// Les cinq sens de l'ancien `is_switch()`, tenus séparément. Le cas qui a

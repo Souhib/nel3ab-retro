@@ -311,8 +311,8 @@ mod tests {
                 name: format!("game{n}"),
             })
             .collect();
-        // Une racine pour chaque adaptateur, PS2 comprise: elle ne doit rien
-        // ouvrir pour une console qu'on ne lance pas.
+        // Une racine pour chaque adaptateur. La PS2 en a une, et un import,
+        // depuis qu'elle est jouable (3 décembre 2026).
         let roots =
             |console: crate::Console| console.adapter().map(|_| root.path().join(console.code()));
         let paths = directories(&roms, &discs, root.path(), &roots);
@@ -325,18 +325,18 @@ mod tests {
                 below("switch/0100bde00862a000/debloquee"),
                 below("switch2/0400486024dec000/debloquee"),
                 below("x360/534507d6/debloquee"),
-                None,
+                below("ps2/sles_549.45/debloquee"),
                 below("ps3/bles01951/debloquee"),
                 below("ps4/cusa20499/debloquee"),
                 None,
             ],
-            "la PS2 (non jouable) et le disque muet n'ont pas d'import"
+            "le disque muet n'a pas d'import"
         );
         // Les jumeaux: sans racine, rien; un titre d'une autre forme, rien.
         assert!(directories(&roms, &discs, root.path(), &|_| None)[2].is_none());
-        // Les consoles qui ont un import ci-dessus, et seulement elles: la PS2
-        // rend déjà `None`, et son jumeau ne prouverait rien.
-        for index in [2, 3, 4, 6, 7] {
+        // Les consoles d'adaptateur qui ont un import ci-dessus, la PS2 comprise:
+        // un titre d'une autre famille ne leur ouvre rien.
+        for index in [2, 3, 4, 5, 6, 7] {
             assert!(paths[index].is_some(), "{}", titles[index].0);
             let mut foreign = discs.clone();
             foreign[index].title = Some(if titles[index].0 == "x360" {

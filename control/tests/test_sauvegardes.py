@@ -26,8 +26,8 @@ def test_chaque_console_d_adaptateur_a_sa_partie_et_son_reglage(settings: Settin
     assert set(PARTIE) == {"dolphin"} | {one.code for one in EXTERNES}
     assert set(racines(settings)) == {one.code for one in EXTERNES}
     assert settings.configuration_adaptateur("NEL3AB_XBOX360_CONFIG") == settings.xbox360_config
-    # La PS2 aussi, bien qu'elle ne soit pas jouable: sans son réglage, le
-    # carnet entier répondrait une erreur (`racines` lève `LookupError`).
+    # La PS2 aussi, et déjà avant d'être jouable (3 décembre 2026): sans son
+    # réglage, le carnet entier répondrait une erreur (`racines` lève `LookupError`).
     assert settings.configuration_adaptateur("NEL3AB_PS2_CONFIG") == settings.ps2_config
     assert settings.configuration_adaptateur("NEL3AB_PS3_CONFIG") == settings.ps3_config
     assert settings.configuration_adaptateur("NEL3AB_PS4_CONFIG") == settings.ps4_config

@@ -1185,9 +1185,45 @@ async def test_un_titre_ps3_deja_au_catalogue_des_salles_est_un_doublon(
     assert ("« Ailleurs »" in element["message"]) == (etat == "doublon")
 
 
-async def test_un_disque_ps2_reste_de_cote_tant_que_la_ps2_n_est_pas_jouable(
+async def test_un_disque_ps2_est_range_avec_sa_fiche(
     app: FastAPI, client: httpx.AsyncClient, imports: ImportsController, roms: Path
 ) -> None:
+    """La PS2 est jouable depuis le 3 décembre 2026: son disque se range tout de suite."""
+    ps2 = dossier_de(app, roms, "ps2")
+
+    fini = await deposer(client, imports, DISQUE_PS2, BUDOKAI)
+
+    [element] = fini["elements"]
+    nom = "Dragon Ball Z - Budokai Tenkaichi 3.iso"
+    assert (element["console"], element["identifiant"]) == ("ps2", "SLES_549.45")
+    assert (element["etat"], element["destination"]) == ("range", f"ps2/{nom}")
+    assert (ps2 / f"{nom}.nel3ab.json").read_bytes() == FICHE_PS2.read_bytes()
+    assert sorted(p.name for p in ps2.iterdir()) == [nom, f"{nom}.nel3ab.json"]
+
+
+@pytest.fixture
+def ps2_pas_jouable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Le manifeste du 2 décembre 2026, où la PS2 n'était pas jouable: une seule
+    valeur change (D3)."""
+    monkeypatch.setattr(
+        consoles,
+        "CONSOLES",
+        dataclasses.replace(
+            consoles.CONSOLES,
+            consoles=tuple(
+                dataclasses.replace(one, playable=False) if one.code == "ps2" else one
+                for one in consoles.CONSOLES.consoles
+            ),
+        ),
+    )
+
+
+@pytest.mark.usefixtures("ps2_pas_jouable")
+async def test_un_disque_ps2_reste_de_cote_si_le_manifeste_dit_la_ps2_pas_jouable(
+    app: FastAPI, client: httpx.AsyncClient, imports: ImportsController, roms: Path
+) -> None:
+    """Le jumeau: le rangement suit la valeur du manifeste, pas la seule présence
+    d'un décideur PS2."""
     ps2 = dossier_de(app, roms, "ps2")
 
     fini = await deposer(client, imports, DISQUE_PS2, BUDOKAI)
@@ -1202,38 +1238,6 @@ async def test_un_disque_ps2_reste_de_cote_tant_que_la_ps2_n_est_pas_jouable(
     assert not list(ps2.iterdir())
 
 
-@pytest.fixture
-def ps2_jouable(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Le manifeste du jour où la PS2 sera jouable: une seule valeur change (D3)."""
-    monkeypatch.setattr(
-        consoles,
-        "CONSOLES",
-        dataclasses.replace(
-            consoles.CONSOLES,
-            consoles=tuple(
-                dataclasses.replace(one, playable=True) if one.code == "ps2" else one
-                for one in consoles.CONSOLES.consoles
-            ),
-        ),
-    )
-
-
-@pytest.mark.usefixtures("ps2_jouable")
-async def test_un_disque_ps2_est_range_avec_sa_fiche_une_fois_la_ps2_jouable(
-    app: FastAPI, client: httpx.AsyncClient, imports: ImportsController, roms: Path
-) -> None:
-    ps2 = dossier_de(app, roms, "ps2")
-
-    fini = await deposer(client, imports, DISQUE_PS2, BUDOKAI)
-
-    [element] = fini["elements"]
-    nom = "Dragon Ball Z - Budokai Tenkaichi 3.iso"
-    assert (element["etat"], element["destination"]) == ("range", f"ps2/{nom}")
-    assert (ps2 / f"{nom}.nel3ab.json").read_bytes() == FICHE_PS2.read_bytes()
-    assert sorted(p.name for p in ps2.iterdir()) == [nom, f"{nom}.nel3ab.json"]
-
-
-@pytest.mark.usefixtures("ps2_jouable")
 async def test_un_disque_ps2_dans_une_archive_est_range_avec_sa_fiche(
     app: FastAPI, client: httpx.AsyncClient, imports: ImportsController, roms: Path
 ) -> None:

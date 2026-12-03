@@ -3,9 +3,16 @@
   "executable": "usr/bin/pcsx2-qt",
   "display": "wayland",
   "pad_layout": "xbox",
+  "paquet": {
+    "version": "v2.9.206",
+    "source": "https://github.com/PCSX2/pcsx2/releases/download/v2.9.206/pcsx2-v2.9.206-linux-appimage-x64-Qt.AppImage",
+    "archive_sha256": "f7b8e5d550b289ae353448df28afdb202766814c7d9201dc3a93da77eb7ea689",
+    "executable_sha256": "d85a9917bce5ffb1d290852e504ae1a57521225bae0b6e5ec4f6c8211dda6a9f"
+  },
   "why": {
-    "executable": "Le chemin de l'exécutable dans l'AppImage Qt de PCSX2, le même dans la v2.8.2 et la v2.9.206 essayées au labo. Lancé directement, le noyau le nomme « pcsx2-qt » (41 relevés du 2 décembre 2026). Aucun paquet n'est épinglé : la version se choisit après l'essai d'un jeu avec le BIOS du propriétaire.",
+    "executable": "Le chemin de l'exécutable dans l'AppImage Qt de PCSX2, le même dans la v2.8.2 et la v2.9.206 essayées au labo. Lancé directement, le noyau le nomme « pcsx2-qt » (41 relevés du 2 décembre 2026).",
     "display": "Wayland natif : la fenêtre de rendu passe en plein écran par la règle de Sway (labo, Big Picture). Une boîte d'erreur y est aussi en plein écran, que le garde du lanceur arrête ; sous Xwayland elle flottait sur un écran gris.",
-    "pad_layout": "PCSX2 lit les manettes par SDL : Croix sur FaceSouth (A), Rond sur FaceEast (B), Carré sur FaceWest (X), Triangle sur FaceNorth (Y), la place Xbox (PCSX2.ini de la salle)."
+    "pad_layout": "PCSX2 lit les manettes par SDL : Croix sur FaceSouth (A), Rond sur FaceEast (B), Carré sur FaceWest (X), Triangle sur FaceNorth (Y), la place Xbox (PCSX2.ini de la salle).",
+    "paquet": "La version nightly v2.9.206 du 30 novembre 2026, choisie pour son correctif de sécurité (à partir de la v2.9.170), et celle de la preuve du 3 décembre 2026 : Budokai Tenkaichi 3 joué à deux avec le BIOS SCPH-70004 du propriétaire, quatre arrêts propres. L'empreinte de l'AppImage est celle que GitHub publie (relevée le 2 décembre 2026) ; celle de l'exécutable est usr/bin/pcsx2-qt extrait de cette AppImage, revérifiée le 3 décembre 2026. La v2.8.2 stable n'a été essayée que sans BIOS."
   }
 }

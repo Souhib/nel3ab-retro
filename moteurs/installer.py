@@ -16,8 +16,8 @@ Puis `engine` dans ~/.config/nel3ab/ps3.json nomme la destination.
 
 Ce qu'il vérifie, avant d'écrire quoi que ce soit:
 
-- la fiche `moteurs/<moteur>/moteur.json` épingle un paquet (PCSX2 n'en a pas
-  encore: sa version se choisit après l'essai du BIOS);
+- la fiche `moteurs/<moteur>/moteur.json` épingle un paquet (PCSX2, RPCS3 et
+  shadPS4 en ont un; Xenia, Ryubing et Eden s'installent autrement);
 - l'archive, si elle est donnée, a l'empreinte `archive_sha256` (celle que
   l'éditeur publie);
 - l'exécutable de la racine a l'empreinte `executable_sha256`. C'est ce qui

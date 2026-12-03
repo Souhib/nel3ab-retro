@@ -58,12 +58,18 @@ Il n'extrait pas l'AppImage : la racine vient de l'extraction du laboratoire,
 décrite dans sa provenance. L'empreinte de l'exécutable relie cette racine à
 l'archive publiée.
 
-**PCSX2 n'a pas encore de paquet épinglé.** `moteurs/pcsx2/moteur.json` n'a
-pas de clé `paquet`, donc `installer.py` refuse PCSX2. La version essayée au
-labo est la v2.9.206 : son AppImage, sa provenance et sa racine extraite
-sont dans `~/nel3ab-labo/playstation/paquets/pcsx2-2.9.206/`. Épingler ce
-paquet est un changement du code, à faire avant de mettre la PS2 en
-service.
+**PCSX2 a son paquet épinglé depuis le 3 décembre 2026** : la v2.9.206,
+celle de la preuve avec le BIOS du propriétaire. Son AppImage, sa
+provenance et sa racine extraite sont dans
+`~/nel3ab-labo/playstation/paquets/pcsx2-2.9.206/`, et la commande est la
+même que pour RPCS3 :
+
+```bash
+paquet=~/nel3ab-labo/playstation/paquets/pcsx2-2.9.206
+python3 moteurs/installer.py pcsx2 "$paquet/root" \
+    ~/.local/share/nel3ab/pcsx2/v2.9.206 \
+    --archive "$paquet/pcsx2-v2.9.206-linux-appimage-x64-Qt.AppImage"
+```
 
 ## Le firmware de la PS3
 

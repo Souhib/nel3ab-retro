@@ -46,8 +46,7 @@ Mode d'emploi : [Les PlayStation dans la salle](playstation.md).)
   trois consoles. Un autre jeu PS2, un jeu NTSC, un autre titre PS3 que
   Naruto. Le film de Budokai Tenkaichi 3 avec `SkipDuplicateFrames` à faux.
   Les mots de la page dans un navigateur réel, et l'indice du clic du pavé
-  tactile. Une salle PlayStation à côté d'une salle Switch. PCSX2 n'a pas
-  de paquet épinglé : `moteurs/installer.py` le refuse encore.
+  tactile. Une salle PlayStation à côté d'une salle Switch.
 - **Les gels de Smash du 2 décembre au soir**, en salle 1 pendant que les
   agents compilaient : les trous d'image de 281 à 632 ms tombent aux moments
   où le noyau libérait et déplaçait de la mémoire. Une coïncidence sur une
@@ -55,8 +54,8 @@ Mode d'emploi : [Les PlayStation dans la salle](playstation.md).)
 - **Ce qui attend, dans cet ordre.** Le propriétaire décide de chaque pas
   qui touche au service.
   1. Finir la preuve en vraie salle sur la branche, et l'écrire.
-  2. Épingler le paquet de PCSX2 v2.9.206 dans `moteurs/pcsx2/moteur.json`,
-     avec sa preuve, puis la porte complète `just` sur l'arbre final.
+  2. La porte complète `just` sur l'arbre final. (Le paquet de PCSX2
+     v2.9.206 est épinglé depuis le 3 décembre.)
   3. Fusionner `chantier/playstation` dans `main` par `git merge --ff-only`,
      quand aucun conteneur de salle ne tourne.
   4. Construire le worker (`cd core && cargo build --release -p

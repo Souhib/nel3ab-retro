@@ -34,8 +34,15 @@ class Lecture(unittest.TestCase):
         self.assertEqual(lues["shadps4"].process, "shadps4")
         self.assertEqual(lues["pcsx2"].process, "pcsx2-qt")
         self.assertEqual(lues["rpcs3"].process, "rpcs3")
-        # La version de PCSX2 se choisit après l'essai du BIOS: aucun paquet épinglé.
-        self.assertIsNone(lues["pcsx2"].paquet)
+        # PCSX2 v2.9.206, la version de la preuve du 3 décembre 2026 avec le BIOS
+        # du propriétaire: son paquet est épinglé comme ceux de RPCS3 et shadPS4.
+        self.assertEqual(lues["pcsx2"].paquet["version"], "v2.9.206")
+        self.assertEqual(
+            lues["pcsx2"].paquet["executable_sha256"],
+            "d85a9917bce5ffb1d290852e504ae1a57521225bae0b6e5ec4f6c8211dda6a9f",
+        )
+        # Le jumeau: une fiche du dépôt sans paquet le reste (Xenia s'installe à la main).
+        self.assertIsNone(lues["xenia"].paquet)
         self.assertEqual(lues["rpcs3"].paquet["version"], "0.0.44-20683-26c0f450")
 
     def test_le_processus_est_le_nom_tronque_a_quinze_caracteres(self):

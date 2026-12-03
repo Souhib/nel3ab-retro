@@ -6154,8 +6154,9 @@ warming on 2026-11-27; D54 records it on 2026-11-28.
 **Still not proven for the PS2.** Seats 3 and 4 on the multitap (BT3 is a
 two-player game), another game, an NTSC game, and a real room with its
 capture and the black box, neither of which runs in the lab.
-`moteurs/pcsx2/moteur.json` pins no package yet, so `moteurs/installer.py`
-still refuses PCSX2.
+Since the same day, `moteurs/pcsx2/moteur.json` pins the v2.9.206 package
+(AppImage and executable digests, checked on the lab copy), so
+`moteurs/installer.py` installs PCSX2 like RPCS3 and shadPS4.
 
 ### D73: A PS3 title's installation and compilation are kept once, beside its slots, and one room at a time writes them, 2026-12-02
 

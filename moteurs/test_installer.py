@@ -150,9 +150,22 @@ class LigneDeCommande(unittest.TestCase):
         self.assertIn("executable_sha256", fini.stderr)
         self.assertIn("259d1c9a", fini.stderr)
 
-    def test_pcsx2_n_a_pas_encore_de_version_epinglee(self):
+    def test_la_fiche_du_depot_refuse_un_faux_pcsx2_par_son_code(self):
+        """PCSX2 a son paquet épinglé depuis le 3 décembre 2026: un exécutable qui
+        n'est pas celui de la v2.9.206 est refusé par son empreinte."""
         with tempfile.TemporaryDirectory() as temporaire:
-            fini = self.lancer("pcsx2", temporaire, str(Path(temporaire) / "installe"))
+            racine = Path(temporaire)
+            source, _lue = paquet(racine)
+            (source / "usr/bin/pcsx2-qt").write_bytes(b"pas le vrai")
+            fini = self.lancer("pcsx2", str(source), str(racine / "installe"))
+        self.assertEqual(fini.returncode, installer.REFUS, fini.stderr)
+        self.assertIn("executable_sha256", fini.stderr)
+        self.assertIn("d85a9917", fini.stderr)
+
+    def test_une_fiche_du_depot_sans_paquet_est_refusee(self):
+        """Xenia s'installe à la main (docs/xbox360.md): sa fiche n'épingle aucun paquet."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            fini = self.lancer("xenia", temporaire, str(Path(temporaire) / "installe"))
         self.assertEqual(fini.returncode, installer.REFUS)
         self.assertIn("aucun paquet", fini.stderr)
 

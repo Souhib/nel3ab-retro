@@ -37661,8 +37661,9 @@ la décision du propriétaire (ADR D71, observation du 3 décembre).
   tournait le 3 décembre.
 - **Les places 3 et 4 de la PS2.** BT3 se joue à deux. Un jeu qui accepte
   le multitap reste à essayer, et un jeu NTSC aussi.
-- **PCSX2 n'a pas de paquet épinglé.** `moteurs/installer.py` le refuse
-  encore. La version essayée, v2.9.206, est une version de développement.
+- **PCSX2 est une version de développement.** Son paquet v2.9.206 est
+  épinglé depuis le 3 décembre, comme ceux de RPCS3 et shadPS4 ; la v2.8.2
+  stable n'a été essayée que sans BIOS.
 - **Le partage PS3** n'est prouvé que pour Naruto, le seul titre dont la
   marque de fin est connue. L'isolement des manettes entre deux salles n'est
   que structurel : les deux salles ont reçu les mêmes appuis aux mêmes

@@ -36,6 +36,11 @@ sa console, et une ligne sans console garde le seuil ordinaire. Ce que ça coût
 un jeu PS3 à 60 qui tombe à 30 n'est plus capturé, sauf s'il est dans la table
 des jeux.
 
+La PS2 a le sien depuis le 3 décembre 2026, 50: PCSX2 présente 50,00 images par
+seconde pour un jeu PAL (Budokai Tenkaichi 3 au labo). Au seuil ordinaire, la
+salle vivrait sur la règle stricte, et un 49 d'arrondi ouvrirait cinq minutes de
+silence. Son seuil devient 45; un jeu NTSC qui tombe de 60 à 47 n'est plus pris.
+
 La cadence se juge sur les mesures du jeu EN COURS. Quand une salle passe de
 Zelda à un jeu à 60, les 30 encore dans la fenêtre sont ceux de Zelda, et les
 compter ferait chuter le nouveau jeu avant sa première image lente.

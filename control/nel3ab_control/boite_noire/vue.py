@@ -95,9 +95,10 @@ def graphique(
         if debut <= evenement.quand <= fin:
             x = _x(evenement.quand, debut, fin)
             heure = evenement.quand.astimezone(zone).strftime("%H:%M:%S")
+            qui = "hors salle" if evenement.salle is None else f"salle {evenement.salle}"
             morceaux.append(
                 f'<line class="evenement" x1="{x:.1f}" x2="{x:.1f}" y1="{haut_y}" y2="{bas_y}">'
-                f"<title>{heure} salle {evenement.salle} : {html.escape(evenement.quoi)}</title>"
+                f"<title>{heure} {qui} : {html.escape(evenement.quoi)}</title>"
                 "</line>"
             )
     morceaux.append(

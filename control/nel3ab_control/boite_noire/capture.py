@@ -7,9 +7,12 @@
 - le journal du worker et les mesures des pages des trois dernières minutes;
 - les processus qui tiennent la carte graphique (`gpu-detenteurs.json`), lus par
   le nom de leurs descripteurs, jamais par les statistiques du pilote;
-- pour une chute dans une salle servie par un adaptateur (Switch, Switch 2,
-  Xbox 360), l'image affichée à cet instant, sur l'affichage que la salle a
-  écrit dans `display.json`;
+- ce que le noyau a écrit de la carte graphique depuis trois minutes avant la
+  capture jusqu'à sa fin (`noyau.log`): les lignes d'amdgpu et de DRM, et
+  aucune autre (le journal du noyau porte aussi le pare-feu, avec des adresses);
+- pour une chute ou un blocage de la carte dans une salle servie par un
+  adaptateur (Switch, Switch 2, Xbox 360, PlayStation), l'image affichée à cet
+  instant, sur l'affichage que la salle a écrit dans `display.json`;
 - seulement si on le demande, l'allocateur de la mémoire vidéo et les objets GPU
   de chaque processus: le 14 septembre 2026, chaque lecture de ces fichiers du
   debugfs a arrêté l'image d'une partie en cours pendant une centaine de ms.
@@ -43,6 +46,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from nel3ab_control.boite_noire.noyau import LIGNE_GPU
 from nel3ab_control.boite_noire.releve import Racines
 from nel3ab_control.consoles import CONSOLES
 
@@ -65,6 +69,10 @@ Lanceur = Callable[[Sequence[str], Path, float], int]
 
 #: Combien de temps de journaux on garde avec une capture.
 AVANT = timedelta(minutes=3)
+
+#: Les raisons qui prennent l'image de l'écran: ce que les joueurs voyaient.
+#: « reset-gpu » est la capture d'un blocage de la carte (`service.RAISON_RESET`).
+AVEC_ECRAN = ("chute", "reset-gpu")
 
 #: Où la salle dit le nom de son affichage, dans son conteneur. `supervise.py`
 #: l'écrit une fois Sway prêt, sous Wayland comme sous Xwayland: c'est l'affichage
@@ -308,14 +316,15 @@ class Capteur:
             30,
         )
         self._pages(dossier, quand)
-        # L'écran, pour une CHUTE seulement: une capture périodique n'a rien à montrer
+        codes["noyau"] = self._noyau(dossier, quand)
+        # L'écran, pour une CHUTE ou un blocage: une capture périodique n'a rien à montrer
         # qu'on ne sache, et `grim` tourne dans le conteneur du jeu. En PNG et au plus
         # bas: le `grim` de l'image est compilé sans JPEG (« jpeg support disabled »,
         # premier banc du 14 septembre 2026).
         # Les rôles des consoles servies par un adaptateur, lus dans le manifeste:
         # leur jeu tourne dans un compositeur Sway, que `grim` sait lire.
         if (
-            raison == "chute"
+            raison in AVEC_ECRAN
             and moteur.get("moteur") in CONSOLES.roles_with_a_screen()
             and moteur.get("conteneur")
         ):
@@ -339,6 +348,37 @@ class Capteur:
             encoding="utf-8",
         )
         return dossier
+
+    def _noyau(self, dossier: Path, quand: datetime) -> int:
+        """Les lignes du noyau sur la carte graphique, de `AVANT` la capture à maintenant.
+
+        Lues à la FIN de la capture: un second blocage pendant ses dix secondes de
+        profil y est. Filtrées ici, et pas par `journalctl --grep`: sans ligne
+        trouvée, `--grep` sort sur 1 (vérifié le 3 décembre 2026), et la capture
+        dirait un échec là où il n'y avait rien. Quand `journalctl` échoue, sa
+        sortie, qui dit pourquoi, est gardée telle quelle.
+        """
+        brut = dossier / "noyau-brut.log"
+        code = self._lanceur(
+            [
+                *("journalctl", "-k", "--since", f"@{(quand - AVANT).timestamp():.6f}"),
+                *("--no-pager", "-o", "short-iso-precise"),
+            ],
+            brut,
+            30,
+        )
+        try:
+            texte = brut.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return code
+        gardees = (
+            texte
+            if code != 0
+            else "".join(ligne + "\n" for ligne in texte.splitlines() if LIGNE_GPU.search(ligne))
+        )
+        (dossier / "noyau.log").write_text(gardees, encoding="utf-8")
+        brut.unlink(missing_ok=True)
+        return code
 
     def _ecran(self, conteneur: str, dossier: Path, codes: dict[str, int]) -> None:
         """L'image de l'affichage que la salle a écrit, et rien sans lui.

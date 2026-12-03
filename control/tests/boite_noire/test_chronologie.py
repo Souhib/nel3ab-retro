@@ -532,3 +532,95 @@ def test_la_lecture_du_jour_porte_le_disque_et_l_attente_de_la_salle() -> None:
     # Le jumeau: un relevé d'avant le 30 novembre 2026 n'invente aucune de ces clés.
     (ancienne,) = tranches([_releve(12, moteurs=[{"salle": 1, "cpu_pct": 100.0}])], [])
     assert not {"disque_pct", "disque_ms", "nas_ms", "salle_disque_ms"} & set(ancienne)
+
+
+# -- la carte graphique ----------------------------------------------------------------
+
+#: La phrase que la boîte noire écrit pour le blocage du 2 décembre à 12:18:20.
+BLOQUEE = (
+    "la carte graphique s'est bloquée 2 s (délai du noyau) puis réinitialisée : "
+    "rpcs3, salle 1, anneau gfx_0.0.0"
+)
+
+
+def _blocage(secondes: float, salle: int | None = 1, **champs: object) -> dict:
+    processus: dict[str, object] = {"nom": "rpcs3", "pid": 1941091}
+    processus.update({"salle": salle} if salle is not None else {"salle": None, "hors_salle": True})
+    return {
+        "quand": _t(secondes).isoformat(),
+        "quoi": "carte graphique",
+        "genre": "blocage",
+        "delai_ms": 2000,
+        "processus": processus,
+        "texte": BLOQUEE,
+        **champs,
+    }
+
+
+def test_un_blocage_de_la_carte_de_la_salle_accompagne_son_moment() -> None:
+    """Le blocage tient l'anneau 2 s AVANT sa ligne: une ligne 1 s après la fin du
+    moment le chevauche encore; une ligne 3 s après, non."""
+    for secondes, attendu in ((15, True), (21, True), (23, False), (9, False)):
+        dits = c.constats(_moment(), [_releve(16), _blocage(secondes)], None, [], [])
+        assert (BLOQUEE in dits) is attendu, secondes
+        assert ("rien de mesuré n'accompagne ce moment" in dits) is not attendu, secondes
+
+
+def test_un_blocage_d_une_autre_salle_ne_lui_prete_rien_et_hors_salle_si() -> None:
+    autre = c.constats(_moment(), [_releve(16), _blocage(15, salle=2)], None, [], [])
+    hors = c.constats(_moment(), [_releve(16), _blocage(15, salle=None)], None, [], [])
+
+    assert BLOQUEE not in autre
+    assert BLOQUEE in hors
+
+
+def test_un_blocage_se_dit_meme_sans_releve_qui_chevauche() -> None:
+    dits = c.constats(_moment(), [_blocage(15)], None, [], [])
+
+    assert dits[:2] == [BLOQUEE, "aucun relevé de la boîte noire ne chevauche ce moment"]
+
+
+def test_un_moment_sans_suivi_du_noyau_le_dit_et_reste_sans_explication() -> None:
+    perdu = c.constats(_moment(), [_releve(16, noyau_suivi=False)], None, [], [])
+    suivi = c.constats(_moment(), [_releve(16, noyau_suivi=True)], None, [], [])
+
+    assert "le noyau n'était pas suivi : un blocage de la carte n'aurait pas été lu" in perdu
+    assert "rien de mesuré n'accompagne ce moment" in perdu
+    assert not any(dit.startswith("le noyau") for dit in suivi)
+
+
+def test_la_carte_graphique_d_une_plage_en_clair() -> None:
+    lignes = [
+        _blocage(15),
+        {"quand": _t(20).isoformat(), "quoi": "noyau perdu", "code": -9, "erreur": None},
+        {"quand": _t(40).isoformat(), "quoi": "noyau repris", "sans_perte": True},
+        {"quand": _t(50).isoformat(), "quoi": "noyau repris", "sans_perte": False},
+        _blocage(500),
+        _releve(16),
+    ]
+
+    dits = c.carte_graphique(lignes, _t(0), _t(100))
+
+    assert [texte for _, texte in dits] == [
+        BLOQUEE,
+        "suivi du noyau perdu (code -9) ; un blocage de la carte ne se lit plus jusqu'à la reprise",
+        "suivi du noyau repris, sans perte (repris après la dernière ligne lue)",
+        "suivi du noyau repris, les lignes du noyau écrites entre-temps ne sont pas lues",
+    ]
+    assert [quand for quand, _ in dits] == [_t(15), _t(20), _t(40), _t(50)]
+
+
+def test_la_page_nomme_un_evenement_hors_salle() -> None:
+    evenement = c.Evenement(_t(12), None, "la carte graphique s'est bloquée : ffmpeg")
+    html = page(
+        "Chronologie",
+        _t(0),
+        _t(60),
+        PARIS,
+        [_releve(10, gpu={"occupe_pct": 50}), _releve(20, gpu={"occupe_pct": 60})],
+        {},
+        [],
+        [evenement],
+    )
+
+    assert "hors salle : la carte graphique s&#x27;est bloquée : ffmpeg" in html

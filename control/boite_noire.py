@@ -27,12 +27,14 @@ from typing import Any
 from nel3ab_control.boite_noire.chronologie import (
     Evenement,
     Moment,
+    carte_graphique,
     compilations_mesa,
     constats,
     evenements_worker,
     habitude_du_moteur,
     moments,
     moments_des_pages,
+    salle_du_blocage,
 )
 from nel3ab_control.boite_noire.lire import (
     NoyauxDifferentsError,
@@ -192,6 +194,17 @@ def _chronologie(restants: list[str], reglages: Settings) -> None:
         for evenement in les_siens:
             if evenement.quoi.startswith(("jeu lancé", "changement", "moteur arrêté", "salle fer")):
                 print(f"  {evenement.quand.astimezone(zone):%H:%M:%S}  {evenement.quoi}")
+    # La carte graphique, toutes salles: un blocage hors salle touche aussi les salles.
+    carte = carte_graphique(releves, debut, fin)
+    if carte:
+        print("\nla carte graphique (lu dans le noyau) :")
+    for quand, texte in carte:
+        print(f"  {quand.astimezone(zone):%H:%M:%S}  {texte}")
+    evenements.extend(
+        Evenement(quand, salle_du_blocage(ligne), str(ligne.get("texte") or "carte graphique"))
+        for ligne in releves
+        if ligne.get("quoi") == "carte graphique" and (quand := _quand(ligne)) is not None
+    )
     for moment in sorted(tous, key=lambda m: m.debut):
         qui = moment.page or f"salle {moment.salle}"
         perte = (
@@ -260,11 +273,23 @@ def main(arguments: list[str]) -> None:
     for capture in trouvees:
         chute = capture.get("details") or {}
         mediane = f", médiane {chute['mediane']} img/s" if chute.get("mediane") is not None else ""
+        raison = capture.get("raison", "?")
+        if raison == "reset-gpu":
+            raison = f"reset GPU : {chute.get('texte') or '?'}"
         echecs = [cle for cle, code in (capture.get("codes") or {}).items() if code != 0]
         print(
-            f"  {capture['dossier']}  {capture.get('raison', '?')}{mediane}"
+            f"  {capture['dossier']}  {raison}{mediane}"
             + (f"  (échecs: {', '.join(echecs)})" if echecs else "")
         )
+    # Ce que la boîte noire a lu du noyau sur la carte graphique, et ses trous.
+    zone = _zone(reglages.journal_zone)
+    debut_jour = datetime.combine(jour, debut or time(0), tzinfo=zone)
+    fin_jour = datetime.combine(jour, fin or time(23, 59, 59, 999999), tzinfo=zone)
+    carte = carte_graphique(releves, debut_jour, fin_jour)
+    if carte:
+        print(f"\nla carte graphique le {jour.isoformat()} (lu dans le noyau):")
+    for quand, texte in carte:
+        print(f"  {quand.astimezone(zone):%H:%M:%S}  {texte}")
 
 
 if __name__ == "__main__":

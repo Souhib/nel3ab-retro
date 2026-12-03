@@ -282,6 +282,32 @@ class Settings(BaseSettings):
             "par salle, de 2 à 5 Mo chacune. Un même gel, même long, n'en prend qu'une."
         ),
     )
+    boite_noire_noyau: bool = Field(
+        default=True,
+        description=(
+            "Suivre ce que le noyau écrit de la carte graphique (blocages, "
+            "réinitialisations, défauts de page) par un `journalctl -k -f` qui tourne "
+            "avec le service. Le 2 décembre 2026, trois réinitialisations sous RPCS3 "
+            "n'ont laissé aucune trace dans la boîte noire. Ce que ça coûte, mesuré le "
+            "3 décembre 2026 sur lgf: 12,4 ms de processeur au départ, puis 0,01 % "
+            "d'un cœur (11,8 ms en 120 s) et 34 Mio de mémoire; chaque relevé écrit "
+            "le sien (`boite_noire.noyau_ms`)."
+        ),
+    )
+    boite_noire_pause_reset_s: float = Field(
+        default=60.0,
+        gt=0,
+        description=(
+            "Combien de secondes une salle (ou la machine, hors salle) se tait après la "
+            "capture d'un blocage de la carte graphique. À part des pauses des chutes: "
+            "une capture de chute ne fait jamais taire un blocage, ni l'inverse. Une "
+            "minute, comme un gel: la capture finit (dix secondes de profil), et une "
+            "carte qui se bloque sans arrêt prend au plus une capture par minute et par "
+            "salle. Chaque blocage s'écrit quand même dans les relevés, ses lignes du "
+            "noyau comprises; le 2 décembre 2026, le second blocage de 13:42:43, cinq "
+            "secondes après le premier, tombait dans la fenêtre de sa capture."
+        ),
+    )
     boite_noire_capture_s: int = Field(
         default=10,
         description="Combien de secondes dure le profil d'une capture.",

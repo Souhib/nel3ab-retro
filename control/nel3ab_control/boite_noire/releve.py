@@ -487,6 +487,11 @@ class Releveur:
                 voisins["jellyfin_ffmpeg"].append({"pid": pid})
             elif infos["role"] in MOTEURS.values():
                 moteur: dict[str, Any] = {"pid": pid, "moteur": infos["role"]}
+                # Sa naissance, en secondes depuis le démarrage de la machine: avec
+                # le pid, c'est l'identité qui rattache une ligne du noyau à cette
+                # salle (`noyau.attribuer`). Un pid seul se réutilise.
+                if pid in instant.tous:
+                    moteur["naissance_s"] = round(instant.tous[pid][2] / self._hz, 2)
                 if "cgroup" in infos:
                     conteneur = self._conteneur(infos["cgroup"])
                     if conteneur:

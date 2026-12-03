@@ -6,6 +6,17 @@ tour suivant a lieu. Les captures tournent sur un fil à part, pour que les rele
 continuent pendant les dix secondes d'un profil. Une chute demandée pendant qu'une
 autre capture tourne attend au plus `ATTENTE_MAX`; une capture périodique, elle,
 est sautée, puisque la suivante viendra.
+
+# Les blocages de la carte graphique
+
+Depuis le 3 décembre 2026, la boucle lit aussi le noyau (`noyau.py`): chaque
+blocage de la carte et chaque rafale de défauts de page s'écrit dans les relevés
+(« carte graphique »), avec le processus nommé et sa salle. Un blocage demande
+une capture « reset-gpu », qui a sa PROPRE pause et sa propre attente: une
+capture de chute ne fait jamais taire un blocage, ni l'inverse. Le 2 décembre,
+le blocage de 13:42:43 tombait cinq secondes après celui de 13:42:38: les deux
+s'écrivent, et le second se lit dans la capture du premier, qui garde les lignes
+du noyau jusqu'à sa fin.
 """
 
 import logging
@@ -23,6 +34,15 @@ from typing import Any, Protocol
 from nel3ab_control.boite_noire.capture import Capteur
 from nel3ab_control.boite_noire.conservation import balayer_captures
 from nel3ab_control.boite_noire.declencheur import Chute, Declencheur, Suiveur
+from nel3ab_control.boite_noire.noyau import (
+    Episode,
+    Lecteur,
+    LigneNoyau,
+    SuiveurNoyau,
+    attribuer,
+    delais_du_module,
+    en_clair,
+)
 from nel3ab_control.boite_noire.releve import Racines, Releveur
 from nel3ab_control.boite_noire.resume import DELAI, Partie, Resumeur
 from nel3ab_control.boite_noire.roulant import Roulant
@@ -34,6 +54,10 @@ _log = logging.getLogger(__name__)
 #: Combien de temps une chute peut attendre qu'une capture en cours se termine.
 #: Au-delà, la mesure prise ne dirait plus rien de la chute qui l'a demandée.
 ATTENTE_MAX = timedelta(seconds=60)
+
+#: La raison d'une capture demandée par un blocage de la carte graphique: le nom
+#: de son dossier finit ainsi. « reset GPU » à l'écran.
+RAISON_RESET = "reset-gpu"
 
 
 class _Releve(Protocol):
@@ -86,6 +110,8 @@ class BoiteNoire:
         murale: Callable[[], datetime] | None = None,
         roulant: Roulant | None = None,
         resumeur: Resumeur | None = None,
+        noyau: SuiveurNoyau | None = None,
+        lecteur: Lecteur | None = None,
     ) -> None:
         self._reglages = reglages
         self._releveur = releveur
@@ -110,10 +136,25 @@ class BoiteNoire:
         #: Les parties en cours, par pid du moteur, et celles finies à résumer.
         self._vues: dict[int, _Vue] = {}
         self._finies: list[_Vue] = []
+        self._noyau = noyau
+        self._lecteur = lecteur or (Lecteur() if noyau is not None else None)
+        #: Les moteurs du relevé précédent: ceux d'avant une ligne du noyau.
+        self._precedents: list[dict[str, Any]] = []
+        #: La dernière capture « reset-gpu » demandée, par salle (`None` hors
+        #: salle). À part des pauses du déclencheur: voir l'en-tête du module.
+        self._derniers_resets: dict[int | None, datetime] = {}
+        #: Les captures de blocage qui attendent la fin d'une autre, par salle.
+        self._attentes_reset: dict[
+            int | None, tuple[dict[str, Any] | None, dict[str, Any], datetime]
+        ] = {}
 
     def tour(self) -> float:
         maintenant = self._murale()
         t = self._horloge()
+        # Le noyau AVANT le relevé: une ligne lue ici a été reçue avant lui, et un
+        # moteur que ce relevé voit, né avant la ligne, est le processus qu'elle
+        # nomme (`noyau.attribuer`).
+        lues, etats = self._noyau.nouvelles(maintenant) if self._noyau else ([], [])
         # Jamais pendant une partie, sauf si on le demande. Mesuré le 14 septembre 2026 sur
         # Mario Tennis à quatre: chaque lecture de `amdgpu_vram_mm` et `amdgpu_gem_info`
         # coupait l'image une centaine de millisecondes. Une lecture toutes les deux
@@ -127,12 +168,22 @@ class BoiteNoire:
         if avec_allocateur:
             self._dernier_allocateur = t
         ligne = self._releveur.prendre(avec_allocateur=avec_allocateur)
+        if self._noyau is not None:
+            # Écrit à chaque relevé: un trou dans le suivi se voit sur la ligne
+            # même qui en souffre, et son coût se lit à côté du sien.
+            ligne["noyau_suivi"] = self._noyau.suivi
+            cout = self._noyau.cout_ms()
+            if cout is not None:
+                ligne.setdefault("boite_noire", {})["noyau_ms"] = cout
         self._journal.write("relevé", when=maintenant, **ligne)
+        for etat in etats:
+            self._journal.write(str(etat.pop("quoi")), when=maintenant, **etat)
 
         for lue in self._suiveur.nouvelles(maintenant):
             self._declencheur.lire(lue)
         moteurs = [moteur for moteur in ligne.get("moteurs") or [] if isinstance(moteur, dict)]
         self._suivre_parties(maintenant, ligne.get("noyau"), moteurs)
+        self._lire_noyau(lues, maintenant, moteurs, ligne.get("voisins_gpu") or {})
         # Le `perf` roulant suit la partie en cours et s'arrête avec elle: une
         # machine au repos n'a rien à profiler, et un `perf` oublié écrit un jour.
         if self._roulant is not None:
@@ -175,7 +226,8 @@ class BoiteNoire:
                 continue
             self._demander("chute", moteur, maintenant, chute)
         periode = self._reglages.boite_noire_periode_profil_s
-        if moteurs and self._attente is None and t - self._dernier_profil >= periode:
+        attend = self._attente is not None or bool(self._attentes_reset)
+        if moteurs and not attend and t - self._dernier_profil >= periode:
             moteur = self._moteur_de(None, moteurs)
             if moteur is not None and self._demander("periodique", moteur, maintenant, None):
                 self._dernier_profil = t
@@ -188,8 +240,158 @@ class BoiteNoire:
                 self._reglages.boite_noire_jours,
                 maintenant.date(),
             )
+        self._precedents = moteurs
         pas = self._reglages
         return pas.boite_noire_pas_partie_s if moteurs else pas.boite_noire_pas_repos_s
+
+    def _lire_noyau(
+        self,
+        lues: list[LigneNoyau],
+        maintenant: datetime,
+        moteurs: list[dict[str, Any]],
+        voisins: dict[str, Any],
+    ) -> None:
+        """Écrit chaque épisode fermé, avec sa salle, et capture chaque blocage."""
+        if self._lecteur is None:
+            return
+        episodes = [episode for ligne in lues for episode in self._lecteur.lire(ligne)]
+        episodes += self._lecteur.fermer(maintenant)
+        for episode in episodes:
+            for processus in [episode.processus, *episode.defauts]:
+                if processus and isinstance(processus.get("pid"), int):
+                    processus.update(
+                        attribuer(processus, episode.recu_s, moteurs, self._precedents, voisins)
+                    )
+            champs = episode.vers_journal()
+            champs["texte"] = en_clair(champs)
+            self._journal.write("carte graphique", when=episode.quand, **champs)
+            if episode.genre == "blocage":
+                self._reset(episode, champs, maintenant, moteurs)
+
+    def _reset(
+        self,
+        episode: Episode,
+        champs: dict[str, Any],
+        maintenant: datetime,
+        moteurs: list[dict[str, Any]],
+    ) -> None:
+        """La capture d'un blocage: celle de sa salle, ou de la machine hors salle."""
+        processus = episode.processus or {}
+        salle = processus.get("salle")
+        salle = salle if isinstance(salle, int) and not isinstance(salle, bool) else None
+        details = {
+            "cause": "reset GPU",
+            "texte": champs["texte"],
+            "anneau": episode.anneau,
+            "processus": episode.processus,
+            "noyau_quand": episode.quand.isoformat(timespec="microseconds"),
+        }
+        retard = maintenant - episode.quand
+        if retard > ATTENTE_MAX:
+            # Lu après une reprise du suiveur: la machine d'il y a une minute n'est
+            # plus là pour être profilée. L'épisode est écrit, lignes comprises.
+            self._journal.write(
+                "capture sautée",
+                when=maintenant,
+                raison=RAISON_RESET,
+                details=details,
+                pourquoi=f"blocage lu {retard.total_seconds():.0f} s après",
+            )
+            return
+        derniere = self._derniers_resets.get(salle)
+        pause = timedelta(seconds=self._reglages.boite_noire_pause_reset_s)
+        if derniere is not None and maintenant - derniere < pause:
+            self._journal.write(
+                "capture sautée",
+                when=maintenant,
+                raison=RAISON_RESET,
+                details=details,
+                pourquoi=f"pause après la capture de {derniere:%H:%M:%S}",
+            )
+            return
+        if salle in self._attentes_reset:
+            self._journal.write(
+                "capture sautée",
+                when=maintenant,
+                raison=RAISON_RESET,
+                details=details,
+                pourquoi="une capture de ce blocage attend déjà",
+            )
+            return
+        moteur = self._moteur_du_reset(salle, moteurs)
+        if moteur is None and salle is not None and self._tourne(salle, moteurs):
+            # Le premier relevé d'une partie: comme une chute, il attend ses fils.
+            self._attentes_reset[salle] = (None, details, maintenant)
+            self._journal.write(
+                "capture différée",
+                when=maintenant,
+                raison=RAISON_RESET,
+                details=details,
+                pourquoi="moteur pas encore mesuré",
+            )
+            return
+        if moteur is None:
+            self._journal.write(
+                "capture impossible",
+                when=maintenant,
+                raison=RAISON_RESET,
+                details=details,
+                pourquoi="aucune partie mesurée",
+            )
+            return
+        self._demander_reset(salle, moteur, maintenant, details)
+
+    def _moteur_du_reset(
+        self, salle: int | None, moteurs: list[dict[str, Any]]
+    ) -> dict[str, Any] | None:
+        """Le moteur que la capture d'un blocage profile.
+
+        Celui de sa salle, ou celui du relevé d'avant quand il a fini avec le
+        blocage. Hors salle, le premier moteur mesuré, SANS sa salle: la capture
+        garde alors les journaux de toutes les salles, qui ont pu le subir.
+        """
+        if salle is not None:
+            return self._moteur_de(salle, moteurs) or next(
+                (
+                    moteur
+                    for moteur in self._precedents
+                    if moteur.get("salle") == salle
+                    and moteur.get("fils")
+                    and not self._tourne(salle, moteurs)
+                ),
+                None,
+            )
+        premier = self._moteur_de(None, moteurs)
+        return {**premier, "salle": None} if premier is not None else None
+
+    def _demander_reset(
+        self,
+        salle: int | None,
+        moteur: dict[str, Any],
+        quand: datetime,
+        details: dict[str, Any],
+    ) -> None:
+        if self._occupe():
+            self._attentes_reset[salle] = (moteur, details, quand)
+            self._journal.write(
+                "capture différée", when=quand, raison=RAISON_RESET, details=details
+            )
+            return
+        # Le tampon du `perf` roulant, quand il suit ce moteur: il tient les
+        # secondes du blocage lui-même.
+        roulant = self._roulant
+        avant = (
+            roulant.vider if roulant is not None and roulant.suivi() == moteur.get("pid") else None
+        )
+        self._en_cours = self._executeur.submit(
+            self._capteur.capturer, RAISON_RESET, moteur, quand, details, avant
+        )
+        # La pause part de la capture DEMANDÉE, jamais d'une capture impossible
+        # ou abandonnée: un échec ne doit pas faire taire le blocage suivant.
+        self._derniers_resets[salle] = quand
+        self._journal.write(
+            "capture", when=quand, raison=RAISON_RESET, salle=salle, details=details
+        )
 
     def _suivre_parties(
         self, maintenant: datetime, noyau: object, moteurs: list[dict[str, Any]]
@@ -243,9 +445,24 @@ class BoiteNoire:
         return self._en_cours is not None and not self._en_cours.done()
 
     def _reprendre(self, maintenant: datetime, moteurs: list[dict[str, Any]]) -> None:
-        """Lance la chute mise en attente, quand la capture précédente est finie et
-        que le moteur de sa salle est mesuré."""
-        if self._attente is None or self._occupe():
+        """Lance la capture mise en attente, quand la précédente est finie et que
+        le moteur de sa salle est mesuré: un blocage d'abord, puis une chute."""
+        if self._occupe():
+            return
+        for salle, (moteur, details, quand) in list(self._attentes_reset.items()):
+            if maintenant - quand > ATTENTE_MAX:
+                del self._attentes_reset[salle]
+                self._journal.write(
+                    "capture abandonnée", when=maintenant, raison=RAISON_RESET, details=details
+                )
+                continue
+            moteur = moteur or self._moteur_du_reset(salle, moteurs)
+            if moteur is None:
+                continue
+            del self._attentes_reset[salle]
+            self._demander_reset(salle, moteur, maintenant, details)
+            return
+        if self._attente is None:
             return
         chute, moteur, quand = self._attente
         if maintenant - quand > ATTENTE_MAX:
@@ -373,6 +590,13 @@ def declencheur_depuis(reglages: Settings) -> Declencheur:
     )
 
 
+def noyau_depuis(reglages: Settings) -> SuiveurNoyau | None:
+    """Le suiveur du noyau que le service lance, ou rien si le réglage l'éteint."""
+    if not reglages.boite_noire_noyau:
+        return None
+    return SuiveurNoyau(reglages.boite_noire_dir / "noyau-suivi.log")
+
+
 def main() -> None:  # pragma: no cover - la boucle réelle, prouvée par son unité en service
     """Le service: jusqu'à `SIGTERM`, sans jamais laisser une exception l'arrêter."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
@@ -399,6 +623,8 @@ def main() -> None:  # pragma: no cover - la boucle réelle, prouvée par son un
         else None,
         # Un résumé par partie, gardé sans limite: voir `resume`.
         resumeur=Resumeur(reglages.boite_noire_dir / "parties", reglages.journal_dir, zone),
+        noyau=(noyau := noyau_depuis(reglages)),
+        lecteur=Lecteur(delais_du_module()),
     )
     arret = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: arret.set())
@@ -416,3 +642,5 @@ def main() -> None:  # pragma: no cover - la boucle réelle, prouvée par son un
             if erreurs[genre] == 1:
                 _log.exception("un tour a échoué; la boîte noire continue")
             pas = reglages.boite_noire_pas_repos_s
+    if noyau is not None:
+        noyau.arreter()

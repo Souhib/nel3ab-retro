@@ -12,7 +12,10 @@ pour les écarter un par un. Ce module fait ce recoupement.
 - les fenêtres de la capture et les événements de chaque salle, dans le journal
   de son worker (`journalctl`, gardé plusieurs semaines);
 - les entrées nouvelles du cache Mesa de chaque jeu Switch, par leur heure;
-- les captures de la boîte noire.
+- les captures de la boîte noire;
+- les blocages de la carte graphique que la boîte noire a lus dans le noyau
+  depuis le 3 décembre 2026 (« carte graphique » dans ses relevés), et les
+  moments où elle ne suivait pas le noyau.
 
 Il n'écrit rien, sauf la page que la commande demande.
 
@@ -88,10 +91,13 @@ AUTRES_PCT = 30.0
 
 @dataclass(frozen=True)
 class Evenement:
-    """Ce qu'une salle a fait, à un instant: lancer un jeu, prendre une place."""
+    """Ce qu'une salle a fait, à un instant: lancer un jeu, prendre une place.
+
+    Sans salle, ce qui est arrivé à la machine: un blocage de la carte hors salle.
+    """
 
     quand: datetime
-    salle: int
+    salle: int | None
     quoi: str
 
 
@@ -180,6 +186,91 @@ def evenements_worker(texte: str, salle: int) -> list[Evenement]:
         if quoi is not None:
             evenements.append(Evenement(quand, salle, quoi))
     return evenements
+
+
+# -- la carte graphique --------------------------------------------------------------
+
+
+def _blocages(lignes: Iterable[dict[str, Any]]) -> list[tuple[datetime, dict[str, Any]]]:
+    """Les épisodes « carte graphique » des relevés, avec leur heure."""
+    return [
+        (quand, ligne)
+        for ligne in lignes
+        if ligne.get("quoi") == "carte graphique"
+        and (quand := _instant(ligne.get("quand", ""))) is not None
+    ]
+
+
+def salle_du_blocage(ligne: dict[str, Any]) -> int | None:
+    """La salle du processus que le noyau a nommé, ou rien hors salle."""
+    processus = ligne.get("processus")
+    salle = processus.get("salle") if isinstance(processus, dict) else None
+    return salle if isinstance(salle, int) and not isinstance(salle, bool) else None
+
+
+def carte_graphique(
+    lignes: Iterable[dict[str, Any]], debut: datetime, fin: datetime
+) -> list[tuple[datetime, str]]:
+    """Ce que la boîte noire a lu du noyau sur la carte dans la plage, en clair.
+
+    Les épisodes, avec la phrase écrite quand ils ont été lus, et les trous du
+    suivi: une plage où le noyau n'était pas suivi ne dit pas « aucun blocage ».
+    """
+    dits: list[tuple[datetime, str]] = []
+    for ligne in lignes:
+        quand = _instant(ligne.get("quand", ""))
+        if quand is None or not debut <= quand <= fin:
+            continue
+        quoi = ligne.get("quoi")
+        if quoi == "carte graphique":
+            dits.append((quand, str(ligne.get("texte") or ligne.get("genre") or "?")))
+        elif quoi == "noyau perdu":
+            erreur = ligne.get("erreur")
+            dits.append(
+                (
+                    quand,
+                    "suivi du noyau perdu"
+                    + (f" (code {ligne['code']})" if ligne.get("code") is not None else "")
+                    + (f" : {erreur}" if erreur else "")
+                    + " ; un blocage de la carte ne se lit plus jusqu'à la reprise",
+                )
+            )
+        elif quoi == "noyau repris":
+            perte = (
+                "sans perte (repris après la dernière ligne lue)"
+                if ligne.get("sans_perte")
+                else "les lignes du noyau écrites entre-temps ne sont pas lues"
+            )
+            dits.append((quand, f"suivi du noyau repris, {perte}"))
+    return sorted(dits, key=lambda paire: paire[0])
+
+
+def _constats_de_la_carte(moment: Moment, releves: list[dict[str, Any]]) -> list[str]:
+    """Les blocages de la carte qui chevauchent le moment, de sa salle ou hors salle.
+
+    Un blocage tient l'anneau pendant le délai du noyau AVANT sa ligne: il
+    chevauche le moment si cet intervalle le touche. Hors salle compte pour
+    toutes les salles: la carte est partagée, et au labo le 2 décembre 2026 les
+    voisins d'un blocage ont perdu jusqu'à 2 s.
+    """
+    dits: list[str] = []
+    for quand, ligne in _blocages(releves):
+        if ligne.get("genre") != "blocage":
+            continue
+        salle = salle_du_blocage(ligne)
+        if salle is not None and salle != moment.salle:
+            continue
+        delai = timedelta(milliseconds=_nombre(ligne.get("delai_ms")) or 0.0)
+        if quand - delai <= moment.fin and quand >= moment.debut:
+            dits.append(str(ligne.get("texte") or "la carte graphique s'est bloquée"))
+    sans_suivi = [
+        ligne
+        for ligne in _releves_dans(releves, moment.debut, moment.fin)
+        if ligne.get("noyau_suivi") is False
+    ]
+    if sans_suivi:
+        dits.append("le noyau n'était pas suivi : un blocage de la carte n'aurait pas été lu")
+    return dits
 
 
 # -- les moments difficiles ------------------------------------------------------
@@ -460,6 +551,9 @@ def constats(
         for evenement in evenements
         if evenement.salle == moment.salle and moment.debut <= evenement.quand <= moment.fin
     ]
+    # La carte graphique d'abord: un blocage explique tout un moment à lui seul,
+    # et il s'écrit à part des relevés, qu'il y en ait ou non.
+    dits.extend(_constats_de_la_carte(moment, releves))
     if not dedans:
         dits.append("aucun relevé de la boîte noire ne chevauche ce moment")
         if pendant:
@@ -612,7 +706,11 @@ def constats(
     if retransmis is not None and retransmis >= 100:
         dits.append(f"{retransmis:.0f} segments TCP retransmis par seconde")
 
-    expliques = [dit for dit in dits if not dit.startswith(("démarrage", "le moteur a moins"))]
+    expliques = [
+        dit
+        for dit in dits
+        if not dit.startswith(("démarrage", "le moteur a moins", "le noyau n'était pas suivi"))
+    ]
     if not expliques and not moment.constats:
         dits.append("rien de mesuré n'accompagne ce moment")
     if pendant:

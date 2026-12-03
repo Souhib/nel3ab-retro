@@ -4,7 +4,7 @@ import json
 import os
 import threading
 from collections.abc import Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -117,7 +117,7 @@ def test_le_gel_d_une_seule_page_ne_profile_pas_l_emulateur(tmp_path: Path) -> N
 
     assert not any(argv[:2] == ["perf", "record"] for argv in lanceur.commandes)
     assert any(argv[:2] == ["perf", "stat"] for argv in lanceur.commandes)
-    assert any(argv[0] == "journalctl" for argv in lanceur.commandes)
+    assert any(argv[:2] == ["journalctl", "-u"] for argv in lanceur.commandes)
     assert json.loads((dossier / "capture.json").read_text())["fils_profiles"] == []
 
 
@@ -159,7 +159,7 @@ def test_la_capture_garde_l_allocateur_le_worker_les_pages_et_l_ecran(
 
     assert (dossier / "amdgpu_vram_mm.txt").read_text().startswith("chunk_size")
     assert (dossier / "amdgpu_gem_info.txt").exists()
-    (journal,) = [argv for argv in lanceur.commandes if argv[0] == "journalctl"]
+    (journal,) = [argv for argv in lanceur.commandes if argv[:2] == ["journalctl", "-u"]]
     assert journal[journal.index("-u") + 1] == "nel3ab-worker@1"
     pages = (dossier / "pages.jsonl").read_text().splitlines()
     assert [json.loads(ligne)["n"] for ligne in pages] == ["récente"]
@@ -203,7 +203,7 @@ def test_dolphin_n_a_pas_d_ecran_et_une_salle_inconnue_lit_tous_les_workers(tmp_
     # Mais son journal de conteneur est pris: Dolphin aussi se plaint de lui-même.
     (emulateur,) = [argv for argv in lanceur.commandes if argv[:2] == ["docker", "logs"]]
     assert emulateur[-1] == "nel3ab-dolphin-2"
-    (journal,) = [argv for argv in lanceur.commandes if argv[0] == "journalctl"]
+    (journal,) = [argv for argv in lanceur.commandes if argv[:2] == ["journalctl", "-u"]]
     assert journal[journal.index("-u") + 1] == "nel3ab-worker@*"
 
 
@@ -435,3 +435,91 @@ def test_les_detenteurs_ne_se_lisent_jamais_dans_fdinfo(
     lu = json.loads((dossier / "gpu-detenteurs.json").read_text(encoding="utf-8"))
     assert [un["pid"] for un in lu["detenteurs"]] == [5001]
     assert not [chemin for chemin in ouverts if "fdinfo" in Path(chemin).parts], ouverts
+
+
+# -- les lignes du noyau sur la carte graphique ------------------------------------
+
+ECHANTILLONS = Path(__file__).parent / "echantillons"
+
+
+def _journal_du_noyau(*noms: str) -> str:
+    """Les vraies lignes, comme `journalctl -k -o short-iso-precise` les écrit."""
+    lignes: list[str] = []
+    for nom in noms:
+        for brute in (ECHANTILLONS / f"noyau_{nom}.jsonl").read_text().splitlines():
+            entree = json.loads(brute)
+            reel = int(entree["__REALTIME_TIMESTAMP"])
+            quand = datetime.fromtimestamp(reel // 1_000_000, tz=UTC).replace(
+                microsecond=reel % 1_000_000
+            )
+            heure = quand.isoformat(timespec="microseconds")
+            lignes.append(f"{heure} lgf kernel: {entree['MESSAGE']}")
+    return "".join(ligne + "\n" for ligne in lignes)
+
+
+class LanceurDuNoyau(FauxLanceur):
+    """Le faux lanceur, dont `journalctl -k` rend un vrai journal du noyau."""
+
+    def __init__(self, noyau: str, code: int = 0) -> None:
+        super().__init__()
+        self.noyau = noyau
+        self.code = code
+
+    def __call__(self, argv: Sequence[str], sortie: Path, delai: float) -> int:
+        if list(argv[:2]) == ["journalctl", "-k"]:
+            with self._verrou:
+                self.commandes.append(list(argv))
+            sortie.write_text(self.noyau)
+            return self.code
+        return super().__call__(argv, sortie, delai)
+
+
+def test_chaque_capture_garde_les_lignes_de_la_carte_et_aucune_autre(tmp_path: Path) -> None:
+    """Une chute aussi: le 2 décembre 2026, un blocage ne se voyait que comme une
+    chute sans nom. Le cache NFS, les manettes virtuelles et les ponts de Docker
+    restent dehors; les lignes d'amdgpu hors épisode (« uses VM inv eng ») y sont."""
+    lanceur = LanceurDuNoyau(_journal_du_noyau("2026-12-02", "sans_episode"))
+
+    dossier = _capteur(tmp_path, lanceur).capturer("chute", RYUJINX, QUAND, {})
+
+    (noyau,) = [argv for argv in lanceur.commandes if argv[:2] == ["journalctl", "-k"]]
+    depuis = datetime.fromtimestamp(float(noyau[noyau.index("--since") + 1][1:]), tz=PARIS)
+    assert depuis == QUAND - timedelta(minutes=3)
+    assert "--until" not in noyau, "jusqu'à la fin de la capture"
+    gardees = (dossier / "noyau.log").read_text().splitlines()
+    assert gardees[0] == (
+        "2026-12-02T12:18:20.484515+00:00 lgf kernel: amdgpu 0000:06:00.0: Dumping IP State"
+    )
+    assert any("Process rpcs3 pid 1941091 thread rsx::thread pid 1941225" in un for un in gardees)
+    assert any("Cannot find any crtc" in un for un in gardees)
+    assert not any("CacheFiles" in un or "nx2probe" in un or "veth" in un for un in gardees)
+    assert len(gardees) == 61 - 6 + 4, "les 55 lignes d'amdgpu du 2 décembre, quatre de l'autre"
+    assert not (dossier / "noyau-brut.log").exists()
+    assert json.loads((dossier / "capture.json").read_text())["codes"]["noyau"] == 0
+
+
+def test_un_journal_du_noyau_illisible_garde_son_erreur_et_son_code(tmp_path: Path) -> None:
+    """Le jumeau: le message de journalctl n'est pas filtré, il dit pourquoi."""
+    lanceur = LanceurDuNoyau("Failed to open journal: Permission denied\n", code=1)
+
+    dossier = _capteur(tmp_path, lanceur).capturer("chute", RYUJINX, QUAND, {})
+
+    assert (dossier / "noyau.log").read_text() == "Failed to open journal: Permission denied\n"
+    assert json.loads((dossier / "capture.json").read_text())["codes"]["noyau"] == 1
+
+
+@pytest.mark.parametrize("engine", ["switch", "ps3"])
+def test_la_capture_d_un_blocage_de_la_carte_prend_l_ecran(tmp_path: Path, engine: str) -> None:
+    """Ce que les joueurs voyaient après la réinitialisation: au labo, RPCS3 n'a
+    jamais retrouvé son image."""
+    lanceur = FauxLanceur()
+    details = {"cause": "reset GPU", "anneau": "gfx_0.0.0"}
+
+    dossier = _capteur(tmp_path, lanceur).capturer(
+        "reset-gpu", {**RYUJINX, "moteur": engine}, QUAND, details
+    )
+
+    assert dossier.name == "2026-09-14T00-36-28-salle1-reset-gpu"
+    assert len(ecrans(lanceur)) == 1
+    assert any(argv[:2] == ["perf", "record"] for argv in lanceur.commandes)
+    assert json.loads((dossier / "capture.json").read_text())["details"] == details

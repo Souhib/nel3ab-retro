@@ -524,6 +524,8 @@ adaptateur, ou pour un nouveau jeu.
 
 ## Mettre en service, et revenir en arrière
 
+Fait le 3 décembre 2026 : la PS2, la PS3 et la PS4 sont en service depuis 20:57 UTC, avec le BIOS SCPH-70004 du propriétaire pour la PS2. Les étapes ci-dessous restent la recette, et le retour en arrière.
+
 L'ordre compte. Un worker d'avant lirait une fiche `ps2` ou `ps3` comme une
 console inconnue et donnerait le disque à Dolphin ; il ne listerait pas les
 dossiers PS4. Un salon d'avant ne connaît pas les consoles qu'un nouveau

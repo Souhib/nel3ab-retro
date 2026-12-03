@@ -2,7 +2,7 @@
 """Le garde d'un moteur PlayStation: sortie horodatée, arrêt sur une ligne qui bloque la salle.
 
     python3 garde.py --journal F --pid N --etat F [--motif RE]... [--avertir RE]...
-        [--suivre F]
+        [--suivre F] [--reglage NOM RE ATTENDU [--reglage-delai S]]...
 
 Lit la sortie du moteur sur l'entrée standard. Chaque ligne repart telle quelle
 vers la sortie (le journal du conteneur, que `keep_crash` garde quand le moteur
@@ -32,6 +32,26 @@ pendant une partie ne justifie pas de l'arrêter: elle doit seulement se lire
 après coup. Chaque texte n'est noté qu'une fois, compté depuis le début du
 motif: l'heure que PCSX2 met devant (« [    0.3383] ») ne fait pas un nouveau
 texte. Au-delà de `AVERTISSEMENTS_MAX` textes, le garde dit qu'il en a omis.
+
+POURQUOI des réglages vérifiés. Un `--reglage NOM RE ATTENDU` lit la valeur
+que le moteur dit APPLIQUER (le groupe de RE), à chaque ligne qui la donne et
+sur toute la partie, et la compare à ATTENDU. RPCS3 écrit sa configuration
+appliquée dans son journal 0,088 à 0,137 s après son départ (40 journaux du
+labo, 2 et 3 décembre 2026), et une partie que le jeu relance l'écrit de
+nouveau. Une autre valeur, ou aucune ligne dans les `--reglage-delai` secondes
+du départ ou avant la fin du moteur, est notée dans `--etat` (avec `reglage`,
+`lu` et `attendu`) et dite sur une ligne de la sortie, une fois par valeur. Le
+moteur n'est PAS arrêté. Ce que ça coûte, pour le mode de shaders de RPCS3:
+l'interpréteur a bloqué la carte partagée dans 6 essais sur 6 en 17 minutes
+(ADR D72), chaque blocage tenait les autres clients de la carte jusqu'à 2 s,
+et au labo l'encodeur VAAPI qui jouait le voisin est mort dans 2 des 3
+blocages qui remplissaient la carte. Ce qu'un arrêt coûterait: chaque partie
+PS3 refusée dès qu'une ligne change de forme (une mise à jour de RPCS3 qui
+renomme la valeur ou le champ), alors qu'un garde n'arrête un moteur que
+devant une boîte que personne ne peut fermer, sa pratique depuis le 2 décembre
+2026. Depuis le 3 décembre (ADR D74), la boîte noire nomme chaque blocage de la
+carte avec sa salle: avec cet avertissement, on sait si le blocage d'une salle
+PS3 tombait sous un autre mode que le sien.
 
 `--etat` n'existe que si le garde a quelque chose à dire. `avertissements`
 liste les lignes notées (heure UTC, ligne entière, source); `signal`, `ligne`,
@@ -82,11 +102,15 @@ class Garde:
         etat: Path,
         motifs: list[re.Pattern[str]],
         avertir: list[re.Pattern[str]] | None = None,
+        reglages: list[tuple[str, re.Pattern[str], str]] | None = None,
     ) -> None:
         self.pid = pid
         self.etat = etat
         self.motifs = motifs
         self.avertir = avertir or []
+        self.reglages = reglages or []
+        #: Les réglages dont une ligne a dit la valeur appliquée.
+        self.reglages_lus: set[str] = set()
         self.verrou = threading.Lock()
         self.declenche = False
         #: Ce que `--etat` dit, réécrit entier sous le verrou: la sortie et le
@@ -111,27 +135,70 @@ class Garde:
         if any(motif.search(ligne) for motif in self.motifs):
             self.arreter(ligne, source)
             return
+        for nom, motif, attendu in self.reglages:
+            trouve = motif.search(ligne)
+            if trouve:
+                lu = trouve.group(1).strip()
+                with self.verrou:
+                    self.reglages_lus.add(nom)
+                if lu != attendu:
+                    self.mauvais_reglage(nom, lu, attendu, ligne, source)
+                return
         for motif in self.avertir:
             trouve = motif.search(ligne)
             if trouve:
                 self.noter(ligne[trouve.start() :], ligne, source)
                 return
 
-    def noter(self, texte: str, ligne: str, source: str) -> None:
-        """Un avertissement, une fois par texte, sans toucher au moteur."""
+    def noter(self, texte: str, ligne: str, source: str, **plus: object) -> bool:
+        """Un avertissement, une fois par texte, sans toucher au moteur.
+
+        Rend vrai s'il est noté pour la première fois."""
         with self.verrou:
             if texte in self.vus:
-                return
+                return False
             if len(self.vus) >= AVERTISSEMENTS_MAX:
                 if not self.contenu.get("avertissements_omis"):
                     self.contenu["avertissements_omis"] = True
                     self.publier()
-                return
+                return False
             self.vus.add(texte)
             self.contenu.setdefault("avertissements", []).append(
-                {"utc": maintenant_utc(), "ligne": ligne, "source": source}
+                {"utc": maintenant_utc(), "ligne": ligne, "source": source, **plus}
             )
             self.publier()
+            return True
+
+    def mauvais_reglage(self, nom: str, lu: str, attendu: str, ligne: str, source: str) -> None:
+        """Une valeur appliquée qui n'est pas l'attendue: notée, et dite sur la sortie."""
+        if self.noter(f"{nom}: {lu}", ligne, source, reglage=nom, lu=lu, attendu=attendu):
+            self.dire(
+                f"garde: RPCS3 applique « {nom}: {lu} » au lieu de « {attendu} »: risque de "
+                "blocage de la carte graphique partagée (ADR D72)"
+            )
+
+    def reglages_manquants(self, quand: str) -> None:
+        """Les réglages dont aucune ligne n'a dit la valeur appliquée `quand`."""
+        if self.declenche:
+            return
+        for nom, _motif, attendu in self.reglages:
+            with self.verrou:
+                lu = nom in self.reglages_lus
+            ligne = f"aucune ligne « {nom} » {quand}"
+            if not lu and self.noter(
+                f"{nom}: aucune ligne", ligne, "garde", reglage=nom, lu=None, attendu=attendu
+            ):
+                self.dire(
+                    f"garde: RPCS3 n'a écrit aucune ligne « {nom} » {quand}: le mode de "
+                    "shaders appliqué n'est pas vérifié (ADR D72)"
+                )
+
+    def dire(self, texte: str) -> None:
+        """Une ligne sur la sortie du moteur: le journal du conteneur la garde, la
+        capture de la boîte noire et `plantages/` aussi."""
+        with self.verrou:
+            sys.stdout.write(texte + "\n")
+            sys.stdout.flush()
 
     def arreter(self, ligne: str, source: str) -> None:
         with self.verrou:
@@ -204,17 +271,27 @@ def principal() -> int:
     analyse.add_argument("--motif", action="append", default=[])
     analyse.add_argument("--avertir", action="append", default=[])
     analyse.add_argument("--suivre", type=Path)
+    analyse.add_argument(
+        "--reglage", nargs=3, action="append", default=[], metavar=("NOM", "RE", "ATTENDU")
+    )
+    analyse.add_argument("--reglage-delai", type=float, default=60.0)
     options = analyse.parse_args()
     garde = Garde(
         options.pid,
         options.etat,
         [re.compile(m) for m in options.motif],
         [re.compile(m) for m in options.avertir],
+        [(nom, re.compile(motif), attendu) for nom, motif, attendu in options.reglage],
     )
     suiveur = None
     if options.suivre is not None:
         suiveur = threading.Thread(target=suivre, args=(garde, options.suivre), daemon=True)
         suiveur.start()
+    if garde.reglages:
+        delai = options.reglage_delai
+        minuterie = threading.Timer(delai, garde.reglages_manquants, args=(f"en {delai:g} s",))
+        minuterie.daemon = True
+        minuterie.start()
     try:
         journal = options.journal.open("a", buffering=1, encoding="utf-8", errors="replace")
     except OSError as erreur:
@@ -232,13 +309,15 @@ def principal() -> int:
                 with contextlib.suppress(OSError):
                     journal.close()
                 journal = None
-        sys.stdout.write(texte + "\n")
-        sys.stdout.flush()
+        garde.dire(texte)
         garde.lire(texte, "sortie")
     # La sortie est fermée: le moteur s'arrête. Le fil qui suit le fichier finit
     # quand le processus a disparu; on lui laisse lire ses dernières lignes.
     if suiveur is not None:
         suiveur.join(timeout=DELAI_AVANT_KILL)
+    if garde.reglages:
+        minuterie.cancel()
+        garde.reglages_manquants("avant la fin du moteur")
     return 0
 
 

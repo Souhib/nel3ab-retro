@@ -317,11 +317,13 @@ class Lanceurs(unittest.TestCase):
         self.assertTrue(etat["source"].endswith("RPCS3.log"), etat)
 
     def test_rpcs3_sans_erreur_fatale_va_jusqu_au_bout(self):
-        """Le jumeau: une erreur ordinaire (·E) ne fait rien arrêter."""
+        """Le jumeau: une erreur ordinaire (·E) ne fait rien arrêter. Le faux écrit
+        aussi la configuration appliquée, comme chaque RPCS3 du labo: sans elle,
+        le garde dirait qu'il n'a pas pu vérifier le mode de shaders."""
         environ = self.rpcs3(
-            'mkdir -p "$HOME/.cache/rpcs3"\n'
-            'printf "\\302\\267E 0:00:00.090504 SYS: Failed to open something\\n" '
-            '> "$HOME/.cache/rpcs3/RPCS3.log"\n'
+            self.journal_rpcs3("Async Recompiler (multi-threaded)")
+            + 'printf "\\302\\267E 0:00:00.090504 SYS: Failed to open something\\n" '
+            '>> "$HOME/.cache/rpcs3/RPCS3.log"\n'
             "sleep 0.5\n"
         )
         sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
@@ -367,6 +369,113 @@ class Lanceurs(unittest.TestCase):
         self.assertIs(recu["mangohud"], False)
         self.assertEqual(len(recu["manettes"]), 4)
         self.assertIsNone(recu["empreintes"]["manettes"], "un fichier absent est noté absent")
+
+    # --- Le mode de shaders que RPCS3 applique (D10 et D72) -------------------------
+
+    #: Le début de RPCS3.log et sa configuration appliquée, lignes du labo du
+    #: 2 au 3 décembre 2026 (essai b1, 0,108674 s après le départ), réduites à la
+    #: section Video. Les trois modes viennent des essais b1, a1-cube-wayland et
+    #: s2-m2-r1.
+    def journal_rpcs3(self, *modes: str, attente: float = 0.0) -> str:
+        """Un faux RPCS3 qui écrit une configuration appliquée par mode, puis vit
+        `attente` secondes: une partie relancée par le jeu en écrit une autre."""
+        corps = [
+            'mkdir -p "$HOME/.cache/rpcs3"',
+            'printf "\\357\\273\\277RPCS3 v0.0.44-20683-26c0f450 Alpha | master\\n" '
+            '> "$HOME/.cache/rpcs3/RPCS3.log"',
+        ]
+        for mode in modes:
+            corps += [
+                "sleep 0.2",
+                "printf '%s\\n' '\u00b7! 0:00:00.108674 SYS: Used configuration:' 'Video:' "
+                "'  Renderer: Vulkan' '  Resolution: 1280x720' "
+                f"'  Shader Mode: {mode}' '  Shader Precision: High' "
+                '>> "$HOME/.cache/rpcs3/RPCS3.log"',
+            ]
+        corps.append(f"sleep {attente + 0.4}")
+        return "\n".join(corps) + "\n"
+
+    def garde(self) -> dict:
+        chemin = self.run_data / "garde.json"
+        return json.loads(chemin.read_text()) if chemin.exists() else {}
+
+    def test_rpcs3_qui_applique_l_interpreteur_est_signale_sans_arreter_la_partie(self):
+        """Le 2 décembre 2026, ce mode a bloqué la carte partagée six fois sur six
+        (D72). L'adaptateur écrit « Async Recompiler (multi-threaded) » à chaque
+        départ; une configuration propre au jeu, ou un RPCS3 qui ne reconnaît plus
+        la valeur, appliquerait autre chose sans que personne le lise."""
+        environ = self.rpcs3("true\n")
+        for mode in ("Async Recompiler with Shader Interpreter", "Shader Interpreter only"):
+            with self.subTest(mode=mode):
+                self.faux("rpcs3", self.journal_rpcs3(mode))
+                sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
+                self.assertEqual(sortie.returncode, 0, sortie.stderr)
+                (avertissement,) = self.garde()["avertissements"]
+                self.assertEqual(avertissement["ligne"], f"  Shader Mode: {mode}")
+                self.assertEqual(avertissement["reglage"], "Shader Mode")
+                self.assertEqual(avertissement["lu"], mode)
+                self.assertEqual(avertissement["attendu"], "Async Recompiler (multi-threaded)")
+                self.assertTrue(avertissement["source"].endswith("RPCS3.log"))
+                self.assertNotIn("signal", self.garde())
+                (ligne,) = [un for un in sortie.stdout.splitlines() if "Shader Mode" in un]
+                self.assertEqual(
+                    ligne,
+                    f"garde: RPCS3 applique « Shader Mode: {mode} » au lieu de "
+                    "« Async Recompiler (multi-threaded) »: risque de blocage de la carte "
+                    "graphique partagée (ADR D72)",
+                )
+                (self.run_data / "garde.json").unlink()
+
+    def test_rpcs3_qui_applique_le_bon_mode_ne_dit_rien(self):
+        """Le jumeau: la ligne du labo, telle quelle."""
+        environ = self.rpcs3(self.journal_rpcs3("Async Recompiler (multi-threaded)"))
+        sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        self.assertFalse((self.run_data / "garde.json").exists())
+        self.assertNotIn("Shader Mode", sortie.stdout)
+
+    def test_le_mode_se_verifie_sur_toute_la_partie(self):
+        """Une partie que le jeu relance réapplique sa configuration: la seconde
+        compte autant que la première."""
+        environ = self.rpcs3(
+            self.journal_rpcs3(
+                "Async Recompiler (multi-threaded)", "Async Recompiler with Shader Interpreter"
+            )
+        )
+        sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        (avertissement,) = self.garde()["avertissements"]
+        self.assertEqual(avertissement["lu"], "Async Recompiler with Shader Interpreter")
+
+    def test_un_depart_sans_ligne_de_mode_se_signale_pendant_la_partie(self):
+        """Le labo l'a lue 0,088 à 0,137 s après chaque départ (40 journaux). Sans
+        elle dans le délai, rien ne dit quel mode tourne: le garde le dit, la partie
+        continue."""
+        environ = self.rpcs3(self.journal_rpcs3(attente=2.0))
+        environ["NEL3AB_RPCS3_MODE_S"] = "0.5"
+        sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        (avertissement,) = self.garde()["avertissements"]
+        self.assertEqual(avertissement["reglage"], "Shader Mode")
+        self.assertIsNone(avertissement["lu"])
+        self.assertEqual(avertissement["ligne"], "aucune ligne « Shader Mode » en 0.5 s")
+        (ligne,) = [un for un in sortie.stdout.splitlines() if "Shader Mode" in un]
+        self.assertEqual(
+            ligne,
+            "garde: RPCS3 n'a écrit aucune ligne « Shader Mode » en 0.5 s: le mode de "
+            "shaders appliqué n'est pas vérifié (ADR D72)",
+        )
+
+    def test_un_moteur_fini_avant_sa_ligne_de_mode_le_dit_aussi(self):
+        """Un départ raté avant la configuration: rien n'a été vérifié, et le délai
+        n'a pas eu le temps de courir."""
+        environ = self.rpcs3('echo "partie courte"\n')
+        sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        (avertissement,) = self.garde()["avertissements"]
+        self.assertEqual(
+            avertissement["ligne"], "aucune ligne « Shader Mode » avant la fin du moteur"
+        )
 
     # --- MangoHud -------------------------------------------------------------------
 

@@ -1391,7 +1391,23 @@ async function principal() {
      * - « Aïn fait les rayons » : une fiche ouverte à côté des rangées, Aïn
      *   joue « rayons » en entier, passe sous la cartouche choisie (son
      *   centre à moins de 40 px du sien), et aucun de ses sprites ne touche
-     *   une cartouche.
+     *   une cartouche là où elle se voit ;
+     * - au bureau, le plateau garde ses 96 px (`PLATEAU`, `EcranEteint.tsx`)
+     *   sous des rangées qui débordent ; au doigt (844×390), il leur cède sa
+     *   hauteur.
+     *
+     * Le banc a quatre rangées depuis le 2 décembre 2026 (un jeu PS3
+     * ajouté) : à 1440×900 elles débordent du rayonnage, qui défile, et la
+     * cartouche de la dernière passe à moitié sous son bas. La page d'alors
+     * prenait cette part cachée pour un mur (la bulle de « rayons » la
+     * touchait, et la scène jouait sa version courte), et laissait le
+     * plateau rétrécir avec les rangées (92 px ; 55 px sous les vingt jeux
+     * d'une soirée, où Aïn, plus petit, touchait la dernière rangée). Une
+     * cartouche ne compte donc que là où elle se voit, point par point avec
+     * `elementFromPoint` (qui ne voit pas le calque d'Aïn), autrement que
+     * le planificateur, qui coupe les boîtes par leurs ancêtres
+     * (`moteur.ts`, `partVue`). Les rangées doivent déborder : sans quoi
+     * rien ne presse le plateau, et l'étape le dit en précondition.
      */
     async "ecran-choix"() {
       const fautes = [];
@@ -1465,22 +1481,45 @@ async function principal() {
         const r = document.querySelector('[data-jeu="2"]').getBoundingClientRect();
         return r.left + r.width / 2;
       });
-      const vus = { rayons: false, version: null, plusPres: Infinity, touches: [] };
+      const vus = { rayons: false, version: null, refus: "", plusPres: Infinity, touches: [] };
       const fin = Date.now() + 6000;
       while (Date.now() < fin) {
         const lu = await page.evaluate(() => {
           const m = document.querySelector(".rt-mascotte[data-scene]");
-          const cartouches = [...document.querySelectorAll("#rayonnage [data-jeu]")].map((c) => c.getBoundingClientRect());
+          const cartouches = [...document.querySelectorAll("#rayonnage [data-jeu]")];
           const sprites = [...document.querySelectorAll(".rt-ain-sprite")]
             .filter((s) => getComputedStyle(s).opacity !== "0")
             .map((s) => s.getBoundingClientRect())
             .filter((b) => b.width > 0 && b.left > 0);
-          const touche = sprites.some((b) => cartouches.some((c) => Math.min(b.right, c.right) - Math.max(b.left, c.left) > 0.5 && Math.min(b.bottom, c.bottom) - Math.max(b.top, c.top) > 0.5));
-          return { scene: m?.dataset.scene ?? null, version: m?.dataset.version ?? null, centres: sprites.map((b) => b.left + b.width / 2), touche };
+          /** Un point de la part commune au sprite `b` et à la cartouche `o`
+           * la touche-t-il ? Sa part sous le bas du rayonnage ne se voit pas. */
+          const seVoit = (o, b) => {
+            const c = o.getBoundingClientRect();
+            const x0 = Math.max(b.left, c.left);
+            const x1 = Math.min(b.right, c.right);
+            const y0 = Math.max(b.top, c.top);
+            const y1 = Math.min(b.bottom, c.bottom);
+            if (x1 - x0 <= 0.5 || y1 - y0 <= 0.5) return false;
+            for (let i = 0; i <= 4; i += 1)
+              for (let j = 0; j <= 4; j += 1) {
+                const ici = document.elementFromPoint(x0 + ((x1 - x0) * (i + 0.5)) / 5.5, y0 + ((y1 - y0) * (j + 0.5)) / 5.5);
+                if (ici && o.contains(ici)) return true;
+              }
+            return false;
+          };
+          const touche = sprites.some((b) => cartouches.some((o) => seVoit(o, b)));
+          return {
+            scene: m?.dataset.scene ?? null,
+            version: m?.dataset.version ?? null,
+            refus: m?.dataset.refus ?? "",
+            centres: sprites.map((b) => b.left + b.width / 2),
+            touche,
+          };
         });
         if (lu.scene === "rayons") {
           vus.rayons = true;
           vus.version = lu.version;
+          vus.refus = lu.refus;
           for (const x of lu.centres) vus.plusPres = Math.min(vus.plusPres, Math.abs(x - cible));
           if (lu.touche) vus.touches.push("un sprite d'Aïn touche une cartouche");
         } else if (vus.rayons) break;
@@ -1488,10 +1527,29 @@ async function principal() {
       }
       if (!vus.rayons) fautes.push("Aïn ne fait pas les rayons quand une fiche s'ouvre à côté des rangées");
       else {
-        if (vus.version !== "complete") fautes.push(`« rayons » joue sa version ${vus.version}`);
+        if (vus.version !== "complete")
+          fautes.push(`« rayons » joue sa version ${vus.version}${vus.refus ? ` (${vus.refus})` : ""}`);
         if (vus.plusPres > 40) fautes.push(`Aïn passe à ${Math.round(vus.plusPres)} px de la cartouche choisie au plus près`);
         if (vus.touches.length) fautes.push(vus.touches[0]);
       }
+      // Le plateau sous des rangées qui débordent : c'est le rayonnage qui
+      // défile, le plateau garde sa hauteur.
+      const lireSol = (une) =>
+        une.evaluate(() => {
+          const ray = document.querySelector("#rayonnage");
+          const p = document.querySelector('#idle-room [data-hote="plateau"]');
+          return {
+            deborde: ray ? ray.scrollHeight - ray.clientHeight : 0,
+            vue: ray ? ray.clientHeight : null,
+            haut: p ? p.getBoundingClientRect().height : null,
+          };
+        });
+      const sol = await lireSol(page);
+      if (sol.deborde > 1) {
+        if (sol.haut === null || Math.abs(sol.haut - 96) > 0.5)
+          fautes.push(`le plateau n'a que ${sol.haut?.toFixed(1)} px sous des rangées qui débordent de ${sol.deborde} px (96 voulus)`);
+      } else if (fautes.length === 0)
+        throw new Precondition(`les rangées ne débordent pas du rayonnage (${sol.deborde} px) : rien ne presse le plateau`);
       await capture(page, "ecran-choix");
       await page.close();
       // Le jumeau : au niveau sobre, aucun ciel.
@@ -1501,6 +1559,23 @@ async function principal() {
       const sobre = await lireCiel(page);
       if (sobre?.vu) fautes.push("sobre : le ciel se montre");
       await page.close();
+      // Le jumeau du plateau : au doigt, tenu en travers, la fiche prend la
+      // place des rangées et Aïn ne fait pas les rayons. Le plateau y cède
+      // sa hauteur aux rangées : gardé à 96 px, il ne leur laissait que
+      // 197 px de vue à 844×390 au lieu de 255, et rien à 568×320. Une
+      // précondition de ce jumeau ne cache pas les fautes déjà vues.
+      try {
+        page = await nouvelle({ width: 844, height: 390, isMobile: true, hasTouch: true }, { salle: { jeu: null }, niveau: "conseille" });
+        await entrerAuRepos(page);
+        await sleep(500);
+        const doigt = await lireSol(page);
+        await page.close();
+        if (doigt.deborde <= 1) throw new Precondition(`844×390 : les rangées ne débordent pas (${doigt.deborde} px)`);
+        if (doigt.haut === null || doigt.haut > 95.5)
+          fautes.push(`844×390 : le plateau garde ${doigt.haut?.toFixed(1)} px et ne laisse que ${doigt.vue} px de vue aux rangées`);
+      } catch (e) {
+        if (!(e instanceof Precondition) || fautes.length === 0) throw e;
+      }
       verdict(fautes);
     },
 

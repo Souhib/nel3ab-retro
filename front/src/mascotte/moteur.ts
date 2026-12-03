@@ -197,6 +197,63 @@ function horsDeLAbri(r: Ancre, el: Element, abri: Element | null): Ancre | null 
   return enAncre({ left: r.x, top: a.bas, width: r.w, height: r.bas - a.bas });
 }
 
+/** Ce qu'un ancêtre fait à ce qu'il contient : sa position, s'il coupe ce
+ * qui déborde de lui (en largeur, en hauteur), et sa boîte. */
+type Coupe = { position: string; x: boolean; y: boolean; r: DOMRect };
+
+/**
+ * La part de `r`, la boîte de `el`, que ses ancêtres laissent voir, ou
+ * `null` s'ils la cachent en entier. Un ancêtre qui coupe ce qui déborde
+ * (`overflow` autre que `visible`) cache ce qui sort de sa boîte : la
+ * cartouche de la dernière rangée, à moitié sous le bas du rayonnage qui
+ * défile, ne se voit que pour sa part au-dessus. Le planificateur prenait
+ * la part cachée pour un mur, et la bulle de « rayons » la touchait sous le
+ * rayonnage, là où rien ne se voit (2 décembre 2026).
+ *
+ * Ce qui s'échappe d'un ancêtre n'est pas coupé par lui, comme en CSS : un
+ * élément fixe ne l'est par aucun (une boîte modale aussi, que la feuille
+ * du navigateur pose en `position: fixed`), un absolu ne l'est que par son
+ * bloc conteneur, le premier ancêtre positionné, et ceux d'au-dessus. Un
+ * bloc conteneur que ce module ne reconnaît pas (un `transform`) laisse la
+ * boîte entière : un mur de trop, jamais un trou.
+ */
+function partVue(r: Ancre, el: Element, coupes: Map<Element, Coupe>): Ancre | null {
+  const lire = (a: Element): Coupe => {
+    let c = coupes.get(a);
+    if (!c) {
+      const s = getComputedStyle(a);
+      c = {
+        position: s.position,
+        x: s.overflowX !== "visible",
+        y: s.overflowY !== "visible",
+        r: a.getBoundingClientRect(),
+      };
+      coupes.set(a, c);
+    }
+    return c;
+  };
+  let [x0, y0, x1, y1] = [r.x, r.y, r.droite, r.bas];
+  let position = getComputedStyle(el).position;
+  for (let a = el.parentElement; a && position !== "fixed"; a = a.parentElement) {
+    const c = lire(a);
+    // Un absolu passe à travers les ancêtres statiques jusqu'à son bloc
+    // conteneur.
+    if (position === "absolute" && c.position === "static") continue;
+    if (c.x) {
+      x0 = Math.max(x0, c.r.left);
+      x1 = Math.min(x1, c.r.right);
+    }
+    if (c.y) {
+      y0 = Math.max(y0, c.r.top);
+      y1 = Math.min(y1, c.r.bottom);
+    }
+    position = c.position;
+  }
+  if (x1 - x0 <= 0 || y1 - y0 <= 0) return null;
+  if (x0 === r.x && y0 === r.y && x1 === r.droite && y1 === r.bas) return r;
+  return enAncre({ left: x0, top: y0, width: x1 - x0, height: y1 - y0 });
+}
+
 /**
  * Le décor d'une page, lu dans le DOM sous `racine`. `logo` est l'élément
  * qui porte Aïn quand il est chez lui (le logo, ou la tête dans la barre,
@@ -244,9 +301,13 @@ export function lireDecor(
       const img = imageDe(racine);
       if (img) res.push({ nom: "image", b: elargir(img, MARGE) });
       const abri = abriDe(logo, racine);
+      // Les ancêtres lus une fois par lecture : les cartouches d'une
+      // rangée en partagent la plupart.
+      const coupes = new Map<Element, Coupe>();
       const visible = (el: Element) => {
         const r = rectVisible(el);
-        return r ? horsDeLAbri(r, el, abri) : null;
+        const vu = r ? partVue(r, el, coupes) : null;
+        return vu ? horsDeLAbri(vu, el, abri) : null;
       };
       for (const el of tous(CONTROLES)) {
         // Ce qui est posé dans la zone de jeu compte aussi : sans image, le
@@ -780,7 +841,7 @@ export function pisteTouche(P: Essai, p: PisteAin, Z: Zone[]): Contact | null {
         const B = bulleDe(pose.fx, P.joueur);
         const bb = serreA(B.serre, placeBulle(P.d, A.serre, pos, B.g), P.d.c);
         for (const z of Z)
-          if (touche(bb, z.b)) return { t: Math.round(t), zone: z.nom, qui: "sa bulle" };
+          if (touche(bb, z.b)) return { t: Math.round(t), zone: z.nom, qui: "sa bulle", ou: z.qui };
       }
     }
   }

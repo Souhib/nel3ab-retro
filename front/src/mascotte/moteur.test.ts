@@ -472,6 +472,110 @@ describe("le décor lu dans la page", () => {
     ).toEqual(["#dessous", "#moitie", "#dessus"]);
   });
 
+  /* Le rayonnage de l'écran éteint défile : la cartouche de sa dernière
+     rangée, à moitié sous son bas, garde sa boîte entière, et le
+     planificateur prenait la part cachée pour un mur. Avec quatre rangées à
+     1440 × 900, la bulle de « rayons » la touchait 12 px sous le bas du
+     rayonnage, là où rien ne se voit, et la scène jouait sa version courte
+     (cadre-navigateur, ecran-choix, 2 décembre 2026). */
+  function rayonnage(ecran: string) {
+    document.body.innerHTML = `
+      <div data-cadre data-sans-image="oui" id="cadre" style="position: relative">
+        <section id="rayonnage" style="${ecran}">
+          <button id="haut">Mario Party 4</button>
+          <button id="moitie">Naruto</button>
+          <button id="dessous">Sonic</button>
+          <p data-texte id="mot">Lancé hier</p>
+          <button id="fixe" style="position: fixed">Fixe</button>
+          <button id="absolu" style="position: absolute">Absolu</button>
+          <button id="droite">Wii Party</button>
+        </section>
+        <div data-hote="plateau"><span id="plateau"></span></div>
+      </div>`;
+    const poser = (id: string, a: Ancre) => rects.set(document.getElementById(id) as Element, a);
+    poser("rayonnage", ancre(16, 62, 1104, 626));
+    poser("haut", ancre(35, 99, 152, 88));
+    poser("moitie", ancre(35, 576, 152, 124));
+    poser("dessous", ancre(199, 700, 152, 88));
+    poser("mot", ancre(363, 680, 200, 20));
+    poser("fixe", ancre(600, 680, 100, 40));
+    poser("absolu", ancre(800, 680, 100, 40));
+    poser("droite", ancre(1100, 300, 80, 40));
+    poser("plateau", ancre(440, 704, 256, 92));
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: Element) {
+        const a = rects.get(this) ?? ancre(0, 0, 0, 0);
+        return {
+          left: a.x,
+          top: a.y,
+          width: a.w,
+          height: a.h,
+          right: a.droite,
+          bottom: a.bas,
+          x: a.x,
+          y: a.y,
+          toJSON: () => a,
+        } as DOMRect;
+      },
+    );
+    const racine = document.querySelector("[data-cadre]") as Element;
+    return lireDecor(racine, document.getElementById("plateau") as Element, {
+      plateau: true,
+      c: 2.5,
+    }).zones();
+  }
+  const bas = (zones: Zone[], qui: string) => zones.find((z) => z.qui === qui)?.b[3];
+
+  it("ce qui défile hors d'un rayonnage qui déborde ne gêne pas ; sa part visible, si", () => {
+    const zones = rayonnage("overflow-y: auto");
+    expect(zones.filter((z) => z.nom === "controle").map((z) => z.qui)).toEqual([
+      "#haut",
+      "#moitie",
+      "#fixe",
+      "#absolu",
+      "#droite",
+    ]);
+    // De la cartouche à moitié dessous, seule la part au-dessus du bas du
+    // rayonnage gêne ; ses côtés ne changent pas.
+    expect(bas(zones, "#moitie")).toBeCloseTo(688 + MARGE_PX / 2 + 0.3);
+    expect(zones.find((z) => z.qui === "#moitie")?.b[0]).toBeCloseTo(35 - MARGE_PX / 2 - 0.3);
+    // Les mots aussi : seule leur part visible gêne.
+    const mot = zones.find((z) => z.nom === "texte");
+    expect(mot?.b[3]).toBeCloseTo(688 + MARGE_PX / 2 + 0.3);
+    // Ce qui s'échappe du rayonnage n'est pas coupé par lui : un élément
+    // fixe (une boîte modale aussi : la feuille du navigateur la pose en
+    // `position: fixed`), et un absolu dont le bloc conteneur est au-dessus.
+    expect(bas(zones, "#fixe")).toBeCloseTo(720 + MARGE_PX / 2 + 0.3);
+    expect(bas(zones, "#absolu")).toBeCloseTo(720 + MARGE_PX / 2 + 0.3);
+  });
+
+  it("jumeaux : un rayonnage qui ne coupe rien gêne en entier ; positionné, il coupe son absolu", () => {
+    const entier = rayonnage("");
+    expect(entier.filter((z) => z.nom === "controle").map((z) => z.qui)).toEqual([
+      "#haut",
+      "#moitie",
+      "#dessous",
+      "#fixe",
+      "#absolu",
+      "#droite",
+    ]);
+    expect(bas(entier, "#moitie")).toBeCloseTo(700 + MARGE_PX / 2 + 0.3);
+    // Le rayonnage positionné est le bloc conteneur de l'absolu : il le coupe.
+    const conteneur = rayonnage("overflow-y: auto; position: relative");
+    expect(bas(conteneur, "#absolu")).toBeCloseTo(688 + MARGE_PX / 2 + 0.3);
+    expect(bas(conteneur, "#fixe")).toBeCloseTo(720 + MARGE_PX / 2 + 0.3);
+  });
+
+  it("un ancêtre ne coupe que dans le sens où il coupe", () => {
+    const droite = (zones: Zone[]) => zones.find((z) => z.qui === "#droite")?.b[2];
+    // Qui défile en hauteur coupe en hauteur, et laisse la largeur.
+    expect(droite(rayonnage("overflow-y: auto"))).toBeCloseTo(1180 + MARGE_PX / 2 + 0.3);
+    // Qui coupe en largeur seulement : le bord droit, pas le bas.
+    const large = rayonnage("overflow-x: clip");
+    expect(droite(large)).toBeCloseTo(1120 + MARGE_PX / 2 + 0.3);
+    expect(bas(large, "#moitie")).toBeCloseTo(700 + MARGE_PX / 2 + 0.3);
+  });
+
   it("sans image, un bouton posé dans la zone de jeu (l'écran éteint) est un obstacle", () => {
     document.body.innerHTML = `
       <div data-cadre data-sans-image="oui">

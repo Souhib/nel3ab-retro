@@ -37278,6 +37278,78 @@ sous le plafond de 300 000.
   Les phrases « pas transmis au jeu » de chaque manette restent à confirmer
   contre le fichier de manettes de chaque moteur.
 
+### 3 décembre : une quatrième rangée, et Aïn qui n'allait plus voir sa cartouche
+
+Sur la branche des PlayStation, l'étape `ecran-choix` de `cadre-navigateur`
+tombait deux fois sur deux : « "rayons" joue sa version courte ; Aïn passe
+à 457 px de la cartouche choisie ». Elle passait sur `main`. Le code d'Aïn
+n'avait pas changé. Le banc des parcours, lui, avait un jeu PS3 de plus,
+donc une quatrième rangée.
+
+**Ce qui se passait.** L'étape lit maintenant pourquoi le planificateur a
+refusé la version complète (`data-refus`) : « sa bulle toucherait un
+contrôle à 970 ms ». Les mesures, à 1440 × 900 : le rayonnage se voit
+jusqu'à 687,5 px du haut de la fenêtre. La cartouche PS3, dans la dernière
+rangée, descend jusqu'à 699,5 px. Ses 12 derniers pixels sont sous le bas
+du rayonnage, qui défile : ils ne se voient pas. Au sommet du saut, la
+bulle d'Aïn (l'étoile au-dessus de sa tête) monte jusqu'à 691,8 px. Elle ne
+touchait que la part cachée. Le planificateur lit la boîte entière de
+chaque bouton, et un ancêtre qui défile ne la raccourcit pas.
+
+Deux contre-épreuves. Sans le jeu PS3, l'étape passe sur la page de la
+branche. La page de `main` (3dd2793), avec vingt jeux sur quatre consoles
+comme une vraie soirée, refuse aussi la version complète, pour une autre
+raison : « Aïn toucherait un contrôle (button) à 588 ms ». Là, le plateau,
+le sol de l'écran noir où Aïn joue en grand, ne faisait plus que 55 px au
+lieu de 96 : il rétrécissait avec les rangées. Aïn y est dessiné à 2 px
+par pixel au lieu de 2,5, et sa tête touchait la dernière rangée visible.
+Le défaut était donc là avant les PlayStation, et une vraie salle le
+montrait : à 1440 × 900, une vraie bibliothèque déborde toujours. Le banc à
+trois jeux ne débordait pas, c'est tout.
+
+**Les corrections de la page.**
+
+- Le planificateur coupe chaque contrôle et chaque mot par ses ancêtres qui
+  coupent ce qui déborde (`overflow` autre que `visible`) : seule la part
+  visible est un mur (`moteur.ts`, `partVue`). C'est la leçon du pied collé
+  du 24 novembre, pour un autre ancêtre. Ce qui s'échappe d'un ancêtre
+  n'est pas coupé par lui, comme dans le navigateur : un élément fixe, une
+  boîte modale (que le navigateur pose en `position: fixed`), un élément
+  absolu dont le bloc conteneur est plus haut. Quand le module ne sait pas,
+  il garde la boîte entière : un mur de trop plutôt qu'un trou.
+- Au bureau, le plateau garde ses 96 px, et c'est le rayonnage qui défile
+  (`rayonnage.css`). Au doigt, il cède encore sa place aux rangées. Gardé
+  partout, il ne leur laissait que 64 px de vue à 667 × 375, et rien à
+  568 × 320 ; Aïn n'y fait pas les rayons.
+- Le refus d'une bulle nomme maintenant le contrôle touché, comme celui
+  d'Aïn. Il aurait épargné la première mesure.
+
+**L'étape avait aussi tort.** Elle comparait les sprites d'Aïn à la boîte
+entière de chaque cartouche. Sur la page corrigée, la bulle passe 4 px
+sous le bas visible du rayonnage, devant la part cachée, et l'ancienne
+étape disait « un sprite d'Aïn touche une cartouche ». Elle ne compte plus
+une cartouche que là où elle se voit, point par point avec
+`elementFromPoint`, comme la sonde de la mascotte : une autre façon de lire
+que celle du planificateur, pour ne pas partager son angle mort. Son jumeau
+a tourné : une page dont le planificateur ignore les cartouches, avec
+21 jeux, lui fait dire « un sprite d'Aïn touche une cartouche ».
+
+L'étape vérifie aussi le plateau : 96 px au bureau sous des rangées qui
+débordent, moins au doigt à 844 × 390. Les rangées doivent déborder, sinon
+rien ne presse le plateau, et l'étape le dit en précondition. La page de
+la branche d'avant tombe sur ses trois défauts. Une page qui garde le
+plateau partout tombe sur le jumeau du doigt.
+
+**La leçon.** Une boîte qui défile coupe ce qu'elle contient, et chaque
+élément coupé rend encore sa boîte entière. La taille de la bibliothèque
+d'un banc est aussi une donnée de mise en page : un jeu de plus a fait
+passer l'étape d'un écran qui ne déborde pas à un écran qui déborde. Un
+banc trop petit cachait un défaut que toutes les vraies soirées avaient.
+
+**Ce qui n'est pas prouvé.** Un bloc conteneur créé par un `transform`
+n'est pas reconnu : la boîte reste entière. Les mesures viennent du banc,
+avec des cartouches sans jaquette. Aucune vraie salle n'a rejoué la scène.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -38123,6 +38195,15 @@ marqués `O_CLOEXEC`.
 
 **`:where()`** : un sélecteur CSS qui ne compte pour rien dans ce poids ; une
 règle écrite dessous cède à toute autre.
+
+**`overflow`** : la règle CSS qui dit ce qu'une boîte fait de ce qui dépasse
+d'elle. Avec `visible`, ce qui dépasse se voit. Avec `hidden`, `auto` ou
+`scroll`, la boîte le coupe ; avec les deux derniers, on peut le faire
+défiler.
+
+**Rétrécir (`flex`)** : dans une boîte flexible (`display: flex`), quand les
+enfants ne tiennent pas, le navigateur les réduit chacun en proportion de
+sa taille. `flex: none` interdit à un enfant de rétrécir.
 
 ### Les mots du thème rétro (novembre 2026), dans l'ordre alphabétique
 

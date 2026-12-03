@@ -377,4 +377,21 @@ describe("une rangée, une console ; Aïn fait les rayons (ADR D58)", () => {
     expect(ancres[0]?.closest("li")).toBe(cartouche(2).closest("li"));
     expect(cartouche(2).contains(ancres[0]!)).toBe(false);
   });
+
+  /* Le plateau rétrécissait sous des rangées qui débordent, et Aïn, dessiné
+     plus petit, touchait la dernière rangée en allant voir une cartouche
+     (2 décembre 2026). La hauteur se prouve au navigateur (cadre-navigateur,
+     ecran-choix) ; ici, la marque que la règle lit, et sa règle. */
+  it("au bureau, le rayonnage le dit au plateau, qui garde sa hauteur ; au doigt, non", () => {
+    const { container, rerender } = render(
+      <Rayonnage library={BANC} ficheDe={ficheDe()} focusEntree={false} cote />,
+    );
+    const rayonnage = container.querySelector<HTMLElement>("#rayonnage");
+    expect(rayonnage?.hasAttribute("data-cote")).toBe(true);
+    rerender(<Rayonnage library={BANC} ficheDe={ficheDe()} focusEntree={false} />);
+    expect(rayonnage?.hasAttribute("data-cote")).toBe(false);
+    expect(css).toMatch(
+      /\.n3-ecran-eteint:has\(> \.n3-rayonnage\[data-cote\]\) > \.n3-plateau \{\s*flex: none;/,
+    );
+  });
 });

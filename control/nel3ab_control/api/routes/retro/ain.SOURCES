@@ -1,6 +1,6 @@
 # Le paquet d'Aïn pour le salon, et ce qu'il a été construit depuis.
 # Écrit par `just ain-salon`; relu par front/src/mascotte/salon.test.ts.
-paquet 69f9d24a2924817a6b6068d93837b879409bafb8befa3e0cd58491dc907ceec9
+paquet 38499b16043bc700331e6f5ee791a205c1db524ae557a2def728f37526185de8
 entree 06d310b3f7f275bb13c4ba3fc85b47b1bf0c5383718146ccdd193c6f259e09ba front/package-lock.json
 entree 6b562aacaf54ecca67c570be0a601d8b0740a0709a74a9bef3d419021fa31c5c front/src/lib/effets.ts
 entree a7bc02170c3c26b4b0ef9cf26be1cf3065b850fd115ba1ab33b02cfc23d2f418 front/src/lib/focus-jeu.ts
@@ -8,7 +8,7 @@ entree ce4e2001da491c5f3a6cce12a48c588f03c887515d4d385ad01e853a87c6e419 front/sr
 entree a063f1c6acb5257f8e3827f4bface54c1908653927bc8a47d356d927a770d7fc front/src/mascotte/dessin.ts
 entree 9a75d7fa868667bcf783345f71cc752eb54aeeff93e9d43c746dcc2ef2e105ff front/src/mascotte/index.ts
 entree 3dc209d00380f611a301ed4d9914e1a85d9f0bb1f0e6c4575e74bfaf48ff7d54 front/src/mascotte/lecteur.ts
-entree dc313479ddc9fe10b2d00fa8bb593da4685ded12dcadac45473deb5f911e6ed8 front/src/mascotte/moteur.ts
+entree d4b31ea4ff72dd919d88e34e51f297e4bd669eada4091c39b736bc5bc7bb3406 front/src/mascotte/moteur.ts
 entree e1895dfd4d198f86c141a6c00893ba84da9e465d09de448621d579744d53a006 front/src/mascotte/rendu.ts
 entree 3d68ce0bf84f88ebdb54838b72cb0752e2a5d2bcd2cbf898f9cc6a53812fa0b0 front/src/mascotte/salon.ts
 entree 62f5be66846f73712474bba09c4614bf4cc614cd03336828efec11fd435cb464 front/src/mascotte/scenes-ain.ts

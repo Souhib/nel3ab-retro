@@ -235,6 +235,10 @@ export function Rayonnage({
       // La flèche en pixels au niveau « tout » (effet « pointeur ») : le
       // rayonnage ne vit que sans partie, sur l'écran éteint.
       className="n3-rayonnage rt-pointeur"
+      // Au bureau, où la fiche s'ouvre à côté et où Aïn fait les rayons :
+      // le plateau garde sa hauteur sous des rangées qui débordent
+      // (`rayonnage.css`).
+      data-cote={cote ? "" : undefined}
       data-fiche={ouvert === null ? undefined : cote ? "cote" : "place"}
       onKeyDown={touche}
     >

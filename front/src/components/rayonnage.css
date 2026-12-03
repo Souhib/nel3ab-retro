@@ -10,6 +10,17 @@
      qu'il contient. */
   container: ecran-eteint / inline-size;
 }
+/* Au bureau, le plateau d'Aïn garde sa hauteur sous des rangées qui
+   débordent : c'est le rayonnage qui défile. Il rétrécissait avec lui
+   (2 décembre 2026) : à 1440 × 900, 92 px sous quatre rangées, 55 px sous
+   les vingt jeux d'une soirée, et Aïn, dessiné plus petit, touchait la
+   dernière rangée en allant voir une cartouche ; « rayons » ne jouait plus
+   que sa version courte. Au doigt, il cède encore sa place aux rangées :
+   gardé à 96 px, il ne leur laissait que 64 px de vue à 667 × 375, et rien
+   à 568 × 320 ; Aïn n'y fait pas les rayons. */
+.n3-ecran-eteint:has(> .n3-rayonnage[data-cote]) > .n3-plateau {
+  flex: none;
+}
 .n3-rayonnage {
   display: flex;
   flex: 1 1 auto;

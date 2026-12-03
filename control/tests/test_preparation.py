@@ -18,6 +18,22 @@ def waiting() -> Preparation:
     )
 
 
+def horloge_posee(p: Preparation) -> float:
+    """Pose l'horloge d'une préparation sur une valeur qui piège les flottants.
+
+    À 1 011,32 s, (1 011,32 + 20) - 1 011,32 vaut 19,99999999998 : un essai qui
+    lance à 20 s pile sur l'horloge de la machine lit « Attends encore 1 s »
+    quand la CI tombe sur une telle valeur (3 décembre 2026). Posée, l'horloge
+    rend ce piège certain au lieu de rare ; les essais lancent donc 1 ms après
+    le délai. Les arrivées des joueurs précèdent l'ouverture, comme dans une
+    vraie préparation. Rend l'instant d'ouverture.
+    """
+    p._ouverte = 1011.3221473269097
+    for joueur in p.players:
+        joueur._arrivee = p._ouverte - 1
+    return p.ouverte_a
+
+
 def test_each_player_can_choose_a_different_device() -> None:
     p = waiting()
     p.choose("one", 0, True)
@@ -119,11 +135,19 @@ def test_le_chef_lance_sans_attendre_un_absent_apres_le_delai() -> None:
 
     Après `ATTENTE_SANS`, le chef lance sans lui. L'absent garde sa place, avec
     l'appareil qu'il avait choisi ou, à défaut, le premier proposé.
+
+    L'horloge est posée, celle de l'ouverture comme celle des arrivées : à
+    1 011,32 s, (1 011,32 + 20) - 1 011,32 vaut 19,99999999998 en flottants.
+    L'essai lançait à 20 s pile sur l'horloge de la machine et la CI, qui
+    tombe parfois sur une telle valeur, lisait « Attends encore 1 s » le
+    3 décembre 2026, le même piège que l'essai voisin du 29 novembre. Il
+    lance 1 ms après le délai, ce qui est la règle qu'il vérifie.
     """
     p = waiting()
-    debut = p.ouverte_a
+    debut = horloge_posee(p)
     p.choose("one", 0, True)
-    assert p.launch("one", sans_attendre=True, maintenant=debut + ATTENTE_SANS) == [0, 1, 1, 1]
+    apres = debut + ATTENTE_SANS + 0.001
+    assert p.launch("one", sans_attendre=True, maintenant=apres) == [0, 1, 1, 1]
 
 
 def test_sans_attendre_avant_le_delai_est_refuse() -> None:
@@ -136,9 +160,10 @@ def test_sans_attendre_avant_le_delai_est_refuse() -> None:
 
 def test_sans_attendre_garde_le_choix_non_confirme_de_l_absent() -> None:
     p = waiting()
+    debut = horloge_posee(p)
     p.choose("one", 1, True)
     p.choose("two", 0, False)
-    assert p.launch("one", sans_attendre=True, maintenant=p.ouverte_a + ATTENTE_SANS) == [
+    assert p.launch("one", sans_attendre=True, maintenant=debut + ATTENTE_SANS + 0.001) == [
         1,
         0,
         1,
@@ -202,7 +227,8 @@ def test_une_place_deja_assise_garde_son_heure_d_arrivee() -> None:
     """Une nouvelle synchronisation ne remet pas à zéro l'attente de quelqu'un
     qui était déjà là: sinon chaque arrivée rallongerait l'attente des autres."""
     p = waiting()
-    debut = p.ouverte_a
+    debut = horloge_posee(p)
     p.choose("one", 0, True)
     p.synchronise([(1, "one", "Ami"), (2, "two", "Bo")], maintenant=debut + 15)
-    assert p.launch("one", sans_attendre=True, maintenant=debut + ATTENTE_SANS) == [0, 1, 1, 1]
+    apres = debut + ATTENTE_SANS + 0.001
+    assert p.launch("one", sans_attendre=True, maintenant=apres) == [0, 1, 1, 1]

@@ -29,9 +29,45 @@ d'un titre PS3.
 
 ## Vraie salle (3 décembre)
 
-**À compléter par la session principale.** La preuve dans une vraie salle
-tournait au moment d'écrire cette page : ses résultats, ses chiffres et ce
-qu'elle n'a pas prouvé vont ici.
+Le 3 décembre 2026, le worker de la branche (construit à 08:36 UTC sur
+4977280) a servi une salle 9 sur les ports 8390 et 8391, avec ses propres
+dossiers d'état, de sauvegardes et de session, à deux pages Chrome. Les
+fiches des jeux ont été écrites par le code du salon lui-même : l'import pour
+les disques PS2 et PS3, la commande `inscrire` pour le dossier PS4. Les
+dossiers de la preuve sont dans `~/nel3ab-labo/playstation/essais/vraie-salle/`
+(`rapport.md`, `journaux/`, `ecrans/`).
+
+| | PS2, Budokai Tenkaichi 3 | PS3, Naruto Storm 3 | PS4, Cuphead |
+|---|---|---|---|
+| Images reçues par la page | 49,96 par seconde (PAL), aucun arrêt | 29,99 par seconde, aucun arrêt, pire écart 79 ms | 60,0 par seconde, aucun arrêt, pire écart 27 ms |
+| Chaque place commande son joueur | oui : menu des langues, sélection, combat | oui : menu, saut et course en combat | oui : Mugman et Cuphead |
+| Son | 284 s, un trou | 216 s, aucun trou | 192 s, un trou |
+| Arrêt | code 0 en 0,5 s, rien dans `plantages/` | code 0 en 1,5 s | code 0 en 0,8 s |
+| Sauvegarde gardée | cartes mémoire, NVM inchangé | `STORM3.S` identique dans la copie | `memory.dat` identique dans la copie |
+
+Le worker a lancé à chaque fois le script de salle de la branche
+(`docker/ps{2,3,4}-room.py`, lu dans `/proc` de son enfant). La PS3 est
+partie en écrivain du partage, sans demande d'installation, avec 190 modules
+chargés et aucun compilé : l'installation et la compilation du matin
+servaient encore. Aucune ligne `amdgpu` dans le journal du noyau pendant les
+deux fenêtres.
+
+Ce que cette preuve n'a pas montré :
+
+- l'écran de chargement avec le dessin de la console, et le lancement par le
+  bouton de la page : sans salon, la page ne reçoit pas l'annonce du
+  lancement, et le jeu a été lancé par le port de contrôle, comme le salon le
+  fait ;
+- la boîte noire qui nomme les moteurs PlayStation : celle qui tourne lit le
+  code de `main`, qui ne les connaît pas encore (la liste de la branche a été
+  vérifiée par import) ;
+- les places 3 et 4, deux salles PlayStation à la fois dans le worker, et une
+  partie pendant un transcodage de Jellyfin (aucun n'a eu lieu).
+
+Deux remarques sans gravité, notées pour plus tard : le journal du worker
+ne nomme pas le script de salle qu'il lance, et toutes les salles externes
+nomment leurs conteneurs `nel3ab-switch-…`, si bien qu'une salle PS3 a l'air
+d'une salle Switch dans `docker ps`.
 
 ## Installer un moteur
 

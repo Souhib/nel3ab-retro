@@ -53,7 +53,9 @@ Mode d'emploi : [Les PlayStation dans la salle](playstation.md).)
   partie, pas une cause (ADR D71, observation du 3 décembre).
 - **Ce qui attend, dans cet ordre.** Le propriétaire décide de chaque pas
   qui touche au service.
-  1. Finir la preuve en vraie salle sur la branche, et l'écrire.
+  1. ~~Finir la preuve en vraie salle sur la branche, et l'écrire.~~ Faite
+     le 3 décembre : PS2, PS3 et PS4 servies par le worker de la branche à
+     deux pages (`docs/playstation.md`, « Vraie salle »).
   2. La porte complète `just` sur l'arbre final. (Le paquet de PCSX2
      v2.9.206 est épinglé depuis le 3 décembre.)
   3. Fusionner `chantier/playstation` dans `main` par `git merge --ff-only`,

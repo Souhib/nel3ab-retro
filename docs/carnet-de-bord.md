@@ -37657,8 +37657,8 @@ la décision du propriétaire (ADR D71, observation du 3 décembre).
 
 - **Aucune vraie salle n'avait joué un jeu PlayStation** quand cette entrée
   a été écrite. Le labo n'a ni la capture de la salle ni la boîte noire : ses
-  images viennent de son propre enregistreur. La preuve en vraie salle
-  tournait le 3 décembre.
+  images viennent de son propre enregistreur. La preuve en vraie salle a
+  suivi le même jour (entrée suivante).
 - **Les places 3 et 4 de la PS2.** BT3 se joue à deux. Un jeu qui accepte
   le multitap reste à essayer, et un jeu NTSC aussi.
 - **PCSX2 est une version de développement.** Son paquet v2.9.206 est
@@ -37674,6 +37674,39 @@ la décision du propriétaire (ADR D71, observation du 3 décembre).
 - **« Touches directionnelles »** n'a été mesuré dans aucun navigateur : ni
   la coupe de la forme courte dans sa colonne, ni l'indice du clic du pavé
   tactile.
+
+### 3 décembre 2026, le soir : les trois PlayStation dans une vraie salle
+
+Jusque-là, chaque preuve appelait les adaptateurs directement. Il restait ce
+qu'ils ne voient pas : le worker qui trouve le jeu par sa fiche, qui lance le
+script de salle, la capture jusqu'à la page, la manette de la page jusqu'au
+jeu, l'arrêt et la sauvegarde personnelle. La preuve a pris le worker de la
+branche, une salle 9 sur des ports que le service n'utilise pas (8390 et
+8391), des dossiers jetables pour tout ce qui s'écrit, et deux pages Chrome.
+
+Les trois consoles ont passé : Budokai Tenkaichi 3 à 49,96 images par
+seconde, Naruto à 29,99, Cuphead à 60, sans un arrêt d'image côté page.
+Chaque page commandait son joueur et lui seul, en menu comme en combat.
+Chaque arrêt a rendu le code 0 en moins de deux secondes, et chaque
+sauvegarde s'est retrouvée identique dans la copie que fait la salle. Le
+détail, les chiffres et ce qui n'est pas prouvé sont dans `docs/playstation.md`,
+section « Vraie salle (3 décembre) ».
+
+**Ce qui a résisté : une session coupée.** La première partie de la preuve
+s'est arrêtée vers 09:00 UTC avec la session qui la menait, en plein écran
+d'installation de Naruto. La salle s'est fermée seule à 09:29, faute de
+joueur, comme prévu. Mais le pilote du navigateur, son Chrome et le garde ont
+continué de tourner neuf heures, jusqu'à ce que la session suivante les
+trouve. La leçon vaut pour tout essai long : un essai qui démarre des
+programmes détachés doit être cherché et rangé à la reprise, avant d'en
+lancer un autre.
+
+**Ce qu'on a appris en passant.** La mémoire de la PS2 du propriétaire (son
+fichier NVM, copié avec son BIOS) fait démarrer Budokai Tenkaichi 3 en
+allemand : la langue réglée sur sa console voyage avec ce fichier. Et le
+worker trouve ses scripts de salle par un chemin écrit dans le programme à sa
+construction, pas par son dossier de travail : un worker construit dans une
+copie de travail lance les scripts de cette copie.
 
 ## 12. Glossaire complet
 

@@ -530,7 +530,8 @@ dossiers PS4. Un salon d'avant ne connaît pas les consoles qu'un nouveau
 worker annonce.
 
 1. Fusionner `chantier/playstation` dans `main` par `git merge --ff-only`,
-   quand aucun conteneur de salle ne tourne.
+   quand aucun conteneur de salle ne tourne. Fait le 3 décembre 2026
+   (`main` 248e4be, CI verte sur 836a025).
 2. Construire le worker (`cd core && cargo build --release -p nel3ab-worker`)
    **avant** d'installer les unités. Rien ne redémarre à cette étape, mais
    une salle qui démarrerait ensuite prendrait ce worker : faire cette étape
@@ -544,8 +545,8 @@ worker annonce.
    plafonds des consoles à son démarrage.
 4. Les salles prennent le nouveau worker à leur prochain démarrage ; une salle
    ouverte pendant la mise en service garde l'ancien jusqu'à sa fermeture.
-5. Installer RPCS3 et shadPS4 par `installer.py`, et PCSX2 une fois son
-   paquet épinglé. Copier le firmware de la PS3. Poser le BIOS de la PS2 et
+5. Installer PCSX2, RPCS3 et shadPS4 par `installer.py` (section
+   « Installer un moteur »). Copier le firmware de la PS3. Poser le BIOS de la PS2 et
    ses compagnons dans un dossier, en 0600 ou 0400. Écrire `ps2.json`,
    `ps3.json` et `ps4.json`. Créer `~/roms/ps2`, `~/roms/ps3` et
    `~/roms/ps4`, puis y mettre les jeux.

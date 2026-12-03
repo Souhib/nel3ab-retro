@@ -152,6 +152,20 @@ def serve(
 ) -> None:
     # Instance names follow the private runtime, so integration rooms cannot
     # stop the production room. Docker refuses duplicates instead of stealing.
+    #
+    # Pourquoi « nel3ab-switch- » pour TOUTES les salles externes, PlayStation et
+    # Xbox 360 comprises: le socle est né le 22 novembre 2026 d'une copie de
+    # `docker/switch-room.py`, qui nommait ainsi ses conteneurs, et le nom est resté
+    # pour que les fichiers dorés et la salle Switch en service ne changent pas. Le
+    # dossier privé vient du worker (`room-switch-` dans main.rs), d'où
+    # « nel3ab-switch-room-switch-XXXX » même pour une salle PS3. Rien de vivant ne
+    # lit ce préfixe (relu le 3 décembre 2026): la boîte noire trouve la salle d'un
+    # conteneur par l'étiquette `nel3ab.room-root` (`lecture.conteneur`), le nom
+    # n'y sert qu'à Dolphin (`nel3ab-dolphin-N`); le ménage des orphelins (D55)
+    # filtre sur la même étiquette et ne lit du nom que le suffixe `-pads`. Seul un
+    # outil de banc, `spikes/switch-room/banc-stabilite/phase.sh`, cherche le
+    # moteur par `^nel3ab-switch-`, puis par son propre dossier d'état monté:
+    # une salle PlayStation n'y entre pas. Renommer changerait chaque fichier doré.
     token = pads.name
     engine = f"nel3ab-switch-{token}"
     helper = f"{engine}-pads"

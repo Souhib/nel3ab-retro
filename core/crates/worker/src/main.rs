@@ -1285,13 +1285,17 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
             nel3ab_transport::ingress::Ingress::bind(runtime.path(), Arc::clone(&server))?;
         server.half_offered(true);
         // Le script et sa variable viennent de la console, donc du manifeste.
-        let script = std::env::var_os(adapter.script_env).map_or_else(
-            || {
-                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../..")
-                    .join(adapter.script)
-            },
-            PathBuf::from,
+        let script = adapter.script_path(
+            std::env::var_os(adapter.script_env),
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.."),
+        );
+        // Le journal de la salle nomme le script qu'elle lance: jusqu'au 3 décembre
+        // 2026, rien n'y disait quelle salle externe tournait, ni d'où venait son
+        // script quand une variable le remplace.
+        tracing::info!(
+            console = disc.console.code(),
+            script = %script.display(),
+            "lancement de la salle externe"
         );
         let mut engine = nel3ab_emulator::external::External::start(
             &script,

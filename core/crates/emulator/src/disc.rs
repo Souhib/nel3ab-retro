@@ -124,6 +124,19 @@ pub struct Adapter {
     pub config_env: &'static str,
 }
 
+impl Adapter {
+    /// Le script que le worker lance pour cette salle: celui que nomme la
+    /// variable `script_env` quand elle est posée, sinon `script` sous la racine
+    /// du dépôt.
+    ///
+    /// Une fonction plutôt qu'une ligne du binaire, pour que le chemin que le
+    /// worker écrit dans son journal soit, par construction, celui qu'il lance.
+    #[must_use]
+    pub fn script_path(&self, replacement: Option<std::ffi::OsString>, root: &Path) -> PathBuf {
+        replacement.map_or_else(|| root.join(self.script), PathBuf::from)
+    }
+}
+
 /// Le verrou de machine qu'une console partage avec d'autres.
 ///
 /// Le troisième sens de l'ancien `is_switch()`. Séparé exprès: une console
@@ -647,6 +660,39 @@ fn cache_file(rom: &Rom, cache: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_external_room_script_is_the_override_when_set() {
+        // Le worker l'écrit dans son journal avant de le lancer (3 décembre
+        // 2026): le chemin ÉCRIT doit être le chemin LANCÉ, variable comprise.
+        let ps3 = Console::PlayStation3.adapter();
+        let root = Path::new("/srv/nel3ab");
+
+        assert_eq!(
+            ps3.map(|adapter| adapter.script_path(None, root)),
+            Some(PathBuf::from("/srv/nel3ab/docker/ps3-room.py"))
+        );
+        assert_eq!(
+            ps3.map(|adapter| adapter.script_path(Some("/tmp/essai/ps3-room.py".into()), root)),
+            Some(PathBuf::from("/tmp/essai/ps3-room.py")),
+            "la variable de la console l'emporte sur le dépôt"
+        );
+    }
+
+    #[test]
+    fn each_external_console_resolves_its_own_script() {
+        // Le jumeau: deux consoles ne partagent jamais un script par défaut.
+        let root = Path::new("/srv/nel3ab");
+        let scripts: Vec<PathBuf> = Console::KNOWN
+            .into_iter()
+            .filter_map(Console::adapter)
+            .map(|adapter| adapter.script_path(None, root))
+            .collect();
+        let distincts: std::collections::BTreeSet<&PathBuf> = scripts.iter().collect();
+        assert_eq!(scripts.len(), 6);
+        assert_eq!(distincts.len(), scripts.len());
+        assert!(scripts.contains(&PathBuf::from("/srv/nel3ab/docker/switch-room.py")));
+    }
 
     /// Ce que l'outil écrit vraiment, relevé le 30 août 2026 sur les deux
     /// disques de cette collection.

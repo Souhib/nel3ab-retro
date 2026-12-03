@@ -115,6 +115,11 @@ machine".
   is not that evidence. Browser proofs do it with `*-rouge` recipes.
 - **A negative twin for every positive assertion.** "Accepts 1..=4" is worthless
   without "rejects 0 and 5".
+- **A twin acts on the object the test then checks.** On 2026-12-02 the
+  shadPS4 twin "a file named `-UPDATE` is not an update" wrote that file
+  beside one game, then prepared another game with no neighbour: the
+  adapter's `is_dir()` turned into `exists()` stayed green. Alter the
+  context you prepare, and see that mutant red.
 - **Never assert behind a condition that can silently be false.** Assert the
   precondition instead of branching on it.
 - **A precondition must not silence a fault already seen.** On 2026-11-24,
@@ -573,6 +578,10 @@ machine".
   a probe watches between scenes too. A sticky element hides what scrolls
   under it, but the hidden boxes still report their rectangles: clip them,
   and let the probe ask `elementFromPoint` instead of sharing that rule.
+  A scrolling ancestor cuts too: on 2026-12-03 a fourth shelf pushed the
+  last cartridge 12 px under the shelves' visible bottom, and the planner
+  refused Aïn's full scene for a bubble that touched only that hidden part.
+  Clip by every ancestor whose `overflow` is not `visible`.
 - **Two green branches do not make a green merge.** On 2026-11-24, three
   workstreams merged with only end-of-file text conflicts, and three browser
   steps went red: the invite panel unfolded under the column's sticky foot,

@@ -36846,6 +36846,13 @@ le second non plus. Deux réglages du noyau changeraient le compactage
 toute la machine, Jellyfin compris : c'est au propriétaire d'en décider,
 après un gel lu avec ces champs (ADR D71).
 
+**Un second point, le lendemain soir.** Des gels de Smash du 2 décembre,
+lus avec ces champs, tombent aux moments où le noyau libérait et déplaçait
+de la mémoire. C'est une coïncidence sur une partie, pas une cause : voir
+« Les gels de Smash du 2 décembre au soir » dans l'entrée [« 3 décembre
+2026 : la nuit des
+PlayStation »](#3-decembre-2026-la-nuit-des-playstation-de-la-relecture-a-la-ps2-jouable).
+
 ### 2 décembre 2026 : les trois PlayStation, et la carte graphique qui se bloque sous RPCS3
 
 **La demande.** Le 2 décembre, le propriétaire demande la PlayStation 2, la
@@ -37278,6 +37285,14 @@ sous le plafond de 300 000.
   Les phrases « pas transmis au jeu » de chaque manette restent à confirmer
   contre le fichier de manettes de chaque moteur.
 
+**Remplacé le lendemain.** La PS2 est devenue jouable le 3 décembre, ses
+places vont en 1A, 2A, 1B et 1C, la croix directionnelle d'une salle
+PlayStation dit « touches directionnelles » au lieu de « flèches », et un
+titre PS3 garde son installation et sa compilation une seule fois, à côté
+de ses emplacements. Le récit est dans l'entrée [« 3 décembre 2026 : la nuit
+des PlayStation, de la relecture à la PS2
+jouable »](#3-decembre-2026-la-nuit-des-playstation-de-la-relecture-a-la-ps2-jouable).
+
 ### 3 décembre : une quatrième rangée, et Aïn qui n'allait plus voir sa cartouche
 
 Sur la branche des PlayStation, l'étape `ecran-choix` de `cadre-navigateur`
@@ -37349,6 +37364,315 @@ banc trop petit cachait un défaut que toutes les vraies soirées avaient.
 **Ce qui n'est pas prouvé.** Un bloc conteneur créé par un `transform`
 n'est pas reconnu : la boîte reste entière. Les mesures viennent du banc,
 avec des cartouches sans jaquette. Aucune vraie salle n'a rejoué la scène.
+
+### 3 décembre 2026 : la nuit des PlayStation, de la relecture à la PS2 jouable
+
+Le soir du 2 décembre, les cinq couches des PlayStation étaient réunies sur
+`chantier/playstation` (entrée de la veille). La nuit a fait six choses :
+deux relectures, l'essai du BIOS de la PS2, les corrections, le partage d'un
+titre PS3, la preuve au labo, puis l'ouverture de la PS2 aux joueurs. Les
+décisions sont dans les amendements de l'ADR D72 et dans l'ADR D73. Le mode
+d'emploi est [Les PlayStation dans la salle](playstation.md).
+
+**La relecture.** Deux relecteurs ont lu la branche réunie sans l'avoir
+écrite : l'un les moteurs, le worker et le salon, l'autre la page. Ils ont
+rendu sept et trois constats. Chaque correction a d'abord été vue rouge sur
+l'ancien code.
+
+- **La place 2 sur la mauvaise prise.** Une PS2 a deux ports de manette. Un
+  multitap branché sur le port 1 lui ajoute des prises, notées 1B, 1C et
+  1D ; la prise d'origine du port 1 est 1A, celle du port 2 est 2A.
+  L'adaptateur mettait la place 2 en 1B et laissait 2A vide. Un jeu à deux
+  qui ignore le multitap ne lit que 1A et 2A : le joueur 2 n'aurait rien pu
+  faire. La numérotation vient de la source de PCSX2 v2.9.206 : `Pad1` est
+  1A, `Pad2` est 2A, `Pad3` à `Pad5` sont 1B à 1D. Les places 1 à 4 vont
+  maintenant en 1A, 2A, 1B et 1C.
+- **Le mot « flèches ».** Il avait été choisi la veille pour la croix
+  directionnelle des salles PlayStation, parce que « croix » nommait déjà le
+  bouton ✕. Mais la carte du clavier disait déjà « Flèches → stick gauche ».
+  Un joueur qui cherchait les flèches du jeu pressait celles du clavier, et
+  bougeait le stick. Une salle PlayStation dit maintenant le mot de Sony,
+  « touches directionnelles », et « touches dir. » dans les colonnes qui
+  coupent un mot long. Cette forme courte tient en douze caractères, la
+  longueur de « stick gauche », le plus long mot que la carte écrivait déjà.
+  Un nouvel essai refuse, pour chaque face, un mot de la carte qui nomme deux
+  choses.
+- **Share sur la PS4.** Le dessin met la touche MOINS sur tout le pavé
+  tactile. Mais la trame la lit au bouton 8 d'une manette tenue : Share sur
+  une DualShock 4, Create sur une DualSense. Le panneau le dit maintenant sous
+  les boutons : « Share (Create) de ta manette : clic du pavé tactile. » Le
+  réglage ne change pas : l'indice du vrai clic du pavé dans un navigateur
+  n'est pas mesuré.
+- **Une seule règle pour les dossiers posés sur un jeu PS4.** shadPS4 pose
+  sur un jeu son voisin `-UPDATE`, ou à défaut `-patch`, et `-mods`. Le
+  worker, la salle et la commande `inscrire` avaient chacun leur règle. Ils
+  ont maintenant celle du worker. Un voisin `-patch` seul n'est pas monté :
+  la salle l'écrit dans son journal, et `inscrire` dit de le renommer en
+  `-UPDATE`.
+- **Un chemin de BIOS relatif** est refusé. Il s'ouvrait depuis le dossier du
+  worker, et Docker l'aurait pris pour le nom d'un volume vide.
+- **Les journaux bavards de PCSX2** sont éteints, sauf demande
+  (`verbose_logs`). À l'essai x02 du labo, les lignes des manettes faisaient
+  99 894 des 100 707 lignes de la sortie, en 335 s.
+- **Le garde qui tuait la partie.** Le garde des lanceurs recopie la sortie
+  du moteur dans un journal daté. Quand une écriture échouait, sur un disque
+  plein par exemple, le garde s'arrêtait. Le moteur recevait alors SIGPIPE à
+  sa ligne suivante, et la salle finissait sur le code 141, qu'aucune règle
+  n'attend. Le garde abandonne maintenant ce journal, le dit une fois et
+  continue. Son essai relie le journal à `/dev/full` et exige le code du
+  moteur : l'ancien code donnait 141, trois fois sur trois.
+
+**Deux essais qui ne pouvaient pas échouer.** Ce sont les constats les plus
+utiles de la nuit.
+
+- L'essai de shadPS4 « un fichier nommé `-UPDATE` n'est pas une mise à
+  jour » posait ce fichier à côté d'un premier jeu. Puis il préparait un
+  second jeu, dans un autre dossier, qui n'avait aucun voisin. L'adaptateur
+  aurait pu monter un simple fichier : le défaut réintroduit, `exists()` à la
+  place de `is_dir()`, laissait l'essai vert. L'essai pose maintenant le
+  fichier à côté du jeu qu'il prépare, et ce défaut le fait tomber. Un jumeau
+  doit agir sur l'objet que l'essai vérifie.
+- L'essai PS2 « deux manettes » vérifiait un plan que le socle refuse :
+  `serve` n'accepte qu'une ou quatre manettes. Il prouvait une salle qui ne
+  peut pas exister. Un jumeau à une manette le remplace.
+
+**Laissé au propriétaire par la relecture.** Une « partie neuve » range
+tout l'emplacement de la personne dans son historique, que rien ne vide.
+Pour un emplacement PS3, c'était environ 4,9 Go, dont 6,5 Mo de sauvegardes.
+Le partage d'un titre, plus bas, règle la question pour les emplacements
+neufs.
+
+**L'essai du BIOS, coupé par une salle.** Le même soir, un essai au labo
+comparait les deux BIOS que le propriétaire a extraits de ses PS2, le
+SCPH-70004 et le SCPH-30004R, avec PCSX2 v2.9.206 et Budokai Tenkaichi 3.
+L'adaptateur était celui d'avant les corrections. À 22:42:22 UTC, un joueur
+a ouvert la salle 1. Le garde de l'essai l'a vu 1,4 s plus tard et a tout
+arrêté, comme prévu : une salle passe avant un essai. L'alternance prévue
+n'a pas fini. Il y a eu deux essais par BIOS, dans l'ordre A, A, B, B, et
+le dernier n'est allé que jusqu'à son démarrage.
+
+Rien de ce qu'un joueur voit ne différait au-delà du bruit d'un essai à
+l'autre. La première image arrivait à 7,26 et 7,27 s avec le 70004, à 7,40
+et 7,55 s avec le 30004R. Le film d'ouverture donnait 25 images par seconde,
+pour 1,11 à 1,13 cœur, dans les trois essais qui l'ont atteint. Le 70004
+est retenu sur les
+faits : c'est la révision la plus récente (2004, contre 2001), européenne
+comme le disque. Play!, l'émulateur qui se passe de BIOS, n'est pas gardé :
+il dessinait les combattants en silhouettes sombres.
+
+Ce que l'essai a trouvé venait de notre adaptateur, pas de PCSX2.
+
+- **Une boîte cachée.** Seul le fichier du BIOS était monté, dans un dossier
+  `/bios` en lecture seule. Or PCSX2 écrit deux petits fichiers à côté de son
+  BIOS, `bios.mec` et `bios.nvm`. L'écriture échouait, et PCSX2 ouvrait une
+  boîte « Error » sous le jeu en plein écran. Aucune capture ne la montrait,
+  et elle était là dans 5 essais sur 5.
+- **Des arrêts forcés.** À chaque arrêt, la fenêtre du jeu restait. La salle
+  tuait PCSX2 au bout d'environ 30,2 s, code 137, 5 fois sur 5. Au dernier
+  essai, le moteur mourant a encore tourné 2 s pendant que la salle du joueur
+  démarrait son jeu. Le noyau n'a rien écrit de la carte graphique pendant
+  ce temps.
+- **Pas de joueur 2.** Le journal des manettes montre que BT3 ne lit que 1A
+  et 2A, 16 649 fois chacune. Avec la place 2 en 1B, « 1P VS 2P » restait
+  grisé. C'était le défaut de la relecture, vu cette fois dans le jeu.
+- **Des journaux énormes.** Le journal des manettes faisait 98,8 % des
+  lignes, environ 250 Mo par heure en comptant ses trois copies.
+- **Des droits trop stricts.** Les copies du BIOS en 0444 étaient refusées ;
+  0400 passait.
+
+**Les corrections de PCSX2.** Le dossier `/bios` est maintenant celui de
+l'emplacement, et PCSX2 peut y écrire. Le BIOS y est monté en lecture
+seule, comme ses ROM1 et ROM2. Le NVM et le MEC du propriétaire, posés à
+côté de son BIOS, y sont copiés une seule fois. L'EROM n'est pas monté :
+aucune ligne de PCSX2 v2.9.206 ne le lit. Chaque fichier compagnon suit la
+règle des droits du BIOS, et doit avoir la taille que PCSX2 lit. Le refus
+des droits dit maintenant « 0600 ou 0400 ». Le garde note dans
+`garde.json` toute autre boîte d'erreur, sans arrêter la partie.
+
+`SkipDuplicateFrames` passe à faux. À vrai, ce réglage de PCSX2 ne présente
+que les images nouvelles : le film de BT3 arrivait donc à 25 images par
+seconde, et la boîte noire appelle « chute » une salle sous 50. À faux,
+PCSX2 présente chaque image de la console : 50 par seconde en PAL, 59,94 en
+NTSC.
+
+Les cartes mémoire naissent sans format : PCSX2 v2.9.206 ne sait pas les
+créer formatées. Au premier « New Game », un jeu demande donc de créer une
+sauvegarde, puis de formater la carte, avec « No » choisi par défaut. Il
+faut répondre Yes deux fois.
+
+**Le partage d'un titre PS3.** Le soir, le propriétaire a lu ce que coûte
+un premier lancement PS3 : une question d'installation, 4,7 Go de disque et
+environ 95 s de compilation, pour chaque personne et chaque titre. Sa
+décision : ce que chaque joueur referait se garde une fois par titre, si ça
+marche, si ça ne change rien au jeu et si ça enlève des attentes. Ce n'est
+pas le préchauffage refusé le 28 novembre : rien n'est compilé d'avance, et
+le premier vrai joueur fait ce travail (ADR D73).
+
+Le partage vit à côté des emplacements du titre, dans un dossier
+`partage-rpcs3`. Il garde l'installation du jeu, la compilation de RPCS3 et
+le cache de Mesa. Le firmware, lui, n'est plus copié : il est monté en
+lecture seule, puisque RPCS3 n'y écrit jamais. Une seule salle écrit le
+partage, celle qui tient son verrou. Une salle qui arrive pendant sa partie
+lit l'installation si elle est finie, et compile dans ses propres caches.
+Sinon, elle joue en privé, comme avant, et le dit au journal.
+
+Trois choses ont résisté.
+
+- **RPCS3 réécrit le `PARAM.SFO` du jeu à chaque démarrage**, et un échec
+  est pour lui une erreur fatale. Une salle qui lit le partage ne peut donc
+  pas monter toute l'installation en lecture seule. Son dossier du jeu est à
+  elle, fait de liens vers le partage, et RPCS3 y remplace le lien de
+  `PARAM.SFO` par son propre fichier.
+- **Un cache en lecture seule est abandonné.** RPCS3 ouvre son cache SPU en
+  écriture ; s'il ne peut pas, il s'en passe et recompile pendant le jeu. La
+  salle qui lit garde donc ses propres caches. Le prix : une seconde salle
+  qui joue le même titre en même temps paie sa compilation, une fois.
+- **Quand l'installation est-elle finie ?** Naruto crée son `PARAM.SFO` au
+  début de l'installation, à 56,3 s : ce fichier seul ne prouve rien. Le
+  dernier fichier qu'il écrit est `USRDIR/installlog.log`, à 1 min 2,68 s, et
+  il le relit à chaque démarrage. C'est la marque de fin, titre par titre.
+  Un titre sans marque connue se joue en privé pendant qu'une autre salle
+  écrit.
+
+Un piège en route. Ouvrir un lien comme un dossier, sans le suivre, fait
+répondre au noyau « ce n'est pas un dossier » (ENOTDIR), et non « c'est un
+lien » (ELOOP). Le refus d'un lien ne disait donc pas pourquoi. La création
+du partage le dit maintenant.
+
+Les emplacements d'avant gardent leur copie du firmware et leur
+installation, cachées sous les montages, ni lues ni effacées. Effacer les
+données d'une personne revient au propriétaire. Le premier écrivain installe
+une fois de plus, dans le partage.
+
+**La porte de la nuit.** Avant le partage, la porte complète `just` a
+tourné sur l'arbre réuni, 67768be. Tout était vert sauf deux recettes.
+`deploy-check` est rouge par construction dans une copie de travail : les
+services exécutent le code de `main`, et les unités installées sont les
+siennes. L'étape `ecran-choix` de `cadre-navigateur` tombait ; la mascotte
+l'a réparée plus tard (plus bas). Un essai du salon,
+`test_an_answer_right_after_the_offer_is_written_too`, a échoué une fois
+sous la charge de la porte. Il a passé seul six fois sur six, puis dans la
+suite entière relancée : 1 734 essais verts.
+
+**La preuve au labo.** De 23:57 le 2 décembre à 01:50 le 3 (UTC), un agent
+du labo a fait tourner 17 essais des trois adaptateurs, sur la branche à
+38feac6, avec un vrai GPU et les manettes virtuelles de la salle. Sa session
+a été coupée juste après sa dernière demande d'arrêt. La session principale
+a fini la preuve le matin, de 07:58 à 08:20, à partir de ce qu'il avait
+enregistré, sans relancer de jeu. Les 205 fichiers dont il avait pris
+l'empreinte au départ n'avaient pas changé.
+
+- **PS2.** Budokai Tenkaichi 3 se joue à deux, avec quatre places au
+  manifeste. « 1P VS 2P » s'ouvre. Au choix des personnages, en combat et
+  au menu de pause, chaque place ne pilote que son combattant : des jumeaux
+  vus à l'écran. Un combat de trois minutes tient 50,00 images par seconde
+  (9 297 images de Sway en 185,9 s), avec un pire écart de 28 ms, le son
+  pendant 180 s sur 180, 2,03 cœurs et 1,01 Go au plus. Un transcodage
+  Jellyfin tournait pendant toute la fenêtre. La carte mémoire écrite au
+  premier essai se relit au deuxième. Les quatre arrêts sont propres : code
+  0, fenêtre fermée en 0,5 s. L'écran des langues présélectionnait DEUTSCH :
+  le NVM du propriétaire garde la langue de sa console, et le jeu la suit.
+  Ce n'est pas un défaut.
+- **PS3.** Les cinq contrôles du partage passent. Le firmware n'a changé ni
+  d'un octet ni d'une date après 12 départs. La première personne voit la
+  question d'installation une fois, et le partage tient 4,95 Go. La seconde
+  personne n'a ni question ni compilation : 0 module, contre 276 sur un
+  partage vide. Quatre phases alternées de trois minutes ne distinguent pas
+  une salle qui écrit le partage d'une salle privée : p99 de 37,05 à
+  37,34 ms pour les quatre. Deux salles ont joué en même temps, à deux
+  chacune ; la seconde lisait le partage sans rien y écrire.
+- **PS4.** Cuphead démarre avec sa mise à jour 1.04 et son contenu
+  additionnel. Deux joueurs le jouent deux minutes à 59,98 images par seconde
+  de Sway, son pendant 121 s sur 121, 1,92 cœur, pendant un transcodage
+  Jellyfin. L'arrêt est propre et la sauvegarde reste.
+- **La carte graphique.** Aucune ligne amdgpu dans le journal du noyau de
+  23:50 à 08:00 UTC.
+
+La preuve a aussi corrigé un chiffre. Les « 179 modules en 95 s » du
+2 décembre venaient d'un cache où le firmware était déjà compilé. Sur un
+partage vide, la première personne compile 276 modules, les 97 du firmware
+puis les 179 du jeu, et finit à 140,4 s, sous la charge d'un autre agent.
+Le cache est par titre : chaque titre recompile ces 97 modules dans son
+partage.
+
+**La PS2 ouverte aux joueurs.** Le matin du 3 décembre, le manifeste marque
+la PS2 jouable, toujours expérimentale. Chaque couche suit : le worker, le
+salon, la page reconstruite, et `~/roms/ps2` dans les deux unités. Chaque
+essai qui disait la PS2 « pas jouable » dit le contraire, avec un jumeau qui
+la remet à faux dans le seul manifeste et voit la couche suivre.
+
+La boîte noire a dû suivre aussi. Elle capture une « chute » sous 50 images
+par seconde, une règle stricte, et la page arrondit : un écart médian de
+20,3 ms s'y lit déjà 49. Une salle PS2 PAL, à 50 tout juste, vivrait sur le
+seuil, et un seul 49 ouvrirait une capture et cinq minutes de silence :
+l'erreur de Zelda du 11 novembre. La PS2 a donc un plafond de 50, comme la
+PS3 a le sien à 30, et son seuil devient 45. Le prix : un jeu NTSC à 59,94
+qui tombe entre 45 et 49 n'est plus capturé. Ce que ça ne règle pas : le
+film de BT3 arrivait à 25 images par seconde le 2 décembre, avec
+`SkipDuplicateFrames` à vrai. Ce qu'une salle reçoit pendant un film avec le
+réglage à faux n'est pas mesuré. Si c'est encore 25, un film de plus de
+trente secondes déclenche une capture.
+
+**La mascotte et la quatrième rangée.** Le banc des parcours a gagné un jeu
+PS3, donc une quatrième rangée, et une étape d'Aïn est tombée. Le défaut
+venait d'avant les PlayStation. Son récit est dans l'entrée [« 3 décembre :
+une quatrième rangée, et Aïn qui n'allait plus voir sa
+cartouche »](#3-decembre-une-quatrieme-rangee-et-ain-qui-nallait-plus-voir-sa-cartouche).
+
+**Les gels de Smash du 2 décembre au soir.** De 22 h 36 à 22 h 48, heure de
+Paris, deux joueurs ont joué à Smash en salle 1. Pendant ce temps, les
+agents d'intégration compilaient et faisaient tourner leurs essais sur la
+même machine, et Jellyfin transcodait. Après le chargement du jeu, les deux
+pages ont vu les mêmes trous d'image aux mêmes moments, donc pas la liaison
+d'un joueur : 281, 345, 632, 431 et 418 ms. La boîte noire les a enregistrés
+avec les champs de l'ADR D71 ; ils ont été lus le 3 décembre.
+
+- Chaque page envoie une mesure toutes les dix secondes : 76 mesures de
+  22:38:08 à 22:44:59, pour les deux pages. Les 11 mesures dont le pire
+  écart atteint 200 ms contiennent toutes un relevé où le noyau libérait de
+  la mémoire (`kswapd`), déplaçait au moins 1 000 pages, ou faisait attendre
+  un processus pour en récupérer. Les 40 mesures sans aucun de ces relevés
+  ont un pire écart de 184 ms au plus, 52 ms en médiane.
+- Au moment du trou de 632 ms, un seul relevé de 2 s compte 90 246 pages
+  libérées, 99 679 pages déplacées, et `kcompactd` à 48 % d'un cœur. Dans
+  la minute d'avant, `rustc`, lancé par les agents, prenait un cœur entier
+  dans la plupart des relevés.
+- Le transcodage Jellyfin était là dans les 293 relevés, et la carte
+  graphique passait de 4 à 99 % d'occupation toutes les quelques secondes.
+  Neuf mesures avaient la carte à 97 % ou plus dans chaque relevé, sans
+  récupération de mémoire : huit ont un pire écart de 46 à 58 ms, la
+  neuvième 184 ms pendant un chargement du jeu.
+- Le cgroup de la salle n'a compté aucune attente de mémoire. Il a compté
+  15,7 et 16,5 ms d'attente « de disque » sans rien lire, la signature du
+  1er décembre, et jusqu'à 125,7 ms d'attente d'un cœur dans un relevé.
+
+Ce que ça ne prouve pas : c'est une coïncidence dans le temps, sur une
+partie et sept minutes, pas une cause. Les attentes que la salle a
+comptées, quelques dizaines de millisecondes, ne font pas un trou de 632 ms.
+Le jeu chargeait aussi pendant ce moment-là. C'est un second point pour la
+question laissée ouverte le 1er décembre. Les réglages du compactage restent
+la décision du propriétaire (ADR D71, observation du 3 décembre).
+
+**Ce qui n'est pas prouvé.**
+
+- **Aucune vraie salle n'avait joué un jeu PlayStation** quand cette entrée
+  a été écrite. Le labo n'a ni la capture de la salle ni la boîte noire : ses
+  images viennent de son propre enregistreur. La preuve en vraie salle
+  tournait le 3 décembre.
+- **Les places 3 et 4 de la PS2.** BT3 se joue à deux. Un jeu qui accepte
+  le multitap reste à essayer, et un jeu NTSC aussi.
+- **PCSX2 n'a pas de paquet épinglé.** `moteurs/installer.py` le refuse
+  encore. La version essayée, v2.9.206, est une version de développement.
+- **Le partage PS3** n'est prouvé que pour Naruto, le seul titre dont la
+  marque de fin est connue. L'isolement des manettes entre deux salles n'est
+  que structurel : les deux salles ont reçu les mêmes appuis aux mêmes
+  instants. Une différence de cadence rare, de l'ordre d'une image sur
+  5 335, n'est pas exclue avec deux phases par bras.
+- **Le film de BT3** avec `SkipDuplicateFrames` à faux, et ce que la boîte
+  noire en dirait.
+- **« Touches directionnelles »** n'a été mesuré dans aucun navigateur : ni
+  la coupe de la forme courte dans sa colonne, ni l'indice du clic du pavé
+  tactile.
 
 ## 12. Glossaire complet
 
@@ -39772,7 +40096,9 @@ trois salles PlayStation.
 menu du système. La trame des manettes de la salle n'a pas de bit pour lui.
 
 **Pavé tactile** : la surface tactile au centre d'une DualShock 4. Son clic
-est le seul geste qu'une salle PS4 transmet, sur la touche MOINS.
+est le seul geste qu'une salle PS4 transmet, sur la touche MOINS. Une
+manette tenue envoie MOINS par son bouton Share (Create), pas par son pavé
+(depuis le 3 décembre 2026, le panneau le dit).
 
 **Face (d'une salle Pro), famille** : ce que la page sait de la manette d'une
 salle Pro : son dessin, le nom de chaque bouton, ses inscriptions courtes, ce
@@ -39852,4 +40178,62 @@ qu'il en imite un.
 **Garde (d'un lanceur PlayStation)** : le petit programme qui lit la sortie
 du moteur dans le conteneur et l'arrête s'il ouvre une boîte qu'aucun joueur
 ne pourrait fermer. Il sort alors sur 154 et écrit sa raison dans
-`garde.json`.
+`garde.json`. Depuis le 3 décembre 2026, il y note aussi, sans arrêter la
+partie, les autres erreurs que PCSX2 signale.
+
+**NVM (d'une PS2)** : la petite mémoire de la console qui garde ses réglages,
+dont la langue : 1 024 octets pour PCSX2. L'outil d'extraction l'écrit à
+côté du BIOS. Une salle PS2 la copie une fois dans l'emplacement, en
+`bios.nvm`, et PCSX2 la réécrit quand un jeu la change.
+
+**MEC, Mechacon** : le Mechacon est la puce qui pilote le lecteur de disque
+d'une PS2. Le fichier MEC, de 4 octets, donne sa version. Sans lui, PCSX2
+écrit le sien au premier départ.
+
+**ROM1, ROM2, EROM** : les autres parties du BIOS d'une PS2 que l'outil
+d'extraction écrit à côté de lui. ROM1 sert au lecteur de DVD, ROM2 à
+l'extension chinoise ; une salle PS2 les monte en lecture seule. PCSX2
+v2.9.206 ne lit pas l'EROM.
+
+**1A, 2A, 1B, 1C (prises d'une PS2)** : les prises de manette dans la
+numérotation de PCSX2. Le chiffre est le port de la console, la lettre la
+prise du multitap ; A est la prise d'origine. Une salle PS2 met ses places
+1 à 4 en 1A, 2A, 1B et 1C : un jeu qui ignore le multitap lit les places 1
+et 2.
+
+**SkipDuplicateFrames** : un réglage de PCSX2 qui ne présente que les images
+nouvelles. À vrai, un film à 25 images par seconde n'en envoie que 25. Une
+salle PS2 le met à faux : PCSX2 présente alors chaque image de la console,
+50 par seconde en PAL.
+
+**PAL, NTSC** : les deux normes de télévision des consoles d'avant. Un jeu
+PAL, européen, vise 50 images par seconde ; un jeu NTSC, américain ou
+japonais, 59,94.
+
+**PPU, SPU** : les deux sortes de cœurs du processeur de la PS3, le Cell. Le
+PPU est son cœur principal, les SPU ses cœurs de calcul. RPCS3 traduit leur
+code pour le processeur de la machine et garde ses traductions : les
+« modules » PPU compilés au premier lancement, et un cache SPU qu'il doit
+pouvoir écrire.
+
+**Partage d'un titre (PS3)** : le dossier `partage-rpcs3`, à côté des
+emplacements d'un titre PS3. Il garde l'installation du jeu, la compilation
+de RPCS3 et le cache de Mesa. Une seule salle à la fois l'écrit, celle qui
+tient son verrou ; une autre lit l'installation finie, ou joue en privé
+(ADR D73).
+
+**SIGPIPE, code 141** : le signal qu'un programme reçoit quand il écrit dans
+un tube que plus personne ne lit. Il l'arrête par défaut, et le shell
+rapporte alors le code 141, soit 128 plus 13, le numéro du signal.
+
+**ENOTDIR, ELOOP** : deux réponses d'erreur du noyau Linux, « ce n'est pas
+un dossier » et « trop de liens ». Ouvrir un lien comme un dossier sans le
+suivre donne la première, ce qui cache qu'il s'agit d'un lien.
+
+**Share, Create** : le bouton à gauche du pavé tactile, nommé Share sur la
+DualShock 4 et Create sur la DualSense. Une salle PS4 en fait la touche
+MOINS d'une manette tenue.
+
+**Touches directionnelles** : le nom que Sony donne à la croix
+directionnelle. Une salle PlayStation l'emploie depuis le 3 décembre 2026,
+parce que « flèches » nommait déjà les flèches du clavier.

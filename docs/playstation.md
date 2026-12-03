@@ -1,23 +1,37 @@
 # Les PlayStation dans la salle
 
 Depuis le 2 décembre 2026, sur la branche `chantier/playstation`, le dépôt
-connaît la PlayStation 2, la PlayStation 3 et la PlayStation 4. Rien n'est en
-service avant la fusion et la mise en service décrites plus bas, et **aucune
-vraie salle n'a encore joué un jeu PlayStation** : les jeux ont tourné au
-laboratoire, hors du dépôt, sans worker ni capture de salle.
+connaît la PlayStation 2, la PlayStation 3 et la PlayStation 4. Depuis le
+3 décembre, les trois sont jouables au manifeste, et toutes trois restent
+expérimentales. Rien n'est en service avant la fusion et la mise en service
+décrites plus bas. Au labo, les trois adaptateurs ont joué leur jeu à deux,
+sans worker ni capture de salle ; la preuve dans une vraie salle a sa
+section plus bas.
 
-| Console | Moteur | Au manifeste | Ce que le laboratoire a montré |
+| Console | Moteur | Au manifeste | Ce que le laboratoire a montré (3 décembre 2026) |
 |---|---|---|---|
-| PlayStation 2 | PCSX2, version pas encore choisie | décrite, **pas jouable**, expérimentale | aucun jeu : pas de BIOS sur la machine |
-| PlayStation 3 | RPCS3 0.0.44-20683 | jouable, expérimentale | Naruto Shippuden Ultimate Ninja Storm 3 Full Burst à deux, 30 images par seconde présentées, environ 4,4 cœurs et 2 Go |
-| PlayStation 4 | shadPS4 v.0.21.0 | jouable, expérimentale | Cuphead 1.04 et son contenu additionnel à deux, 60 images par seconde présentées, environ 0,55 cœur |
+| PlayStation 2 | PCSX2 v2.9.206, une version de développement, pas encore épinglée | jouable, expérimentale | Budokai Tenkaichi 3 à deux ; un combat de 3 minutes à 50,00 images par seconde de Sway, 2,03 cœurs et 1,01 Go au plus |
+| PlayStation 3 | RPCS3 0.0.44-20683 | jouable, expérimentale | Naruto Shippuden Ultimate Ninja Storm 3 Full Burst à deux ; 29,97 images par seconde présentées, 4,95 à 4,97 cœurs et 2,0 Go au plus en combat ; deux salles en même temps |
+| PlayStation 4 | shadPS4 v.0.21.0 | jouable, expérimentale | Cuphead 1.04 et son contenu additionnel à deux ; 59,98 images par seconde de Sway, 1,92 cœur et 3,61 Go au plus |
+
+Les images par seconde viennent de l'enregistreur du labo et de MangoHud,
+pas d'une page : le labo n'a ni la capture de la salle ni la boîte noire.
+Les mesures PS2 et PS4 ont été prises pendant un transcodage Jellyfin.
 
 Les trois salles naissent sur le socle des moteurs (`moteurs/socle/`) :
 `docker/ps2-room.py`, `ps3-room.py` et `ps4-room.py` ne font qu'appeler
 `moteurs.socle.salle.principal`. Elles prennent l'image de la salle Switch,
 son Sway, ses quatre manettes virtuelles, sa capture et son son. Le récit et
-les mesures sont dans le carnet, entrée « 2 décembre 2026 : les trois
-PlayStation » ; la décision est l'ADR D72.
+les mesures sont dans le carnet, entrées « 2 décembre 2026 : les trois
+PlayStation » et « 3 décembre 2026 : la nuit des PlayStation ». Les
+décisions sont l'ADR D72, avec ses amendements, et l'ADR D73 pour le partage
+d'un titre PS3.
+
+## Vraie salle (3 décembre)
+
+**À compléter par la session principale.** La preuve dans une vraie salle
+tournait au moment d'écrire cette page : ses résultats, ses chiffres et ce
+qu'elle n'a pas prouvé vont ici.
 
 ## Installer un moteur
 
@@ -42,8 +56,14 @@ python3 moteurs/installer.py shadps4 "$paquet/root" \
 
 Il n'extrait pas l'AppImage : la racine vient de l'extraction du laboratoire,
 décrite dans sa provenance. L'empreinte de l'exécutable relie cette racine à
-l'archive publiée. PCSX2 n'a pas encore de paquet épinglé : `installer.py`
-le refuse tant que sa version n'est pas choisie, après l'essai avec le BIOS.
+l'archive publiée.
+
+**PCSX2 n'a pas encore de paquet épinglé.** `moteurs/pcsx2/moteur.json` n'a
+pas de clé `paquet`, donc `installer.py` refuse PCSX2. La version essayée au
+labo est la v2.9.206 : son AppImage, sa provenance et sa racine extraite
+sont dans `~/nel3ab-labo/playstation/paquets/pcsx2-2.9.206/`. Épingler ce
+paquet est un changement du code, à faire avant de mettre la PS2 en
+service.
 
 ## Le firmware de la PS3
 
@@ -71,26 +91,31 @@ head -1 ~/.local/share/nel3ab/rpcs3-firmware-4.93/dev_flash/vsh/etc/version.txt
 # doit lire : release:04.9300:
 ```
 
-L'adaptateur refuse un `dev_flash` d'une autre version, et un lien. Il copie
-le firmware dans chaque emplacement à son premier lancement, sous un nom
-provisoire puis renommé : environ 195 Mo par emplacement. La copie sur le NAS
-le laisse de côté.
+L'adaptateur refuse un `dev_flash` d'une autre version, et un lien. Depuis
+le 2 décembre au soir (ADR D73), il **monte** ce dossier en lecture seule
+dans chaque salle, là où RPCS3 le cherche, et ne le copie plus. RPCS3 n'y
+écrit rien : au labo, ses 1 075 fichiers ont gardé leur empreinte, leur mode
+et leur date après 12 départs. Son registre est dans `dev_flash2`, qui reste
+dans chaque emplacement. Un emplacement d'avant garde sa propre copie,
+cachée sous le montage, jamais lue.
 
 ## Les configurations
 
 Le propriétaire écrit trois fichiers, comme `xbox360.json`. Les unités les
 nomment (`NEL3AB_PS2_CONFIG`, `NEL3AB_PS3_CONFIG`, `NEL3AB_PS4_CONFIG`) ; le
-worker et le salon y lisent `state`, l'adaptateur tout le reste. Les essais ne les lisent
-jamais. Les chemins sont absolus.
+worker et le salon y lisent `state`, l'adaptateur tout le reste. Les essais
+ne les lisent jamais. Les chemins sont absolus : un chemin relatif est
+refusé.
 
 | Clé | PS2 | PS3 | PS4 | Ce qu'elle dit |
 |---|---|---|---|---|
 | `image` | oui | oui | oui | l'image Docker de la salle : celle de `xbox360.json`, l'image de la salle Switch par son empreinte, celle du laboratoire |
-| `engine` | oui | oui | oui | le dossier installé par `installer.py`, monté en `/emulator` |
-| `state` | oui | oui | oui | la racine des emplacements, `<state>/<titre>/<emplacement>/` |
-| `bios` | oui | | | le fichier du BIOS extrait de la PS2 du propriétaire : un fichier ordinaire, pas un lien, mode 0600, au moins 4 Mio ; monté seul, en lecture seule |
-| `bios_sha256` | facultative | | | son empreinte, vérifiée à chaque lancement |
-| `firmware` | | oui | | le dossier `dev_flash` du firmware 4.93 installé |
+| `engine` | oui | oui | oui | le dossier du moteur installé, monté en `/emulator` |
+| `state` | oui | oui | oui | la racine des emplacements, `<state>/<titre>/<emplacement>/` ; pour la PS3, aussi le partage de chaque titre, `<state>/<titre>/partage-rpcs3/` |
+| `bios` | oui | | | le chemin absolu du BIOS extrait de la PS2 du propriétaire : un fichier ordinaire, pas un lien, au moins 4 Mio, droits **0600 ou 0400** (0444 est refusé) ; ses fichiers compagnons à côté de lui, sous le même nom (plus bas) |
+| `bios_sha256` | facultative | | | l'empreinte du BIOS, vérifiée à chaque lancement |
+| `verbose_logs` | facultative | | | vrai pour rallumer les journaux bavards de PCSX2 (verbeux, consoles EE et IOP, manettes, enregistrement des entrées) ; faux par défaut |
+| `firmware` | | oui | | le dossier `dev_flash` du firmware 4.93 installé, monté en lecture seule, jamais copié |
 | `addcont` | | | facultative | le dossier des contenus additionnels, rangés par titre en majuscules (`<addcont>/CUSA20499/<contenu>/`) ; seul le dossier du titre joué est monté, en lecture seule |
 | `refresh_hz` | oui | oui | oui | la cadence de Sway, de 30 à 240 ; 60 par défaut, mais **120** comme les autres salles (le 10 septembre 2026, 60 Hz perdait une image deux fois par seconde) |
 | `hold_front_buffer` | oui | oui | oui | vrai ou faux, faux par défaut |
@@ -111,25 +136,67 @@ Un exemple pour la PS3, à recopier pour les autres :
 }
 ```
 
-Un BIOS absent, un firmware d'une autre version, un dossier PS4 sans
-`eboot.bin` : chaque problème arrête l'adaptateur avant la première commande
-Docker, avec un message. La PS2 n'étant pas jouable, `ps2.json` peut attendre
-le BIOS ; le salon ignore une configuration absente.
+Un BIOS absent ou relatif, un fichier compagnon de la mauvaise taille, un
+firmware d'une autre version, un dossier PS4 sans `eboot.bin` : chaque
+problème arrête l'adaptateur avant la première commande Docker, avec un
+message. Le salon ignore une configuration absente.
 
-### La règle du BIOS
+## Le BIOS de la PS2
 
-Seul le BIOS d'une PS2 que le propriétaire possède, extrait par lui. Il sert
-au laboratoire seulement, tant que la clé `bios` de `ps2.json` ne nomme pas ce
-fichier. Personne n'en cherche ni n'en télécharge. La documentation de PCSX2
-décrit l'extraction : un outil lancé sur la PS2 elle-même écrit le BIOS sur une
-clé USB.
+**La règle.** Seul le BIOS d'une PS2 que le propriétaire possède, extrait
+par lui. Personne n'en cherche ni n'en télécharge. La documentation de PCSX2
+décrit l'extraction : un outil lancé sur la PS2 elle-même écrit le BIOS sur
+une clé USB.
+
+**Ce que l'outil écrit.** À côté du BIOS, des fichiers de même nom et d'une
+autre extension : `.NVM`, `.MEC`, `.ROM1`, `.ROM2`, `.EROM`, selon la
+console. Le SCPH-70004 du propriétaire donne `.BIN`, `.NVM`, `.EROM`,
+`.ROM1` et `.ROM2` ; son SCPH-30004R donne `.bin`, `.MEC` et `.NVM`. Les
+garder ensemble, dans un même dossier, avec les mêmes droits que le BIOS :
+0600 ou 0400. `bios` nomme le fichier du BIOS ; la salle trouve les autres
+par son nom, l'extension en toutes casses.
+
+Le 2 décembre, l'essai des deux BIOS n'a vu aucune différence au-delà du
+bruit. Le SCPH-70004 est retenu : la révision la plus récente, européenne
+comme le disque de Budokai Tenkaichi 3.
+
+**Ce que la salle en fait.** Chaque emplacement a un dossier `bios/`, monté
+en `/bios` et que PCSX2 peut écrire.
+
+- Le BIOS y est monté en lecture seule, sous le nom `bios.bin`.
+- Le ROM1 et le ROM2 y sont montés en lecture seule, quand le jeu de fichiers
+  en a.
+- Le NVM et le MEC y sont copiés **une fois**, en `bios.nvm` et `bios.mec`,
+  mode 0600, seulement s'ils manquent. PCSX2 réécrit `bios.nvm` à l'arrêt
+  quand le jeu l'a changé. Un NVM ajouté après une première partie n'entre
+  donc pas dans cet emplacement.
+- Sans MEC, PCSX2 écrit le sien au premier départ, et le dit dans son
+  journal (« Failed to open or read MEC file … creating default ») : c'est
+  attendu.
+- L'EROM n'est pas monté : PCSX2 v2.9.206 ne le lit nulle part.
+
+**La langue vient du NVM.** Le NVM garde les réglages de la console, dont
+sa langue. Avec celui du propriétaire, Budokai Tenkaichi 3 présélectionne
+DEUTSCH à son écran des langues. Ce n'est pas un défaut de la salle.
+
+Le dossier `bios/` de l'emplacement, avec ce NVM, part dans la copie sur le
+NAS.
 
 ## Où vont les jeux
 
-Les unités balaient `~/roms/ps3` et `~/roms/ps4`, dans l'ordre du manifeste.
-`~/roms/ps2` n'y est pas tant que la PS2 n'est pas jouable. Ces deux dossiers
-n'existaient pas encore le 2 décembre 2026 : les créer avant de déposer un
-jeu. Un dossier absent se lit comme vide.
+Les unités balaient `~/roms/ps2`, `~/roms/ps3` et `~/roms/ps4`, dans l'ordre
+du manifeste. Ces dossiers n'existaient pas encore le 3 décembre 2026 : les
+créer avant de déposer un jeu. Un dossier absent se lit comme vide.
+
+### PlayStation 2 : une image ISO, par `/importer`
+
+1. Déposer l'image ISO du disque sur `/importer`.
+2. Le salon lit le titre dans le `SYSTEM.CNF` du disque (`SLES_549.45` pour
+   Budokai Tenkaichi 3). Le nom vient du nom du fichier déposé, sans ses
+   étiquettes. Il range le fichier dans `~/roms/ps2` avec sa fiche
+   `<fichier>.nel3ab.json`.
+3. La salle l'inscrit par sa fiche. Un `.iso` sans fiche reste sur le chemin
+   de Dolphin, qui partage l'extension.
 
 ### PlayStation 3 : une image ISO, par `/importer`
 
@@ -139,8 +206,7 @@ jeu. Un dossier absent se lit comme vide.
    avec sa fiche `<fichier>.nel3ab.json`. L'icône du disque
    (`PS3_GAME/ICON0.PNG`) devient l'image du jeu, sans remplacer une image
    déjà posée.
-3. La salle l'inscrit par sa fiche. Un `.iso` sans fiche reste sur le chemin
-   de Dolphin, qui partage l'extension.
+3. La salle l'inscrit par sa fiche.
 
 Un disque **chiffré** (une copie brute) attend, « à confirmer », avec un
 message : RPCS3 ne le lit qu'avec la clé du disque. L'adaptateur refuse aussi
@@ -162,6 +228,12 @@ des centaines (543 pour Cuphead). Le propriétaire pose donc le jeu lui-même :
 mise à jour ni le dossier `addcont` n'ont de fiche : le worker ne les liste
 jamais.
 
+**La mise à jour s'appelle `-UPDATE`.** shadPS4 prendrait aussi un voisin
+`-patch` quand `-UPDATE` manque, mais la salle ne monte que `-UPDATE`. Un
+voisin `-patch` seul n'est pas monté : la salle l'écrit dans le journal du
+worker (`mise_a_jour_non_montee`), et le jeu démarre dans sa version
+d'origine. Le renommer en `-UPDATE`.
+
 Puis il l'inscrit :
 
 ```
@@ -171,54 +243,107 @@ cd control && NEL3AB_ROM_DIR=<celui de l'unité du salon> \
 
 La commande lit `sce_sys/param.sfo` (`TITLE_ID`, `TITLE`, catégorie `gd`), écrit
 `CUSA20499.nel3ab.json` à côté du dossier et pose `sce_sys/icon0.png` comme
-image. Elle ne lance rien, ne copie rien et ne remplace rien. Elle refuse un
-dossier hors du dossier `ps4` de `NEL3AB_ROM_DIR`, un lien n'importe où, une
-mise à jour ou un contenu additionnel pris pour un jeu, un dossier sans
-`eboot.bin`, et un titre déjà inscrit : shadPS4 range les parties par titre.
-Elle dit la version de la mise à jour trouvée à côté. Le worker lit la fiche
-à la prochaine ouverture de salle.
+image. Elle ne lance rien, ne copie rien et ne remplace rien. Elle dit la
+version de la mise à jour trouvée à côté. Devant un voisin `-patch` sans
+`-UPDATE`, elle écrit :
 
-Un paquet `.pkg` déposé sur `/importer` reste de côté et nomme cette
-commande. Un dossier sans fiche n'est jamais un jeu, ni un dossier qui finit
-par `-UPDATE`, `-patch` ou `-mods`.
+```
+« CUSA20499-patch » à côté ne sera pas montée: la salle ne lit que la mise à jour nommée « CUSA20499-UPDATE », renomme-la ainsi
+```
 
-### PlayStation 2 : plus tard
+Le worker lit la fiche à la prochaine ouverture de salle.
 
-`/importer` lit déjà le titre d'un disque PS2 dans son `SYSTEM.CNF`
-(`SLES_549.45` pour Budokai Tenkaichi 3), mais le met de côté tant que la
-console n'est pas jouable.
+Elle refuse un dossier hors du dossier `ps4` de `NEL3AB_ROM_DIR`, un lien
+n'importe où, un dossier sans `eboot.bin`, un titre déjà inscrit (shadPS4
+range les parties par titre), et une mise à jour ou un contenu additionnel
+pris pour un jeu. Un dossier dont le nom finit par `-UPDATE`, `-patch` ou
+`-mods`, casse ASCII ignorée, n'est jamais un jeu : c'est la règle du worker,
+de la salle et de la commande. Un paquet `.pkg` déposé sur `/importer` reste
+de côté et nomme cette commande. Un dossier sans fiche n'est jamais un jeu.
 
-## Le premier lancement d'un jeu PS3
+## Le premier lancement
 
-Le premier lancement d'un titre dans un emplacement neuf coûte, mesuré sur
-Naruto au laboratoire :
+### PlayStation 2
 
-1. la copie du firmware, environ 195 Mo ;
-2. la compilation de 179 modules du jeu, environ 95 s, derrière l'écran de
-   démarrage de RPCS3 ;
-3. l'installation de 4,7 Go demandée par le jeu, qu'un joueur accepte avec
-   Croix ; elle reste dans l'emplacement.
+Au premier départ d'un emplacement, PCSX2 crée `bios.mec` et deux cartes
+mémoire. Il ne sait pas les créer formatées. Au premier « New Game », un jeu
+demande donc de créer une sauvegarde, puis de formater la carte, avec « No »
+choisi par défaut : il faut répondre **Yes deux fois**. La carte reste
+ensuite formatée dans l'emplacement. Au labo, la sauvegarde écrite au
+premier essai a été relue par « Continue » au suivant.
 
-Ensuite, l'écran titre arrive en 55 s environ. Chaque personne paie ce coût
-une fois par titre, puisque chaque emplacement a le sien : 4,7 Go de disque
-par emplacement pour Naruto. Aucun préchauffage : le propriétaire l'a refusé
-le 27 novembre 2026 (ADR D54). Le dossier installé, le firmware et les caches
-restent hors de la copie sur le NAS ; les sauvegardes (`dev_hdd0/home`) y
-vont.
+La première image du jeu arrivait de 7,26 à 7,55 s après le départ du
+conteneur (essai du 2 décembre, démarrage rapide de PCSX2, quatre essais).
+
+### PlayStation 3 : le partage d'un titre
+
+Depuis le 2 décembre au soir (ADR D73), ce que chaque personne referait se
+garde une fois par titre, dans `<state>/<titre>/partage-rpcs3/`, à côté des
+emplacements : l'installation que le jeu demande au premier lancement, la
+compilation de RPCS3 et le cache de Mesa. Rien n'est compilé d'avance : le
+premier vrai joueur fait ce travail. Ce n'est pas le préchauffage que le
+propriétaire a refusé le 28 novembre 2026 (ADR D54).
+
+- **Une seule salle écrit le partage** : celle qui tient son verrou,
+  `partage-rpcs3/ecrivain.lock`, pris quand la salle se prépare et rendu
+  après l'arrêt de ses conteneurs.
+- **Une salle qui arrive pendant sa partie lit l'installation**, si elle est
+  finie. Son dossier du jeu est fait de liens vers le partage, monté en
+  lecture seule. Ses caches restent les siens : elle paie sa propre
+  compilation, une fois.
+- **Sinon, elle joue en privé**, comme avant le partage : l'installation
+  n'est pas finie, le titre n'a pas de marque de fin connue, ou
+  l'emplacement a sa propre installation.
+
+Chaque départ écrit sa décision dans le journal du worker, une ligne
+`{"partage_rpcs3": "ecriture" | "lecture" | "prive", "raison": …}`.
+L'installation est « finie » quand le jeu a écrit son dernier fichier. Pour
+Naruto (`BLES01951`), c'est `USRDIR/installlog.log` ; c'est le seul titre
+dont la marque est connue. Un autre titre se joue en privé pendant qu'une
+autre salle écrit son partage.
+
+Ce que coûte un premier lancement, mesuré au labo le 3 décembre 2026 avec
+Naruto, à la fin de l'initialisation PPU de RPCS3 :
+
+| Situation | Question d'installation | Modules compilés | Fin de l'initialisation | Écran titre |
+|---|---|---|---|---|
+| Première personne, partage vide | oui, une fois, à 176,9 s ; installation finie à 197,9 s | 276 (97 du firmware, 179 du jeu) | 140,4 s | 245,6 s |
+| Seconde personne, partage écrit | non | 0 | 11,6 s | 49,3 s (intro passée à 44,9 s) |
+| Salle qui lit pendant qu'une autre joue | non | 276, dans ses caches | 183,8 s | non relevé |
+| Départ chaud | non | 0 | 8,7 à 9,0 s | non relevé |
+
+Les deux premières lignes ont été prises sous la charge d'un autre agent ;
+la troisième pendant qu'une autre salle jouait. Le partage de Naruto tient
+4 952 177 219 octets, environ 4,95 Go, une fois pour le titre. Le cache est
+par titre : les 97 modules du firmware se recompilent dans le partage de
+chaque titre. RPCS3 installe aussi le pack de trophées une fois par
+emplacement.
 
 La salle lance toujours RPCS3 dans le mode « Async Recompiler
 (multi-threaded) », réécrit à chaque lancement : le mode par défaut a bloqué
 la carte graphique dans 6 essais sur 6. Le prix : la première fois qu'une
 scène apparaît, un objet dont le shader n'est pas prêt manque quelques images.
 
+**Les emplacements d'avant le partage** (ceux des essais du labo) gardent
+leur copie du firmware, leur installation et leurs caches, cachés sous les
+montages, ni lus ni effacés. Les effacer revient au propriétaire. Le premier
+écrivain installe une fois de plus, dans le partage.
+
+**Ce qu'une « partie neuve » range.** Elle renomme l'emplacement de la
+personne dans son historique, que rien ne vide. Le partage, à côté, n'y va
+jamais. Un emplacement neuf pesait 17 Mo au labo après une partie ; un
+emplacement d'avant y emporterait sa copie cachée du firmware et son
+installation, environ 4,9 Go.
+
 ## Ce qu'une partie laisse dans son emplacement
 
 | Fichier | Ce qu'il dit |
 |---|---|
-| `rpcs3-horodate.log`, `shadps4-horodate.log`, `pcsx2-horodate.log` | la sortie du moteur, chaque ligne datée |
+| `rpcs3-horodate.log`, `shadps4-horodate.log`, `pcsx2-horodate.log` | la sortie du moteur, chaque ligne datée ; rangée avant chaque départ, huit gardées |
 | `journaux/<heure>-<journal>` | le journal propre du moteur de chaque départ, rangé avant le suivant ; huit gardés par nom |
-| `demarrages.jsonl` | un reçu par départ : exécutable et provenance, réglages, affichage, manettes ; ses erreurs dans `demarrages.err` |
-| `garde.json` | pourquoi la garde a arrêté le moteur, s'il l'a fait (le conteneur sort alors sur 154) |
+| `demarrages.jsonl` | un reçu par départ : exécutable et provenance, réglages, affichage, manettes, et pour la PS2 l'empreinte du BIOS et de ses compagnons ; ses erreurs dans `demarrages.err` |
+| `garde.json` | pourquoi la garde a arrêté le moteur, s'il l'a fait (le conteneur sort alors sur 154) ; pour la PS2, sous `avertissements`, les autres erreurs que PCSX2 a signalées sans arrêter la partie (16 textes au plus) |
+| `bios/` | PS2 seulement : `bios.nvm`, `bios.mec` et les points de montage vides du BIOS |
 | `captures/*.png`, `captures/grim.log` | les captures toutes les `captures_s` secondes, et les erreurs de l'outil |
 | `performance/` | les relevés de MangoHud, seulement avec `mangohud: true` |
 | `emulator.log`, `lifecycle.json`, `exit.json`, `plantages/`, `backups/` | comme pour les autres salles du socle |
@@ -226,39 +351,69 @@ scène apparaît, un objet dont le shader n'est pas prêt manque quelques images
 Les sauvegardes des joueurs : `pcsx2/PCSX2/memcards` (PS2),
 `home/.config/rpcs3/dev_hdd0/home` (PS3), `xdg/shadPS4/home` (PS4). Une partie
 PS3 se range sous le nom que le jeu choisit, pas sous le titre du disque :
-`BLES01764-NARUTO_STORM3-` pour le disque `BLES01951`.
+`BLES01764-NARUTO_STORM3-` pour le disque `BLES01951`. La copie sur le NAS
+garde les sauvegardes et laisse de côté ce que les salles refont : le
+partage PS3 (`**/partage-rpcs3`), l'installation et le firmware d'un
+emplacement d'avant, les caches.
 
-La boîte noire reconnaît `pcsx2-qt`, `rpcs3`, `shadps4` et `shadPS4:Main`. Elle
-ne capture pas de « chute » pour un jeu PS3 à 30 images par seconde : la PS3 a
-un plafond de 30 (`boite_noire_plafonds_console`). Un jeu PS3 à 60 qui tombe à
-30 n'est donc capturé que si la table des jeux le nomme.
+## La boîte noire
+
+Elle reconnaît `pcsx2-qt`, `rpcs3`, `shadps4` et `shadPS4:Main`. Elle lit les
+noms des moteurs dans le manifeste à son démarrage.
+
+Elle capture une « chute » quand la médiane des images reçues passe sous
+50 par seconde, une règle stricte. Deux consoles ont un plafond
+(`boite_noire_plafonds_console`), et leur seuil est 0,9 de ce plafond :
+
+| Console | Plafond | Seuil | Pourquoi | Ce que ça coûte |
+|---|---|---|---|---|
+| PS3 | 30 | 27 | Naruto présente 30 images par seconde : au seuil de 50, la salle chuterait toutes les cinq minutes | un jeu PS3 à 60 qui tombe à 30 n'est pas capturé |
+| PS2 | 50 | 45 | un jeu PAL présente 50,00 images par seconde, et la page lit déjà 49 à un écart médian de 20,3 ms | un jeu NTSC à 59,94 qui tombe entre 45 et 49 n'est pas capturé |
+
+Un jeu que la table des jeux nomme garde son propre plafond. Le film
+d'ouverture de Budokai Tenkaichi 3 arrivait à 25 images par seconde le
+2 décembre, quand PCSX2 ne présentait que les images nouvelles. Depuis, la
+salle lui fait présenter chaque image (`SkipDuplicateFrames` à faux), et ce
+qu'une salle reçoit pendant un film n'est pas mesuré. Si c'est encore 25, un
+film de plus de trente secondes déclenche une capture.
 
 ## Ce qui manque, et le restera pour l'instant
 
 - **Pas de bouton PS.** La trame des manettes a 16 boutons et aucun bit pour
   lui. Un dialogue du système qui le demande bloquerait la manette.
-- **Pas de Share** sur PS4, ni de balayage du pavé tactile : MOINS en est le
-  clic, la touche que shadPS4 y met par défaut.
+- **Share, sur PS4, est le clic du pavé tactile.** La touche MOINS est le
+  clic du pavé, la touche que shadPS4 y met par défaut. Une manette tenue
+  l'envoie par son bouton Share (Create), pas par son pavé : le panneau
+  « Touches et manettes » le dit sous les boutons. L'indice du vrai clic du
+  pavé dans un navigateur n'est pas mesuré. Aucun balayage du pavé.
 - **Pas de pression** des boutons (PS2), pas de mouvement (PS3, PS4), et des
   gâchettes L2 et R2 tout ou rien.
 - **Une image 4:3 entre deux bandes noires.** La sortie de Sway fait toujours
   1280x720 : un jeu PS2 en 4:3 y arrive avec ses bandes.
+- **Deux questions au premier « New Game » d'un jeu PS2**, parce que les
+  cartes mémoire naissent sans format. Répondre Yes deux fois.
 - **Des textes du système qui peuvent manquer** sur PS4. shadPS4 n'a ni les
   polices ni les modules système d'une vraie PS4 : il les imite (HLE).
 - **Un jeu PS4 qui demande à redémarrer termine la salle.** shadPS4 relance
   un enfant et sort sur 0.
-- **Aucun verrou.** Deux salles PlayStation ensemble, ou une à côté d'une salle
-  Switch, n'ont pas été mesurées.
 - **Les places 3 et 4** n'ont été essayées sur aucune des trois consoles.
+  Pour la PS2, elles passent par le multitap du port 1 (1B et 1C), et chaque
+  jeu l'accepte ou non ; Budokai Tenkaichi 3 se joue à deux.
+- **Aucun verrou.** Deux salles PS3 ont joué ensemble au labo, à deux
+  chacune ; elles laissaient 21 à 26 % de la machine inactive en moyenne.
+  Une salle PlayStation à côté d'une salle Switch n'a pas été mesurée.
+- **Un seul jeu par console.** Un autre jeu PS2, un jeu NTSC et un autre
+  titre PS3 que Naruto n'ont pas tourné.
 
 ## Refaire la série de la carte graphique
 
 Le banc du 2 décembre 2026 est dans `~/nel3ab-labo/playstation/essais/gpu/`.
-Son mode d'emploi est `refaire-la-serie.md`, son rapport `rapport.md`. Il ne
-touche ni au dépôt, ni aux services, ni à Jellyfin. Le refaire avant de
-changer de version de RPCS3, avant d'essayer un réglage contre le blocage
-(le plan `plans2/b3-reglage.json` est écrit), ou pour mettre shadPS4 sous les
-mêmes sondes (le plan d'endurance le contient).
+Son mode d'emploi est `refaire-la-serie.md`, son rapport `rapport.md`, ses
+outils dans `outils/`. Il ne touche ni au dépôt, ni aux services, ni à
+Jellyfin. Le refaire avant de changer de version de RPCS3, avant d'essayer un
+réglage contre le blocage (le plan `plans2/b3-reglage.json` est écrit), ou
+pour mettre shadPS4 ou PCSX2 sous les mêmes sondes (le plan d'endurance le
+contient pour shadPS4).
 
 D'abord les essais du banc, sans conteneur :
 
@@ -300,38 +455,71 @@ sudo bash ~/nel3ab-labo/playstation/essais/gpu/outils/capturer-devcoredump.sh
 
 Ce script n'a jamais tourné ; il ne lit et ne libère que le devcoredump.
 
+## Refaire la preuve des adaptateurs
+
+La preuve du 3 décembre 2026 est dans
+`~/nel3ab-labo/playstation/essais/preuve-adaptateurs/` : son rapport
+`rapport.md`, son résumé `resume.json`, ses outils dans `outils/`, ses plans
+et scripts figés dans `plans/`, et les analyses de la fin dans `fin/`.
+
+- Elle lance une salle de labo par le vrai code du socle
+  (`outils/salle.py`, lu dans le dépôt en lecture seule), sous des noms de
+  conteneur qui ne ressemblent jamais à une salle. Ce qui diffère de `serve()`
+  est écrit dans chaque run (`ecarts.json`) : pas de `capture.py`, un
+  enregistreur à la place, et un arrêt demandé par un fichier.
+- `outils/veille.py` fait un contrôle de garde toutes les 1,5 s pendant toute
+  la session. Une salle de joueur ou un travail de CI arrête tout, à la façon
+  de la salle. Un Chrome de l'hôte, un client KFD ou les essais d'un autre
+  agent gâchent seulement une phase mesurée, qui est alors écartée. Un
+  transcodage Jellyfin est noté, jamais bloquant.
+- `outils/lancer.py <run> <ps2|ps3|ps4> <emplacement>` démarre une salle ;
+  `outils/arreter.py <run> <raison>` l'arrête comme le fait la salle.
+- `outils/phase-ab.sh <run> <A|B>` joue une phase mesurée de la comparaison
+  du partage PS3. Ne jamais éditer un script pendant qu'il tourne.
+
+La refaire avant de changer de version d'un moteur, après un changement d'un
+adaptateur, ou pour un nouveau jeu.
+
 ## Mettre en service, et revenir en arrière
 
-L'ordre compte. Un worker d'avant lirait une fiche `ps3` comme une console
-inconnue et donnerait le disque à Dolphin ; il ne listerait pas les dossiers
-PS4.
+L'ordre compte. Un worker d'avant lirait une fiche `ps2` ou `ps3` comme une
+console inconnue et donnerait le disque à Dolphin ; il ne listerait pas les
+dossiers PS4. Un salon d'avant ne connaît pas les consoles qu'un nouveau
+worker annonce.
 
 1. Fusionner `chantier/playstation` dans `main` par `git merge --ff-only`,
-   quand aucune salle ne joue.
+   quand aucun conteneur de salle ne tourne.
 2. Construire le worker (`cd core && cargo build --release -p nel3ab-worker`)
-   **avant** d'installer les unités. Rien ne redémarre à cette étape.
-3. `sudo bash deploy/mettre-en-service.sh` : il installe les unités, vérifie
-   que le salon s'importe, puis redémarre ensemble le salon, la boîte noire et
-   Caddy. Le salon doit tourner avec le nouveau code avant qu'une salle tourne
-   avec le nouveau worker : un salon d'avant ne connaît pas les consoles `ps3`
-   et `ps4` qu'un nouveau worker annonce. La boîte noire lit les noms des
-   moteurs dans le manifeste à son démarrage.
+   **avant** d'installer les unités. Rien ne redémarre à cette étape, mais
+   une salle qui démarrerait ensuite prendrait ce worker : faire cette étape
+   et la suivante d'affilée, quand aucune salle n'est ouverte.
+3. Depuis le dossier de production, sur `main` :
+   `sudo bash deploy/mettre-en-service.sh`. Le script valide le Caddyfile,
+   installe les unités (elles balaient maintenant `~/roms/ps2`), vérifie que
+   le salon s'importe avec l'interpréteur que systemd lance, puis redémarre
+   ensemble le salon, la boîte noire et Caddy. Il finit par
+   `just deploy-check`. La boîte noire lit les noms des moteurs et les
+   plafonds des consoles à son démarrage.
 4. Les salles prennent le nouveau worker à leur prochain démarrage ; une salle
    ouverte pendant la mise en service garde l'ancien jusqu'à sa fermeture.
-5. Installer les moteurs et le firmware, écrire `ps3.json` et `ps4.json`,
-   créer `~/roms/ps3` et `~/roms/ps4`, y mettre les jeux.
-6. `just deploy-check`, puis la preuve dans une vraie salle : un jeu PS3 et un
-   jeu PS4 lancés depuis le salon, l'image reçue par les pages, chaque manette
-   lue dans le jeu, le son, un arrêt propre (`window_closed` dans
-   `lifecycle.json`), une partie reprise.
+5. Installer RPCS3 et shadPS4 par `installer.py`, et PCSX2 une fois son
+   paquet épinglé. Copier le firmware de la PS3. Poser le BIOS de la PS2 et
+   ses compagnons dans un dossier, en 0600 ou 0400. Écrire `ps2.json`,
+   `ps3.json` et `ps4.json`. Créer `~/roms/ps2`, `~/roms/ps3` et
+   `~/roms/ps4`, puis y mettre les jeux.
+6. La preuve dans une vraie salle, pour chaque console : un jeu lancé depuis
+   le salon, l'image reçue par les pages, chaque manette lue dans le jeu, le
+   son, un arrêt propre (`window_closed` dans `lifecycle.json`), une partie
+   reprise. Pour la PS3, une seconde personne sur le même titre, sans
+   question d'installation.
 
 **Retirer les jeux sans toucher au code.** Déplacer chaque jeu, avec sa
-fiche et son image, hors de `~/roms/ps3` et `~/roms/ps4`. Pas la fiche seule :
-une image ISO restée sans sa fiche partirait chez Dolphin, comme un jeu « ? ».
-Le worker ne liste plus ces jeux à la prochaine ouverture de salle. Les
-emplacements restent sous `state`.
+fiche et son image, hors de `~/roms/ps2`, `~/roms/ps3` et `~/roms/ps4`. Pas
+la fiche seule : une image ISO restée sans sa fiche partirait chez Dolphin,
+comme un jeu « ? ». Le worker ne liste plus ces jeux à la prochaine ouverture
+de salle. Les emplacements et les partages restent sous `state`.
 
 **Revenir au code d'avant.** Dans l'ordre inverse : d'abord les unités sans
-`~/roms/ps3` ni `~/roms/ps4`, ou les jeux retirés, puis l'ancien worker, puis
-le salon et la boîte noire. Un ancien worker devant une fiche `ps3`
+les dossiers PlayStation, ou les jeux retirés, puis l'ancien worker, puis le
+salon et la boîte noire. Un ancien worker devant une fiche `ps2` ou `ps3`
 proposerait le disque à Dolphin. Ce retour n'a pas été essayé.

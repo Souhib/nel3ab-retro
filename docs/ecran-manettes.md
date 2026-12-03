@@ -18,13 +18,37 @@ sert aussi les trois PlayStation. Une face par console (`faceProDe`,
 `lib/faces.ts`) remplace le booléen `xbox`, qui traitait toute autre salle Pro
 en Switch. Elle donne le dessin (`playstation` pour la PS2 et la PS3,
 `playstation4` pour la PS4, tous deux tirés de la DualSense), le nom de chaque
-bouton (« Croix », « Rond », « Carré », « Triangle », et « flèches » pour la
-croix directionnelle), les inscriptions courtes et ce qui n'est pas transmis.
-Un dessin de la trame Pro ne nomme que ses 16 touches : `padmap.test.ts` le
-vérifie depuis ce jour, avec ses jumeaux. Le profil exporté d'une salle
-PlayStation s'appelle `nel3ab-profil-playstation.json`. Aucune étape au
-navigateur ne prouve encore ce câblage dans une salle PlayStation (carnet,
-entrée « 2 décembre 2026 »).
+bouton (« Croix », « Rond », « Carré », « Triangle »), les inscriptions
+courtes et ce qui n'est pas transmis. Un dessin de la trame Pro ne nomme que
+ses 16 touches : `padmap.test.ts` le vérifie depuis ce jour, avec ses
+jumeaux. Le profil exporté d'une salle PlayStation s'appelle
+`nel3ab-profil-playstation.json`. Aucune étape au navigateur ne prouve
+encore ce câblage dans une salle PlayStation (carnet, entrée « 2 décembre
+2026 »).
+
+**Le mot de la croix, changé le 2 décembre au soir** (relecture de la page,
+b3f8650 ; ADR D72, amendement du même soir). Le premier mot, « flèches »,
+était déjà celui de la carte du clavier pour les flèches, qui bougent le
+stick gauche. Une salle PlayStation dit maintenant « touches
+directionnelles », le mot de Sony, et « touches dir. » dans la vue des
+touches, dont les colonnes coupent un mot long. Chaque face porte son mot
+(`ProFace.croix`, `{ nom, court }`, `lib/switch-labels.ts`) : Switch,
+Xbox 360, GameCube et Wii gardent « croix directionnelle » et « croix ». La
+forme courte tient en douze caractères, la longueur de « stick gauche », le
+plus long mot que la carte écrivait déjà ; aucun navigateur n'a mesuré sa
+coupe. La croix de la manette tenue prend le mot de la salle, dans « Ta
+manette » comme dans le panneau (`physicalDe`). Deux essais gardent la
+règle : aucun mot de la carte du clavier ne nomme deux choses, pour chaque
+face Pro (`aide-clavier.test.ts`), et aucune commande de la manette tenue
+ne porte le nom d'une autre (`verification.test.ts`).
+
+**Share sur la PS4.** Le dessin met MOINS sur tout le pavé tactile, mais la
+trame lit MOINS au bouton 8 d'une manette tenue, Share ou Create. Le
+panneau le dit sous les boutons quand c'est vrai (`shareAuPave`,
+`lib/faces.ts`) : manette PlayStation en disposition standard, MOINS pris au
+bouton 8, salle qui a un clic du pavé (`ProFace.paveTactile`). Le réglage
+par défaut ne change pas : l'indice du vrai clic du pavé dans un navigateur
+n'est pas mesuré.
 
 ## Ce qui existe, au 24 novembre 2026
 

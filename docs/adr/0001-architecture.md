@@ -5796,6 +5796,40 @@ a core during the second is unknown. Settings that would change compaction
 (`vm.compaction_proactiveness`, `vm.watermark_boost_factor`) are a machine
 decision for the owner, after a freeze read with these fields.
 
+#### D71 observation, 2026-12-03: the Smash freezes of 2026-12-02, read with these fields
+
+On 2026-12-02, from 22:36 to 22:48 Paris time, two players played Smash in
+room 1. After the game's start-up, the room's two pages saw the same worst
+gaps at the same moments, so not one link: 281, 345, 632, 431 and 418 ms
+(the larger of the two pages each time). `just chronologie 2026-12-02
+22:30-22:52` and the readings of that range, read on 2026-12-03:
+
+- The page measures of 10 s from 22:38:08 to 22:44:59 number 76, for both
+  pages. All 11 with a worst gap of 200 ms or more contain a reading where
+  kswapd freed pages, the kernel moved at least 1,000 pages, or a process
+  stalled in direct reclaim or compaction. The 40 measures with none of
+  these have a worst gap of 184 ms at most (median 52 ms).
+- At 22:41:01, inside the 632 ms moment, one 2 s reading counted 90,246
+  pages freed by kswapd, 99,679 pages moved, 11 direct reclaim stalls and 27
+  direct compaction stalls, with kcompactd at 48 % of a core. From 22:40:20
+  to 22:40:57, `rustc` from the integration agents' session took about a
+  full core in most readings, and `pytest` reached 99 % at 22:39:31.
+- A Jellyfin transcode was present in all 293 readings, and the GPU swung
+  between 4 and 99 % busy every few seconds. Nine measures had the GPU at
+  97 % or more in every reading and no reclaim: eight had worst gaps of 46 to
+  58 ms, the ninth 184 ms while the game was loading.
+- The room's own cgroup counted no memory wait in those readings. It counted
+  15.7 and 16.5 ms of I/O wait at 22:40:30 and 22:41:01 while reading
+  nothing, the signature described above, and 45 ms waiting for a core at
+  22:41:01 (125.7 ms at 22:40:30).
+
+Not proven: this is a coincidence in time over one game and seven minutes,
+not a cause. The waits the room's cgroup counted, tens of milliseconds, do
+not add up to a 632 ms gap, and the game was also loading during that
+moment (decompression thread at 37 %). It is a second data point for the
+question left open above; the compaction settings stay the owner's
+decision.
+
 ### D72: The PlayStation 2, 3 and 4 are rooms born on the socle, and a PS3 room never runs RPCS3's shader interpreter, 2026-12-02
 
 The owner, 2026-12-02, asked for the PlayStation 2, 3 and 4 in the rooms,
@@ -5972,3 +6006,273 @@ rooms take the new worker at their next start; the black box restarts after
 the merge, because it reads the manifest's process names at import.
 `deploy/mettre-en-service.sh` installs the units and restarts the lobby and
 the black box together.
+
+#### D72 amendment, 2026-12-02 night: what the review of the merged branch changed
+
+Two independent reviews read the merged branch on 2026-12-02: one the
+engines, the worker and the lobby, one the page. They returned seven and
+three findings. Each fix was first seen red on the earlier code (8021ff7,
+572666b, 5ccab11, f98665e and b3f8650; the page rebuilt in 67768be).
+
+- **(D4) Seats, made concrete.** The adapter put seat 2 on the multitap
+  (`Pad3`, slot 1B) and left port 2 empty. PCSX2 v2.9.206 numbers `Pad1` =
+  1A, `Pad2` = 2A, `Pad3` to `Pad5` = 1B to 1D (`pcsx2/SIO/Sio.cpp`), and a
+  game that sends no multitap command reads slot A of each port. Seats 1 to
+  4 now go to `Pad1` to `Pad4`: 1A, 2A, 1B, 1C, with `MultitapPort1` on from
+  the third seat; the manifest's four seats keep it on. The BIOS trial of the
+  same evening, run on the earlier adapter, showed the defect in a game (next
+  amendment). The twin for two controllers tested a plan that `serve`
+  refuses, since it accepts 1 or 4; a one-player twin replaces it.
+- **(D12) The D-pad word.** « flèches » was already the keyboard card's word
+  for the arrow keys, which move the left stick: the card read « Flèches →
+  stick gauche » and « T R G Y → flèches ». PlayStation rooms now say Sony's
+  « touches directionnelles », and « touches dir. » where a column cuts long
+  words (12 characters at most, the length of « stick gauche »). The held
+  pad's D-pad takes the room's word. Switch, Xbox 360, GameCube and Wii rooms
+  keep « croix ». A new twin refuses, for every Pro face, a word of the
+  keyboard card that names two things.
+- **(D11) Share on the PS4.** The drawing puts MINUS on the whole touch pad,
+  but the default binding reads MINUS from standard button 8, Share or Create
+  on a held PlayStation pad. The panel now says « Share (Create) de ta
+  manette : clic du pavé tactile. » when that is what the frame reads. The
+  binding stays: the browser index of the real touch pad click is not
+  measured.
+- **(D8) One overlay rule.** The worker refused `-update`, `-patch` and
+  `-mods` folders as games; `inscrire` refused only `-UPDATE`, and the
+  adapter nothing. All three now share the worker's rule, ASCII case ignored.
+  A `-patch` neighbour alone is not mounted: the room writes it in the
+  worker's journal, and `inscrire` names the `-UPDATE` folder it should
+  become.
+- **PCSX2's logs and BIOS path.** The verbose, EE, IOP, controller and
+  input-recording logs are off unless `verbose_logs: true`. In the lab run
+  x02 (335 s, four pads), controller lines made 99,894 of 100,707 lines, 9.3
+  of the 9.4 MB of the timestamped log. A relative `bios` path is refused: it
+  opened from the worker's folder, and `docker -v` would have read it as a
+  named volume.
+- **The watchdog's own log.** A failed write to its timestamped log killed
+  the watchdog, and the engine's next line ended the room on 141 (SIGPIPE).
+  The watchdog now drops the log, says so once and keeps relaying. The
+  timestamped log is rotated like the engine's, eight kept.
+- **A twin that could not fail.** The shadPS4 twin « a file named `-UPDATE`
+  is not an update » wrote that file beside one game, then prepared another
+  whose game had no neighbour. Turning the adapter's `is_dir()` into
+  `exists()` kept every test green. The twin now writes beside the game it
+  prepares, and that mutant fails.
+
+Left to the owner by the review: a « partie neuve » renamed a whole PS3
+slot, about 4.9 GB, into a history that nothing prunes. D73 answers it for
+new slots.
+
+#### D72 amendment, 2026-12-03: the PS2 is playable
+
+**The BIOS trial, 2026-12-02 evening** (lab, `essais/ps2-pcsx2`, adapter at
+1a6f47e). PCSX2 v2.9.206 booted Budokai Tenkaichi 3 with both of the
+owner's BIOS, SCPH-70004 and SCPH-30004R. A player opened room 1 at
+22:42:22 UTC; the trial's guard refused 1.4 s later and stopped it. Done:
+x03 and b1 (70004), then b2 and b3 (30004R, b3 to its boot only), so the
+planned alternation did not finish. Nothing a player sees differed beyond
+noise: the first picture at 7.26 and 7.27 s against 7.40 and 7.55 s, and
+the opening movie at 25.0 pictures a second for 1.11 to 1.13 cores in the
+three runs that reached it.
+SCPH-70004 is kept as the newer revision (v2.00 of 2004, against v1.60 of
+2001); both are PAL, like the disc. Play! is not kept: it drew the fighters
+as dark silhouettes. v2.8.2 was not run.
+
+The trial found four defects of the adapter, none of the engine:
+
+- **A hidden box and forced stops.** Only the BIOS file was mounted, in a
+  read-only `/bios`. PCSX2 writes `bios.mec` and `bios.nvm` beside its BIOS
+  (`pcsx2/CDVD/CDVD.cpp`); the write failed, and `ReportErrorAsync` opened an
+  « Error » box under the full-screen game in 5 runs of 5. Every stop was
+  then forced: killed after about 30.2 s, exit 137, 5 of 5. In b3 the dying
+  engine overlapped the player's game start by about 2 s; the kernel logged
+  no amdgpu line in that window.
+- **No player 2.** BT3 polls only `[PAD 0:0]` and `[PAD 1:0]`, 16,649 times
+  each in x02. With seat 2 on 1B, « 1P VS 2P » was dim and seat 2 reached
+  nothing. The review's seat fix came after this trial had started.
+- **The log flood**, fixed by the review, measured again: the controller log
+  made 98.8 % of the lines, about 250 MB an hour across the three copies.
+- **0444 refused.** The lab's read-only copies of the BIOS were refused;
+  0400 passed.
+
+**The fixes** (c91ed1d, golden files in 6e39c98):
+
+- `/bios` is the slot's `bios/` folder, writable. The BIOS is mounted read
+  only on `/bios/bios.bin`, and its ROM1 and ROM2 on `/bios/bios.rom1` and
+  `/bios/bios.rom2` when the set has them. The NVM and MEC beside the BIOS,
+  found by its name in any case, are copied once into the slot as `bios.nvm`
+  and `bios.mec`, mode 0600, only when absent: PCSX2 rewrites `bios.nvm` at
+  a stop when the game changed it. EROM is not mounted: no line of v2.9.206
+  reads it. Each companion follows the BIOS permission rule and the size
+  PCSX2 reads (NVM 1,024 bytes, MEC 4, a ROM up to 4 MiB), checked before any
+  write. The host creates the mount points, without following links (D36).
+- The permission refusal says « 0600 ou 0400 »; 0444 stays refused.
+- `SkipDuplicateFrames` is false. True presents only new pictures: a still
+  screen still sends 1 vsync in 4 (`GSRenderer.cpp`, at most 3 skipped in a
+  row), 12.5 a second in PAL, and BT3's movie arrived at 25. The black box
+  calls « chute » under 50 received pictures a second. False presents 50.00
+  a second in PAL and 59.94 in NTSC.
+- The watchdog records once in `garde.json`, under `avertissements`, any
+  other `ReportErrorAsync:` line, without stopping the game (16 texts at
+  most). The launcher's receipt hashes the NVM, MEC, ROM1 and ROM2.
+- Memory cards: v2.9.206 cannot create a formatted one
+  (`MemoryCardFile.cpp`). A game's first New Game therefore asks to create a
+  save, then to format, both with « No » preselected. The adapter's
+  docstring says to answer Yes twice.
+
+**The proof, 2026-12-03** (lab, `essais/preuve-adaptateurs`, runs a1 to
+a4, adapter at 38feac6, BIOS SCPH-70004, `players` 4). « 1P VS 2P » opens,
+and each seat drives only its own fighter, at character select, in a fight
+and at « 2P PAUSE »: twins read on the screen. A three-minute fight (a4)
+held 50.00 pictures a second at Sway (9,297 in 185.9 s), worst gap 28 ms,
+sound in 180 s of 180, 2.03 cores and 1.01 GB at most, while a Jellyfin
+transcode ran the whole window. The memory card written in a1 was read
+back by « Continue » in a2; a fresh slot asked again in a3. Four stops were
+clean: `docker stop` returned 0 in 0.66 to 0.82 s, exit code 0, never
+forced. No log had « Failed to write », « read-only » or « permission
+denied », and `bios.nvm` stayed byte for byte the owner's. The language
+screen preselected DEUTSCH: the language setting of his console travels with
+his NVM, and the game follows it. Not a defect.
+
+**(D3) changed.** The manifest marks the PS2 playable (f8c5a51), still
+experimental. `~/roms/ps2` joins both units, in the manifest's order, and a
+PS2 disc dropped on `/importer` is filed with its sidecar.
+
+**(D16) extended.** The PS2 gets a console cap of 50 (432cd3b), so its
+threshold is 45, 0.9 of the cap (`boite_noire_part_plafond`); the PS3's 30
+gives 27. Without it, a PAL room would live on the strict rule of 50, and
+the page, which rounds 1000 over the median gap, already reads 49 at
+20.3 ms. The cost: an NTSC game at 59.94 that falls between 45 and 49 is not
+captured, unless the game table names it. Not settled: BT3's movie arrived
+at 25 a second on 2026-12-02, with `SkipDuplicateFrames` true. What a room
+receives during a movie with false is not measured. If it is still 25, a
+movie of more than thirty seconds fires a capture, cap or not.
+
+**A correction.** The first version of this entry dated the refusal of
+warming on 2026-11-27; D54 records it on 2026-11-28.
+
+**Still not proven for the PS2.** Seats 3 and 4 on the multitap (BT3 is a
+two-player game), another game, an NTSC game, and a real room with its
+capture and the black box, neither of which runs in the lab.
+`moteurs/pcsx2/moteur.json` pins no package yet, so `moteurs/installer.py`
+still refuses PCSX2.
+
+### D73: A PS3 title's installation and compilation are kept once, beside its slots, and one room at a time writes them, 2026-12-02
+
+The owner, 2026-12-02, after reading what a first PS3 start costs: what
+every player would rebuild is kept once per title, if it works, does not
+change play and removes waits. It is not the warming refused on 2026-11-28
+(D54): nothing is compiled ahead, and the first real player builds it, as
+a room's Dolphin `Cache/` (D60) and the Switch caches its slots share (D54).
+
+**Before.** D72's first version gave each slot its own copy: the firmware
+(195 MB), the game's installation (4.7 GB for Naruto, asked by the game at
+its first start), RPCS3's compiled modules and Mesa's cache. Each person
+paid about 95 s of compilation and an install prompt per title, and a
+« partie neuve » archived all of it into a history that nothing prunes.
+
+**Decision** (4805b0b, golden files in ba12a6e).
+
+- The firmware is mounted read only where RPCS3 reads it, never copied.
+  After runs j1 to j7, no entry of the lab slot's `dev_flash` was newer than
+  the firmware's build date, 2026-01-08. `dev_flash2`, which holds RPCS3's
+  registry, and `dev_flash3` stay in each slot.
+- Each title has a share, `<state>/<title>/partage-rpcs3`, beside its slots:
+  the game's `dev_hdd0/game`, RPCS3's compilation cache and Mesa's. The name
+  is not a slot name, so the worker never mounts it as a person's slot,
+  « partie neuve » never archives it, and the lobby never shows it. The NAS
+  copy excludes `**/partage-rpcs3`.
+- One room writes it: the one holding the title's lock, `ecrivain.lock`, a
+  `flock` opened without following links. The room takes it while it
+  prepares, and the socle releases it after `serve`, through an `ExitStack`
+  in `Contexte`, even when `serve` raises. The writer mounts the three
+  folders read-write at today's paths. All of `dev_hdd0/game` is mounted,
+  not the title folder alone: Naruto installs into `_GDATA_<n>`, then
+  renames it.
+- A room that arrives while another writes **reads** the installation if it
+  is complete. RPCS3 rewrites the title's `PARAM.SFO` at every start
+  (`cellGameContentPermit`) and treats a failed rewrite as fatal
+  (`ensure(temp.commit())`, 26c0f450). So the share's `game` folder is
+  mounted read only at `/partage-rpcs3/game`, and the slot's title folder is
+  made of links into it (64 entries at most). RPCS3 replaces the
+  `PARAM.SFO` link with its own file. The reader's caches stay its own:
+  RPCS3 opens its SPU cache read-write and runs without it when it cannot
+  (« Failed to initialize SPU cache »), which would recompile during play at
+  every start.
+- « Complete » is a marker per title: `PARAM.SFO` and `USRDIR/installlog.log`
+  for Naruto (`BLES01951`), both regular files, read without following
+  links. `PARAM.SFO` alone proves nothing: the game creates it at 56.3 s,
+  when its install starts. `installlog.log` is its last write (1:02.68), and
+  the game reads it back at every start.
+- Otherwise the room plays **privately**, as before: the install is not
+  complete, the title has no known marker, or the slot has its own install.
+  The worker's journal gets one line, `partage_rpcs3`, with the mode and its
+  reason.
+- A slot from before, in the lab's layout, is left as it is: its firmware
+  copy, install and caches stay hidden under the mounts, never read and
+  never deleted. Deleting a person's data is the owner's call, and moving one
+  person's perhaps unfinished install into the share would make it
+  everyone's. The first writer installs once more, into the share.
+
+**Weighed and rejected.**
+
+- Mounting all of `dev_hdd0/game` read only for a reader: the `PARAM.SFO`
+  rewrite is fatal.
+- Sharing the caches read only with a reader: the SPU cache is dropped.
+- Seeding a reader's private cache by copying the shared one: a copy of the
+  append-only `spu-*.dat` while the writer runs could be torn. Not done; a
+  reader pays its own compilation once.
+- Several writers at once: one lock, like the slot lock.
+
+**A trap.** With `O_DIRECTORY | O_NOFOLLOW`, the kernel answers ENOTDIR
+for a link, not ELOOP, so the socle's walk refused a link without saying
+why. The adapter's own creation names the refusal. The socle is unchanged,
+because `test_differentiel` compares it with `switch-room.py`.
+
+**The proof, 2026-12-03** (lab, `essais/preuve-adaptateurs`, adapter at
+38feac6, Naruto, two players per room).
+
+- The first player (b1) got `ecriture`. The install prompt appeared once,
+  at 176.9 s; `installlog.log` was written at 197.9 s, and the share holds
+  4,952,177,219 bytes. All 12 PS3 starts mounted the firmware `:ro`, and its
+  1,075 files kept their hash, mode and date. After the stops, no file of
+  the six PS3 slots belonged to another account, and a player's slot weighed
+  17 MB.
+- A second person on a written share (b2) had no install prompt and
+  compiled nothing: 0 « Compiling module » lines against 276 for b1. Its PPU
+  initialisation was over at 11.6 s, and the title came at 49.3 s.
+- Compilation, read at the end of PPU initialisation. An empty share costs
+  276 modules, the firmware's 97 then the game's 179, over at 140.4 s (b1).
+  A reader pays the same in its private cache, over at 183.8 s while another
+  room played (c5b). A warm start ends at 8.7 to 9.0 s. The cache is per
+  title, so the firmware's 97 modules are compiled again in each title's
+  share. The « 179 modules in 95 s » of 2026-12-02 came from a cache where
+  the firmware was already compiled. b1 and b2 ran under another agent's
+  load.
+- Cadence, four phases of 178 s alternated A B A B, A writing the share, B
+  private with its own install: p99 of 37.34 and 37.05 ms against 37.22 and
+  37.25 ms, 29.97 frames a second in all four, one frame over 50 ms (51 ms)
+  in all four together. No difference beyond noise.
+- Two rooms at once (c5): the second got `lecture`, mounted only `game`
+  read only, showed no install prompt and wrote nothing into the share. Both
+  rooms fought with two players each from 01:32:44 to 01:32:53 UTC. A room
+  started during the first install (b1x) got `prive`. A writer moves only
+  the dates of the title folder and its `PARAM.SFO`; a reader moves nothing.
+- The kernel journal has no amdgpu or drm line from 23:50 to 08:00 UTC.
+
+**Not proven.** `docker inspect` and a refused write on the firmware were
+not recorded; what remains is the `:ro` of every `docker run` and the
+unchanged bytes. That one room never reads the other's pads: both got the
+same presses at the same instants, so the isolation shown is only
+structural. A rare cadence difference, about one frame in 5,335, with two
+phases per arm. A title other than Naruto: the marker table has one title,
+and any other plays privately while another room writes. A killed room
+script releases the lock while its container still writes, as with the
+slot lock; `room_held` stops that orphan only at the same room's next start.
+A real room.
+
+**Why its own number.** By this file's habits, a decision the owner takes
+on its own day, with alternatives weighed and its own proof, gets a number
+(D55, D56, D60). It changes the storage of every PS3 slot, the NAS copy and
+the socle's `Contexte`, which every room born on the socle carries. Only
+the PS3 golden files changed: the others staying byte-identical is the twin.

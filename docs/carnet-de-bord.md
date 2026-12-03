@@ -37708,6 +37708,109 @@ worker trouve ses scripts de salle par un chemin écrit dans le programme à sa
 construction, pas par son dossier de travail : un worker construit dans une
 copie de travail lance les scripts de cette copie.
 
+### 3 décembre 2026, la nuit : la boîte noire lit enfin les blocages de la carte graphique
+
+**La question.** Les trois PlayStation venaient d'entrer en service quand le
+propriétaire a demandé : « Tu as bien mis des logs, des metrics etc. comme
+pour les autres consoles, pour savoir ce qu'il se passe ? ». Une relecture
+console par console a répondu oui pour l'essentiel : la boîte noire reconnaît
+les trois moteurs, la PS2 et la PS3 ont leur plafond d'images, une capture
+prend l'écran d'une salle PlayStation, chaque départ laisse son reçu, son
+journal rangé et, s'il le faut, son `garde.json` et ses `plantages/`. Trois
+trous restaient, dont un gros.
+
+**Le gros trou : la carte graphique qui se bloque.** Le 2 décembre, le noyau
+avait réinitialisé la carte trois fois sous RPCS3 (ADR D72). En relisant tout
+le journal du noyau depuis le 13 octobre, on en trouve bien plus : 23 vidages
+de la carte, seize anneaux graphiques bloqués (Eden les 7 et 14 novembre,
+RPCS3 le 2 décembre), sept anneaux de calcul bloqués qui nomment un `ffmpeg`
+de Jellyfin, vingt-deux défauts de page d'Eden, et le 7 novembre une
+réinitialisation d'anneau ratée, suivie de celle de la carte entière, avec la
+mémoire vidéo perdue. La boîte noire n'en avait rien écrit : au mieux, une
+« chute » sans nom. Elle lit désormais le noyau, nomme chaque blocage, sa
+salle, et en prend une capture à part (ADR D74).
+
+**Comment lire le noyau, choisi par la mesure.** Deux chemins : le fichier
+`/dev/kmsg`, où le noyau écrit, ou le journal du système, où journald le
+recopie. Le premier ne coûte rien au repos, mais la machine le réserve aux
+programmes qui ont la capacité CAP_SYSLOG : un shell du compte du
+propriétaire se le voit refuser, et son coût sous les droits du service ne
+pouvait donc pas se mesurer. Le second se lit par le groupe `adm`. Mesuré :
+un `journalctl -k -f` coûte 12 ms de processeur à son départ, puis 0,01 %
+d'un cœur et 34 Mio de mémoire ; une ligne arrive 130 à 420 ms après que
+journald l'a reçue ; la lire coûte 9 µs. Il a deux avantages de plus : un
+**curseur**, qui permet à un suiveur mort de reprendre exactement après la
+dernière ligne lue, et l'heure murale de réception, celle des relevés.
+
+**Les pièges, chacun vérifié plutôt que supposé.**
+
+- **L'horloge du noyau dérive.** Chaque ligne porte l'heure du noyau et celle
+  de sa réception. La première avait 2,13 s de retard sur la seconde après
+  16,4 jours sans redémarrage, soit 0,13 s par jour, sur toutes les lignes du
+  démarrage. Une ligne se date donc par sa réception. C'est la règle des
+  horloges du 11 novembre, rencontrée une fois de plus.
+- **`journalctl -f` rejoue les dix dernières lignes.** Sans `-n 0`, une boîte
+  noire qui redémarre prendrait un vieux blocage pour un nouveau. Vu sur
+  lgf : dix lignes sans l'option, aucune avec.
+- **`--grep` sort sur 1 quand il ne trouve rien.** Les captures gardent les
+  lignes de la carte de leur fenêtre ; filtrées par `journalctl --grep`, une
+  fenêtre calme aurait été notée comme un échec. Le filtre se fait en Python.
+- **Une ligne « Process » n'appartient pas toujours au blocage qu'elle suit.**
+  Le 14 novembre à 14:42:08, deux défauts de page d'Eden, chacun avec sa
+  propre ligne « Process », sont tombés au milieu du vidage d'un blocage de
+  `ffmpeg`. Une ligne « Process » va à la ligne la plus récente qui attend la
+  sienne.
+- **Un essai qui disait couvrir l'entrelacement ne le faisait pas.** Son nom
+  parlait d'un défaut de page glissé dans un blocage, mais l'essai n'en
+  glissait aucun : le premier défaut réintroduit (donner la ligne
+  « Process » au blocage ouvert d'abord) est resté vert. L'essai glisse
+  maintenant un vrai défaut, re-daté, et le défaut réintroduit le rend rouge.
+  Le nom d'un essai ne prouve pas son scénario, pas plus que le nom d'une
+  capture d'écran ne prouve sa scène.
+- **Un faux `journalctl` démarré après l'ajout des lignes les prenait pour de
+  l'historique**, et `-n 0` les taisait : deux essais restaient sans lignes.
+  Le vrai fait pareil. L'essai attend maintenant que le faux soit parti avant
+  d'écrire.
+
+**Qui, et dans quelle salle.** Le noyau donne le pid du processus. Un pid se
+réutilise et un nom change (shadPS4 renomme son fil principal) : l'identité
+est le pid ET l'instant de naissance. Chaque moteur des relevés porte
+maintenant sa naissance, et la boîte noire lit le noyau AVANT de relever :
+un moteur vu par ce relevé, né avant la ligne, est le processus qui portait
+ce pid à cet instant. Un `ffmpeg` qui n'est dans aucune salle est écrit
+« hors salle », avec « Jellyfin » quand le relevé le compte parmi ses
+transcodages. Le noyau nomme le travail qui n'a pas fini, pas forcément celui
+qui a bloqué la carte : la phrase dit « bloquée … : ffmpeg », jamais
+« ffmpeg a bloqué ».
+
+**La capture d'un blocage, et sa pause à elle.** Un blocage demande une
+capture « reset GPU » de sa salle, avec tout ce qu'une chute garde, plus le
+journal du noyau. Elle a sa propre pause d'une minute par salle et sa propre
+attente : une capture de chute ne fait jamais taire un blocage, et un
+blocage ne fait jamais taire une chute. Le 2 décembre, le blocage de
+13:42:43 tombait cinq secondes après celui de 13:42:38 : les deux s'écrivent,
+et le second se lit dans la capture du premier, qui relit le noyau à sa fin.
+Une capture impossible (aucune partie) n'ouvre pas de pause.
+
+**Le suiveur qui meurt se dit.** S'il meurt, une ligne « noyau perdu » le
+dit, chaque relevé porte `noyau_suivi` à faux, et la chronologie écrit « le
+noyau n'était pas suivi » sur un moment difficile de cette période. Il
+repart après son dernier curseur, et dit s'il n'a rien perdu.
+
+**Les deux petits trous.** Le mode de shaders que RPCS3 applique se lit
+maintenant dans son journal, sur toute la partie : un autre mode, ou aucune
+ligne dans la minute, s'écrit dans `garde.json` et sur la sortie du moteur,
+sans arrêter la partie. Les deux coûts sont écrits dans `garde.py` et dans
+l'ADR ; le propriétaire peut choisir l'arrêt. Le journal du worker nomme
+enfin le script de salle qu'il lance. Et les conteneurs de toutes les salles
+externes gardent leur nom « nel3ab-switch-… » : rien de vivant ne lit ce
+préfixe, et le changer réécrirait chaque fichier doré.
+
+**Ce qui n'est pas prouvé.** Le suiveur sous la vraie unité du service :
+on le verra au premier relevé après le redémarrage de la boîte noire. Un vrai
+blocage lu par le service en marche : aucun depuis. Un blocage pendant que
+la boîte noire redémarre n'est pas lu.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -39268,6 +39371,27 @@ machine.
 les travaux destinés à la carte. Une carte en a plusieurs, de priorités
 différentes. À ne pas confondre avec l'anneau du tampon circulaire, défini plus
 haut.
+
+**Délai de blocage du noyau (`lockup_timeout`)** : le temps qu'un travail
+peut tenir un anneau de la carte avant que le pilote amdgpu le déclare
+bloqué, vide l'état de la carte et réinitialise l'anneau. 2 s par défaut sur
+le noyau 7.0 de lgf.
+
+**Vidage de la carte (devcoredump)** : la copie de l'état de la carte que le
+pilote écrit au moment d'un blocage, sous `/sys/class/drm/card0/device/`, et
+que seul root peut lire.
+
+**Réinitialisation (reset) de la carte** : le pilote remet à zéro l'anneau
+bloqué ; s'il échoue, la carte entière, et la mémoire vidéo est alors perdue
+pour tous ses clients.
+
+**Défaut de page de la carte** : la carte a touché une adresse mémoire que le
+programme ne lui avait pas donnée. Le noyau l'écrit avec le processus en
+cause ; une rafale précède souvent un blocage.
+
+**Curseur du journal** : l'identifiant d'une entrée du journal du système.
+`journalctl --after-cursor` rend tout ce qui a été écrit après elle : un
+lecteur qui s'arrête reprend là sans rien perdre.
 
 **Priorité globale Vulkan** : niveau de priorité qu'un programme demande pour
 ses files de travaux sur la carte (extension `VK_KHR_global_priority`). Il y en

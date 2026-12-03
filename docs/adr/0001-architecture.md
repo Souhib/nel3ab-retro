@@ -6277,3 +6277,176 @@ on its own day, with alternatives weighed and its own proof, gets a number
 (D55, D56, D60). It changes the storage of every PS3 slot, the NAS copy and
 the socle's `Contexte`, which every room born on the socle carries. Only
 the PS3 golden files changed: the others staying byte-identical is the twin.
+
+### D74: The black box reads the kernel's GPU hangs, names their room and captures them under their own pause; RPCS3's applied shader mode is watched; the worker names its room script, 2026-12-03
+
+The owner, 2026-12-03, with the three PlayStation rooms in service: « Tu as
+bien mis des logs, des metrics etc. comme pour les autres consoles, pour
+savoir ce qu'il se passe ? ». Parity existed (the black box names the three
+engines, a console ceiling for PS2 and PS3, a capture's screen, the guard's
+`garde.json`, `plantages/`, a receipt per start). Three gaps did not.
+
+**What was missing.**
+
+- The kernel's GPU hangs. On 2026-12-02 the kernel reset the graphics ring
+  under RPCS3 three times by day (D72) and seven more times that evening,
+  four of them naming a Jellyfin `ffmpeg` on a compute ring. Since
+  2026-10-13 the journal of lgf holds 23 GPU coredumps: 16 graphics-ring
+  timeouts (`eden-cli` on 7 and 14 November, `rpcs3` on 2 December), 7
+  compute-ring timeouts naming `ffmpeg`, 22 page faults of `eden-cli`, and
+  on 2026-11-07 a ring reset that failed, then a whole-GPU MODE1 reset
+  with « VRAM is lost » (1.27 s from the timeout to recovery). The black box
+  recorded none of it: a hang showed at best as an unnamed « chute ».
+- RPCS3's shader mode. The adapter writes « Async Recompiler
+  (multi-threaded) » at every start (D72, D10), but nothing checked the mode
+  RPCS3 applies; the interpreter modes hung the GPU in 6 runs of 6.
+- The worker's journal never named the external room script it launched.
+
+**How the kernel is read, measured on lgf on 2026-12-03 with a Switch room
+playing.** A `journalctl -k -f -o json` child of the service: 12.4 ms of
+processor at its start, then 11.8 ms in 120 s (0.0098 % of a core, 46
+wake-ups) and 34 MiB resident; the follower's own code against the real
+journal took 1.85 ms in 23 s; a line arrives 130 to 420 ms after journald
+received it; parsing costs 9.0 µs of processor per line (median of seven
+rounds over 232 real lines). `/dev/kmsg` was not chosen: with
+`kernel.dmesg_restrict = 1` it needs CAP_SYSLOG, so its cost under the
+service's rights could not be measured from the owner's shell, while the
+journal is readable through the group `adm` the service's account has. The
+journal also gives a cursor (`--after-cursor`) to resume after a dead
+follower without losing a line, and a wall-clock receipt time
+(`__REALTIME_TIMESTAMP`), the clock of the readings. The kernel's own
+timestamp (`_SOURCE_MONOTONIC_TIMESTAMP`) drifted 2.13 s behind
+`CLOCK_MONOTONIC` after 16.4 days of uptime, every line of the boot read: it
+is never used to date. Three behaviours of `journalctl` were verified, not
+assumed: `-f` without `-n` first replays the last ten lines (`-n 0` none);
+`--after-cursor` wins over `-n` and an unknown cursor exits 1 with « Failed
+to seek to cursor »; `--grep` exits 1 when nothing matches.
+
+**Decisions.**
+
+- **Episodes** (`boite_noire/noyau.py`). A hang starts at `ring … timeout,
+  signaled seq=…, emitted seq=…` and ends at `device wedged, but recovered
+  through reset`; the dump and coredump lines before it are its own. It
+  carries its ring, sequences, the ring reset (started, succeeded, failed),
+  the whole-GPU reset and lost VRAM, the coredump, and the kernel's delay
+  (`lockup_timeout`, empty on lgf, so the module's documented 2,000 ms).
+  A `Process <comm> pid <pid> thread <name> pid <tid>` line belongs to the
+  most recent line still waiting for one, a hang or a page fault: on
+  2026-11-14 at 14:42:08 two page faults of `eden-cli`, each with its own
+  `Process` line, fell inside the dump of an `ffmpeg` compute-ring hang.
+  Page faults close into one burst per process after 1.5 s of calm. 1.5 s
+  separates the longest gap inside one episode (0.50 s, the whole-GPU reset
+  of 7 November) from two hangs of one ring (2.04 to 2.18 s on 14
+  November). An episode whose end never comes closes after that calm and
+  says so.
+- **Who and which room.** The kernel's pid is the global one. A reading's
+  engines now carry `naissance_s` (start time in seconds since boot). The
+  kernel is read at the start of each round, before the reading: an engine
+  seen by that reading and born before the line's receipt is the process
+  that held the pid then, since two processes never hold one pid at once.
+  Otherwise an engine of the previous reading, born before the line and
+  gone since, is named with that weaker proof written beside it. Anything
+  else is « hors salle » under its kernel name, with « Jellyfin » or
+  « ROCm » when the reading lists it among the GPU neighbours. The kernel
+  names the job that did not finish, not necessarily the one that hung the
+  GPU: the text says « bloquée … : ffmpeg », never « ffmpeg a bloqué ».
+- **Written.** Each episode is a « carte graphique » line of the readings,
+  with its kernel lines verbatim and a French sentence, for example « la
+  carte graphique s'est bloquée 2 s (délai du noyau) puis réinitialisée :
+  rpcs3, salle 1, anneau gfx_0.0.0 ». The follower's states are lines too
+  (« noyau suivi », « noyau perdu » with its exit code and last error line,
+  « noyau repris » saying whether the cursor kept every line); a start is
+  announced only after the process has lived 1 s, because a refused cursor
+  exits within milliseconds. Every reading carries `noyau_suivi` and the
+  follower's processor time over its interval (`boite_noire.noyau_ms`).
+- **The capture « reset-gpu ».** A hang asks for a capture of its room's
+  engine (or the previous reading's, if it died with the hang), with the
+  same contents as a « chute » (profile, allocations, worker and engine
+  journals, pages, GPU holders, the screen of an adapter room), plus the
+  rolling `perf` buffer when it follows that engine. It has its own pause
+  per room (`boite_noire_pause_reset_s`, 60 s, the freeze pause's measured
+  bound of one 2-5 MB capture a minute per room) and its own waiting slot,
+  so a « chute » capture never silences a hang and a hang never silences a
+  « chute ». The pause starts only from a submitted capture: an impossible
+  one silences nothing. A hang outside the rooms is captured with the first
+  measured engine without its room, so the capture keeps every room's
+  worker journal; with no game, it is written « capture impossible ». A hang
+  read more than 60 s late (after a resumed follower) is « capture sautée »:
+  the machine of a minute ago is no longer there to profile. Every skipped
+  hang is still written, its kernel lines included.
+- **Every capture** (« chute » and periodic too) keeps `noyau.log`: the
+  kernel's `amdgpu` and `[drm]` lines from three minutes before it to its
+  end, filtered in Python so that the firewall's addresses stay out, and so
+  that an empty window is not a failure as with `--grep`.
+- **Shown.** `just boite-noire` lists the day's episodes and the follower's
+  gaps, and names a « reset GPU » capture by its sentence. `just
+  chronologie` lists them for the range, and a difficult moment of a room
+  gets the sentence of each hang that overlaps it (the delay before the
+  line counts), its own room's or outside the rooms, since the GPU is
+  shared; a moment read while the kernel was not followed says so and is
+  not « explained » by it.
+- **RPCS3's applied mode** (`spikes/playstation/garde.py`, `--reglage`).
+  The guard reads every `  Shader Mode: …` line of `RPCS3.log`, written
+  0.088 to 0.137 s after each start in 40 lab logs and again when a game
+  restarts itself, over the whole run. Another mode, or no such line within
+  60 s of the start (`NEL3AB_RPCS3_MODE_S`) or before the engine ends, is
+  written into `garde.json` (`reglage`, `lu`, `attendu`) and said on one
+  line of the engine's output, so `docker logs`, the black box capture and
+  `plantages/` keep it. The game is **not** stopped. Both costs: the
+  interpreter hung the shared GPU in 6 runs of 6 in 17 minutes, each hang
+  held the other GPU clients up to 2 s, and the lab's stand-in VAAPI
+  encoder died in 2 of the 3 hangs that filled the GPU; a stop would refuse every PS3 game the day a
+  RPCS3 update renames the value or the field, and the guard's established
+  practice (D72) is to stop only on a box nobody can close. The black box
+  now names each hang with its room, so the warning tells whether the mode
+  was the cause. The owner can make it a stop.
+- **The worker** writes « lancement de la salle externe » with `console`
+  and the resolved `script` before `External::start`. The resolution is
+  `Adapter::script_path` in the emulator crate (rule 5), so the path logged
+  is the path launched, override included.
+- **Container names stay.** Every external room names its containers
+  `nel3ab-switch-<runtime>`, the runtime being the worker's `room-switch-…`
+  folder: the socle was copied from `docker/switch-room.py` on 2026-11-22.
+  The black box finds a container's room by the `nel3ab.room-root` label
+  (the name only for Dolphin), and the orphan cleanup (D55) filters on that
+  label and reads only the `-pads` suffix. Renaming would change every
+  golden file and the Switch rooms in service; a comment in
+  `moteurs/socle/salle.py` says this.
+
+**Settings.** `boite_noire_noyau` (true) and `boite_noire_pause_reset_s`
+(60). Neither is a path, and tests build the follower explicitly.
+
+**Proof.** Real kernel lines of 7 and 14 November and 2 December, kept
+verbatim with the machine's identity fields removed, replayed through the
+parser, through the real loop with a strict fake `journalctl` (it refuses
+an unknown option, replays ten lines without `-n 0`, refuses an unknown
+cursor, serves kernel entries only), and through the real reading of a
+fake `/proc` holding an `rpcs3` at the pid of 12:18:20 with the real
+capture. Reintroduced defects, each turned red on its named test: a
+`Process` line given to the open hang, or to the oldest waiting line;
+anchors kept after their episode closed; no `-n 0`; identity by pid alone;
+a silent dead follower; a resume announced before it held; a refused cursor
+kept; a « chute » opening the hang pause, and the reverse; a pause opened by
+an impossible capture; no pause; a capture without kernel lines, or with
+all of them; a hang lost behind a running capture. For RPCS3: only the first
+mode checked, no in-run delay, a stop instead of a warning, no output line,
+a launcher without `--reglage`. For the worker: an ignored override, one
+script for every console.
+
+**Not proven.** The follower under the real unit (systemd's groups,
+`ProtectSystem=strict`, idle scheduling): it shows at the first reading
+after the owner restarts the black box (`noyau_suivi`, `noyau_ms`, a
+« noyau suivi » line). A real hang through the running service: none
+happened since. A hang while the black box restarts is not read, as the
+pages follower starts at the end. A whole-GPU reset that fails was never
+seen on lgf and is not parsed beyond « fin de l'épisode non lue ». The
+interleaving test of a `Process` line inside an open hang is built from
+real lines, not observed. A real RPCS3 in a room after the guard change.
+Fence fallback warnings (« Fence fallback timer expired on ring … », nine
+since 2026-10-13, one a minute before the 17:31 resets) stay in the
+captures' kernel lines and are not episodes.
+
+**Why its own number.** It adds a reader of the kernel to a service, a
+capture reason with its own pause, a field to every reading, and a check in
+a launcher; D70 and D71 changed what a reading holds, this changes what the
+black box watches and when it captures.

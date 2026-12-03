@@ -67,7 +67,12 @@ Ce que cette preuve n'a pas montré :
 Deux remarques sans gravité, notées pour plus tard : le journal du worker
 ne nomme pas le script de salle qu'il lance, et toutes les salles externes
 nomment leurs conteneurs `nel3ab-switch-…`, si bien qu'une salle PS3 a l'air
-d'une salle Switch dans `docker ps`.
+d'une salle Switch dans `docker ps`. Depuis le 3 décembre au soir (ADR D74),
+le worker écrit « lancement de la salle externe » avec la console et le
+script. Le nom des conteneurs reste : rien de vivant ne lit son préfixe (la
+boîte noire et le ménage des orphelins lisent l'étiquette
+`nel3ab.room-root`), et le changer réécrirait chaque fichier doré ; la raison
+est écrite dans `moteurs/socle/salle.py`.
 
 ## Installer un moteur
 
@@ -384,7 +389,7 @@ installation, environ 4,9 Go.
 | `rpcs3-horodate.log`, `shadps4-horodate.log`, `pcsx2-horodate.log` | la sortie du moteur, chaque ligne datée ; rangée avant chaque départ, huit gardées |
 | `journaux/<heure>-<journal>` | le journal propre du moteur de chaque départ, rangé avant le suivant ; huit gardés par nom |
 | `demarrages.jsonl` | un reçu par départ : exécutable et provenance, réglages, affichage, manettes, et pour la PS2 l'empreinte du BIOS et de ses compagnons ; ses erreurs dans `demarrages.err` |
-| `garde.json` | pourquoi la garde a arrêté le moteur, s'il l'a fait (le conteneur sort alors sur 154) ; pour la PS2, sous `avertissements`, les autres erreurs que PCSX2 a signalées sans arrêter la partie (16 textes au plus) |
+| `garde.json` | pourquoi la garde a arrêté le moteur, s'il l'a fait (le conteneur sort alors sur 154) ; pour la PS2, sous `avertissements`, les autres erreurs que PCSX2 a signalées sans arrêter la partie (16 textes au plus) ; pour la PS3, sous `avertissements` avec `reglage`, `lu` et `attendu`, un mode de shaders appliqué autre que « Async Recompiler (multi-threaded) », ou aucune ligne « Shader Mode » dans la minute du départ (ADR D74) |
 | `bios/` | PS2 seulement : `bios.nvm`, `bios.mec` et les points de montage vides du BIOS |
 | `captures/*.png`, `captures/grim.log` | les captures toutes les `captures_s` secondes, et les erreurs de l'outil |
 | `performance/` | les relevés de MangoHud, seulement avec `mangohud: true` |
@@ -418,6 +423,42 @@ d'ouverture de Budokai Tenkaichi 3 arrivait à 25 images par seconde le
 salle lui fait présenter chaque image (`SkipDuplicateFrames` à faux), et ce
 qu'une salle reçoit pendant un film n'est pas mesuré. Si c'est encore 25, un
 film de plus de trente secondes déclenche une capture.
+
+### Les blocages de la carte graphique (depuis le 3 décembre, ADR D74)
+
+La boîte noire suit le journal du noyau (`journalctl -k -f`, 0,01 % d'un
+cœur et 34 Mio mesurés) et y lit chaque blocage de la carte : l'anneau, le
+processus que le noyau nomme, sa réinitialisation, et les défauts de page.
+Elle rattache le processus à sa salle par son pid et sa naissance ; un
+`ffmpeg` de Jellyfin est « hors salle ». Chaque épisode s'écrit dans les
+relevés, en clair, par exemple :
+
+    la carte graphique s'est bloquée 2 s (délai du noyau) puis réinitialisée : rpcs3, salle 1, anneau gfx_0.0.0
+
+Un blocage demande une capture « reset GPU » de sa salle (dossier
+`…-salleN-reset-gpu`), avec tout ce qu'une chute garde. Elle a sa propre
+pause d'une minute par salle : une chute ne la fait pas taire, ni l'inverse.
+Chaque capture, chute comprise, garde dans `noyau.log` les lignes
+`amdgpu` et `[drm]` du noyau, de trois minutes avant elle à sa fin.
+
+Pour relire :
+
+- `just boite-noire 2026-12-02` liste les blocages du jour et les trous du
+  suivi (« suivi du noyau perdu », « repris ») ;
+- `just chronologie 2026-12-02 13:40-13:45` les liste pour la plage, et un
+  moment difficile d'une salle porte la phrase de chaque blocage qui le
+  chevauche, de sa salle ou hors salle.
+
+Chaque relevé porte `noyau_suivi` et le coût du suiveur
+(`boite_noire.noyau_ms`). Un blocage pendant le redémarrage de la boîte
+noire n'est pas lu : `journalctl -k` le garde.
+
+RPCS3, lui, est surveillé dans son propre journal : sa garde lit le mode de
+shaders qu'il APPLIQUE, sur toute la partie. Un autre mode que « Async
+Recompiler (multi-threaded) », ou aucune ligne « Shader Mode » dans la minute
+du départ, s'écrit dans `garde.json` et sur une ligne de la sortie du moteur
+(que `docker logs`, la capture de la boîte noire et `plantages/` gardent).
+La partie n'est pas arrêtée : les deux coûts sont dans l'ADR D74.
 
 ## Ce qui manque, et le restera pour l'instant
 

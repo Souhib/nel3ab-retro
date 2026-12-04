@@ -1119,6 +1119,63 @@ async def test_un_disque_ps3_est_range_avec_sa_fiche_et_son_image(
     assert not trouves(quarantaine(app), "fichier"), "rangé, il a quitté la quarantaine"
 
 
+@pytest.mark.parametrize(
+    ("titre", "fichier", "nom"),
+    [
+        # Deux TITLE de disques rangés le 3 décembre 2026: le signe colle deux
+        # mots, la région finit le titre, le deux-points reste dans la fiche.
+        ("LittleBigPlanet™2 (EU)", "LittleBigPlanet 2.iso", "LittleBigPlanet 2"),
+        (
+            "Call of Duty®: Black Ops II",
+            "Call of Duty Black Ops II.iso",
+            "Call of Duty: Black Ops II",
+        ),
+    ],
+)
+async def test_un_titre_ps3_perd_ses_marques_et_sa_region_dans_le_fichier_et_la_fiche(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    imports: ImportsController,
+    roms: Path,
+    titre: str,
+    fichier: str,
+    nom: str,
+) -> None:
+    """La police de la page n'a pas de ™ (PixelifySans-PROVENANCE.txt): le salon
+    et la salle montraient « LittleBigPlanet™2 (EU) » le 3 décembre 2026."""
+    ps3 = dossier_de(app, roms, "ps3")
+    sfo = f.param_sfo({**f.SFO_PS3, "TITLE": titre})
+
+    fini = await deposer(client, imports, f.disque_ps3(sfo=sfo), NARUTO)
+
+    [element] = fini["elements"]
+    assert (element["etat"], element["destination"]) == ("range", f"ps3/{fichier}")
+    fiche = json.loads((ps3 / f"{fichier}.nel3ab.json").read_text())
+    assert (fiche["name"], fiche["title"]) == (nom, "BLES01951")
+    assert sorted(p.name for p in ps3.iterdir()) == [
+        fichier,
+        f"{fichier}.nel3ab.json",
+        f"{fichier}.nel3ab.png",
+    ]
+
+
+async def test_un_titre_ps3_qui_n_est_qu_une_marque_prend_le_nom_annonce(
+    app: FastAPI, client: httpx.AsyncClient, imports: ImportsController, roms: Path
+) -> None:
+    """Le jumeau du nettoyage: sans rien de lisible, le nom du fichier déposé
+    sert, pour le fichier comme pour la fiche, jamais un nom vide ou « ™ »."""
+    ps3 = dossier_de(app, roms, "ps3")
+    sfo = f.param_sfo({**f.SFO_PS3, "TITLE": "™"})
+
+    fini = await deposer(client, imports, f.disque_ps3(sfo=sfo), NARUTO)
+
+    [element] = fini["elements"]
+    fichier = "Naruto Shippuden - Ultimate Ninja Storm 3 Full Burst.iso"
+    assert (element["etat"], element["destination"]) == ("range", f"ps3/{fichier}")
+    fiche = json.loads((ps3 / f"{fichier}.nel3ab.json").read_text())
+    assert fiche["name"] == "Naruto Shippuden - Ultimate Ninja Storm 3 Full Burst"
+
+
 async def test_un_disque_ps3_sans_icone_est_range_sans_image(
     app: FastAPI, client: httpx.AsyncClient, imports: ImportsController, roms: Path
 ) -> None:

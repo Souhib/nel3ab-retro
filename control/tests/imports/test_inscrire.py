@@ -85,6 +85,29 @@ def test_un_jeu_ps4_extrait_est_inscrit_avec_sa_fiche_et_son_image(
     ]
 
 
+def test_le_titre_ps4_perd_ses_marques_comme_celui_d_un_disque_ps3(
+    ps4: Path, tmp_path: Path
+) -> None:
+    """La même règle que l'import PS3 (`titre_affiche`): le TITLE d'un PARAM.SFO
+    porte les mêmes signes sur PS4, et la police de la page n'a pas de ™."""
+    jeu = jeu_ps4(ps4 / "CUSA20499", {**SFO_CUPHEAD, "TITLE": "Cuphead™ (US)"})
+
+    fait = inscrire(jeu, regles(tmp_path))
+
+    assert fait.nom == "Cuphead"
+    assert (ps4 / "CUSA20499.nel3ab.json").read_bytes() == FICHE_PS4.read_bytes()
+
+
+def test_un_titre_ps4_qui_n_est_qu_une_marque_prend_le_titre(ps4: Path, tmp_path: Path) -> None:
+    """Le jumeau: rien de lisible, le TITLE_ID nomme le jeu, jamais « ™ »."""
+    jeu = jeu_ps4(ps4 / "CUSA20499", {**SFO_CUPHEAD, "TITLE": "™ ®"})
+
+    fait = inscrire(jeu, regles(tmp_path))
+
+    assert fait.nom == "CUSA20499"
+    assert json.loads((ps4 / "CUSA20499.nel3ab.json").read_text())["name"] == "CUSA20499"
+
+
 def test_la_mise_a_jour_voisine_est_dite_sans_etre_inscrite(ps4: Path, tmp_path: Path) -> None:
     jeu = jeu_ps4(ps4 / "CUSA20499")
     jeu_ps4(

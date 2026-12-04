@@ -44,6 +44,7 @@ from nel3ab_control.imports.rangement import (
     nom_sans_etiquettes,
     nom_switch,
     nom_xbox360,
+    titre_affiche,
 )
 from nel3ab_control.imports.switch_nca import (
     CleEntete,
@@ -459,11 +460,14 @@ def _ps2_nomme(annonce: str, trouve: Identification) -> tuple[str, Fiche]:
 
 
 def _ps3_nomme(annonce: str, trouve: Identification) -> tuple[str, Fiche]:
-    """Le TITLE du PARAM.SFO: le fichier le prend nettoyé, la fiche tel quel (D9)."""
-    fichier = nettoyer(trouve.titre) or nom_sans_etiquettes(annonce, trouve.identifiant)
+    """Le TITLE du PARAM.SFO sans marque ni région (`titre_affiche`, amendement de
+    D9 du 3 décembre 2026): la fiche le prend ainsi, le fichier le prend en plus
+    passé par `nettoyer`. Sans rien de lisible, le nom annoncé sert aux deux."""
+    affiche = titre_affiche(trouve.titre)
+    fichier = nettoyer(affiche) or nom_sans_etiquettes(annonce, trouve.identifiant)
     return fichier, fiche_inscrite(
         "ps3",
-        trouve.titre or fichier,
+        affiche or fichier,
         trouve.identifiant,
         "import: titre lu dans le PARAM.SFO du disque, sans lancement d'essai",
     )

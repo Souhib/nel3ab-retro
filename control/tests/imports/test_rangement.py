@@ -24,6 +24,7 @@ from nel3ab_control.imports.rangement import (
     nettoyer,
     nom_canonique,
     retirer_si_meme,
+    titre_affiche,
 )
 from nel3ab_control.imports.switch_nca import Contenu, Illisible, Incertain, Lecture, SansCle
 from nel3ab_control.imports.traitement import VISIBLE, decider
@@ -95,6 +96,64 @@ def test_le_deuxieme_disque_porte_son_numero_et_pas_le_premier() -> None:
 )
 def test_la_cle_de_sauvegarde_est_celle_du_worker(nom: str, cle: str) -> None:
     assert cle_sauvegarde(nom) == cle
+
+
+@pytest.mark.parametrize(
+    ("titre", "affiche", "fichier"),
+    [
+        # Les TITLE des sept disques PS3 rangés le 3 décembre 2026, et Cuphead.
+        ("LittleBigPlanet™", "LittleBigPlanet", "LittleBigPlanet"),
+        ("LittleBigPlanet™2 (EU)", "LittleBigPlanet 2", "LittleBigPlanet 2"),
+        ("LittleBigPlanet™3 (EU)", "LittleBigPlanet 3", "LittleBigPlanet 3"),
+        ("SSX™", "SSX", "SSX"),
+        ("Call of Duty®: Black Ops II", "Call of Duty: Black Ops II", "Call of Duty Black Ops II"),
+        (
+            "Guitar Hero III: Legends of Rock",
+            "Guitar Hero III: Legends of Rock",
+            "Guitar Hero III Legends of Rock",
+        ),
+        (
+            "NARUTO SHIPPUDEN: Ultimate Ninja STORM 3 Full Burst",
+            "NARUTO SHIPPUDEN: Ultimate Ninja STORM 3 Full Burst",
+            "NARUTO SHIPPUDEN Ultimate Ninja STORM 3 Full Burst",
+        ),
+        ("Cuphead", "Cuphead", "Cuphead"),
+        # Les autres signes et régions de la règle, sans cas réel.
+        ("Jeu© (Europe)", "Jeu", "Jeu"),
+        ("Jeu ™ Deux (eu, US)", "Jeu Deux", "Jeu Deux"),
+        ("Jeu®™2 (EU) (JP)", "Jeu 2", "Jeu 2"),
+    ],
+)
+def test_un_titre_lu_perd_ses_marques_et_sa_region_finale(
+    titre: str, affiche: str, fichier: str
+) -> None:
+    assert titre_affiche(titre) == affiche
+    assert nettoyer(titre_affiche(titre)) == fichier
+
+
+@pytest.mark.parametrize(
+    "titre",
+    [
+        # Une parenthèse au milieu fait partie du nom, région ou pas.
+        "Thieves (Sly) Collection",
+        "Jeu (EU) Deux",
+        # Une parenthèse finale qui n'est pas une région: le nom d'une variante.
+        "Mario Kart Double Dash (Retro Track Grand Prix)",
+        "Rock Band (EU Track Pack)",
+        "Jeu ()",
+        # Les formes ASCII n'ont été vues dans aucun titre réel: elles restent.
+        "Jeu (TM)",
+        "Jeu (R)",
+    ],
+)
+def test_une_parenthese_qui_n_est_pas_une_region_finale_reste(titre: str) -> None:
+    assert titre_affiche(titre) == titre
+
+
+@pytest.mark.parametrize("titre", ["™", "® ©", " ™ ", "(EU)", ""])
+def test_un_titre_sans_rien_de_lisible_rend_un_texte_vide(titre: str) -> None:
+    """L'appelant prend alors un autre nom: jamais « ™.iso » ni une fiche « ™ »."""
+    assert titre_affiche(titre) == ""
 
 
 # ── Les décisions ──────────────────────────────────────────────────────────

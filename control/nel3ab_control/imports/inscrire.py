@@ -9,7 +9,8 @@ propriétaire pose donc le dossier dans le dossier `ps4` des jeux, puis lance:
     uv run python -m nel3ab_control.imports.inscrire ~/roms/ps4/CUSA20499
 
 La commande lit `sce_sys/param.sfo` (TITLE_ID, TITLE, CATEGORY) et écrit la
-fiche `<dossier>.nel3ab.json` que le worker lit, avec `sce_sys/icon0.png` pour
+fiche `<dossier>.nel3ab.json` que le worker lit, au nom du TITLE sans marque ni
+région comme un disque PS3 (`titre_affiche`), avec `sce_sys/icon0.png` pour
 image (`<dossier>.nel3ab.png`). Elle ne lance rien, ne copie rien et ne
 remplace rien.
 
@@ -59,6 +60,7 @@ from nel3ab_control.imports.rangement import (
     Refus,
     fiche_inscrite,
     inscrire_dossier,
+    titre_affiche,
 )
 from nel3ab_control.imports.traitement import VISIBLE, Regles
 
@@ -91,7 +93,8 @@ OUVRIR_FICHIER = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
 class Inscription:
     """Ce que la commande a écrit."""
 
-    #: Le nom que la fiche donne au jeu, le TITLE du PARAM.SFO.
+    #: Le nom que la fiche donne au jeu: le TITLE du PARAM.SFO sans marque ni
+    #: région (`titre_affiche`), ou le TITLE_ID s'il n'en reste rien.
     nom: str
     #: Le TITLE_ID, en majuscules comme sur le disque.
     titre: str
@@ -250,10 +253,9 @@ def inscrire(
         if not stat.S_ISREG(eboot):
             raise Refus("refuse", f"« {nom} » n'a pas d'eboot.bin: pas un jeu extrait")
         lu = champs.get("TITLE")
+        # La règle de l'import PS3 (`titre_affiche`), sur le texte imprimable.
         affiche = (
-            " ".join("".join(c for c in lu if c.isprintable()).split())
-            if isinstance(lu, str)
-            else ""
+            titre_affiche("".join(c for c in lu if c.isprintable())) if isinstance(lu, str) else ""
         )
         icone = _lire(jeu, "sce_sys/icon0.png", ICONE_MAX)
     finally:

@@ -81,6 +81,53 @@ IMAGE = ".nel3ab.png"
 #: version, région, taille. Retiré du nom affiché.
 ETIQUETTES = re.compile(r"\[[^\]]*\]|\([^)]*\)")
 
+#: Les signes de marque qu'un TITLE de PARAM.SFO porte. Vus le 3 décembre 2026
+#: dans cinq des sept disques PS3 rangés: « LittleBigPlanet™ »,
+#: « LittleBigPlanet™2 (EU) », « LittleBigPlanet™3 (EU) », « SSX™ » et
+#: « Call of Duty®: Black Ops II ». La police des titres de la page n'a pas le
+#: ™ (PixelifySans-PROVENANCE.txt, U+2122 hors du sous-ensemble); elle a ® et
+#: ©, retirés quand même: ils disent une mention légale, pas le nom qu'un
+#: joueur lit. Le © n'a été vu dans aucun titre. Les formes ASCII « (TM) » et
+#: « (R) » non plus: elles restent, plutôt qu'une règle sans cas réel qui
+#: couperait une parenthèse du nom.
+MARQUES = re.compile("[™®©]+")
+
+#: Ce qu'une région entre parenthèses peut dire à la fin d'un TITLE, casse
+#: ignorée, seule ou en liste (« EU, US »). « EU » est la seule vue, sur deux
+#: disques le 3 décembre 2026; les codes courts suivent la même forme sans avoir
+#: été vus, et les noms longs sont les régions du worker
+#: (`emulator::library::is_cataloguing`). Une liste fermée plutôt que « toute
+#: parenthèse finale »: elle peut être le nom, comme « (Retro Track Grand Prix) ».
+REGIONS_TITRE = frozenset(
+    {
+        "eu",
+        "eur",
+        "us",
+        "uk",
+        "jp",
+        "jpn",
+        "usa",
+        "europe",
+        "japan",
+        "world",
+        "australia",
+        "korea",
+        "france",
+        "germany",
+        "spain",
+        "italy",
+        "netherlands",
+        "sweden",
+        "brazil",
+        "canada",
+        "asia",
+        "taiwan",
+    }
+)
+
+#: Le dernier groupe entre parenthèses d'un titre, à la toute fin.
+PARENTHESE_FINALE = re.compile(r"\(([^()]*)\)$")
+
 
 class Refus(Exception):  # noqa: N818 - c'est un verdict, pas une panne
     """Le fichier ne sera pas rangé, pour une raison qu'on peut dire."""
@@ -106,6 +153,30 @@ def nettoyer(texte: str) -> str:
     while len(garde.encode("utf-8")) > NOM_MAX:
         garde = garde[:-1].rstrip(" .")
     return garde
+
+
+def titre_affiche(titre: str) -> str:
+    """Le TITLE d'un PARAM.SFO (PS3, PS4) tel que le salon et la salle le montrent.
+
+    Sans signe de marque (`MARQUES`), sans région entre parenthèses à la fin
+    (`REGIONS_TITRE`), espaces resserrées. Un signe suivi d'une lettre ou d'un
+    chiffre devient une espace, parce qu'il séparait deux mots: « LittleBigPlanet™2
+    (EU) » devient « LittleBigPlanet 2 ». Suivi d'autre chose, il disparaît:
+    « Call of Duty®: Black Ops II » devient « Call of Duty: Black Ops II ». Une
+    parenthèse qui n'est pas une région, ou pas à la fin, reste. Sans rien de
+    lisible, le texte rendu est vide, et l'appelant prend un autre nom. Le nom
+    du fichier est celui-ci passé par `nettoyer`, qui retire en plus le
+    deux-points.
+    """
+    texte = MARQUES.sub(
+        lambda signe: " " if titre[signe.end() : signe.end() + 1].isalnum() else "", titre
+    )
+    texte = " ".join(texte.split())
+    while (fin := PARENTHESE_FINALE.search(texte)) and all(
+        partie.strip().lower() in REGIONS_TITRE for partie in fin.group(1).split(",")
+    ):
+        texte = texte[: fin.start()].rstrip()
+    return texte
 
 
 def repli(nom_annonce: str) -> str:

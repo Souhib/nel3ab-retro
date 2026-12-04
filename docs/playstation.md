@@ -253,6 +253,15 @@ créer avant de déposer un jeu. Un dossier absent se lit comme vide.
    avec sa fiche `<fichier>.nel3ab.json`. L'icône du disque
    (`PS3_GAME/ICON0.PNG`) devient l'image du jeu, sans remplacer une image
    déjà posée.
+
+   Le nom est le `TITLE` sans ses signes de marque (™, ®, ©) ni sa région
+   finale entre parenthèses (`(EU)`, `(US)`, `(Europe)`…), avec une espace
+   là où un signe collait deux mots : « LittleBigPlanet™2 (EU) » devient
+   « LittleBigPlanet 2 ». La fiche garde la ponctuation, le fichier perd en
+   plus le deux-points : la fiche dit « Call of Duty: Black Ops II », le
+   fichier s'appelle `Call of Duty Black Ops II.iso`. Une parenthèse au
+   milieu du titre, ou qui n'est pas une région, reste. La règle est
+   `rangement.titre_affiche` (ADR D72, amendement du 3 décembre 2026).
 3. La salle l'inscrit par sa fiche.
 
 Un disque **chiffré** (une copie brute) attend, « à confirmer », avec un
@@ -290,8 +299,10 @@ cd control && NEL3AB_ROM_DIR=<celui de l'unité du salon> \
 
 La commande lit `sce_sys/param.sfo` (`TITLE_ID`, `TITLE`, catégorie `gd`), écrit
 `CUSA20499.nel3ab.json` à côté du dossier et pose `sce_sys/icon0.png` comme
-image. Elle ne lance rien, ne copie rien et ne remplace rien. Elle dit la
-version de la mise à jour trouvée à côté. Devant un voisin `-patch` sans
+image. La fiche nomme le jeu par son `TITLE`, nettoyé par la règle d'un disque
+PS3 (sans ™, ®, © ni région finale), ou par son `TITLE_ID` s'il n'en reste rien ;
+le dossier garde son nom. La commande ne lance rien, ne copie rien et ne
+remplace rien. Elle dit la version de la mise à jour trouvée à côté. Devant un voisin `-patch` sans
 `-UPDATE`, elle écrit :
 
 ```

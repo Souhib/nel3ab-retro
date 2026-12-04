@@ -37811,6 +37811,40 @@ on le verra au premier relevé après le redémarrage de la boîte noire. Un vra
 blocage lu par le service en marche : aucun depuis. Un blocage pendant que
 la boîte noire redémarre n'est pas lu.
 
+### 3 décembre 2026, tard dans la nuit : des noms sans ™
+
+**La demande.** Le propriétaire a vu dans le salon « LittleBigPlanet™2 (EU) »,
+« SSX™ » et « Call of Duty®: Black Ops II », et a demandé des noms propres.
+Ces noms venaient tels quels du `TITLE` écrit dans le disque (son
+`PARAM.SFO`). La police des titres de la page n'a même pas le signe ™ : le
+navigateur le dessinait avec une autre police.
+
+**La règle.** Une seule fonction, `titre_affiche`, sert à l'import PS3 et à la
+commande qui inscrit un jeu PS4. Elle retire les signes de marque (™ marque,
+® marque déposée, © droit d'auteur) et une région entre parenthèses à la fin
+du nom, comme « (EU) ». Un signe collé entre deux mots devient une espace :
+« LittleBigPlanet™2 » devient « LittleBigPlanet 2 », alors que
+« Call of Duty®: » devient « Call of Duty: », sans espace avant le
+deux-points. Une parenthèse qui n'est pas une région, ou qui n'est pas à la
+fin, reste : elle peut faire partie du nom. Si rien de lisible ne reste, le
+nom du fichier déposé sert, et plus jamais un fichier nommé `™.iso`, ce que
+faisait l'ancien code.
+
+**Les cinq disques déjà rangés** ont été renommés, avec leur fiche et leur
+image : `LittleBigPlanet.iso`, `LittleBigPlanet 2.iso`,
+`LittleBigPlanet 3.iso`, `SSX.iso`, `Call of Duty Black Ops II.iso`. Les
+nouveaux noms viennent de la fonction elle-même, appelée par un petit script,
+jamais tapés à la main. Aucune sauvegarde ne bouge : une salle PS3 range ses
+parties sous l'identifiant du titre (`BCES00850`), pas sous le nom du
+fichier. Ce qui change, c'est la clé du jeu dans le catalogue, son nom de
+fichier : aucune salle ne l'avait encore retenue, et le catalogue de chaque
+salle se met à jour à sa prochaine ouverture.
+
+**Ce qui reste.** Le salon qui tourne garde l'ancien code d'import jusqu'à
+son redémarrage. Un `TITLE` écrit sur deux lignes collerait ses deux mots :
+la lecture du disque retire le saut de ligne sans mettre d'espace. Aucun
+disque réel ne l'a encore montré.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

@@ -5925,7 +5925,8 @@ D1 to D16.
   `sce_sys/param.sfo` (`nel3ab_control.imports.inscrire`): the import page
   refuses an archive of more than 64 files, and Cuphead has 543.
 - **(D9) Import.** A PS3 disc is filed with the TITLE_ID and TITLE of
-  `PS3_GAME/PARAM.SFO`, and `ICON0.PNG` as its picture. An encrypted PS3
+  `PS3_GAME/PARAM.SFO`, and `ICON0.PNG` as its picture. Its name lost its
+  trademark signs and region on 2026-12-03 (amendment below). An encrypted PS3
   disc waits « à confirmer » with a message instead of being refused: the
   import keeps « refusé » for unreadable bytes, and a waiting upload can be
   re-examined. The upload page called every PlayStation disc « ps1 »; it now
@@ -6157,6 +6158,59 @@ capture and the black box, neither of which runs in the lab.
 Since the same day, `moteurs/pcsx2/moteur.json` pins the v2.9.206 package
 (AppImage and executable digests, checked on the lab copy), so
 `moteurs/installer.py` installs PCSX2 like RPCS3 and shadPS4.
+
+#### D72 amendment, 2026-12-03 night: a PlayStation name loses its trademark signs and its region
+
+**Before.** (D9) The import gave a PS3 disc's file the `TITLE` of its
+`PARAM.SFO` through `nettoyer`, and its sidecar the `TITLE` as read. The PS4
+command wrote the `TITLE` as read too. Five of the seven PS3 discs filed on
+2026-12-03 carried a sign: the lobby and the room showed
+« LittleBigPlanet™2 (EU) », « SSX™ » and « Call of Duty®: Black Ops II ».
+The page's title font has no U+2122 (`PixelifySans-PROVENANCE.txt`), and a
+sign could glue two words.
+
+**Now.** One pure function, `rangement.titre_affiche`, gives the name for
+both consoles. It drops ™, ® and ©, and turns a sign followed by a letter or
+a digit into a space: « LittleBigPlanet™2 » becomes « LittleBigPlanet 2 »,
+and « Call of Duty®: » becomes « Call of Duty: ». It drops a parenthesis at
+the very end when every comma-separated part is a known region: « EU », the
+only one seen, a few short codes in the same form, and the worker's sixteen
+region names (`is_cataloguing`). The sidecar takes that name, and the file
+takes it through `nettoyer`, which still drops the colon. Guitar Hero III,
+Naruto and Cuphead keep their names. A title with nothing readable left
+gives the announced file name (PS3) or the TITLE_ID (PS4): on the earlier
+code, a TITLE of « ™ » was filed as `™.iso`.
+
+**Weighed and rejected.** Dropping every final parenthesis: it can be the
+name, as in « (Retro Track Grand Prix) ». A parenthesis in the middle stays
+for the same reason. The ASCII forms « (TM) » and « (R) »: seen in no real
+title, so a rule for them would only risk cutting a name. ® and © are in the
+font; they are dropped anyway because they are a legal notice, not the name
+a player says.
+
+**The discs already filed.** `Call of Duty® Black Ops II.iso`,
+`LittleBigPlanet™.iso`, `LittleBigPlanet™2 (EU).iso`,
+`LittleBigPlanet™3 (EU).iso` and `SSX™.iso` were renamed with their sidecar
+and picture, under the import's lock, with no room running. A script called
+the import's own `_ps3_nomme` on what the identifier read again in each disc,
+and checked that each disc's TITLE_ID and TITLE matched its sidecar. Only
+`name` changed in each sidecar. Each file was linked under its new name,
+never renamed over another. A rename changes the catalogue key, which is the
+file name (D23). It does not move any save: a PS3 room keeps its slots,
+personal ones included, under the title (`<state>/<title>/<slot>`), and no
+PS3 slot existed yet. No room's `chosen-rom`, start journal or play journal
+named these files. Each room's catalogue file picks up the new names at its
+next opening.
+
+**Proof.** Red first on the earlier code: the API import of a
+« LittleBigPlanet™2 (EU) » disc gave `ps3/LittleBigPlanet™2 (EU).iso`, and
+the PS4 command gave « Cuphead™ (US) ». Eight mutants of the function and
+its two callers each turned a named test red.
+
+**Not changed.** The upload page still shows the TITLE as read, since it
+proves what the import read. The identifier drops non-printable characters
+from a TITLE before this function sees it. A line break between two words
+would glue them; no real title has shown one yet.
 
 ### D73: A PS3 title's installation and compilation are kept once, beside its slots, and one room at a time writes them, 2026-12-02
 

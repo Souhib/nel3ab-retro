@@ -31,6 +31,7 @@ ESSAIS = {
     "essai.py": "les réglages d'essai d'un moteur, et les aides d'essai du socle",
     "installer.py": "l'installation d'un moteur par le propriétaire, hors de toute salle",
     "reglages_par_jeu.py": "refait la base de RPCS3 depuis son original, hors de toute salle",
+    "contenus.py": "installe les contenus d'un titre PS3 dans son partage, par le propriétaire",
 }
 INTERDITS = ("consoles.json", "nel3ab_control")
 DOSSIERS_INTERDITS = ("consoles", "control")

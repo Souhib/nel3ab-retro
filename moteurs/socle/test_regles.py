@@ -30,6 +30,7 @@ ESSAIS = {
     "conformite.py": "la série de conformité, qui lit le manifeste",
     "essai.py": "les réglages d'essai d'un moteur, et les aides d'essai du socle",
     "installer.py": "l'installation d'un moteur par le propriétaire, hors de toute salle",
+    "reglages_par_jeu.py": "refait la base de RPCS3 depuis son original, hors de toute salle",
 }
 INTERDITS = ("consoles.json", "nel3ab_control")
 DOSSIERS_INTERDITS = ("consoles", "control")

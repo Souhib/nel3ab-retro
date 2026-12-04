@@ -8,6 +8,12 @@ repos:
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer
+        # L'original de la base de réglages de RPCS3 est gardé octet pour octet,
+        # sans retour à la ligne final, tel qu'api.rpcs3.net l'a servi: son
+        # sha256 est son identité (moteurs/rpcs3/reglages_par_jeu.py, ADR D75).
+        # Ce crochet l'ajouterait et changerait l'empreinte. Coût: rien d'autre
+        # n'est exempté, et l'essai de l'empreinte voit toute retouche.
+        exclude: ^moteurs/rpcs3/config-database-[0-9-]+\.json$
       - id: check-yaml
       - id: check-toml
       - id: check-merge-conflict

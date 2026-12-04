@@ -32,6 +32,18 @@ tourné le 2 décembre 2026; l'Async Recompiler (multi-threaded) dans aucun de 1
 à moins de 27 % par partie, pas à zéro. Le fichier est réécrit à chaque
 lancement, pour qu'un réglage laissé dans l'emplacement ne puisse pas le défaire.
 
+LES RÉGLAGES D'UN JEU (ADR D75, 4 décembre 2026). RPCS3 publie des réglages
+par jeu que son interface applique d'elle-même; avec --no-gui il ne les lit
+jamais (« Cannot find database config for: 'BLES01717' », partie de Black Ops
+II du propriétaire). La salle écrit donc l'entrée du titre, prise dans une
+copie filtrée de cette base (`BASE`), là où RPCS3 cherche les réglages d'un
+jeu: custom_configs/config_<TITRE>.yml. RPCS3 l'applique après config.yml
+(« Applying custom config: ... »), et la réapplique quand le jeu passe à un
+autre programme (exitspawn, « Applying continuous config: ... »). La base a
+perdu Renderer et Shader Mode (`CLES_IMPOSEES`), sinon elle déferait la règle
+ci-dessus. Un titre sans entrée n'a pas de fichier: celui d'une partie
+précédente est retiré, comme une base de l'interface laissée dans GuiConfigs.
+
 LE PARTAGE D'UN TITRE (décision du propriétaire, 2 décembre 2026). Ce que chaque
 personne referait se garde une fois par titre, à côté de ses emplacements:
 l'installation que le jeu fait au premier lancement (dev_hdd0/game, 4,7 Go pour
@@ -92,7 +104,13 @@ from pathlib import Path
 from typing import NamedTuple
 
 from moteurs.socle import disque
-from moteurs.socle.emplacement import descendre, dossier_sans_lien, ouvrir_sans_lien, sans_lien
+from moteurs.socle.emplacement import (
+    REFUS,
+    descendre,
+    dossier_sans_lien,
+    ouvrir_sans_lien,
+    sans_lien,
+)
 from moteurs.socle.lancement import (
     DEPOT,
     EngineLaunch,
@@ -170,6 +188,25 @@ ABSENT = (errno.ENOENT, errno.ELOOP, errno.ENOTDIR)
 
 #: essais/ps3-jeu/plans/config-async.yml, tel quel.
 CONFIG_YML = "Video:\n  Renderer: Vulkan\n  Shader Mode: Async Recompiler (multi-threaded)\n"
+#: Les clés de CONFIG_YML, qu'aucun réglage par jeu ne peut défaire: RPCS3
+#: applique custom_configs/config_<titre>.yml APRÈS config.yml (System.cpp:1813-1840
+#: de la 26c0f450). Un essai les tient égales aux clés de CONFIG_YML.
+CLES_IMPOSEES = ("Renderer", "Shader Mode")
+#: La base de réglages par jeu de RPCS3, sans CLES_IMPOSEES (ADR D75). Refaite
+#: depuis son original par moteurs/rpcs3/reglages_par_jeu.py, jamais à la main.
+#: La lire et y chercher un titre: 1,42 ms (221 Kio, médiane de 50 sous
+#: /usr/bin/python3, 1,39 à 1,74 ms, machine au repos, 4 décembre 2026).
+BASE = Path(__file__).with_name("reglages-par-jeu.json")
+#: Là où RPCS3 cherche les réglages d'un jeu: $XDG_CONFIG_HOME/rpcs3/custom_configs/
+#: config_<titre>.yml (get_custom_config_path, system_utils.cpp:600-608).
+PAR_JEU = (*RPCS3, "custom_configs")
+#: La base que l'interface de RPCS3 télécharge, et que --no-gui lit si elle est
+#: là (main_application.cpp:505-531). Appliquée après config.yml à un jeu sans
+#: réglages à lui, elle déferait CLES_IMPOSEES: aucune salle ne la garde.
+BASE_DE_L_INTERFACE = (*RPCS3, "GuiConfigs", "config_database.dat")
+#: Le chemin des réglages du jeu dans le conteneur, pour le lanceur (rpcs3.sh):
+#: posé seulement quand la salle en écrit.
+VARIABLE_DU_JEU = "NEL3AB_RPCS3_REGLAGES_DU_JEU"
 
 #: essais/ps3/seed/CurrentSettings.ini, tel quel: aucune boîte de bienvenue,
 #: d'installation ou de confirmation, et pas de recherche de mise à jour.
@@ -514,8 +551,57 @@ def partager(contexte: Contexte) -> Partage:
 
 
 def ecrire(slot: Path, chemin: tuple[str, ...], texte: str) -> None:
+    """`ouvrir_sans_lien`, un lien sur le chemin refusé sous son nom (`creer_sans_lien`)."""
+    sans_lien(slot, *chemin)
     with ouvrir_sans_lien(slot, *chemin) as fichier:
         fichier.write(texte)
+
+
+def retirer(slot: Path, chemin: tuple[str, ...]) -> None:
+    """Retire `slot/chemin` s'il existe, sans suivre aucun lien.
+
+    Un lien sur le chemin est refusé et laissé où il est, comme pour une
+    écriture (`sans_lien`, D36). `ouvrir_dossier` ne suit pas non plus un lien
+    posé entre les deux, et `unlink` depuis le dossier retire une entrée sans
+    jamais la suivre.
+    """
+    *parties, nom = chemin
+    lieu = sans_lien(slot, *chemin)
+    fd = ouvrir_dossier(slot, *parties)
+    if fd is None:
+        return
+    try:
+        try:
+            mode = os.stat(nom, dir_fd=fd, follow_symlinks=False).st_mode
+        except FileNotFoundError:
+            return
+        if stat.S_ISLNK(mode):
+            raise OSError(errno.ELOOP, REFUS, str(lieu))
+        os.unlink(nom, dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
+def lire_base() -> dict[str, str]:
+    """Les entrées de la base filtrée, par titre en majuscules."""
+    return json.loads(BASE.read_text(encoding="utf-8"))["jeux"]
+
+
+def reglages_du_jeu(titre: str, jeux: dict[str, str]) -> str | None:
+    """Le texte de custom_configs/config_<TITRE>.yml, ou None si le titre n'a pas d'entrée.
+
+    Un contrôle, fait avant toute écriture: une entrée qui nomme une clé
+    imposée (une base retouchée à la main) refuse la partie.
+    """
+    texte = jeux.get(titre.upper())
+    if texte is None:
+        return None
+    if imposees := [cle for cle in CLES_IMPOSEES if cle in texte]:
+        raise ValueError(
+            f"RPCS3 settings for {titre.upper()} name {', '.join(imposees)}, which config.yml "
+            f"imposes: rebuild {BASE.name} with moteurs/rpcs3/reglages_par_jeu.py"
+        )
+    return texte if texte.endswith("\n") else texte + "\n"
 
 
 def preparer(contexte: Contexte) -> EngineLaunch:
@@ -525,16 +611,28 @@ def preparer(contexte: Contexte) -> EngineLaunch:
     if not (Path(config["engine"]) / contexte.fiche.executable).is_file():
         raise ValueError("PlayStation 3 engine must be an extracted RPCS3 AppImage")
     source = firmware(config)
+    # Le titre du disque: verifier_disque l'a lu dans PARAM.SFO, égal à celui-ci.
+    serie = contexte.titre.upper()
+    reglages = reglages_du_jeu(serie, lire_base())
+    par_jeu = (*PAR_JEU, f"config_{serie}.yml")
     environment = [
         *engine_environment(config),
         "-e",
         f"NEL3AB_CAPTURES_S={captures_s(config)}",
         *(["-e", "NEL3AB_SWAY_X11=1"] if contexte.fiche.display == "x11" else []),
         *mangohud(config),
+        *(["-e", f"{VARIABLE_DU_JEU}={dans_le_conteneur(par_jeu)}"] if reglages else []),
     ]
     creer_sans_lien(slot, *DEV_FLASH)
     partage = partager(contexte)
     ecrire(slot, (*RPCS3, "config.yml"), CONFIG_YML)
+    # Réécrits ou retirés à chaque départ, comme config.yml: un fichier laissé
+    # dans l'emplacement ne décide jamais à la place de la base.
+    if reglages is None:
+        retirer(slot, par_jeu)
+    else:
+        ecrire(slot, par_jeu, reglages)
+    retirer(slot, BASE_DE_L_INTERFACE)
     ecrire(slot, (*RPCS3, "GuiConfigs", "CurrentSettings.ini"), CURRENT_SETTINGS)
     ecrire(
         slot,

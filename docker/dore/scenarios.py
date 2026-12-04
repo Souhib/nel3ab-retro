@@ -42,6 +42,8 @@ ZELDA = "0400486024dec000"
 SONIC = "534507d6"
 BUDOKAI = "sles_549.45"
 NARUTO = "bles01951"
+#: Call of Duty: Black Ops II (Europe), qui a une entrée dans la base de RPCS3.
+BO2 = "bles01717"
 CUPHEAD = "cusa20499"
 #: 4 Mio, la taille d'une ROM de BIOS de PS2, en fichier creux: rien n'est écrit.
 TAILLE_BIOS = 4 * 1024 * 1024
@@ -287,6 +289,20 @@ def ps3_deja_joue(racine: Path) -> dict:
     ecrire(rpcs3 / "dev_hdd0/game/BLES01951/USRDIR/data.cpk", b"installation du jeu")
     ecrire(rpcs3.parent.parent / ".cache/rpcs3/cache/BLES01951/ppu.obj", b"cache")
     ecrire(rpcs3 / "config.yml", b"Video:\n  Renderer: Vulkan\n")
+    return config
+
+
+def ps3_reglages_perimes(racine: Path) -> dict:
+    """Naruto, sans entrée dans la base de RPCS3, avec ce qu'une partie d'avant ou
+    un conteneur a pu laisser: des réglages à son nom qui choisissent
+    l'interpréteur, et une base de l'interface. Les deux partent (ADR D75)."""
+    config = ps3(racine)
+    rpcs3 = racine / "state" / NARUTO / "neuve/home/.config/rpcs3"
+    ecrire(
+        rpcs3 / "custom_configs/config_BLES01951.yml",
+        b"Video:\n  Shader Mode: Shader Interpreter only\n",
+    )
+    ecrire(rpcs3 / "GuiConfigs/config_database.dat", b'{"return_code": 0, "games": {}}')
     return config
 
 
@@ -548,6 +564,15 @@ SCENARIOS_PS3 = [
     replace(P3, nom="ps3-joueur", emplacement="joueur-ami"),
     replace(P3, nom="ps3-mangohud", preparer=lambda r: ps3(r, mangohud=True)),
     replace(P3, nom="ps3-deja-joue", preparer=ps3_deja_joue),
+    # Les réglages par jeu de RPCS3 (ADR D75): Black Ops II a son entrée, Naruto
+    # n'en a pas et perd ce qu'une partie d'avant a laissé.
+    replace(
+        P3,
+        nom="ps3-reglages-du-jeu",
+        titre=BO2,
+        preparer=lambda r: ps3(r, rom=disque_ps3("BLES01717")),
+    ),
+    replace(P3, nom="ps3-reglages-perimes", preparer=ps3_reglages_perimes),
     # Le partage d'un titre: la deuxième personne après la partie de la première
     # écrit le partage à son tour; pendant, elle lit l'installation achevée, ou
     # joue en privé si elle ne l'est pas.

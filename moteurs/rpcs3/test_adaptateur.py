@@ -46,6 +46,17 @@ MESA = "/run-data/home/.cache/mesa_shader_cache"
 DEV_FLASH = "/run-data/home/.config/rpcs3/dev_flash"
 #: Là où une salle qui arrive pendant la partie d'une autre voit l'installation.
 LECTURE = "/partage-rpcs3/game"
+#: Call of Duty: Black Ops II (Europe), le disque de la partie du 4 décembre 2026.
+BO2 = "bles01717"
+#: Là où RPCS3 cherche les réglages de ce jeu (get_custom_config_path, 26c0f450).
+BO2_YML = RPCS3 / "custom_configs/config_BLES01717.yml"
+#: Son entrée dans la base de RPCS3 du 30 novembre 2026, qui n'a rien perdu.
+BO2_TEXTE = (
+    "Core:\n  SPU Block Size: Safe\n"
+    "Video:\n  Accurate ZCULL stats: false\n  Relaxed ZCULL Sync: false\n"
+)
+#: Le chemin de ce fichier dans le conteneur, donné au lanceur.
+VARIABLE_JEU = "NEL3AB_RPCS3_REGLAGES_DU_JEU"
 
 #: Les salles que les essais ouvrent, rendues à la fin du module: un verrou
 #: d'essai ne doit pas rester tenu par un fichier que le ramasse-miettes ferme.
@@ -274,6 +285,147 @@ class Firmware(unittest.TestCase):
             (dossier / "dev_flash").symlink_to(racine / "firmware/dev_flash")
             with self.assertRaisesRegex(OSError, "aucun lien"):
                 preparer(contexte)
+
+
+class ReglagesDuJeu(unittest.TestCase):
+    """La base de réglages par jeu de RPCS3, sans Renderer ni Shader Mode (ADR D75).
+
+    `--no-gui` ne la lit jamais d'elle-même (« Cannot find database config for:
+    'BLES01717' », partie du propriétaire du 4 décembre 2026): la salle écrit
+    l'entrée du titre là où RPCS3 cherche les réglages d'un jeu, à chaque départ.
+    """
+
+    def test_black_ops_ii_recoit_ses_trois_cles_et_config_yml_ne_change_pas(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, titre=BO2)
+            avant = commun.fichiers(racine)
+            plan, _journal = preparer(contexte)
+            slot = contexte.emplacement
+            self.assertEqual((slot / BO2_YML).read_text(), BO2_TEXTE)
+            self.assertEqual(
+                (slot / BO2_YML).read_text(),
+                adaptateur.reglages_du_jeu(BO2, adaptateur.lire_base()),
+            )
+            self.assertEqual((slot / RPCS3 / "config.yml").read_text(), adaptateur.CONFIG_YML)
+            self.assertEqual(
+                sorted(
+                    c.relative_to(slot / RPCS3).as_posix()
+                    for c in commun.fichiers(racine) - avant
+                    if c.is_relative_to(slot)
+                ),
+                [
+                    "GuiConfigs/CurrentSettings.ini",
+                    "config.yml",
+                    "custom_configs/config_BLES01717.yml",
+                    "input_configs/global/salle.yml",
+                ],
+            )
+            # Le lanceur le reçoit pour garder son texte et lire la ligne de RPCS3.
+            self.assertEqual(commun.variables(plan)[VARIABLE_JEU], f"/run-data/{BO2_YML}")
+
+    def test_un_titre_sans_entree_n_a_aucun_fichier_et_un_ancien_part(self):
+        """Naruto n'a pas d'entrée: un fichier laissé à son nom, ou une base de
+        l'interface dans GuiConfigs, appliquerait un Shader Mode après config.yml.
+        Le fichier d'un autre titre reste: RPCS3 ne lit que celui du disque."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine)
+            dossier = contexte.emplacement / RPCS3
+            (dossier / "custom_configs").mkdir(parents=True)
+            (dossier / "GuiConfigs").mkdir()
+            ancien = dossier / "custom_configs/config_BLES01951.yml"
+            ancien.write_text("Video:\n  Shader Mode: Shader Interpreter only\n")
+            interface = dossier / "GuiConfigs/config_database.dat"
+            interface.write_text(json.dumps({"return_code": 0, "games": {}}))
+            autre = dossier / "custom_configs/config_BLES01717.yml"
+            autre.write_text(BO2_TEXTE)
+            plan, _journal = preparer(contexte)
+            self.assertFalse(ancien.exists())
+            self.assertFalse(interface.exists())
+            self.assertEqual(autre.read_text(), BO2_TEXTE)
+            self.assertNotIn(VARIABLE_JEU, commun.variables(plan))
+            self.assertEqual((dossier / "config.yml").read_text(), adaptateur.CONFIG_YML)
+
+    def test_un_ancien_fichier_du_jeu_est_reecrit_depuis_la_base(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = preparation(Path(temporaire), titre=BO2)
+            ancien = contexte.emplacement / BO2_YML
+            ancien.parent.mkdir(parents=True)
+            ancien.write_text("Video:\n  Shader Mode: Shader Interpreter only\n")
+            preparer(contexte)
+            self.assertEqual(ancien.read_text(), BO2_TEXTE)
+
+    def test_aucune_entree_de_la_base_ne_porte_une_cle_imposee(self):
+        """La propriété, sur toute la base rangée: ce que la salle écrirait pour
+        chaque titre ne nomme ni Renderer ni Shader Mode. Le plancher dit que la
+        base entière a été lue, pas un fichier vide."""
+        jeux = json.loads(adaptateur.BASE.read_text(encoding="utf-8"))["jeux"]
+        self.assertGreater(len(jeux), 2000)
+        lue = adaptateur.lire_base()
+        for titre in jeux:
+            texte = adaptateur.reglages_du_jeu(titre.lower(), lue)
+            for cle in ("Renderer", "Shader Mode"):
+                self.assertNotIn(cle, texte, titre)
+
+    def test_jumeau_une_base_qui_porte_une_cle_imposee_refuse_avant_toute_ecriture(self):
+        """Une base retouchée à la main: la salle refuse avant d'écrire quoi que ce soit."""
+        for texte in (
+            "Video:\n  Shader Mode: Shader Interpreter only",
+            "Video:\n  Renderer: OpenGL",
+        ):
+            with self.subTest(texte=texte), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                fausse = racine / "reglages-par-jeu.json"
+                fausse.write_text(json.dumps({"jeux": {"BLES01717": texte}}))
+                contexte = preparation(racine, titre=BO2)
+                with (
+                    patch.object(adaptateur, "BASE", fausse),
+                    self.assertRaisesRegex(ValueError, "BLES01717"),
+                ):
+                    preparer(contexte)
+                self.assertFalse((contexte.emplacement / RPCS3).exists())
+
+    def test_les_cles_imposees_sont_celles_de_config_yml(self):
+        """Une clé ajoutée à config.yml sans l'être au filtre serait défaite par la base."""
+        self.assertEqual(
+            sorted(
+                ligne.split(":")[0].strip()
+                for ligne in adaptateur.CONFIG_YML.splitlines()
+                if ligne.startswith("  ")
+            ),
+            sorted(adaptateur.CLES_IMPOSEES),
+        )
+        self.assertEqual(sorted(adaptateur.CLES_IMPOSEES), ["Renderer", "Shader Mode"])
+
+    def test_un_lien_sur_le_chemin_des_reglages_du_jeu_est_refuse(self):
+        """D36: un conteneur écrit le dossier de RPCS3 de son emplacement. Un lien n'y
+        est suivi ni pour écrire (Black Ops II) ni pour retirer (Naruto)."""
+        for titre, lieu in (
+            (BO2, "custom_configs"),
+            (BO2, "custom_configs/config_BLES01717.yml"),
+            (NARUTO, "custom_configs"),
+            (NARUTO, "custom_configs/config_BLES01951.yml"),
+            (NARUTO, "GuiConfigs/config_database.dat"),
+        ):
+            with (
+                self.subTest(titre=titre, lien=lieu),
+                tempfile.TemporaryDirectory() as temporaire,
+            ):
+                racine = Path(temporaire)
+                contexte = preparation(racine, titre=titre)
+                ailleurs = racine / "ailleurs"
+                ailleurs.mkdir()
+                hote = ailleurs / "hote.yml"
+                hote.write_text("fichier de l'hôte\n")
+                chemin = contexte.emplacement / RPCS3 / lieu
+                chemin.parent.mkdir(parents=True, exist_ok=True)
+                chemin.symlink_to(ailleurs if lieu == "custom_configs" else hote)
+                with self.assertRaisesRegex(OSError, "aucun lien"):
+                    preparer(contexte)
+                self.assertEqual(sorted(p.name for p in ailleurs.iterdir()), ["hote.yml"])
+                self.assertEqual(hote.read_text(), "fichier de l'hôte\n")
+                self.assertTrue(chemin.is_symlink())
 
 
 class Partage(unittest.TestCase):

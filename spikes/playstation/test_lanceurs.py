@@ -369,6 +369,8 @@ class Lanceurs(unittest.TestCase):
         self.assertIs(recu["mangohud"], False)
         self.assertEqual(len(recu["manettes"]), 4)
         self.assertIsNone(recu["empreintes"]["manettes"], "un fichier absent est noté absent")
+        # Le jumeau des réglages du jeu: sans eux, ni texte, ni ligne attendue.
+        self.assertNotIn("jeu", recu["textes"])
 
     # --- Le mode de shaders que RPCS3 applique (D10 et D72) -------------------------
 
@@ -376,14 +378,17 @@ class Lanceurs(unittest.TestCase):
     #: 2 au 3 décembre 2026 (essai b1, 0,108674 s après le départ), réduites à la
     #: section Video. Les trois modes viennent des essais b1, a1-cube-wayland et
     #: s2-m2-r1.
-    def journal_rpcs3(self, *modes: str, attente: float = 0.0) -> str:
-        """Un faux RPCS3 qui écrit une configuration appliquée par mode, puis vit
-        `attente` secondes: une partie relancée par le jeu en écrit une autre."""
+    def journal_rpcs3(self, *modes: str, attente: float = 0.0, avant: tuple[str, ...] = ()) -> str:
+        """Un faux RPCS3 qui écrit les lignes `avant`, puis une configuration
+        appliquée par mode, puis vit `attente` secondes: une partie relancée par
+        le jeu en écrit une autre."""
         corps = [
             'mkdir -p "$HOME/.cache/rpcs3"',
             'printf "\\357\\273\\277RPCS3 v0.0.44-20683-26c0f450 Alpha | master\\n" '
             '> "$HOME/.cache/rpcs3/RPCS3.log"',
         ]
+        for ligne in avant:
+            corps += ["sleep 0.1", f"printf '%s\\n' '{ligne}' >> \"$HOME/.cache/rpcs3/RPCS3.log\""]
         for mode in modes:
             corps += [
                 "sleep 0.2",
@@ -476,6 +481,90 @@ class Lanceurs(unittest.TestCase):
         self.assertEqual(
             avertissement["ligne"], "aucune ligne « Shader Mode » avant la fin du moteur"
         )
+
+    # --- Les réglages du jeu que la salle écrit (D75) ----------------------------------
+
+    #: Le texte que l'adaptateur écrit pour Black Ops II, sa ligne au départ et
+    #: celle du passage à un autre programme (System.cpp:1792 et 1826 de la
+    #: 26c0f450, au format des lignes « SYS: » du labo).
+    BO2 = (
+        "Core:\n  SPU Block Size: Safe\n"
+        "Video:\n  Accurate ZCULL stats: false\n  Relaxed ZCULL Sync: false\n"
+    )
+    GLOBAL = (
+        "\u00b7! 0:00:00.078103 SYS: Applying global config: "
+        "/run-data/home/.config/rpcs3/config.yml"
+    )
+
+    def appliquee(self, mode: str, chemin: str) -> str:
+        return f"\u00b7! 0:00:00.088403 SYS: Applying {mode} config: {chemin}"
+
+    def salle_du_jeu(self, corps_avant: tuple[str, ...]) -> tuple[dict, str]:
+        """L'environnement d'une salle qui a écrit les réglages de Black Ops II, et
+        un faux RPCS3 qui écrit `corps_avant` puis le bon mode de shaders."""
+        jeu = self.run_data / "home/.config/rpcs3/custom_configs/config_BLES01717.yml"
+        environ = self.rpcs3("true\n")
+        jeu.parent.mkdir(parents=True)
+        jeu.write_text(self.BO2)
+        environ["NEL3AB_RPCS3_REGLAGES_DU_JEU"] = str(jeu)
+        avant = tuple(ligne.replace("@JEU@", str(jeu)) for ligne in corps_avant)
+        self.faux("rpcs3", self.journal_rpcs3("Async Recompiler (multi-threaded)", avant=avant))
+        return environ, str(jeu)
+
+    def test_rpcs3_qui_applique_les_reglages_du_jeu_ne_dit_rien(self):
+        """La ligne de départ, puis celle de t6mp_ps3f.self (exitspawn): le même
+        fichier. La ligne du config.yml global n'est pas celle des réglages du jeu."""
+        environ, _jeu = self.salle_du_jeu(
+            (self.GLOBAL, self.appliquee("custom", "@JEU@"), self.appliquee("continuous", "@JEU@"))
+        )
+        sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        self.assertEqual(self.garde(), {})
+        (recu,) = self.recus()
+        self.assertEqual(recu["textes"]["jeu"], self.BO2)
+
+    def test_rpcs3_sans_la_ligne_des_reglages_du_jeu_le_dit_sans_arreter(self):
+        environ, jeu = self.salle_du_jeu((self.GLOBAL,))
+        sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        etat = self.garde()
+        self.assertNotIn("signal", etat)
+        (avertissement,) = etat["avertissements"]
+        self.assertEqual(avertissement["reglage"], "Applying custom config")
+        self.assertIsNone(avertissement["lu"])
+        self.assertEqual(avertissement["attendu"], jeu)
+        (ligne,) = [un for un in sortie.stdout.splitlines() if "custom config" in un]
+        self.assertEqual(
+            ligne,
+            "garde: RPCS3 n'a écrit aucune ligne « Applying custom config » avant la fin du "
+            "moteur: les réglages du jeu que la salle a écrits ne sont pas vérifiés (ADR D75)",
+        )
+
+    def test_rpcs3_qui_applique_un_autre_fichier_le_dit(self):
+        """Le fichier `<jeu>.yml` passe avant custom_configs (System.cpp:1813-1817): un
+        autre chemin au départ, ou au passage à un autre programme, est noté."""
+        for avant in (
+            (self.appliquee("custom", "/game/input.iso.yml"),),
+            (self.appliquee("custom", "@JEU@"), self.appliquee("continuous", "/autre.yml")),
+        ):
+            with self.subTest(avant=avant):
+                # Un emplacement neuf par cas: le faux RPCS3 et son firmware s'y recréent.
+                shutil.rmtree(self.run_data)
+                self.run_data.mkdir()
+                environ, jeu = self.salle_du_jeu(avant)
+                sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
+                self.assertEqual(sortie.returncode, 0, sortie.stderr)
+                (avertissement,) = self.garde()["avertissements"]
+                autre = avant[-1].rsplit(": ", 1)[1]
+                self.assertEqual(avertissement["lu"], autre)
+                self.assertEqual(avertissement["attendu"], jeu)
+                (ligne,) = [un for un in sortie.stdout.splitlines() if "custom config" in un]
+                self.assertEqual(
+                    ligne,
+                    f"garde: RPCS3 applique « Applying custom config: {autre} » au lieu de "
+                    f"« {jeu} »: les réglages du jeu ne sont pas ceux que la salle a écrits "
+                    "(ADR D75)",
+                )
 
     # --- MangoHud -------------------------------------------------------------------
 

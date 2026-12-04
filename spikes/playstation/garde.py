@@ -2,7 +2,7 @@
 """Le garde d'un moteur PlayStation: sortie horodatée, arrêt sur une ligne qui bloque la salle.
 
     python3 garde.py --journal F --pid N --etat F [--motif RE]... [--avertir RE]...
-        [--suivre F] [--reglage NOM RE ATTENDU [--reglage-delai S]]...
+        [--suivre F] [--reglage NOM RE ATTENDU ECART MANQUE]... [--reglage-delai S]
 
 Lit la sortie du moteur sur l'entrée standard. Chaque ligne repart telle quelle
 vers la sortie (le journal du conteneur, que `keep_crash` garde quand le moteur
@@ -33,17 +33,19 @@ après coup. Chaque texte n'est noté qu'une fois, compté depuis le début du
 motif: l'heure que PCSX2 met devant (« [    0.3383] ») ne fait pas un nouveau
 texte. Au-delà de `AVERTISSEMENTS_MAX` textes, le garde dit qu'il en a omis.
 
-POURQUOI des réglages vérifiés. Un `--reglage NOM RE ATTENDU` lit la valeur
-que le moteur dit APPLIQUER (le groupe de RE), à chaque ligne qui la donne et
-sur toute la partie, et la compare à ATTENDU. RPCS3 écrit sa configuration
-appliquée dans son journal 0,088 à 0,137 s après son départ (40 journaux du
-labo, 2 et 3 décembre 2026), et une partie que le jeu relance l'écrit de
-nouveau. Une autre valeur, ou aucune ligne dans les `--reglage-delai` secondes
-du départ ou avant la fin du moteur, est notée dans `--etat` (avec `reglage`,
-`lu` et `attendu`) et dite sur une ligne de la sortie, une fois par valeur. Le
-moteur n'est PAS arrêté. Ce que ça coûte, pour le mode de shaders de RPCS3:
-l'interpréteur a bloqué la carte partagée dans 6 essais sur 6 en 17 minutes
-(ADR D72), chaque blocage tenait les autres clients de la carte jusqu'à 2 s,
+POURQUOI des réglages vérifiés. Un `--reglage NOM RE ATTENDU ECART MANQUE`
+lit la valeur que le moteur dit APPLIQUER (le groupe de RE), à chaque ligne
+qui la donne et sur toute la partie, et la compare à ATTENDU. RPCS3 écrit sa
+configuration appliquée dans son journal 0,088 à 0,137 s après son départ (40
+journaux du labo, 2 et 3 décembre 2026), et une partie que le jeu relance
+l'écrit de nouveau. Une autre valeur, ou aucune ligne dans les
+`--reglage-delai` secondes du départ ou avant la fin du moteur, est notée dans
+`--etat` (avec `reglage`, `lu` et `attendu`) et dite sur une ligne de la
+sortie, une fois par valeur, que ECART (une autre valeur) ou MANQUE (aucune
+ligne) termine: ce que ça risque, et sous quelle décision. Le moteur n'est PAS
+arrêté. Ce que ça coûte, pour le mode de shaders de RPCS3: l'interpréteur a
+bloqué la carte partagée dans 6 essais sur 6 en 17 minutes (ADR D72), chaque
+blocage tenait les autres clients de la carte jusqu'à 2 s,
 et au labo l'encodeur VAAPI qui jouait le voisin est mort dans 2 des 3
 blocages qui remplissaient la carte. Ce qu'un arrêt coûterait: chaque partie
 PS3 refusée dès qu'une ligne change de forme (une mise à jour de RPCS3 qui
@@ -51,7 +53,10 @@ renomme la valeur ou le champ), alors qu'un garde n'arrête un moteur que
 devant une boîte que personne ne peut fermer, sa pratique depuis le 2 décembre
 2026. Depuis le 3 décembre (ADR D74), la boîte noire nomme chaque blocage de la
 carte avec sa salle: avec cet avertissement, on sait si le blocage d'une salle
-PS3 tombait sous un autre mode que le sien.
+PS3 tombait sous un autre mode que le sien. Depuis le 4 décembre 2026 (ADR
+D75), rpcs3.sh vérifie de la même façon le fichier de réglages du jeu que
+RPCS3 dit appliquer, quand la salle en a écrit un: un autre chemin, ou aucune
+ligne, est dit, et la partie continue avec ce que RPCS3 a choisi.
 
 `--etat` n'existe que si le garde a quelque chose à dire. `avertissements`
 liste les lignes notées (heure UTC, ligne entière, source); `signal`, `ligne`,
@@ -102,7 +107,7 @@ class Garde:
         etat: Path,
         motifs: list[re.Pattern[str]],
         avertir: list[re.Pattern[str]] | None = None,
-        reglages: list[tuple[str, re.Pattern[str], str]] | None = None,
+        reglages: list[tuple[str, re.Pattern[str], str, str, str]] | None = None,
     ) -> None:
         self.pid = pid
         self.etat = etat
@@ -135,14 +140,14 @@ class Garde:
         if any(motif.search(ligne) for motif in self.motifs):
             self.arreter(ligne, source)
             return
-        for nom, motif, attendu in self.reglages:
+        for nom, motif, attendu, ecart, _manque in self.reglages:
             trouve = motif.search(ligne)
             if trouve:
                 lu = trouve.group(1).strip()
                 with self.verrou:
                     self.reglages_lus.add(nom)
                 if lu != attendu:
-                    self.mauvais_reglage(nom, lu, attendu, ligne, source)
+                    self.mauvais_reglage(nom, lu, attendu, ecart, ligne, source)
                 return
         for motif in self.avertir:
             trouve = motif.search(ligne)
@@ -169,29 +174,25 @@ class Garde:
             self.publier()
             return True
 
-    def mauvais_reglage(self, nom: str, lu: str, attendu: str, ligne: str, source: str) -> None:
+    def mauvais_reglage(
+        self, nom: str, lu: str, attendu: str, ecart: str, ligne: str, source: str
+    ) -> None:
         """Une valeur appliquée qui n'est pas l'attendue: notée, et dite sur la sortie."""
         if self.noter(f"{nom}: {lu}", ligne, source, reglage=nom, lu=lu, attendu=attendu):
-            self.dire(
-                f"garde: RPCS3 applique « {nom}: {lu} » au lieu de « {attendu} »: risque de "
-                "blocage de la carte graphique partagée (ADR D72)"
-            )
+            self.dire(f"garde: RPCS3 applique « {nom}: {lu} » au lieu de « {attendu} »: {ecart}")
 
     def reglages_manquants(self, quand: str) -> None:
         """Les réglages dont aucune ligne n'a dit la valeur appliquée `quand`."""
         if self.declenche:
             return
-        for nom, _motif, attendu in self.reglages:
+        for nom, _motif, attendu, _ecart, manque in self.reglages:
             with self.verrou:
                 lu = nom in self.reglages_lus
             ligne = f"aucune ligne « {nom} » {quand}"
             if not lu and self.noter(
                 f"{nom}: aucune ligne", ligne, "garde", reglage=nom, lu=None, attendu=attendu
             ):
-                self.dire(
-                    f"garde: RPCS3 n'a écrit aucune ligne « {nom} » {quand}: le mode de "
-                    "shaders appliqué n'est pas vérifié (ADR D72)"
-                )
+                self.dire(f"garde: RPCS3 n'a écrit aucune ligne « {nom} » {quand}: {manque}")
 
     def dire(self, texte: str) -> None:
         """Une ligne sur la sortie du moteur: le journal du conteneur la garde, la
@@ -272,7 +273,11 @@ def principal() -> int:
     analyse.add_argument("--avertir", action="append", default=[])
     analyse.add_argument("--suivre", type=Path)
     analyse.add_argument(
-        "--reglage", nargs=3, action="append", default=[], metavar=("NOM", "RE", "ATTENDU")
+        "--reglage",
+        nargs=5,
+        action="append",
+        default=[],
+        metavar=("NOM", "RE", "ATTENDU", "ECART", "MANQUE"),
     )
     analyse.add_argument("--reglage-delai", type=float, default=60.0)
     options = analyse.parse_args()
@@ -281,7 +286,10 @@ def principal() -> int:
         options.etat,
         [re.compile(m) for m in options.motif],
         [re.compile(m) for m in options.avertir],
-        [(nom, re.compile(motif), attendu) for nom, motif, attendu in options.reglage],
+        [
+            (nom, re.compile(motif), attendu, ecart, manque)
+            for nom, motif, attendu, ecart, manque in options.reglage
+        ],
     )
     suiveur = None
     if options.suivre is not None:

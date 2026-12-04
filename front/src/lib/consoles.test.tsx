@@ -28,25 +28,27 @@ it("range les consoles du manifeste dans son ordre, puis le rayon « à classer 
   expect(CONSOLES.map((one) => one.code)).toEqual([...CONSOLE_CODES, "?"]);
 });
 
-it("garde les noms d'étagère d'avant, et la Xbox 360 sans mention", () => {
+it("garde les noms d'étagère d'avant, la Xbox 360 et les PlayStation sans mention", () => {
   // La Xbox 360 perd la mention « expérimental » le 22 novembre 2026, à la
   // demande du propriétaire, après une partie de Sonic de douze minutes et demie
-  // sans gel sous X11. La Switch 2 la garde: le jumeau qui prouve que la page lit
-  // encore le drapeau. Les trois PlayStation entrent le 2 décembre 2026 après
+  // sans gel sous X11. Les trois PlayStation entrent le 2 décembre 2026 après
   // la Xbox 360, à l'essai (décisions D1 et D3 du chantier PlayStation) : les
-  // rangées d'avant gardent leur place.
+  // rangées d'avant gardent leur place. Elles perdent « à l'essai » le
+  // 4 décembre 2026, à la demande du propriétaire, après la preuve d'une vraie
+  // salle du 3. La Switch 2 la garde : le jumeau qui prouve que la page lit
+  // encore le drapeau.
   expect(CONSOLES.map((one) => one.label)).toEqual([
     "GameCube",
     "Wii",
     "Switch",
     "Switch 2 à l'essai",
     "Xbox 360",
-    "PlayStation 2 à l'essai",
-    "PlayStation 3 à l'essai",
-    "PlayStation 4 à l'essai",
+    "PlayStation 2",
+    "PlayStation 3",
+    "PlayStation 4",
     "à classer",
   ]);
-  expect(consoleLabel("ps3")).toBe("PlayStation 3 à l'essai");
+  expect(consoleLabel("ps3")).toBe("PlayStation 3");
   expect(consoleLabel("x360")).toBe("Xbox 360");
   expect(consoleLabel("?")).toBe("à classer");
   expect(consoleLabel("nes")).toBe("nes");
@@ -63,19 +65,14 @@ it("ne dit la mention que par le drapeau, jamais dans un nom ou une note", () =>
   expect(manifest.consoles.find((one) => one.code === "switch2")?.experimental).toBe(true);
   expect(consoleLabel("switch2")).toMatch(/à l'essai/);
   // La page suit le drapeau du manifeste pour chaque console, sans liste à
-  // elle : le 2 décembre 2026, les trois PlayStation y entrent à l'essai.
+  // elle : les trois PlayStation y sont entrées à l'essai le 2 décembre 2026,
+  // et en sont sorties le 4.
   for (const one of manifest.consoles) expect(aLEssai(one.code), one.code).toBe(one.experimental);
-  expect(CONSOLE_CODES.filter(aLEssai)).toEqual(["switch2", "ps2", "ps3", "ps4"]);
+  expect(CONSOLE_CODES.filter(aLEssai)).toEqual(["switch2"]);
   // Le jumeau négatif : aucune autre console, ni un code inconnu, n'est à l'essai.
-  expect(["gc", "wii", "switch", "x360", "?", "zzz", undefined].map(aLEssai)).toEqual([
-    false,
-    false,
-    false,
-    false,
-    false,
-    false,
-    false,
-  ]);
+  expect(
+    ["gc", "wii", "switch", "x360", "ps2", "ps3", "ps4", "?", "zzz", undefined].map(aLEssai),
+  ).toEqual([false, false, false, false, false, false, false, false, false, false]);
 });
 
 it("lit les appareils et le joueur seul comme le salon", () => {

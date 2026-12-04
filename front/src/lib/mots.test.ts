@@ -139,7 +139,8 @@ describe("les mots d'atelier", () => {
       "Édenté",
       "La salle ne répond pas.",
       // Le nom des consoles passe : c'est celui de l'étagère.
-      "PlayStation 2 à l'essai",
+      "Switch 2 à l'essai",
+      "PlayStation 2",
       "une PS3 et une PS4",
       "manette PlayStation 4",
     ])

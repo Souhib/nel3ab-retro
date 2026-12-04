@@ -2,17 +2,19 @@
 
 Depuis le 2 décembre 2026, sur la branche `chantier/playstation`, le dépôt
 connaît la PlayStation 2, la PlayStation 3 et la PlayStation 4. Depuis le
-3 décembre, les trois sont jouables au manifeste, et toutes trois restent
-expérimentales. Rien n'est en service avant la fusion et la mise en service
-décrites plus bas. Au labo, les trois adaptateurs ont joué leur jeu à deux,
+3 décembre, les trois sont jouables au manifeste, et en service depuis
+20:57 UTC (section « Mettre en service »). Elles étaient « à l'essai » du 2
+au 4 décembre ; le 4, le propriétaire a demandé de retirer la mention (ADR
+D72, amendement du 4 décembre). Ce qui reste à prouver est dans « Ce qui
+manque », plus bas. Au labo, les trois adaptateurs ont joué leur jeu à deux,
 sans worker ni capture de salle ; la preuve dans une vraie salle a sa
 section plus bas.
 
-| Console | Moteur | Au manifeste | Ce que le laboratoire a montré (3 décembre 2026) |
+| Console | Moteur | Au manifeste (4 décembre 2026) | Ce que le laboratoire a montré (3 décembre 2026) |
 |---|---|---|---|
-| PlayStation 2 | PCSX2 v2.9.206, une version de développement, pas encore épinglée | jouable, expérimentale | Budokai Tenkaichi 3 à deux ; un combat de 3 minutes à 50,00 images par seconde de Sway, 2,03 cœurs et 1,01 Go au plus |
-| PlayStation 3 | RPCS3 0.0.44-20683 | jouable, expérimentale | Naruto Shippuden Ultimate Ninja Storm 3 Full Burst à deux ; 29,97 images par seconde présentées, 4,95 à 4,97 cœurs et 2,0 Go au plus en combat ; deux salles en même temps |
-| PlayStation 4 | shadPS4 v.0.21.0 | jouable, expérimentale | Cuphead 1.04 et son contenu additionnel à deux ; 59,98 images par seconde de Sway, 1,92 cœur et 3,61 Go au plus |
+| PlayStation 2 | PCSX2 v2.9.206, une version de développement, pas encore épinglée | jouable, à l'essai jusqu'au 4 décembre | Budokai Tenkaichi 3 à deux ; un combat de 3 minutes à 50,00 images par seconde de Sway, 2,03 cœurs et 1,01 Go au plus |
+| PlayStation 3 | RPCS3 0.0.44-20683 | jouable, à l'essai jusqu'au 4 décembre | Naruto Shippuden Ultimate Ninja Storm 3 Full Burst à deux ; 29,97 images par seconde présentées, 4,95 à 4,97 cœurs et 2,0 Go au plus en combat ; deux salles en même temps |
+| PlayStation 4 | shadPS4 v.0.21.0 | jouable, à l'essai jusqu'au 4 décembre | Cuphead 1.04 et son contenu additionnel à deux ; 59,98 images par seconde de Sway, 1,92 cœur et 3,61 Go au plus |
 
 Les images par seconde viennent de l'enregistreur du labo et de MangoHud,
 pas d'une page : le labo n'a ni la capture de la salle ni la boîte noire.

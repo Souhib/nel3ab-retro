@@ -77,21 +77,20 @@ def test_the_manifest_describes_the_four_consoles_the_xbox_360_and_the_playstati
 def test_the_experimental_mark_follows_the_manifest() -> None:
     """La Xbox 360 perd la mention « expérimental » le 22 novembre 2026, à la
     demande du propriétaire, après une partie de Sonic de douze minutes et demie
-    sans gel sous X11. La Switch 2 la garde, et les trois PlayStation la reçoivent
-    le 2 décembre 2026 (D3): le jumeau qui prouve que le salon lit encore le
-    drapeau, au lieu de le laisser à faux pour tout le monde."""
-    assert [one.code for one in CONSOLES.consoles if one.experimental] == [
-        "switch2",
-        "ps2",
-        "ps3",
-        "ps4",
-    ]
+    sans gel sous X11. Les trois PlayStation la reçoivent le 2 décembre 2026 (D3)
+    et la perdent le 4, à la demande du propriétaire, après la preuve du labo et
+    celle d'une vraie salle du 3 décembre. La Switch 2 la garde: le jumeau qui
+    prouve que le salon lit encore le drapeau, au lieu de le laisser à faux pour
+    tout le monde."""
+    assert [one.code for one in CONSOLES.consoles if one.experimental] == ["switch2"]
     # Le carnet de jeu la reçoit du salon, telle que le manifeste la dit.
-    assert (console_vue("x360").experimental, console_vue("switch2").experimental) == (
+    assert [console_vue(code).experimental for code in ("x360", "ps2", "ps3", "ps4")] == [
         False,
-        True,
-    )
-    assert console_vue("ps3").experimental and console_vue("ps4").experimental
+        False,
+        False,
+        False,
+    ]
+    assert console_vue("switch2").experimental
     assert not console_vue("?").experimental
 
 

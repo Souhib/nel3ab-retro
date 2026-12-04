@@ -125,9 +125,9 @@ export function consoleLue(code: string | undefined): string | null {
 }
 
 /** Vrai pour une console que la salle garde à l'essai (le drapeau
- * `experimental` du manifeste) : la Switch 2 depuis le 22 novembre 2026, les
- * trois PlayStation depuis le 2 décembre 2026. Aucune liste ici : la page suit
- * le drapeau. */
+ * `experimental` du manifeste) : la Switch 2 seule depuis le 4 décembre 2026.
+ * Les trois PlayStation l'ont été du 2 au 4 décembre 2026. Aucune liste ici :
+ * la page suit le drapeau. */
 export function aLEssai(code: string | undefined): boolean {
   return described(code)?.experimental === true;
 }

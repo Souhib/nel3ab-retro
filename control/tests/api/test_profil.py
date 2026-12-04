@@ -720,8 +720,30 @@ async def test_une_sauvegarde_playstation_est_listee_et_porte_le_nom_de_son_jeu(
     assert len(vues) == 1, vues
     (vue,) = vues
     assert (vue["titre"], vue["relie"], vue["console"]["code"]) == (nom, True, code)
-    assert vue["console"]["experimental"] is True
+    # Sans la mention « expérimental » depuis le 4 décembre 2026 (test_consoles.py).
+    assert vue["console"]["experimental"] is False
     assert vue["sauvegarde"]["octets"] == 700
+
+
+async def test_une_sauvegarde_switch_2_garde_la_mention_par_la_route(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """Le jumeau des PlayStation, par la même route: la Switch 2 garde la mention
+    le 4 décembre 2026, quand les trois PlayStation la perdent. Sans lui, une
+    route qui écrirait toujours faux passerait l'essai du dessus."""
+    alice = "alice@example.com"
+    emplacement = switch(settings, alice, "0100bde00862a000", famille="switch2")
+    partie = emplacement / "home/.local/share/eden/nand/user/save/0000000000000001"
+    partie.mkdir(parents=True)
+    (partie / "save.dat").write_bytes(b"x" * 300)
+
+    vues = (await client.get("/api/me/sauvegardes", headers=ALICE)).json()
+
+    assert len(vues) == 1, vues
+    (vue,) = vues
+    assert vue["console"]["code"] == "switch2"
+    assert vue["console"]["experimental"] is True
+    assert vue["sauvegarde"]["octets"] == 300
 
 
 @pytest.mark.parametrize(

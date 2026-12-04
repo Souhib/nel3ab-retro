@@ -1,8 +1,8 @@
 # Nel3ab Retro
 
 Des salles de jeu rétro auto-hébergées. Une personne ouvre un navigateur, rejoint
-une salle, et joue à un jeu GameCube, Wii, Switch ou Xbox 360 avec jusqu'à
-trois amis.
+une salle, et joue à un jeu GameCube, Wii, Switch, Xbox 360, PlayStation 2,
+PlayStation 3 ou PlayStation 4 avec jusqu'à trois amis.
 Zelda Switch 2 est aussi proposé à titre expérimental, avec un joueur et des
 spectateurs. Tout tourne sur
 notre serveur : l'émulation, le rendu 3D, l'encodage vidéo. Le navigateur ne fait

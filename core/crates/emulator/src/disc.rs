@@ -458,19 +458,27 @@ impl Console {
         }
     }
 
-    /// Vrai pour une console que la page doit dire expérimentale.
+    /// Vrai pour une console que la page doit dire à l'essai.
     ///
-    /// La Switch 2 depuis le 22 novembre 2026, et les trois PlayStation depuis
-    /// leur entrée le 2 décembre 2026: les premières salles servies par
-    /// `moteurs/socle`, avec des moteurs jamais essayés dans une vraie salle.
-    /// La Xbox 360 a perdu la mention à la demande du propriétaire, après une
-    /// partie de Sonic de douze minutes et demie sans gel sous X11. Ce qui
-    /// reste à prouver pour chacune est dans sa note du manifeste, pas ici.
+    /// La Switch 2 seule depuis le 4 décembre 2026. Les trois PlayStation
+    /// l'étaient depuis leur entrée le 2 décembre 2026 (les premières salles
+    /// servies par `moteurs/socle`); elles ont perdu la mention le 4, à la
+    /// demande du propriétaire, après la preuve du labo et celle d'une vraie
+    /// salle du 3. La Xbox 360 l'a perdue le 22 novembre 2026, après une partie
+    /// de Sonic de douze minutes et demie sans gel sous X11. Ce qui reste à
+    /// prouver pour chacune est dans le manifeste (`why.experimental`), pas ici.
     #[must_use]
     pub const fn experimental(self) -> bool {
         match self {
-            Self::Switch2 | Self::PlayStation2 | Self::PlayStation3 | Self::PlayStation4 => true,
-            Self::GameCube | Self::Wii | Self::Switch | Self::Xbox360 | Self::Unknown => false,
+            Self::Switch2 => true,
+            Self::GameCube
+            | Self::Wii
+            | Self::Switch
+            | Self::Xbox360
+            | Self::PlayStation2
+            | Self::PlayStation3
+            | Self::PlayStation4
+            | Self::Unknown => false,
         }
     }
 
@@ -969,6 +977,16 @@ mod tests {
             disagreements(&marked),
             ["x360.experimental: manifeste true, crate false"]
         );
+
+        // La même mention remise à la seule PS3 du manifeste, cherchée par son
+        // code: le 4 décembre 2026, les trois PlayStation l'ont perdue, et le
+        // comparateur doit nommer celle qu'on lui rendrait d'un seul côté.
+        let mut ps3: serde_json::Value = serde_json::from_str(MANIFEST)?;
+        entry_of(&mut ps3, "ps3")?["experimental"] = serde_json::Value::Bool(true);
+        assert_eq!(
+            disagreements(&ps3),
+            ["ps3.experimental: manifeste true, crate false"]
+        );
         Ok(())
     }
 
@@ -1008,23 +1026,30 @@ mod tests {
         Ok(())
     }
 
-    /// Les consoles que la page dit expérimentales: la Switch 2 depuis le
-    /// 22 novembre 2026, et les trois PlayStation depuis leur entrée le
-    /// 2 décembre 2026 (premières salles servies par `moteurs/socle`). La Xbox
-    /// 360 a perdu la mention à la demande du propriétaire, après une partie de
-    /// Sonic de douze minutes et demie sans gel sous X11: c'est le jumeau qui
-    /// prouve que la mention ne s'étend pas à toute console servie par un
-    /// adaptateur.
+    /// Les consoles que la page dit à l'essai: la Switch 2 seule depuis le
+    /// 4 décembre 2026. Les trois PlayStation l'étaient depuis leur entrée le
+    /// 2 décembre 2026; elles perdent la mention le 4, à la demande du
+    /// propriétaire, après la preuve du labo et celle d'une vraie salle du
+    /// 3 décembre. La Xbox 360 l'a perdue le 22 novembre 2026. La Switch 2 la
+    /// garde: c'est le jumeau qui prouve que la mention existe encore, et pas
+    /// qu'elle est tombée pour tout le monde.
     #[test]
-    fn the_marked_consoles_are_the_switch_2_and_the_playstations() {
+    fn only_the_switch_2_is_still_marked() {
         let marked: Vec<&str> = Console::KNOWN
             .into_iter()
             .filter(|console| console.experimental())
             .map(Console::code)
             .collect();
-        assert_eq!(marked, ["switch2", "ps2", "ps3", "ps4"]);
-        assert!(!Console::Xbox360.experimental());
-        assert!(!Console::Switch.experimental());
+        assert_eq!(marked, ["switch2"]);
+        for console in [
+            Console::PlayStation2,
+            Console::PlayStation3,
+            Console::PlayStation4,
+            Console::Xbox360,
+            Console::Switch,
+        ] {
+            assert!(!console.experimental(), "{console:?}");
+        }
         assert!(Console::Switch2.experimental());
         // Un disque muet n'est pas une console: aucune mention.
         assert!(!Console::Unknown.experimental());

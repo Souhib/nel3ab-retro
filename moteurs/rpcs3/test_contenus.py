@@ -137,10 +137,12 @@ class FauxDocker:
     `run` qui écrit le journal de RPCS3 et le dossier installé dans les montages,
     puis sort sur 127 (le plantage de RPCS3 au démontage, après --installpkg)."""
 
-    def __init__(self, journal: str | None = None, sortie: int = 127, conteneurs=()):
+    def __init__(self, journal: str | None = None, sortie: int = 127, conteneurs=(), ps: int = 0):
         self.journal = journal
         self.sortie = sortie
         self.conteneurs = list(conteneurs)
+        #: La sortie de `docker ps`: 1 quand dockerd ne répond pas.
+        self.ps = ps
         self.appels: list[list[str]] = []
 
     def __call__(self, argv: list[str], delai: float | None = None):
@@ -148,6 +150,7 @@ class FauxDocker:
         sortie, texte = 0, ""
         if argv[:2] == ["docker", "ps"]:
             texte = "".join(f"{nom}\n" for nom, _etiquettes, _montages in self.conteneurs)
+            sortie = self.ps
         elif argv[:2] == ["docker", "inspect"]:
             texte = "".join(
                 f"{nom}\t{json.dumps(etiquettes)}\t"
@@ -469,6 +472,18 @@ class Installation(unittest.TestCase):
                     self.assertIsInstance(erreur, contenus.RefusError)
                     self.assertIn(nom.replace(" ", "-"), str(erreur))
 
+    def test_sans_reponse_de_docker_aucune_salle_n_est_prouvee_absente(self):
+        """`docker ps` en échec ne liste rien: ce silence n'est pas « aucune salle »."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            docker = FauxDocker(ps=1)
+            _docker, _lignes, erreur = installer(
+                configuration(racine), titre(racine), paquet(racine / "dlc.pkg"), docker=docker
+            )
+            self.assertIsInstance(erreur, contenus.RefusError, erreur)
+            self.assertIn("docker ps", str(erreur))
+            self.assertEqual(docker.runs(), [])
+
     def test_un_partage_tenu_par_une_salle_refuse_l_installation(self):
         with tempfile.TemporaryDirectory() as temporaire:
             racine = Path(temporaire)
@@ -686,6 +701,24 @@ class Principal(unittest.TestCase):
         self.assertEqual(fini.returncode, 10, fini.stderr)
         self.assertIn("0x0000", fini.stderr)
         self.assertEqual(fini.stdout, "")
+
+    def test_une_configuration_absente_est_un_refus(self):
+        with (
+            tempfile.TemporaryDirectory() as temporaire,
+            contextlib.redirect_stderr(io.StringIO()) as erreur,
+        ):
+            code = contenus.principal(
+                [
+                    "verifier",
+                    "--config",
+                    str(Path(temporaire) / "absente.json"),
+                    "--titre",
+                    str(Path(temporaire) / "state/bles01717"),
+                    str(Path(temporaire) / "dlc.pkg"),
+                ]
+            )
+        self.assertEqual(code, 10)
+        self.assertIn("absente.json", erreur.getvalue())
 
     def test_le_jumeau_verifie_et_sort_sur_0(self):
         with tempfile.TemporaryDirectory() as temporaire:

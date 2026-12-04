@@ -107,7 +107,7 @@ ENTETE = 0xC0
 PUBLIE = 0x8000
 PS3 = 0x0001
 #: Les types de contenu que RPCS3 installe dans dev_hdd0/game/<dossier>
-#: (`get_install_path`, unpkg.cpp:861-912): les seuls des 113 paquets PS3 du
+#: (`get_install_path`, unpkg.cpp:861-912): les 115 paquets PS3 du
 #: propriétaire sont 4. Un thème, une licence ou un avatar irait ailleurs.
 TYPES_DE_CONTENU = {4: "données de jeu", 5: "programme de jeu"}
 DRMS = {adaptateur.DRM_LOCALE: "locale (licence .rap)", 3: "libre"}
@@ -349,7 +349,11 @@ def conteneurs_genants(config: dict, partage: Path, lancer: Executer) -> list[st
     """Les conteneurs qui tournent et touchent à ce partage: chaque salle PS3 (étiquette
     des salles, et l'état PS3 ou le moteur RPCS3 monté), et tout conteneur qui monte le
     partage. Une salle d'une autre console, ou Jellyfin, n'en est pas."""
-    noms = lancer(["docker", "ps", "--format", "{{.Names}}"]).stdout.split()
+    liste = lancer(["docker", "ps", "--format", "{{.Names}}"])
+    if liste.returncode != 0:
+        # Sans réponse de dockerd, la liste est vide: ce n'est pas « aucune salle ».
+        raise RefusError(f"docker ps a échoué ({liste.returncode}): {liste.stderr.strip()}")
+    noms = liste.stdout.split()
     if not noms:
         return []
     inspectes = lancer(
@@ -365,6 +369,8 @@ def conteneurs_genants(config: dict, partage: Path, lancer: Executer) -> list[st
     moteur = Path(config["engine"]).resolve()
     genants = []
     for ligne in inspectes.splitlines():
+        if not ligne.strip():
+            continue
         nom, etiquettes, montes = ligne.split("\t")
         sources = [Path(m.get("Source") or "/") for m in json.loads(montes) or []]
         salle = ROOM_LABEL in (json.loads(etiquettes) or {}) and any(
@@ -622,7 +628,10 @@ def principal(arguments: list[str]) -> int:
     )
     options = analyse.parse_args(arguments)
     try:
-        config = json.loads(options.config.read_text())
+        try:
+            config = json.loads(options.config.read_text())
+        except OSError as erreur:
+            raise RefusError(f"configuration illisible: {erreur}") from None
         if options.action == "verifier":
             for paquet in verifier(config, options.titre, options.paquets):
                 ligne = {**paquet._asdict(), "chemin": str(paquet.chemin)}

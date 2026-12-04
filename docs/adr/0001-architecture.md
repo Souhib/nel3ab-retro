@@ -6212,6 +6212,73 @@ proves what the import read. The identifier drops non-printable characters
 from a TITLE before this function sees it. A line break between two words
 would glue them; no real title has shown one yet.
 
+#### D72 amendment, 2026-12-04: (D3) changed again, the three PlayStation are no longer « à l'essai »
+
+**The request.** The owner asked on 2026-12-04: « tu peux retirer "à
+l'essai" pour ps2 ps3 et ps4 ? ». `consoles/consoles.json` sets
+`experimental: false` for `ps2`, `ps3` and `ps4`, and
+`Console::experimental()` matches the Switch 2 alone again, as it did after
+the Xbox 360 amendment of 2026-11-22 (section « Xbox 360 room »). `playable`
+does not change: all three stay playable.
+
+**What was proven by then.** The lab proofs of 2026-12-03: Budokai
+Tenkaichi 3 on PCSX2 (amendment « the PS2 is playable » above), Naruto on
+RPCS3 with the title share of D73, Cuphead on shadPS4 with its update and
+content. Then a real room the same day: the branch worker served room 9 to
+two Chrome pages, one game per console (`docs/playstation.md`, « Vraie
+salle »). The pages received 49.96, 29.99 and 60.0 pictures a second with no
+stop; each seat drove its own player; sound played, with one gap on the PS2
+and one on the PS4; each stop ended on code 0 within 1.5 s; each save was
+kept. The three rooms are in service since
+2026-12-03 20:57 UTC. On 2026-12-04, « tout débloqué » saves for Budokai
+Tenkaichi 3, Naruto and Guitar Hero III were seen in the lab against an
+empty slot; no room has shown them yet.
+
+**What the flag changed.** Five readers, as for the Xbox 360:
+
+- the page's label, « PlayStation 3 à l'essai », in the menu's console
+  headers, the rest screen's row titles and a game's fiche;
+- the line « Un jeu peut ralentir ou s'arrêter. » under such a row on the
+  rest screen (`aLEssai`, `Rayonnage`);
+- the crate's const fn, checked against the manifest (D22) and read by
+  nothing else at run time;
+- the lobby's `ConsoleVue.experimental` on `/api/me/sauvegardes`, which no
+  page displays;
+- the import's console view, which nothing reads.
+
+The consoles' notes stay as written. No screen has displayed a manifest note
+since the single room menu of 2026-11-24 (3febf8b); a page test still
+refuses the status word in any label or note.
+
+**Still not proven.** Seats 3 and 4 on all three consoles (the multitap on
+the PS2). One game per console proven in a room: another PS2 game, an NTSC
+one, another PS3 title than Naruto and another PS4 game than Cuphead have
+not run in one. RPCS3's GPU risk is bounded, not excluded: no hang in 12
+runs of the multi-threaded recompiler (an upper bound of 26.5 % per run),
+and none during the proofs of 2026-12-03. Two PlayStation rooms together in
+the worker, or one beside a Switch room. The black box naming a PlayStation
+engine in a real capture. Weighed: keeping the mark until seats 3 and 4 or a
+second game per console. The owner chose; each console's `why.experimental`
+and `docs/playstation.md` (« Ce qui manque ») list what stays unproven.
+
+**Proof.** Red first on the earlier manifest and code. The Rust test
+`only_the_switch_2_is_still_marked` read `["switch2", "ps2", "ps3", "ps4"]`.
+The lobby's `test_the_experimental_mark_follows_the_manifest` read the same
+list, and `/api/me/sauvegardes` returned `experimental: true` for each
+PlayStation save. The page's labels read « PlayStation 3 à l'essai », and its
+marked rows were `switch2`, `ps2`, `ps3` and `ps4`. The Switch 2 stays the
+negative twin in each layer, and a new lobby test reads it through the route.
+Three mutants each turned a named test red: the mark given back to the PS3 in
+the manifest alone (all three layers), in the Rust code alone (the Rust
+tests), and a route that always says false (the new lobby twin).
+
+**Deployment.** The page embeds the manifest, and the worker embeds the page
+(`include_str!`): rebuild the worker (`cargo build --release -p
+nel3ab-worker`), and each room takes it at its next start. The lobby reads
+the manifest when it imports `nel3ab_control.consoles`: a restart updates
+`/api/me/sauvegardes`, which nothing displays. The black box reads process
+names and caps from the manifest, not this flag: it needs no restart.
+
 ### D73: A PS3 title's installation and compilation are kept once, beside its slots, and one room at a time writes them, 2026-12-02
 
 The owner, 2026-12-02, after reading what a first PS3 start costs: what

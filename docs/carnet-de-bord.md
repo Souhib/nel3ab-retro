@@ -37907,6 +37907,52 @@ jeu le dit. Les 480 000 octets de la sauvegarde américaine de GH3 semblaient
 exclus par la taille fixe que donnent les scripts du jeu (262 144) ; le jeu
 européen l'a lue, puis réécrite à son format.
 
+### 4 décembre 2026 : les trois PlayStation ne sont plus « à l'essai »
+
+**La demande.** Le 4 décembre, le propriétaire demande : « tu peux retirer
+"à l'essai" pour ps2 ps3 et ps4 ? ». C'est le même geste que pour la Xbox
+360 le 22 novembre, et il passe par le même champ du manifeste des consoles,
+`experimental`. La Switch 2 garde sa mention.
+
+**Ce qui était prouvé ce jour-là.** Au labo le 3 décembre, chaque
+adaptateur a joué son jeu à deux : Budokai Tenkaichi 3 sur PCSX2, Naruto
+sur RPCS3 avec le partage d'un titre, Cuphead sur shadPS4. Le même jour, une
+vraie salle servie par le worker de la branche a joué les trois jeux à deux
+pages : l'image reçue sans arrêt, chaque place qui commande son joueur, le
+son, un arrêt propre et la sauvegarde gardée (mode d'emploi, « Vraie
+salle »). Les trois salles sont en service depuis le 3 décembre au soir. La
+nuit suivante, les trois « tout débloqué » ont été vus au labo, pas encore
+dans une salle.
+
+**Ce que la mention changeait.** Le menu des jeux et l'écran au repos
+écrivaient « PlayStation 3 à l'essai », et chaque rangée PlayStation de
+l'écran au repos portait la ligne « Un jeu peut ralentir ou s'arrêter. ».
+Les deux disparaissent. Le reste ne se voyait pas : la fonction Rust qui
+recopie le champ et que l'essai compare au manifeste, le champ que le salon
+envoie au carnet de jeu sans que la page l'affiche, et la vue de l'import
+que rien ne lit. Rien n'est grisé ni refusé à cause de la mention : le
+grisage vient du champ `playable`, et les trois consoles restent jouables.
+Les notes des consoles restent aussi : aucun écran n'en affiche depuis le
+menu unique du 24 novembre.
+
+**Les essais, rouges avant la correction.** Dans chaque couche, la liste des
+consoles marquées valait encore `switch2, ps2, ps3, ps4` : dans l'essai
+Rust, au salon, et dans la page, où le nom lu était « PlayStation 3 à
+l'essai ». Le carnet de jeu renvoyait `experimental: true` pour une
+sauvegarde de chaque PlayStation. La Switch 2 reste le jumeau négatif
+partout, et un nouvel essai du salon la lit par la route elle-même : sans
+lui, une route qui dirait toujours faux passait. Trois défauts réintroduits
+ont chacun rougi leur essai : la mention rendue à la seule PS3 du manifeste
+(les trois couches), au seul code Rust (l'essai Rust), et une route qui dit
+toujours faux (le nouvel essai du salon).
+
+**Ce qui n'est pas prouvé.** Ce changement ne joue aucune partie : il change
+ce que la salle dit. Les places 3 et 4 n'ont été essayées sur aucune des
+trois consoles. Un seul jeu par console a été prouvé dans une salle. Le
+risque de RPCS3 pour la carte graphique est borné, pas exclu : aucun blocage
+en 12 parties du mode retenu, ni pendant les preuves du 3 décembre, ce qui
+laisse jusqu'à 26,5 % par partie.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

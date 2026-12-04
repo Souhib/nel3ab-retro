@@ -485,7 +485,7 @@ class Lanceurs(unittest.TestCase):
     # --- Les réglages du jeu que la salle écrit (D75) ----------------------------------
 
     #: Le texte que l'adaptateur écrit pour Black Ops II, sa ligne au départ et
-    #: celle du passage à un autre programme (System.cpp:1792 et 1826 de la
+    #: celle du passage à un autre programme (System.cpp:1794 et 1826 de la
     #: 26c0f450, au format des lignes « SYS: » du labo).
     BO2 = (
         "Core:\n  SPU Block Size: Safe\n"

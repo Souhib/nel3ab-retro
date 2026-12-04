@@ -37953,6 +37953,116 @@ risque de RPCS3 pour la carte graphique est borné, pas exclu : aucun blocage
 en 12 parties du mode retenu, ni pendant les preuves du 3 décembre, ce qui
 laisse jusqu'à 26,5 % par partie.
 
+### 4 décembre 2026 : Black Ops II gèle, et RPCS3 sans fenêtre ne lit pas ses propres réglages
+
+**Ce que le propriétaire a vu.** Dans la nuit du 4 décembre, le propriétaire
+a joué à Call of Duty: Black Ops II, le disque européen (BLES01717), dans une
+salle PS3. L'image s'est figée deux fois. Le journal de RPCS3 commence à
+01:15:58 UTC, et la partie a duré 15 min 43 s. Il a été relu contre la
+source de la version installée, RPCS3 0.0.44-20683.
+
+**Trois phases dans le journal** (les heures sont celles du journal).
+
+1. Le démarrage, de 0:00:02 à 0:02:08. C'était le premier lancement du
+   titre : RPCS3 a compilé 253 modules PPU, sans rien en cache.
+2. Le jeu, avec les deux gels, de 0:02:06 à 0:02:41 puis de 0:05:46 à
+   0:06:52. Chacun tombe sur une rafale de compilation SPU pendant la
+   partie : jusqu'à 8 161 lignes « Building function » en 30 s pour le
+   premier, 8 371 pour le second. Entre les deux, à 0:03:54, le jeu est
+   passé à un autre programme du disque, `t6mp_ps3f.self` (le multijoueur
+   et les zombies). RPCS3 appelle ce passage un *exitspawn*.
+3. Le calme, après 0:07 : moins de 200 lignes par tranche de 30 s, et 79 %
+   du processeur en moyenne selon les relevés de RPCS3 lui-même.
+
+La coïncidence n'est pas une cause prouvée. D'après le code, et pas d'après
+une mesure, RPCS3 fait d'abord tourner une version rapide d'une fonction SPU
+nouvelle pendant qu'il compile la bonne : une rafale ralentit le jeu plus
+qu'elle ne l'arrête.
+
+**Ce que le journal disait d'autre.** « Cannot find database config for:
+'BLES01717' ». RPCS3 tient une base de réglages par jeu, que ses testeurs
+entretiennent : 2 299 titres le 30 novembre. Son interface graphique la
+télécharge avec une mise à jour, ou par un menu, et l'applique au démarrage
+d'un jeu, après le fichier de réglages général `config.yml`. La salle lance
+RPCS3 sans fenêtre (`--no-gui`) : il cherche alors seulement un fichier de
+cette base dans son dossier, ne la télécharge jamais, et aucun emplacement
+n'en avait. Un joueur de l'interface reçoit trois réglages pour Black Ops
+II ; la salle n'en recevait aucun. Sa configuration appliquée disait
+« Accurate ZCULL stats: true ».
+
+**Ce qui change.** La salle écrit maintenant l'entrée du jeu là où RPCS3
+cherche les réglages propres à un jeu : `custom_configs/config_BLES01717.yml`,
+dans le dossier de RPCS3 de l'emplacement. RPCS3 l'applique après
+`config.yml` et l'écrit dans son journal, « Applying custom config: », puis
+de nouveau au passage à `t6mp_ps3f.self`. Le fichier est réécrit à chaque
+départ, comme `config.yml`. Un jeu sans entrée n'en a pas, et celui qu'une
+partie d'avant aurait laissé est retiré. La base vient du dépôt : l'original
+téléchargé le 4 décembre à 02:02 UTC, gardé octet pour octet avec son
+empreinte, et une copie filtrée, la seule que la salle lit. Le lanceur garde
+le texte du fichier dans le reçu de chaque départ, et son garde signale un
+départ où RPCS3 ne dit pas appliquer ce fichier, sans arrêter la partie.
+
+**Pourquoi filtrée.** La salle impose deux réglages : le moteur graphique
+Vulkan, et le mode de shaders « Async Recompiler (multi-threaded) », parce
+que les modes avec interpréteur ont bloqué la carte graphique partagée six
+fois sur six le 2 décembre. La base donne un autre mode de shaders à 36 jeux
+et OpenGL à 6. Appliquée après `config.yml`, elle déferait la règle. La
+copie filtrée perd ces deux réglages partout : 42 entrées perdent une ligne,
+et 16 d'entre elles, qui n'avaient rien d'autre, quittent la base. Un essai
+refait la copie depuis l'original et la compare octet pour octet ; un autre
+lit toute la copie et n'y trouve aucun des deux noms.
+
+**Ce que ça change pour la bibliothèque.** Pour Black Ops II, deux des trois
+réglages valent déjà le défaut de RPCS3. Un seul change : « Accurate ZCULL
+stats » passe à faux. Le ZCULL est le compte des pixels cachés derrière
+d'autres, que les jeux demandent à la console (les requêtes d'occlusion).
+Le mode approximatif s'arrête au premier pixel visible au lieu de tout
+compter ; RPCS3 le recommande pour la plupart des jeux. Un reflet de soleil
+qui dépend de ce compte peut s'allumer d'un coup au lieu de s'estomper. Ce
+réglage allège le fil graphique de RPCS3, qui tournait près de 99 % ; il
+n'est pas attendu sur les rafales de compilation SPU.
+
+Les trois LittleBigPlanet et SSX reçoivent « Write Color Buffers », et
+LittleBigPlanet 3 aussi « Read Color Buffers ». RPCS3 recopie alors les
+images que le jeu dessine dans la mémoire de la console, là où le jeu va les
+relire. Ce sont des corrections d'image : sans elles, des éléments peuvent
+manquer et l'éclairage être faux. L'infobulle de RPCS3 prévient qu'elles
+peuvent coûter de la vitesse et des saccades ; ce coût n'est pas mesuré ici.
+Naruto et Guitar Hero III n'ont pas d'entrée : rien ne change pour eux.
+
+**Les essais, rouges avant le code.** Six des sept essais nouveaux de
+l'adaptateur échouaient sur le code d'avant, où seules les deux constantes
+nouvelles étaient posées (onze échecs avec leurs sous-cas) : pas de fichier pour Black Ops II, l'ancien fichier de Naruto
+gardé, aucun lien refusé, une base retouchée acceptée. Trois essais
+nouveaux du lanceur aussi : aucun texte dans le reçu, aucun avertissement
+sans la ligne ou avec un autre fichier. Puis des défauts réintroduits, chacun
+rouge sur son essai nommé : le filtre éteint, les en-têtes vides gardés,
+l'ancien fichier gardé, la variable donnée à tous les titres, le contrôle de
+la base retiré, un « Shader Mode » écrit à la main dans l'entrée de Black
+Ops II, un motif du garde qui lit aussi la ligne du `config.yml` général ou
+oublie le passage à l'autre programme, le contrôle retiré du lanceur. Le
+banc doré a deux scénarios de plus, et aucun autre doré n'a bougé : les
+salles de Naruto envoient les mêmes commandes qu'avant.
+
+**Ce qui n'est pas prouvé.** Aucune salle n'a encore tourné avec ce
+fichier : la ligne « Applying custom config: » est prouvée par la source de
+RPCS3 et par un faux moteur, pas par un vrai journal. Que Black Ops II gèle
+moins : son prochain départ aura un cache SPU chaud, qui à lui seul retire
+des rafales dans les lieux déjà visités. Une comparaison honnête demande des
+phases alternées, avec et sans l'entrée, sur cache chaud. La piste suivante
+de la recherche, limiter à cinq les fils SPURS du jeu, n'est pas faite :
+l'infobulle de RPCS3 parle de plantages, et elle attend cette comparaison.
+Les valeurs de la base n'ont été lues que pour les sept disques PS3 de la
+bibliothèque ; pour les autres titres, seuls les noms des réglages ont été
+vérifiés dans la source. La base vieillit : la rafraîchir est un geste à la
+main, décrit dans le mode d'emploi.
+
+**La leçon.** Le même programme ne se règle pas pareil avec et sans
+fenêtre. RPCS3 avec son interface va chercher les réglages que ses testeurs
+entretiennent ; RPCS3 `--no-gui` ne le fait pas, et ne le dit qu'une fois,
+en une ligne de son journal. Lire la configuration qu'une partie a vraiment
+appliquée, pas celle qu'on a écrite, l'a montré.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -40549,3 +40659,25 @@ carte mémoire PS2 garde après chaque page.
 
 **mymcplus** : l'outil libre qui crée, formate et remplit une carte mémoire
 PS2 au format de PCSX2.
+
+**Base de réglages par jeu (RPCS3)** : les réglages que les testeurs de
+RPCS3 conseillent pour chaque jeu, publiés par `api.rpcs3.net`. L'interface
+les applique d'elle-même ; une salle les écrit pour le titre du disque, sans
+les deux réglages qu'elle impose (ADR D75).
+
+**ZCULL, requête d'occlusion** : le compte des pixels qu'un jeu dessine
+derrière d'autres, que la console tient pour lui. En mode « Precise », RPCS3
+compte tout ; en « Approximate », il s'arrête au premier pixel visible,
+plus vite.
+
+**Write Color Buffers, Read Color Buffers** : deux réglages de RPCS3 qui
+recopient les images dessinées par le jeu vers la mémoire de la console, ou
+l'inverse, pour un jeu qui les relit. Ils corrigent des images fausses et
+peuvent coûter de la vitesse.
+
+**Exitspawn** : le passage d'un jeu PS3 à un autre programme de son disque,
+comme Black Ops II vers son multijoueur. RPCS3 réapplique alors les réglages
+du jeu (« Applying continuous config »).
+
+**SPURS** : le gestionnaire de tâches que les jeux PS3 font tourner sur les
+SPU. Un réglage de RPCS3 peut limiter le nombre de ses fils.

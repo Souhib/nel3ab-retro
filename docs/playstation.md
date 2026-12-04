@@ -26,8 +26,8 @@ Les trois salles naissent sur le socle des moteurs (`moteurs/socle/`) :
 son Sway, ses quatre manettes virtuelles, sa capture et son son. Le récit et
 les mesures sont dans le carnet, entrées « 2 décembre 2026 : les trois
 PlayStation » et « 3 décembre 2026 : la nuit des PlayStation ». Les
-décisions sont l'ADR D72, avec ses amendements, et l'ADR D73 pour le partage
-d'un titre PS3.
+décisions sont l'ADR D72, avec ses amendements, l'ADR D73 pour le partage
+d'un titre PS3, et l'ADR D75 pour les réglages par jeu de RPCS3.
 
 ## Vraie salle (3 décembre)
 
@@ -189,6 +189,64 @@ Un BIOS absent ou relatif, un fichier compagnon de la mauvaise taille, un
 firmware d'une autre version, un dossier PS4 sans `eboot.bin` : chaque
 problème arrête l'adaptateur avant la première commande Docker, avec un
 message. Le salon ignore une configuration absente.
+
+## Les réglages par jeu de la PS3
+
+Depuis le 4 décembre 2026 (ADR D75), une salle PS3 applique les réglages
+que RPCS3 conseille pour le jeu du disque, sauf les deux qu'elle impose
+(`Renderer: Vulkan` et `Shader Mode: Async Recompiler (multi-threaded)`).
+Sans fenêtre, RPCS3 ne les lit jamais lui-même : son journal disait
+« Cannot find database config for: 'BLES01717' » pendant la partie de Black
+Ops II du propriétaire.
+
+- **Ce que la salle lit.** `moteurs/rpcs3/reglages-par-jeu.json`, la base
+  filtrée, refaite depuis l'original rangé à côté
+  (`config-database-2026-11-30.json`, octet pour octet). Elle dit sa source,
+  son heure, l'empreinte de l'original, la règle, et ce que chaque entrée a
+  perdu (`retires`, `vides`).
+- **Ce que la salle écrit**, à chaque départ :
+  `home/.config/rpcs3/custom_configs/config_<TITRE>.yml` dans l'emplacement,
+  le titre du disque en majuscules. Un titre sans entrée n'a pas de fichier,
+  et un ancien est retiré, comme un `GuiConfigs/config_database.dat`. Un lien
+  à leur place est refusé.
+- **Ce que RPCS3 doit dire.** Dans `home/.cache/rpcs3/RPCS3.log` :
+  `Applying custom config: /run-data/home/.config/rpcs3/custom_configs/config_<TITRE>.yml`
+  au départ, puis `Applying continuous config: …` si le jeu passe à un autre
+  programme de son disque. Le reçu du départ (`demarrages.jsonl`, `textes.jeu`)
+  garde le texte du fichier. Un autre chemin, ou aucune ligne, est noté dans
+  `garde.json` et dit dans le journal du conteneur ; la partie continue.
+
+Ce que reçoivent les disques de la bibliothèque, le 4 décembre 2026 :
+
+| Disque | Réglages écrits | Ce qui change vraiment |
+|---|---|---|
+| Black Ops II (BLES01717) | SPU Block Size: Safe, Accurate ZCULL stats: false, Relaxed ZCULL Sync: false | ZCULL approximatif au lieu de précis ; les deux autres valent le défaut |
+| LittleBigPlanet (BCES00611) | MSAA: Auto, Write Color Buffers: true | Write Color Buffers |
+| LittleBigPlanet 2 (BCES00850) | Write Color Buffers: true | Write Color Buffers |
+| LittleBigPlanet 3 (BCES01663) | Read Color Buffers: true, Write Color Buffers: true | les deux |
+| SSX (BLES01437) | Write Color Buffers: true | Write Color Buffers |
+| Naruto Storm 3 Full Burst (BLES01951), Guitar Hero III (BLES00134) | aucun fichier | rien |
+
+Les tampons de couleur corrigent des images fausses (éléments manquants,
+éclairage faux) et peuvent coûter de la vitesse : à regarder à la première
+partie de LittleBigPlanet ou de SSX.
+
+Rafraîchir la base, quand RPCS3 change ou qu'un jeu en a besoin :
+
+```bash
+# Hors d'une salle, dans une copie de travail (jamais dans l'arbre principal).
+curl -fsS -o moteurs/rpcs3/config-database-AAAA-MM-JJ.json 'https://api.rpcs3.net/config/?api=v1'
+/usr/bin/python3 -m moteurs.rpcs3.reglages_par_jeu \
+    moteurs/rpcs3/config-database-AAAA-MM-JJ.json AAAA-MM-JJTHH:MM:SSZ
+git diff moteurs/rpcs3/reglages-par-jeu.json   # relire ce que chaque titre de la bibliothèque reçoit
+```
+
+La date du nom est celle de l'horodatage de la base (`timestamp`), l'heure
+du second argument celle du téléchargement. Retirer l'ancien original, puis
+mettre à jour l'empreinte et les attentes de `test_reglages_par_jeu.py` :
+l'essai les écrit à la main exprès, pour qu'une base remplacée en silence ne
+passe pas. Si l'outil refuse une entrée (une forme que sa règle ne sait pas
+filtrer), la lire avant de changer la règle.
 
 ## Le BIOS de la PS2
 
@@ -498,8 +556,15 @@ La partie n'est pas arrêtée : les deux coûts sont dans l'ADR D74.
 - **Aucun verrou.** Deux salles PS3 ont joué ensemble au labo, à deux
   chacune ; elles laissaient 21 à 26 % de la machine inactive en moyenne.
   Une salle PlayStation à côté d'une salle Switch n'a pas été mesurée.
-- **Un seul jeu par console.** Un autre jeu PS2, un jeu NTSC et un autre
-  titre PS3 que Naruto n'ont pas tourné.
+- **Un seul jeu par console prouvé.** Un autre jeu PS2 et un jeu NTSC n'ont
+  pas tourné. Black Ops II a tourné dans une vraie salle le 4 décembre
+  (15 min 43 s, deux gels pendant des rafales de compilation SPU, carnet du
+  4 décembre), sans preuve écrite comme celle de Naruto.
+- **Les réglages par jeu de RPCS3 pas encore vus dans une salle.** La ligne
+  « Applying custom config: » est prouvée par la source et un faux moteur.
+  Qu'ils réduisent les gels de Black Ops II n'est pas mesuré : il faut des
+  phases alternées, avec et sans, sur cache chaud. Le coût des tampons de
+  couleur sur LittleBigPlanet et SSX non plus.
 
 ## Refaire la série de la carte graphique
 

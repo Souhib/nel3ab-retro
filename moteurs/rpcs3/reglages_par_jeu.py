@@ -14,7 +14,7 @@ testeurs: la base que son interface télécharge (avec une mise à jour, ou par
 son menu « Download config database ») dans `GuiConfigs/config_database.dat`,
 et qu'elle applique au démarrage d'un jeu après `config.yml`. Avec `--no-gui`,
 RPCS3 0.0.44-20683 ne la télécharge jamais: il lit seulement ce fichier s'il
-est là (main_application.cpp:504-531 et config_database.cpp:61-85 de la
+est là (main_application.cpp:505-531 et config_database.cpp:61-85 de la
 26c0f450), et aucun emplacement n'en a. Le 4 décembre 2026, le journal de la
 partie de Black Ops II du propriétaire disait « Cannot find database config
 for: 'BLES01717' »: la salle jouait sans les trois réglages que tout joueur

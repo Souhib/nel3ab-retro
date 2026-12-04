@@ -6571,3 +6571,176 @@ captures' kernel lines and are not episodes.
 capture reason with its own pause, a field to every reading, and a check in
 a launcher; D70 and D71 changed what a reading holds, this changes what the
 black box watches and when it captures.
+
+### D75: A PS3 room applies RPCS3's own per-game settings, without Renderer or Shader Mode, 2026-12-04
+
+The owner played Call of Duty: Black Ops II (European disc, BLES01717) in a
+PS3 room on the night of 2026-12-04, and the picture froze twice. RPCS3's
+log of that run (from 01:15:58 UTC, 15 min 43 s) was read against the
+source of the installed version, 0.0.44-20683 (26c0f450). The logbook entry
+« 4 décembre 2026 : Black Ops II gèle, et RPCS3 sans fenêtre ne lit pas ses
+propres réglages » tells it for a reader outside the terminal.
+
+**What the log showed, in three phases** (RPCS3's log time).
+
+- Start, 0:00:02 to 0:02:08: 253 PPU modules compiled, a cold cache, the
+  title's first start.
+- Play, with both freezes (0:02:06 to 0:02:41, 0:05:46 to 0:06:52). Each
+  falls on a burst of in-game SPU compilation: 2,713 then 8,161 « Building
+  function » lines per 30 s around the first, 3,420, 8,371 and 1,090 around
+  the second. Between them, at 0:03:54, the game switched to another
+  program, `t6mp_ps3f.self` (multiplayer and zombies); RPCS3 calls this an
+  exitspawn.
+- Calm, after 0:07: under 200 such lines per 30 s, and RPCS3's own CPU
+  readings at 79 % on average (68 to 91 % per logical CPU, 56 samples).
+
+The coincidence is not a proven cause. From the code, not from a
+measurement, a new SPU function first runs a quick version while the
+optimised one compiles, so a burst slows the game rather than stops it.
+
+**What the log also said.** « Cannot find database config for:
+'BLES01717' ». RPCS3 publishes per-game settings that its testers keep, the
+config database (`https://api.rpcs3.net/config/?api=v1`, 2,299 titles on
+2026-11-30). Its interface downloads it with an update or from its menu,
+into `GuiConfigs/config_database.dat`, and applies a title's entry at boot
+after `config.yml`, unless a custom config exists (System.cpp:1771-1858).
+With `--no-gui`, RPCS3 only reads that file if it is there
+(main_application.cpp:505-531, config_database.cpp:61-85) and never
+downloads it; no slot had one. A player of the interface gets three settings
+for this game; the room got none, and its applied configuration read
+« Accurate ZCULL stats: true ».
+
+**Decision** (759938c, golden files in 2f424c2).
+
+- **The database is vendored.** `moteurs/rpcs3/config-database-2026-11-30.json`
+  is the original, byte for byte: sha256 63c824e9…b477b611, timestamp
+  2026-11-30 15:53:44 UTC, downloaded 2026-12-04 02:02:22 UTC. The room
+  reads `moteurs/rpcs3/reglages-par-jeu.json`, which
+  `moteurs/rpcs3/reglages_par_jeu.py` rebuilds from the original; a test
+  rebuilds it and compares it byte for byte, so a hand edit or a changed
+  rule without a rebuild fails. `.pre-commit-config.yaml` exempts the
+  original from `end-of-file-fixer`, which would add the final newline the
+  server did not send and change its digest.
+- **The filter.** The keys the room imposes in `config.yml`, `Renderer`
+  and `Shader Mode` (`adaptateur.CLES_IMPOSEES`, tied to `CONFIG_YML` by a
+  test), leave every entry, at any depth and in any section. A header left
+  empty leaves too: RPCS3 logs an error for an empty section
+  (Utilities/Config.cpp:488), and the interface's strict validation would
+  refuse the whole entry. An entry left empty leaves the base. Then no kept
+  entry may contain either name anywhere, or the tool refuses and someone
+  reads the entry. The base of 2026-11-30 lost 42 lines, one per entry: 36
+  `Shader Mode` (28 « Legacy Recompiler (single-threaded) », 8 « Async
+  Recompiler with Shader Interpreter ») and 6 `Renderer: OpenGL`; 16
+  entries had nothing else and left. The kept file lists them (`retires`,
+  `vides`): 2,283 entries kept. Every key name of every entry exists in
+  26c0f450's `system_config.h` (checked on 2026-12-04); values were read
+  only for the library's seven PS3 discs.
+- **Where the room writes it.** `custom_configs/config_<TITLE>.yml` in the
+  slot's RPCS3 folder, TITLE being the disc's TITLE_ID in upper case, which
+  the adapter has already read in `PARAM.SFO`. RPCS3 applies the global
+  `config.yml`, then the first file that exists of `<boot path>.yml` and
+  `custom_configs/config_<TITLE>.yml` (System.cpp:1813-1840), and says
+  « Applying custom config: <path> ». For a disc image, the boot path is
+  `EBOOT.BIN` inside the image (System.cpp:1682-1705), so the first file
+  never exists for our discs. A custom config also turns the database
+  config off. At an exitspawn, RPCS3 applies the same path again as
+  « Applying continuous config: <path> » (sys_process.cpp:499-515,
+  System.cpp:1790-1794), so the file also covers `t6mp_ps3f.self`.
+- **At every start**, like `config.yml`: the file is rewritten from the
+  base, or removed when the title has no entry; a
+  `GuiConfigs/config_database.dat` left in the slot is removed too, since
+  RPCS3 would apply it after `config.yml` to a title without a file. A link
+  on any of these paths is refused and left in place (D36), named as a
+  link. Another title's file stays: RPCS3 only reads the disc's.
+- **A base that names an imposed key refuses the room** before any write
+  (`ValueError` naming the title). Only a hand edit can produce it.
+- **The launcher.** The adapter passes the file's container path in
+  `NEL3AB_RPCS3_REGLAGES_DU_JEU`, set only when it writes one. `rpcs3.sh`
+  then keeps the file's text in the start receipt and gives the guard a
+  second `--reglage`: every `Applying custom config:` or `Applying
+  continuous config:` line must name that file. Another path, or no such
+  line within the guard's delay or before the engine ends, is written to
+  `garde.json` and said on the engine's output; the game is not stopped,
+  as for the shader mode (D74). `--reglage` now takes its two message
+  endings (another value, no line) from the launcher, so the guard names
+  no ADR itself; the shader mode's texts are unchanged.
+- **Cost.** Reading the base and finding a title: 1.42 ms per start
+  (median of 50 under `/usr/bin/python3`, 1.39 to 1.74 ms, idle machine).
+  The repository holds 316 KB for the original and 221 KB for the base.
+
+**What it changes for the library on 2026-12-04.**
+
+| Disc | Entry | Effect against RPCS3's defaults |
+|---|---|---|
+| Black Ops II (BLES01717) | SPU Block Size Safe; Accurate ZCULL stats false; Relaxed ZCULL Sync false | Only « Accurate ZCULL stats » changes, true to false: ZCULL « Approximate » instead of « Precise ». The other two are the defaults (system_config.h:38, 162). |
+| LittleBigPlanet (BCES00611) | MSAA Auto; Write Color Buffers true | Write Color Buffers on; MSAA Auto is the default. |
+| LittleBigPlanet 2 (BCES00850) | Write Color Buffers true | Write Color Buffers on. |
+| LittleBigPlanet 3 (BCES01663) | Read and Write Color Buffers true | Both on. |
+| SSX (BLES01437) | Write Color Buffers true | Write Color Buffers on. |
+| Naruto Storm 3 Full Burst (BLES01951), Guitar Hero III (BLES00134) | none | Nothing. |
+
+Approximate ZCULL stops RSX's occlusion queries at the first hit instead of
+reading every host query (VKGSRender.cpp:2895-2905, RSXZCULL.cpp); RPCS3's
+tooltip recommends it for most games (tooltips.h:47). It lightens
+`rsx::thread`, which ran near 99 % in the run; it is not expected to touch
+the SPU compilation bursts. The color buffer settings are correctness
+fixes: RPCS3's tooltip for Write Color Buffers says « Enable this option if
+you get missing graphics or broken lighting ingame. Might degrade
+performance and introduce stuttering in some cases. » (tooltips.h:205).
+That cost is not measured here.
+
+**Weighed and rejected.**
+
+- Copying the database into `GuiConfigs/config_database.dat`, as the
+  interface does: unfiltered, it gives 28 titles the single-threaded
+  recompiler, 8 the interpreter and 6 OpenGL, after `config.yml`. A filtered
+  copy there would also apply, but RPCS3 logs only « Applying database
+  config » without a path, the receipt could not keep one title's text, and
+  the whole base would sit in every slot.
+- Merging a title's keys into `config.yml`: one file would carry the room's
+  rule and the game's settings, and the log line naming the game's file
+  would be lost.
+- D72 weighed Write Color Buffers, Relaxed ZCULL Sync, Multithreaded RSX and
+  Asynchronous Texture Streaming against the GPU hang and left them, because
+  the hung pipeline was the interpreter's own. That reasoning stands: this
+  decision applies what the database says for each title, which may set
+  some of these keys for titles outside today's library.
+- The research's next candidate for Black Ops II, `Max SPURS Threads: 5`:
+  not in this change. RPCS3's tooltip warns of crashes, no database entry
+  for this game uses it, and it waits for a warm-cache comparison.
+
+**Proof.** Red first: six of the seven new adapter tests failed on the
+adapter of 2e71ec4 with only `CLES_IMPOSEES` and `BASE` added (eleven
+failures counting sub-cases: no file for Black
+Ops II, Naruto's old file kept, no link refused, no refusal of an edited
+base), and three new launcher tests (no text in the receipt, no warning
+without the line or with another file). Then reintroduced defects, each red
+on its named test: the filter disabled (the rebuild is refused by the
+tool's last check) or empty headers kept; an old file kept, or the
+interface's base kept; the variable set for every title; the base guard
+removed; a `Shader Mode` line hand-written into BLES01717 (the property test
+over the whole base, through the guard and with the guard removed); the
+launcher's pattern also matching « Applying global config: », or missing
+« continuous »; the check removed from `rpcs3.sh`. Two bench mutants (the
+file never written, an old file kept) show on their golden scenarios, and
+every earlier golden file is unchanged: Naruto's rooms send the same
+commands and leave the same tree.
+
+**Not proven.** No room has run with the file: « Applying custom config: »
+is proven by RPCS3's source and a fake engine, not by a real log. That Black
+Ops II freezes less: its next start has a warm SPU cache, which alone
+removes bursts in places already visited, so a comparison needs alternated
+warm phases with and without the entry. The color buffers' cost on
+LittleBigPlanet and SSX, which have not run in a room. Values of entries
+outside the library. The base ages: refreshing it is a manual step
+(`docs/playstation.md`, « Les réglages par jeu de la PS3 »).
+
+**Why its own number.** It adds a data source from outside with its own
+refresh procedure, a file the room writes per title, and a check in the
+launcher. D72 (D10) decided what the room imposes; this decides what RPCS3
+recommends per game and how it reaches a room.
+
+**Deployment.** Merge into `main` with `git merge --ff-only` while no room
+container runs. The worker reads a room's script and its imports from the
+main tree at every start, and the launcher is mounted from it: the next PS3
+start applies the settings. No worker build, no service restart.

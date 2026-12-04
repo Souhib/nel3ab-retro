@@ -6,6 +6,33 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 4 décembre, le matin : une salle PS3 applique les réglages par jeu de
+RPCS3, sur `chantier/ps3-bo2`, pas en service.** (Carnet : « 4 décembre
+2026 : Black Ops II gèle, et RPCS3 sans fenêtre ne lit pas ses propres
+réglages ». ADR D75. Mode d'emploi : [Les réglages par jeu de la
+PS3](playstation.md#les-reglages-par-jeu-de-la-ps3).)
+
+- **Livré sur la branche.** La base de réglages par jeu de RPCS3 rangée dans
+  le dépôt (l'original du 30 novembre et sa copie filtrée, sans `Renderer` ni
+  `Shader Mode`) ; l'adaptateur écrit `custom_configs/config_<TITRE>.yml` à
+  chaque départ, ou retire un ancien fichier ; le reçu garde son texte et le
+  garde signale un départ où RPCS3 ne dit pas l'appliquer. Black Ops II passe
+  au ZCULL approximatif ; les trois LittleBigPlanet et SSX écrivent leurs
+  tampons de couleur ; Naruto et Guitar Hero III ne changent pas.
+- **Les preuves.** Les essais de l'adaptateur et du lanceur rouges sur le
+  code d'avant, puis chaque défaut réintroduit rouge sur son essai nommé
+  (liste dans l'ADR D75) ; deux scénarios dorés nouveaux, aucun autre doré
+  changé.
+- **Ce qui n'est pas prouvé.** Aucune salle n'a tourné avec le fichier. Que
+  Black Ops II gèle moins : ses gels tombent sur des rafales de compilation
+  SPU, que ces réglages ne visent pas, et la comparaison demande des phases
+  alternées sur cache chaud.
+- **Ce qui attend.** Fusionner `chantier/ps3-bo2` dans `main` par `git
+  merge --ff-only`, quand aucun conteneur de salle ne tourne. Rien à
+  reconstruire ni à redémarrer : la prochaine salle PS3 lit l'adaptateur et
+  son lanceur dans l'arbre principal. Lire ensuite son `RPCS3.log` (« Applying
+  custom config: ») et son `garde.json`.
+
 **Au 4 décembre : les trois PlayStation ne sont plus « à l'essai », sur
 `chantier/ps-ordinaires`, pas en service.** (Carnet : « 4 décembre 2026 : les
 trois PlayStation ne sont plus « à l'essai » ». ADR D72, amendement du

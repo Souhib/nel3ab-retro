@@ -38063,6 +38063,113 @@ entretiennent ; RPCS3 `--no-gui` ne le fait pas, et ne le dit qu'une fois,
 en une ligne de son journal. Lire la configuration qu'une partie a vraiment
 appliquée, pas celle qu'on a écrite, l'a montré.
 
+**Remplacé le soir même pour Black Ops II.** Le labo de l'après-midi n'a vu
+aucun gain, et les deux seuls blocages de l'essai avec l'entrée : Black Ops
+II n'applique plus de réglage par jeu (« 4 décembre 2026, le soir : les
+contenus des jeux PS3, et une mise à jour qui en demande une autre »).
+
+### 4 décembre 2026, le soir : les contenus des jeux PS3, et une mise à jour qui en demande une autre
+
+**Ce que le propriétaire a demandé.** Il a déposé à côté de ses disques PS3
+des paquets PKG : la mise à jour 1.19 de Black Ops II, ses quatre contenus
+payants, et 104 contenus des trois LittleBigPlanet. Les licences de ces
+contenus sont dans un dossier à part, une par contenu. Il a demandé trois
+choses : installer la mise à jour et les contenus de nos jeux avec ces
+licences, appliquer les réglages que RPCS3 conseille à LittleBigPlanet et à
+SSX, et laisser Black Ops II sans réglage par jeu.
+
+**Black Ops II perd ses réglages par jeu.** Le labo du matin avait comparé
+Black Ops II avec et sans l'entrée de la base de RPCS3, en phases alternées
+de trois minutes sur caches chauds. Sans elle, 9 phases ; avec elle, 8. La
+cadence ne différait pas au-delà du bruit. La carte graphique travaillait
+2,1 points de plus avec l'entrée. Et les deux seuls blocages du jeu de tout
+l'essai, l'image figée 36,6 s puis 32,7 s, sont tombés dans le bras avec
+l'entrée : 2 sur 8 contre 0 sur 9. Ce chiffre ne prouve pas une cause (le
+test de Fisher donne p = 0,21), mais rien ne montrait que l'entrée aide. La
+base filtrée exclut maintenant les sept séries qui portent ce même texte,
+avec la raison datée écrite dans la base. L'outil qui refait la base refuse
+une exclusion qui ne nomme aucune entrée : une série mal écrite
+n'exclurait rien sans le dire. LittleBigPlanet et SSX gardent leurs
+tampons de couleur.
+
+**Ce qu'est un contenu PS3.** Un paquet PKG porte un identifiant de
+contenu, le *content ID* (`EP0002-BLES01717_00-CODBLACKOPS2DLC2` : l'éditeur,
+le titre du jeu, puis le nom du contenu). Son en-tête est en clair : on y lit
+sans clé le content ID, le type de DRM et le dossier où il s'installe. Un
+contenu payant a une DRM « locale » : ses fichiers chiffrés (EDAT) ne
+s'ouvrent qu'avec sa licence, un fichier `.rap` de 16 octets nommé par son
+content ID, que RPCS3 cherche dans le dossier `exdata` du compte de la
+console. La mise à jour 1.19 est libre : elle n'a pas besoin de licence.
+
+**Où ça va.** Le partage d'un titre (2 décembre) tient déjà le
+`dev_hdd0/game` que toutes ses salles voient. C'est là qu'un contenu doit
+aller, une fois, et pas dans chaque emplacement. Un outil, lancé à la main
+par le propriétaire quand aucune salle PS3 ne tourne, l'y installe :
+`python3 -m moteurs.rpcs3.contenus installer`. Il lance RPCS3 dans un
+conteneur fait comme celui d'une salle, sans manette ni carte ni réseau, un
+paquet à la fois, et écrit un reçu dans le partage. Les licences, elles,
+vont dans l'emplacement de chaque personne, parce que RPCS3 les lit dans
+`dev_hdd0/home`, qui appartient à l'emplacement. La salle les copie à chaque
+départ : celles du titre du disque et des contenus que le reçu nomme,
+aucune autre. Le dossier du propriétaire en tient 2 060, dont beaucoup pour
+des jeux que la bibliothèque n'a pas.
+
+**Ce que l'outil refuse avant de lancer quoi que ce soit.** Un paquet que
+Sony n'a pas finalisé : le dossier contenait un « correctif » de Black Ops II
+dont l'en-tête dit 0x0000 au lieu de 0x8000, avec le préfixe d'un autre
+éditeur. Le contenu d'un autre jeu : cinq contenus de Black Ops, un jeu que
+la bibliothèque n'a pas, étaient rangés à côté. Un contenu payant sans sa
+licence. Et une salle PS3 qui tourne.
+
+**Trois surprises au labo.**
+
+1. *RPCS3 répond toujours la même chose.* Après `--installpkg`, RPCS3
+   0.0.44 rend 0 quoi qu'il arrive, puis plante en se fermant : le conteneur
+   sort sur 127, qu'il ait installé le paquet ou non. Le code de sortie ne
+   dit donc rien. L'outil lit la ligne « Successfully installed » dans un
+   journal neuf, et refuse sans elle.
+2. *La mise à jour 1.19 ne s'installe pas seule.* Elle vise la version 1.09
+   du jeu ; RPCS3 la refuse sur un jeu en 1.00 (« A target app version is
+   required (01.09) »). Le dossier du propriétaire n'a pas la 1.09. Il faut
+   les mises à jour d'avant, dans l'ordre.
+3. *Un contenu ouvre la porte à n'importe quelle mise à jour.* Un contenu de
+   Black Ops II s'installe dans le même dossier que la mise à jour, avec sa
+   propre fiche PARAM.SFO, sans numéro de version. Après lui, RPCS3 a
+   accepté la 1.19 sans comparer les versions. L'outil refuse maintenant une
+   mise à jour posée après un contenu de son dossier ; le propriétaire peut
+   passer outre, et le reçu le garde.
+
+Les contenus de LittleBigPlanet ne vont pas non plus là où on le pensait :
+leurs paquets nomment eux-mêmes leur dossier, `BCES00141DLC0`, et pas
+`BCES00141`. Une salle qui lit le partage pendant la partie d'une autre
+relie maintenant chaque dossier que le reçu nomme, et seulement eux.
+
+**Ce qui a été mesuré.** Un contenu de Black Ops II de 1,42 Go installé en
+0,9 s de temps RPCS3, le paquet déjà en mémoire après le calcul de son
+empreinte. Un costume de LittleBigPlanet en 0,7 s. Lire le dossier des 2 060
+licences au départ d'une salle : 6,6 à 7,1 ms. Pendant tout le labo,
+Jellyfin transcodait (deux ffmpeg).
+
+**Deux essais qui passaient pour une autre raison.** En réintroduisant les
+défauts un par un, deux essais de l'outil sont restés verts. Le contenu de
+Black Ops était bien refusé, mais par sa licence absente, pas parce qu'il
+appartient à un autre jeu ; et une installation coupée était refusée parce
+qu'un dossier manquait, pas à cause de son vieux journal. Les deux essais
+ont été réécrits pour que seule la règle visée puisse les faire tomber.
+
+**Ce qui n'est pas prouvé.** Aucune partie n'a été lancée : qu'un jeu lise
+ses contenus, qu'une licence ouvre un contenu dans une salle, et que Black
+Ops II tourne en 1.19 sur des données 1.00, rien de cela n'est vu. La copie
+du labo qui tient la 1.19 et un contenu est prête pour cet essai. Une
+seconde salle de Black Ops II, de LittleBigPlanet ou de SSX joue en privé et
+ne voit pas les contenus.
+
+**La leçon.** Un programme qu'on enveloppe peut avoir ses propres gardes,
+et l'ordre de nos gestes peut les éteindre sans bruit. RPCS3 vérifiait bien
+la version d'une mise à jour ; un contenu installé avant elle suffisait à
+lui faire sauter ce contrôle. Lire ce que le programme a vérifié, pas
+seulement ce qu'il a répondu.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -40482,7 +40589,32 @@ chiffres (`BLES01951` sur PS3, `CUSA20499` sur PS4). La PS3 et la PS4 ont la
 même forme.
 
 **PKG** : le format des paquets d'installation PS3 et PS4. La salle n'en
-lance aucun : un jeu PS4 y entre extrait, en dossier.
+lance aucun : un jeu PS4 y entre extrait, en dossier. Depuis le
+4 décembre 2026, un outil installe les PKG de mise à jour et de contenus
+d'un jeu PS3 dans le partage de son titre (ADR D76).
+
+**Content ID** : l'identifiant d'un contenu PlayStation, lu dans l'en-tête
+d'un paquet : l'éditeur, le titre du jeu, une version et le nom du contenu
+(`EP0002-BLES01717_00-CODBLACKOPS2DLC2`). Une licence porte le même nom.
+
+**Licence `.rap`** : un fichier de 16 octets, nommé par le content ID d'un
+contenu payant. RPCS3 en tire la clé qui ouvre les fichiers chiffrés de ce
+contenu. Sans elle, le contenu reste fermé.
+
+**exdata** : le dossier `dev_hdd0/home/<compte>/exdata/` de la console, où
+RPCS3 cherche les licences. Il est dans l'emplacement de chaque personne.
+
+**Type de DRM d'un paquet PS3** : ce que le paquet demande pour s'ouvrir.
+Locale (2) : une licence `.rap`. Libre (3) : rien. Réseau (1) : un compte
+PSN activé, qu'aucune salle n'a. Rien à voir avec le DRM du noyau Linux,
+plus haut.
+
+**EDAT** : un fichier chiffré d'un contenu PS3, ouvert avec sa licence.
+
+**APP_VER, TARGET_APP_VER** : dans la fiche PARAM.SFO, la version du jeu
+installée, et la version qu'une mise à jour exige avant elle. RPCS3 les
+compare avant d'installer une mise à jour, sauf quand la fiche du dossier
+n'a pas d'APP_VER.
 
 **ISO, ISO 9660** : une image ISO est la copie octet pour octet d'un disque.
 ISO 9660 est le système de fichiers des CD et des DVD, celui des disques PS2

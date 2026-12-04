@@ -237,14 +237,14 @@ BASE_DE_L_INTERFACE = (*RPCS3, "GuiConfigs", "config_database.dat")
 VARIABLE_DU_JEU = "NEL3AB_RPCS3_REGLAGES_DU_JEU"
 
 #: Un content ID de la PS3: région et éditeur (EP0002), titre (BLES01717), version
-#: (00), puis le nom du contenu en 16 caractères (CODBLACKOPS2DLC2). La forme des 113
+#: (00), puis le nom du contenu en 16 caractères (CODBLACKOPS2DLC2). La forme des 115
 #: paquets PS3 du propriétaire, lus le 4 décembre 2026; RPCS3 en accepte de plus
 #: larges (`is_valid_content_id`, system_utils.cpp:410-421), aucune salle n'en a besoin.
 CONTENT_ID = re.compile(r"[A-Z]{2}[0-9]{4}-([A-Z]{4}[0-9]{5})_[0-9]{2}-[A-Z0-9]{16}")
 #: Le dossier de dev_hdd0/game où RPCS3 installe un paquet: le titre de son content ID,
 #: ou le dossier que le paquet nomme dans ses métadonnées (BCES00141DLC0 pour les 49
 #: contenus de LittleBigPlanet, BCES00850DLC0 pour 9 de LittleBigPlanet 2;
-#: `get_install_path`, unpkg.cpp:893-905). Il commence par le titre du contenu.
+#: `get_install_path`, unpkg.cpp:861-912). Il commence par le titre du contenu.
 DOSSIER_DE_CONTENU = re.compile(r"[A-Z]{4}[0-9]{5}[A-Z0-9_]{0,23}")
 #: Les disques dont les contenus portent le titre d'un autre disque. LittleBigPlanet
 #: GOTY (BCES00611): les 49 contenus du propriétaire pour ce jeu portent BCES00141,
@@ -256,8 +256,8 @@ CONTENUS_D_UN_AUTRE_TITRE: dict[str, tuple[str, ...]] = {"BCES00611": ("BCES0014
 #: voit: seul moteurs/rpcs3/contenus.py l'écrit.
 RECU = "contenus.json"
 RECU_FORMAT = 1
-#: Une entrée du reçu pèse environ 700 octets: 1 Mio en tient plus de 1 400, et les
-#: 113 paquets du propriétaire n'en font pas 80 Kio.
+#: Un reçu d'une entrée pesait 770 octets au labo du 4 décembre 2026: 1 Mio en tient
+#: plus de 1 200, et les 115 paquets du propriétaire n'en feraient pas 100 Kio.
 RECU_MAX = 1 << 20
 #: Le compte de RPCS3 dans une salle: « Logged in as user '00000001' » dans le
 #: journal de chaque partie du labo, la valeur par défaut de l'interface

@@ -165,6 +165,7 @@ refusé.
 | `bios_sha256` | facultative | | | l'empreinte du BIOS, vérifiée à chaque lancement |
 | `verbose_logs` | facultative | | | vrai pour rallumer les journaux bavards de PCSX2 (verbeux, consoles EE et IOP, manettes, enregistrement des entrées) ; faux par défaut |
 | `firmware` | | oui | | le dossier `dev_flash` du firmware 4.93 installé, monté en lecture seule, jamais copié |
+| `licences` | | facultative | | le dossier des licences du propriétaire, qui ne tient que des `<content ID>.rap` de 16 octets ; chaque départ copie celles du titre dans l'emplacement (« Les contenus d'un jeu PS3 ») |
 | `addcont` | | | facultative | le dossier des contenus additionnels, rangés par titre en majuscules (`<addcont>/CUSA20499/<contenu>/`) ; seul le dossier du titre joué est monté, en lecture seule |
 | `refresh_hz` | oui | oui | oui | la cadence de Sway, de 30 à 240 ; 60 par défaut, mais **120** comme les autres salles (le 10 septembre 2026, 60 Hz perdait une image deux fois par seconde) |
 | `hold_front_buffer` | oui | oui | oui | vrai ou faux, faux par défaut |
@@ -220,7 +221,7 @@ Ce que reçoivent les disques de la bibliothèque, le 4 décembre 2026 :
 
 | Disque | Réglages écrits | Ce qui change vraiment |
 |---|---|---|
-| Black Ops II (BLES01717) | SPU Block Size: Safe, Accurate ZCULL stats: false, Relaxed ZCULL Sync: false | ZCULL approximatif au lieu de précis ; les deux autres valent le défaut |
+| Black Ops II (BLES01717) | aucun fichier, exclu le 4 décembre 2026 au soir | rien : les réglages de RPCS3 par défaut |
 | LittleBigPlanet (BCES00611) | MSAA: Auto, Write Color Buffers: true | Write Color Buffers |
 | LittleBigPlanet 2 (BCES00850) | Write Color Buffers: true | Write Color Buffers |
 | LittleBigPlanet 3 (BCES01663) | Read Color Buffers: true, Write Color Buffers: true | les deux |
@@ -230,6 +231,16 @@ Ce que reçoivent les disques de la bibliothèque, le 4 décembre 2026 :
 Les tampons de couleur corrigent des images fausses (éléments manquants,
 éclairage faux) et peuvent coûter de la vitesse : à regarder à la première
 partie de LittleBigPlanet ou de SSX.
+
+**Black Ops II est exclu** (ADR D75, amendement du 4 décembre 2026 au soir).
+Son entrée (SPU Block Size Safe, ZCULL approximatif) a été essayée au labo le
+jour même : aucun gain de cadence au-delà du bruit, 2,1 points de carte en
+plus, et les deux seuls blocages du jeu de l'essai dans le bras qui
+l'appliquait (2 phases sur 8 contre 0 sur 9). Le propriétaire a décidé
+qu'il garde les réglages par défaut. Ses sept séries quittent la base
+filtrée (`EXCLUS` dans `reglages_par_jeu.py`, la raison datée sous
+`exclus` dans la base). Pour exclure un autre titre, l'ajouter à `EXCLUS`
+avec sa raison dans `POURQUOI_EXCLUS`, refaire la base, et relire le diff.
 
 Rafraîchir la base, quand RPCS3 change ou qu'un jeu en a besoin :
 
@@ -247,6 +258,105 @@ mettre à jour l'empreinte et les attentes de `test_reglages_par_jeu.py` :
 l'essai les écrit à la main exprès, pour qu'une base remplacée en silence ne
 passe pas. Si l'outil refuse une entrée (une forme que sa règle ne sait pas
 filtrer), la lire avant de changer la règle.
+
+## Les contenus d'un jeu PS3 : mise à jour, contenus additionnels, licences
+
+Depuis le 4 décembre 2026 (ADR D76), la mise à jour et les contenus
+additionnels (DLC) d'un jeu PS3 s'installent une fois, dans le partage du
+titre, par un outil que le propriétaire lance. Aucune salle n'installe rien.
+Les salles du titre les voient ensuite, et chaque emplacement reçoit à
+chaque départ les licences du titre.
+
+**Ce qu'il faut.** Les paquets (`.pkg`) du jeu, et les licences des contenus
+payants : un dossier qui ne tient QUE des fichiers `<content ID>.rap` de
+16 octets (aujourd'hui `~/roms/ps3/dlc/rap`, 2 060 licences). Un autre
+fichier dans ce dossier, un `README`, un `.RAP` en majuscules ou un lien,
+refuse chaque salle PS3 avec son nom : le ranger ailleurs.
+
+**Donner les licences aux salles.** Ajouter la clé à
+`~/.config/nel3ab/ps3.json`, après la fusion du code qui la lit :
+
+```json
+"licences": "/home/souhib/roms/ps3/dlc/rap"
+```
+
+À chaque départ, la salle copie dans
+`home/.config/rpcs3/dev_hdd0/home/00000001/exdata/` de l'emplacement les
+licences du titre du disque et des titres des contenus que le reçu nomme,
+aucune autre. Sans la clé, rien n'est copié et la salle démarre comme avant.
+
+**Installer**, sur `main`, quand aucune salle PS3 ne tourne (l'outil le
+vérifie, et prend le verrou du partage) :
+
+```bash
+cd ~/nel3ab-retro
+# D'abord vérifier : rien n'est écrit, une ligne par paquet dit où il irait.
+/usr/bin/python3 -m moteurs.rpcs3.contenus verifier --config ~/.config/nel3ab/ps3.json \
+    --titre ~/.local/state/nel3ab/ps3/bles01717 ~/roms/ps3/dlc/EP0002-BLES01717_00-CODBLOPS2DLC0*.pkg
+# Puis installer, les mises à jour AVANT les contenus.
+/usr/bin/python3 -m moteurs.rpcs3.contenus installer --config ~/.config/nel3ab/ps3.json \
+    --titre ~/.local/state/nel3ab/ps3/bles01717 ~/roms/ps3/dlc/EP0002-BLES01717_00-CODBLOPS2DLC0*.pkg
+```
+
+`--titre` est le dossier du titre sous `state`, en minuscules, celui du
+disque : pour LittleBigPlanet, c'est `bces00611` (la GOTY du propriétaire),
+même si ses contenus portent `BCES00141`. Chaque paquet installé écrit une
+ligne `{"installe": ..., "dossier": ..., "secondes": ...}` ; un paquet déjà
+installé à l'identique, `{"deja_installe": ...}`. Codes de sortie : 0 fait ;
+10 refusé avant toute installation, le message dit pourquoi ; 11 un paquet
+refusé par RPCS3 (les précédents restent installés) ; 12 fait, mais une
+salle PS3 a démarré pendant : la relancer.
+
+**Ce que l'outil refuse**, avant toute commande : un fichier qui n'est pas
+un paquet PS3 entier ; un paquet que Sony n'a pas finalisé (type de
+publication autre que 0x8000, comme le « BO2-FIX » reçu le 4 décembre) ; le
+contenu d'un autre jeu (Black Ops, BLES01031, n'est pas Black Ops II) ; un
+thème, une licence ou un avatar ; un contenu qui demande un compte PSN
+activé ; un contenu payant sans sa licence dans `licences` ; une mise à jour
+placée après un contenu de son dossier.
+
+**L'ordre : les mises à jour d'abord.** RPCS3 vérifie qu'une mise à jour
+vise la version installée. Un contenu écrit dans le même dossier un
+PARAM.SFO sans version, et RPCS3 laisse alors passer n'importe quelle mise à
+jour (vu au labo le 4 décembre). L'outil refuse donc une mise à jour sur un
+dossier qui ne tient que des contenus. Pour la poser quand même, sur
+décision du propriétaire : `--sans-controle-de-version`, que le reçu garde.
+
+**La mise à jour 1.19 de Black Ops II ne s'installe pas seule** : elle vise
+la 1.09 (« A target app version is required (01.09) »), et RPCS3 la refuse
+sans elle. Il faut les mises à jour précédentes, dans l'ordre, puis la 1.19,
+puis les contenus. Les contenus seuls s'installent.
+
+**Ce que les salles voient.** La salle qui écrit le partage voit tout
+`dev_hdd0/game`. Une salle qui le lit pendant la partie d'une autre relie
+aussi chaque dossier que le reçu nomme (les contenus de LittleBigPlanet vont
+dans `BCES00141DLC0`, pas dans le dossier du disque). Une salle qui joue en
+privé ne les voit pas : c'est le cas de la seconde salle de Black Ops II,
+LittleBigPlanet ou SSX, dont la fin d'installation n'est pas connue. Chaque
+départ écrit au journal du worker une ligne
+`{"contenus_rpcs3": [...], "dossiers": [...], "vus": true|false,
+"licences": N, "sans_licence": [...]}`, s'il y a un reçu ou une licence.
+
+**Ce que le partage garde.** `partage-rpcs3/contenus.json`, le reçu : pour
+chaque contenu, son content ID, son dossier, sa DRM, le paquet, son
+empreinte, la ligne de RPCS3, la date. `partage-rpcs3/journaux-contenus/`,
+le journal de RPCS3 de chaque paquet installé. Après un refus de RPCS3,
+`partage-rpcs3/installation/` garde son journal jusqu'à l'installation
+suivante. La copie chiffrée du NAS exclut tout `partage-rpcs3` ; les
+licences copiées dans un emplacement partent, elles, avec ses copies.
+
+**Revenir en arrière**, quand aucune salle PS3 ne tourne :
+
+1. Lire le reçu : `python3 -m json.tool <state>/<titre>/partage-rpcs3/contenus.json`.
+2. Retirer chaque dossier que ses entrées nomment (`dossier`), dans
+   `partage-rpcs3/game/` : `rm -r <state>/bles01717/partage-rpcs3/game/BLES01717`.
+   Pour Naruto, le dossier du titre tient aussi l'installation du jeu : il
+   la refera au premier lancement (environ 20 s, après une question).
+3. Retirer le reçu (`contenus.json`) ou ses entrées de ces dossiers. Une
+   salle qui lisait ces dossiers les défait au départ suivant.
+4. Pour les licences : retirer la clé `licences` de `ps3.json`. Les copies
+   déjà faites restent dans les `exdata` des emplacements, sans effet sans
+   le contenu.
 
 ## Le BIOS de la PS2
 

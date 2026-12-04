@@ -23,6 +23,9 @@ le chemin du jeu dans le conteneur, l'intervalle des captures et le drapeau de
 MangoHud. Leurs lanceurs de conteneur sont dans `spikes/playstation/`.
 `installer.py` copie la racine extraite d'un moteur après avoir vérifié les
 empreintes que sa fiche épingle (`paquet`), pour le propriétaire seulement.
+`rpcs3/contenus.py` installe la mise à jour et les contenus d'un titre PS3
+dans son partage (ADR D76), pour le propriétaire seulement aussi; les
+salles n'en lisent que le reçu.
 
 La migration se fait une console à la fois, dans l'ordre Xbox 360, Switch 2,
 puis Switch. Tant qu'une console n'a pas basculé, son script d'origine reste

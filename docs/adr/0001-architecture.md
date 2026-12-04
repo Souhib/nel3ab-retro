@@ -6672,7 +6672,7 @@ for this game; the room got none, and its applied configuration read
 
 | Disc | Entry | Effect against RPCS3's defaults |
 |---|---|---|
-| Black Ops II (BLES01717) | SPU Block Size Safe; Accurate ZCULL stats false; Relaxed ZCULL Sync false | Only « Accurate ZCULL stats » changes, true to false: ZCULL « Approximate » instead of « Precise ». The other two are the defaults (system_config.h:38, 162). |
+| Black Ops II (BLES01717) | SPU Block Size Safe; Accurate ZCULL stats false; Relaxed ZCULL Sync false | Only « Accurate ZCULL stats » changes, true to false: ZCULL « Approximate » instead of « Precise ». The other two are the defaults (system_config.h:38, 162). Excluded the same evening (amendment below). |
 | LittleBigPlanet (BCES00611) | MSAA Auto; Write Color Buffers true | Write Color Buffers on; MSAA Auto is the default. |
 | LittleBigPlanet 2 (BCES00850) | Write Color Buffers true | Write Color Buffers on. |
 | LittleBigPlanet 3 (BCES01663) | Read and Write Color Buffers true | Both on. |
@@ -6744,3 +6744,229 @@ recommends per game and how it reaches a room.
 container runs. The worker reads a room's script and its imports from the
 main tree at every start, and the launcher is mounted from it: the next PS3
 start applies the settings. No worker build, no service restart.
+
+#### D75 amendment, 2026-12-04 evening: Black Ops II keeps RPCS3's defaults
+
+The owner decided on 2026-12-04 that Call of Duty: Black Ops II applies no
+per-game setting. The lab of the same day compared the room without the
+entry (arm A, `main` 2e71ec4, 9 phases) and with it (arm B, `chantier/ps3-bo2`
+e023acc, 8 phases), on warm caches, in alternated 3-minute phases of one
+player in a local match (`~/nel3ab-labo/playstation/essais/bo2/rapport.md`):
+
+- **Pacing**: no difference beyond noise. p99 about 33 ms in both arms;
+  the worst gap per phase 51 to 147 ms in A, 76 to 132 ms in B.
+- **GPU**: busy 36.5 % against 34.5 % (+2.1 points, permutation test
+  p = 0.005), the engine's graphics time 33.8 % against 31.9 %. At this load
+  the card limits nothing.
+- **Hangs**: the trial's only two game hangs (« Hang detected », then the
+  picture frozen 36.6 s and 32.7 s until the launcher's guard stopped the
+  engine) were both in B: 2 of 8 phases against 0 of 9 (one-sided Fisher
+  p = 0.21). The cause is not proven, and nothing showed B more stable.
+
+**What changed** (a232325, golden files in ffc580d).
+
+- `moteurs/rpcs3/reglages_par_jeu.py` gains `EXCLUS`: the seven serials that
+  carry Black Ops II's exact text in the original of 2026-11-30, BLES01717 to
+  BLES01720, BLUS31011, BLUS31140 and NPUB31054. A test reads them back from
+  the original (every serial with BLES01717's text, and no other). The
+  rebuilt base lists them under `exclus` with their dated reason
+  (`POURQUOI_EXCLUS`) and keeps 2,276 entries (2,299 = 2,276 kept + 16
+  emptied + 7 excluded). An exclusion that names no entry of the original is
+  refused by the tool: a misspelt serial would otherwise exclude nothing in
+  silence.
+- The adapter does not change. Black Ops II has no entry, so no file, and
+  the file that a room of the morning branch wrote under its name is removed
+  at its next start (golden `ps3-reglages-exclus`). The golden
+  `ps3-reglages-du-jeu` now shows SSX (BLES01437) and its Write Color
+  Buffers; the bench mutant « the game's settings never written » follows it.
+- LittleBigPlanet (BCES00611, and BCES00141 whose contents the GOTY disc
+  carries), LittleBigPlanet 2 (BCES00850), LittleBigPlanet 3 (BCES01663) and
+  SSX keep their entries: the owner asked for RPCS3's recommended settings on
+  them. Twins in both test files.
+
+**Proof.** On e023acc, six of the new tests failed (no `EXCLUS`, no `exclus`
+in the base, Black Ops II's file still written). Reintroduced: the exclusion
+dropped from the filter (the stored base no longer rebuilds byte for byte),
+and the check of an absent exclusion removed, each red on its named test.
+
+**Not proven.** That Black Ops II hangs less without the entry: 2 of 8
+against 0 of 9 does not establish a cause. The color buffers' cost on
+LittleBigPlanet and SSX: still not run in a room.
+
+### D76: A PS3 title's update and downloadable contents are installed once into its share by an operator tool, and each slot receives the owner's licences of that title, 2026-12-04
+
+**Context.** The owner put PS3 packages (PKG files) beside his discs in
+`~/roms/ps3/dlc`, with their licences in `~/roms/ps3/dlc/rap`, one
+`<content ID>.rap` of 16 bytes per content, and asked for the update of
+Black Ops II and the downloadable contents of the library's games, with these
+licences. The clear headers of the 115 packages were read on 2026-12-04: Black
+Ops II has four paid contents (DRM type 2, « local »: they open only with
+their licence) and the official update 1.19 (DRM type 3, free), all with
+release type 0x8000. LittleBigPlanet has 49 contents with the standard
+edition's title (BCES00141, while the owner's disc is the GOTY, BCES00611),
+LittleBigPlanet 2 has 40 and LittleBigPlanet 3 has 15, all paid. Each has its
+licence. The same folder holds a « BO2-FIX » package of release type 0x0000
+with a publisher prefix (EP9000) that is not Activision's (EP0002): not a
+package Sony finalized, never installed. It also holds five contents of
+Black Ops (BLES01031), a game outside the library, never used.
+
+RPCS3 installs a package with `--installpkg`. Under `--no-gui`, the rooms'
+mode, it refuses (« Cannot perform installation in no-gui mode! »,
+rpcs3.cpp:1146-1189); under `--headless` it installs and returns. A paid
+content's encrypted files (EDAT) are only read with the licence, which RPCS3
+looks for as `<content ID>.rap`, lower-case extension, in the `exdata` folder
+of every valid account of `dev_hdd0/home` (unself.cpp:1485-1500,
+system_utils.cpp:423-447).
+
+**Decision.**
+
+- **One install per title, by the owner, never by a room.**
+  `python3 -m moteurs.rpcs3.contenus installer --config <ps3.json> --titre
+  <state>/<title> <package>...` installs into the title's share
+  (`partage-rpcs3/game`, D73), which every room of the title already sees: a
+  writer mounts it, a reader links it. `verifier` reads the headers and says
+  where each package would go, writing nothing. Exit codes: 0, 10 refused
+  before any install, 11 a package refused by RPCS3, 12 done but a PS3 room
+  started meanwhile; python3's own 1 is not reused.
+- **Refused before any command, for all packages at once**: not a whole PS3
+  PKG (magic, platform, announced size equal to the file's); a release type
+  other than 0x8000 (`PKG_RELEASE_TYPE_RELEASE`); a content whose content ID
+  belongs neither to the title nor to a title its disc declares
+  (`adaptateur.CONTENUS_D_UN_AUTRE_TITRE`, today BCES00611 carries
+  BCES00141); a folder that RPCS3 would install into which is not a folder of
+  that title (the folder comes from the header, or from metadata 0xA, as
+  RPCS3 reads it, unpkg.cpp:249-253 and 423-432); a content type that does not
+  go into `dev_hdd0/game` (theme, licence, avatar); a DRM type other than
+  local (2) or free (3); a paid content whose licence is not in the
+  configuration's `licences` folder. Then any running PS3 room (a container
+  labelled `nel3ab.room-root` mounting the PS3 state or the RPCS3 engine of
+  the configuration), any container mounting the share, or a share whose
+  `ecrivain.lock` is held.
+- **One package per container, built like a room's** without pads or GPU:
+  the configuration's image and engine, `--network none`, `--cap-drop=ALL`,
+  `no-new-privileges`, the host account, a low CPU weight
+  (`--cpu-shares=128`), the share's `game` folder read-write at
+  `dev_hdd0/game`, the package read-only, a fresh work folder for RPCS3's
+  configuration and log.
+- **The log line decides.** RPCS3 0.0.44-20683 returns 0 after an
+  installation whatever happened (rpcs3.cpp:1187), then crashes while
+  tearing down: the container exited 127 after a success and after a
+  refusal alike. A package counts as installed only when a fresh `RPCS3.log`
+  says « Successfully installed /paquet/paquet.pkg » and the exit status is 0
+  or 127; any other status refuses, even with the line.
+- **An update before the contents of its folder.** RPCS3 checks that an
+  update targets the installed version (TARGET_APP_VER against the APP_VER
+  of the folder's PARAM.SFO, unpkg.cpp:723-790). A content writes its own
+  PARAM.SFO into the same folder without APP_VER, and RPCS3 then accepts any
+  update without comparing (measured below). The tool refuses an update
+  (PATCH flag of metadata 3) placed after a content of the same folder, or
+  onto a folder whose PARAM.SFO has no APP_VER;
+  `--sans-controle-de-version` overrides it on the owner's decision, and the
+  receipt keeps `controle_de_version: false`.
+- **The receipt.** `partage-rpcs3/contenus.json` (format 1): the title, then
+  per content its content ID, folder, DRM, content type, package name,
+  bytes, sha256, the title ID and version RPCS3 printed, RPCS3's version and
+  exit status, the duration, the date, and the kept log
+  (`journaux-contenus/<date>-<content ID>.log`). Rewritten after each
+  package, whole under a partial name then renamed, without following links
+  (D36). A content already in it with the same sha256 is skipped.
+- **Licences per slot.** A new optional key, `licences`, names the owner's
+  folder. It may hold only `<content ID>.rap` regular files of 16 bytes:
+  anything else, a link included, refuses the room by name before any
+  command. At every start the adapter copies into the slot's
+  `dev_hdd0/home/00000001/exdata/` the licences of the disc's title and of
+  the titles of the contents the receipt names, and no other (a licence of
+  Black Ops stays in the folder). `00000001` is the account every lab log
+  showed (« Logged in as user '00000001' »), the interface's default
+  (gui_application.cpp:289-292), and RPCS3 would find a licence under any
+  valid account anyway. Without the key nothing is copied and the room starts
+  as before.
+- **The rooms read the receipt** before any write, and refuse a malformed one
+  (a folder with `..` or a slash, a content ID of another game, the receipt
+  of another title, a link in its place): only the host writes it. A reader
+  room links, entry by entry like the title's folder, every folder the
+  receipt names (the 49 contents of LittleBigPlanet go into BCES00141DLC0,
+  9 of LittleBigPlanet 2 into BCES00850DLC0); a folder of the share that the
+  receipt does not name is never linked, a receipt folder that is a link in
+  the share makes the room play privately, and a reading of yesterday that
+  the receipt no longer names is removed.
+- **One journal line**, `contenus_rpcs3`, after `partage_rpcs3`: the content
+  IDs, their folders, whether this room sees them, how many licences came,
+  and which paid content has none. Only when there is a receipt or a
+  licence: every earlier golden file is unchanged.
+
+**Measured in the lab** (2026-12-04, 18:13 to 18:33 UTC,
+`~/nel3ab-labo/playstation/essais/contenus-ps3`, on the room image and the
+installed engine mounted read-only, on copies of the Black Ops II share of
+that night; Jellyfin was transcoding, two ffmpeg, the whole time).
+
+- **The update 1.19 alone is refused by RPCS3**: « A target app version is
+  required (01.09), but no PARAM.SFO was found for BLES01717 », then
+  « Cannot install /paquet/paquet.pkg. »; exit 127, the tool exits 11, the
+  share unchanged byte for byte. The owner's folder has no 1.09.
+- **A paid content installs**: Uprising (1,420,954,416 bytes) became 47 files
+  in `game/BLES01717` in 0.9 s of RPCS3's time, 2.1 s for the container, the
+  package already in the page cache from its sha256. A LittleBigPlanet
+  costume went into `game/BCES00141DLC0` in 0.7 s. Run again, the same
+  package was skipped.
+- **The bypass**: on the copy that held Uprising, the same 1.19 then
+  installed (« version=01.19 »): the content's PARAM.SFO had no APP_VER. On a
+  second fresh copy, the guard above refused it, and refused the pair
+  content then update in one call, before any container.
+- **The forged fix is refused** by `verifier` on its release type 0x0000.
+  All 104 LittleBigPlanet packages and the 5 official Black Ops II packages
+  pass `verifier`.
+- **A real room's preparation** (`adaptateur.preparer` on the lab share, the
+  real disc and licence folder, no container): Black Ops II receives 7
+  licences, LittleBigPlanet GOTY 49 (all BCES00141), and no file for Black
+  Ops II's settings; reading the 2,060-file licence folder takes 6.6 to
+  7.1 ms (median of 30, warm cache, two ffmpeg transcoding).
+
+**Weighed and rejected.**
+
+- *Installing at a room's start*: `--no-gui` refuses, every start would redo
+  it, and a room writes the share only through the game.
+- *A shared exdata mounted into every slot*: a container could then write
+  licences for every other slot. A copy per start is 16 bytes per licence,
+  link-free.
+- *Every licence of the folder in every slot*: licences of games outside the
+  library would follow; only the title's and its declared contents' come.
+- *Reading an update's PARAM.SFO in Python*: it is encrypted with Sony's
+  package key, which the repository will not carry; RPCS3 already compares
+  the versions when it can, and the tool keeps it able to.
+- *Trusting RPCS3's exit status*: 0 always, then 127.
+- *Reader rooms for titles without a known install mark*: unchanged (D73).
+  A second room of Black Ops II, LittleBigPlanet or SSX still plays
+  privately and sees no content.
+
+**Proof.** Red first, on the code before each change: 29 sub-test failures
+over 11 adapter tests (no licence copied, no refusal of a bad folder or
+receipt, receipt folders not linked, no journal line, an exdata link
+followed), the tool's module absent, then three red guard tests. Ten
+adapter mutants, two of the base's tool and sixteen of the new tool, each red on its named test; two
+tool tests first survived their mutant for another reason (a paid content
+of Black Ops refused by its missing licence rather than its title; an
+interrupted install refused by its missing folder rather than its stale
+log) and were rewritten until red. Two golden scenarios
+(`ps3-contenus`, `ps3-contenus-lecture`) and two bench mutants (licences
+never copied, receipt folders never linked).
+
+**Not proven.** That a game reads what is installed: no game was booted.
+That Black Ops II runs with the 1.19 over 1.00 data (the lab copy that
+holds it, `code/etat/ps3/bles01717`, is ready for that test). That
+LittleBigPlanet GOTY reads the standard edition's contents from
+BCES00141DLC0. That a paid content opens with its licence in a room. A
+reader room of Black Ops II, LittleBigPlanet or SSX sees no content. A room
+that starts while the tool runs may read a folder half written; the tool
+says so (exit 12) but cannot prevent it. The backups of a slot copy its
+licences too.
+
+**Why its own number.** It adds a data source owned by the owner (his
+licences), an operator tool that writes into a share the rooms read, and a
+file the rooms trust (the receipt). D73 decided who writes a share; this
+decides what else may enter it, and how.
+
+**Deployment.** Merge into `main` with `git merge --ff-only` while no room
+container runs; no worker build, no service restart. Then add `licences` to
+`~/.config/nel3ab/ps3.json` and run the tool from the main tree while no PS3
+room runs (`docs/playstation.md`, « Les contenus d'un jeu PS3 »).

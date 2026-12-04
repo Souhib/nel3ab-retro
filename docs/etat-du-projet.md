@@ -6,6 +6,43 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 4 décembre, le soir : les contenus des jeux PS3 et leurs licences, et
+Black Ops II sans réglage par jeu, sur `chantier/ps3-contenus`, pas en
+service.** (Carnet : « 4 décembre 2026, le soir : les contenus des jeux PS3,
+et une mise à jour qui en demande une autre ». ADR D75, amendement du soir,
+et D76. Mode d'emploi : [Les contenus d'un jeu
+PS3](playstation.md#les-contenus-dun-jeu-ps3-mise-a-jour-contenus-additionnels-licences).)
+
+- **Livré sur la branche** (au-dessus de `chantier/ps3-bo2`). Black Ops II
+  et ses sept séries quittent la base des réglages par jeu, avec la raison
+  datée ; LittleBigPlanet et SSX gardent les leurs. Un outil du propriétaire,
+  `python3 -m moteurs.rpcs3.contenus`, installe une mise à jour ou un contenu
+  dans le partage d'un titre, par RPCS3 `--headless` dans un conteneur sans
+  réseau, et écrit le reçu `partage-rpcs3/contenus.json`. Il refuse un paquet
+  non finalisé par Sony, le contenu d'un autre jeu, un contenu payant sans
+  licence, une mise à jour après un contenu de son dossier, et toute salle
+  PS3 qui tourne. Avec la clé `licences` de `ps3.json`, chaque départ copie
+  dans l'emplacement les licences du titre et de ses contenus. Une salle qui
+  lit le partage relie aussi les dossiers du reçu. Une ligne
+  `contenus_rpcs3` au journal du worker.
+- **Les preuves.** Les essais rouges sur le code d'avant, puis chaque défaut
+  réintroduit rouge sur son essai nommé (liste dans l'ADR D76). Au labo, sur
+  l'image et le moteur des salles : la 1.19 de Black Ops II refusée par RPCS3
+  (elle vise la 1.09), un contenu de 1,42 Go installé, un costume de
+  LittleBigPlanet dans `BCES00141DLC0`, le faux correctif refusé, la
+  préparation d'une vraie salle qui copie 7 licences à Black Ops II et 49 à
+  LittleBigPlanet.
+- **Ce qui n'est pas prouvé.** Aucune partie : qu'un jeu lise ses contenus,
+  qu'une licence les ouvre, que Black Ops II tourne en 1.19 sur des données
+  1.00. Une seconde salle de Black Ops II, LittleBigPlanet ou SSX ne voit pas
+  les contenus.
+- **Ce qui attend.** Fusionner `chantier/ps3-bo2` puis `chantier/ps3-contenus`
+  dans `main` par `git merge --ff-only`, quand aucun conteneur de salle ne
+  tourne. Puis ajouter `licences` à `ps3.json` et lancer l'outil (mode
+  d'emploi), sans salle PS3 ouverte. La mise à jour de Black Ops II attend les
+  versions d'avant la 1.19. Puis une partie de chaque jeu, pour voir ses
+  contenus.
+
 **Au 4 décembre, le matin : une salle PS3 applique les réglages par jeu de
 RPCS3, sur `chantier/ps3-bo2`, pas en service.** (Carnet : « 4 décembre
 2026 : Black Ops II gèle, et RPCS3 sans fenêtre ne lit pas ses propres
@@ -17,7 +54,8 @@ PS3](playstation.md#les-reglages-par-jeu-de-la-ps3).)
   `Shader Mode`) ; l'adaptateur écrit `custom_configs/config_<TITRE>.yml` à
   chaque départ, ou retire un ancien fichier ; le reçu garde son texte et le
   garde signale un départ où RPCS3 ne dit pas l'appliquer. Black Ops II passe
-  au ZCULL approximatif ; les trois LittleBigPlanet et SSX écrivent leurs
+  au ZCULL approximatif (remplacé le soir : Black Ops II exclu, entrée
+  ci-dessus) ; les trois LittleBigPlanet et SSX écrivent leurs
   tampons de couleur ; Naruto et Guitar Hero III ne changent pas.
 - **Les preuves.** Les essais de l'adaptateur et du lanceur rouges sur le
   code d'avant, puis chaque défaut réintroduit rouge sur son essai nommé

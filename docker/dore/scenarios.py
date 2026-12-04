@@ -25,6 +25,7 @@ ces scénarios et le dit (moteurs-critique, problème « C4 »).
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -343,6 +344,59 @@ def ps3_partage(racine: Path, achevee: bool = True) -> dict:
     return config
 
 
+#: Les content ID des scénarios de contenus (ADR D76): la mise à jour 1.19 et un contenu
+#: payant de Black Ops II, un contenu de Black Ops (BLES01031, hors de la bibliothèque),
+#: et un contenu de Naruto inventé, dans le dossier que son paquet nommerait.
+BO2_MAJ = "EP0002-BLES01717_00-CODBLOPS2PATCH09"
+BO2_DLC = "EP0002-BLES01717_00-CODBLACKOPS2DLC2"
+BO1_DLC = "EP0002-BLES01031_00-CODBLACKOPSDLC02"
+NARUTO_DLC = "EP0700-BLES01951_00-NARUTOSTORM3DLC1"
+
+
+def recu_des_contenus(partage: Path, titre: str, *contenus: tuple[str, str, int]) -> None:
+    """Le reçu de moteurs/rpcs3/contenus.py, réduit à ce que la salle en lit."""
+    ecrire(
+        partage / "contenus.json",
+        json.dumps(
+            {
+                "format": 1,
+                "titre": titre,
+                "contenus": [
+                    {"content_id": cid, "dossier": dossier, "drm": drm}
+                    for cid, dossier, drm in contenus
+                ],
+            }
+        ).encode(),
+    )
+
+
+def ps3_contenus(racine: Path) -> dict:
+    """Black Ops II avec sa mise à jour et un contenu payant installés dans le partage,
+    et les licences du propriétaire dans un dossier: celle du contenu va dans exdata,
+    celle de Black Ops non."""
+    licences = racine / "licences"
+    ecrire(licences / f"{BO2_DLC}.rap", bytes(range(16)))
+    ecrire(licences / f"{BO1_DLC}.rap", bytes(range(16, 32)))
+    config = ps3(racine, rom=disque_ps3("BLES01717"), licences=str(licences))
+    partage = racine / "state" / BO2 / "partage-rpcs3"
+    ecrire(partage / "game/BLES01717/PARAM.SFO", b"PSF\x00 de la mise a jour")
+    ecrire(partage / "game/BLES01717/USRDIR/EBOOT.BIN", b"SCE\x00 de la mise a jour")
+    recu_des_contenus(partage, "BLES01717", (BO2_MAJ, "BLES01717", 3), (BO2_DLC, "BLES01717", 2))
+    return config
+
+
+def ps3_contenus_lecture(racine: Path) -> dict:
+    """Le partage achevé de Naruto, avec un contenu que le reçu nomme dans son propre
+    dossier, et un dossier qu'il ne nomme pas: la salle qui lit relie le premier seul."""
+    config = ps3_partage(racine)
+    partage = racine / "state" / NARUTO / "partage-rpcs3"
+    ecrire(partage / "game/BLES01951DLC0/PARAM.SFO", b"PSF\x00 du contenu")
+    ecrire(partage / "game/BLES01951DLC0/USRDIR/costume.edat", b"NPD")
+    ecrire(partage / "game/NPEB00001/PARAM.SFO", b"PSF\x00 d'un autre jeu")
+    recu_des_contenus(partage, "BLES01951", (NARUTO_DLC, "BLES01951DLC0", 3))
+    return config
+
+
 # --- PlayStation 4 (shadPS4) ----------------------------------------------------------
 
 
@@ -607,6 +661,17 @@ SCENARIOS_PS3 = [
         nom="ps3-second-inacheve",
         emplacement="joueur-ami",
         preparer=lambda r: ps3_partage(r, achevee=False),
+        tenus=(VERROU_NARUTO,),
+    ),
+    # Les contenus d'un titre (ADR D76): l'écrivain de Black Ops II voit le partage
+    # et reçoit la licence de son contenu; la salle qui lit Naruto relie aussi le
+    # dossier que le reçu nomme, et lui seul.
+    replace(P3, nom="ps3-contenus", titre=BO2, preparer=ps3_contenus),
+    replace(
+        P3,
+        nom="ps3-contenus-lecture",
+        emplacement="joueur-ami",
+        preparer=ps3_contenus_lecture,
         tenus=(VERROU_NARUTO,),
     ),
     *communs(P3),

@@ -16,6 +16,9 @@ Les clés de la configuration (`NEL3AB_PS3_CONFIG`, ~/.config/nel3ab/ps3.json):
 - `captures_s`: une capture d'écran toutes les N secondes, 0 pour aucune.
 - `mangohud`: true pour mesurer les images par /usr/bin/mangohud (éteint).
 - `cpuset`: les cœurs réservés au moteur (`cpu_pinning`, lu par `serve`).
+- `licences` (facultatif): un dossier de l'hôte qui ne tient que des licences
+  `<content ID>.rap` de 16 octets, celles du propriétaire. Sans cette clé,
+  aucune licence n'est copiée et la salle démarre comme avant (ADR D76).
 
 Chaque réglage de RPCS3 écrit ici vient de la configuration qui a marché au
 labo le 2 décembre 2026 (essais/ps3-jeu), et le journal de RPCS3 montre qu'il
@@ -86,6 +89,30 @@ chemins d'aujourd'hui. Une salle qui arrive pendant sa partie:
 Limite connue, celle du verrou de l'emplacement: un script tué rend son verrou
 alors que son conteneur, sous dockerd, écrit encore. `room_held` arrête cet
 orphelin au prochain départ de la MÊME salle, pas d'une autre.
+
+LES CONTENUS D'UN TITRE (ADR D76, 4 décembre 2026). Une mise à jour ou un
+contenu additionnel s'installe une fois, dans le dev_hdd0/game du partage, par
+l'outil du propriétaire (moteurs/rpcs3/contenus.py), jamais par une salle. Il
+écrit à la racine du partage le reçu `contenus.json`: chaque content ID, le
+dossier de dev_hdd0/game où RPCS3 l'a installé, et sa DRM. À chaque départ:
+
+- la salle lit le reçu avant toute écriture, et refuse la partie s'il est hors
+  forme (un dossier en `..`, un content ID d'un autre jeu, le reçu d'un autre
+  titre): il ne vient que de l'hôte, un reçu faux est une erreur à lire;
+- elle copie dans son emplacement, dev_hdd0/home/00000001/exdata/, les licences
+  du dossier `licences` qui appartiennent au titre du disque et aux titres des
+  contenus du reçu, et aucune autre. Un contenu payant (DRM « locale ») ne
+  s'ouvre qu'avec la sienne; RPCS3 la cherche sous `<content ID>.rap`, extension
+  en minuscules, dans le exdata de chaque compte de dev_hdd0/home
+  (unself.cpp:1491-1500, system_utils.cpp:423-447 de la 26c0f450). Un dossier
+  qui tient autre chose est refusé avant toute commande;
+- la salle qui écrit voit tout dev_hdd0/game du partage; celle qui lit relie
+  aussi chaque dossier que le reçu nomme, entrée par entrée comme celui du
+  titre: un contenu va dans le dossier que son paquet nomme, pas toujours dans
+  celui du disque (les 49 de LittleBigPlanet vont dans BCES00141DLC0);
+- une ligne du journal du worker dit les contenus du reçu, si la salle les
+  voit, combien de licences sont venues et quel contenu payant n'a pas la
+  sienne (`contenus_rpcs3`). Sans reçu ni licence, aucune ligne.
 """
 
 from __future__ import annotations
@@ -100,6 +127,7 @@ import shutil
 import stat
 import sys
 import time
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -207,6 +235,46 @@ BASE_DE_L_INTERFACE = (*RPCS3, "GuiConfigs", "config_database.dat")
 #: Le chemin des réglages du jeu dans le conteneur, pour le lanceur (rpcs3.sh):
 #: posé seulement quand la salle en écrit.
 VARIABLE_DU_JEU = "NEL3AB_RPCS3_REGLAGES_DU_JEU"
+
+#: Un content ID de la PS3: région et éditeur (EP0002), titre (BLES01717), version
+#: (00), puis le nom du contenu en 16 caractères (CODBLACKOPS2DLC2). La forme des 113
+#: paquets PS3 du propriétaire, lus le 4 décembre 2026; RPCS3 en accepte de plus
+#: larges (`is_valid_content_id`, system_utils.cpp:410-421), aucune salle n'en a besoin.
+CONTENT_ID = re.compile(r"[A-Z]{2}[0-9]{4}-([A-Z]{4}[0-9]{5})_[0-9]{2}-[A-Z0-9]{16}")
+#: Le dossier de dev_hdd0/game où RPCS3 installe un paquet: le titre de son content ID,
+#: ou le dossier que le paquet nomme dans ses métadonnées (BCES00141DLC0 pour les 49
+#: contenus de LittleBigPlanet, BCES00850DLC0 pour 9 de LittleBigPlanet 2;
+#: `get_install_path`, unpkg.cpp:893-905). Il commence par le titre du contenu.
+DOSSIER_DE_CONTENU = re.compile(r"[A-Z]{4}[0-9]{5}[A-Z0-9_]{0,23}")
+#: Les disques dont les contenus portent le titre d'un autre disque. LittleBigPlanet
+#: GOTY (BCES00611): les 49 contenus du propriétaire pour ce jeu portent BCES00141,
+#: l'édition standard. Que le jeu les lise n'est pas prouvé: aucune partie ne l'a
+#: montré. L'outil d'installation refuse le contenu d'un titre absent d'ici, la salle
+#: un reçu qui en nommerait un.
+CONTENUS_D_UN_AUTRE_TITRE: dict[str, tuple[str, ...]] = {"BCES00611": ("BCES00141",)}
+#: Le reçu des contenus installés dans un partage, à sa racine, qu'aucun conteneur ne
+#: voit: seul moteurs/rpcs3/contenus.py l'écrit.
+RECU = "contenus.json"
+RECU_FORMAT = 1
+#: Une entrée du reçu pèse environ 700 octets: 1 Mio en tient plus de 1 400, et les
+#: 113 paquets du propriétaire n'en font pas 80 Kio.
+RECU_MAX = 1 << 20
+#: Le compte de RPCS3 dans une salle: « Logged in as user '00000001' » dans le
+#: journal de chaque partie du labo, la valeur par défaut de l'interface
+#: (`GetCurrentUser("00000001")`, gui_application.cpp:289-292) quand
+#: persistent_settings.dat n'en nomme pas d'autre, ce qu'aucune salle n'écrit.
+#: RPCS3 cherche une licence dans le exdata de CHAQUE compte valide de dev_hdd0/home
+#: (system_utils.cpp:423-447): un autre compte actif la trouverait aussi.
+COMPTE = "00000001"
+EXDATA = (*RPCS3, "dev_hdd0", "home", COMPTE, "exdata")
+#: Une licence du dossier `licences`: `<content ID>.rap`, en minuscules comme RPCS3
+#: la cherche, et 16 octets (la clé que RPCS3 lit, `rap_key`, unself.cpp:1488).
+LICENCE = re.compile(rf"({CONTENT_ID.pattern})\.rap")
+LICENCE_OCTETS = 16
+#: La DRM « locale » d'un paquet (métadonnée 1 de son en-tête): son contenu ne
+#: s'ouvre qu'avec sa licence. 3 est un contenu libre, la mise à jour 1.19 de Black
+#: Ops II par exemple.
+DRM_LOCALE = 2
 
 #: essais/ps3/seed/CurrentSettings.ini, tel quel: aucune boîte de bienvenue,
 #: d'installation ou de confirmation, et pas de recherche de mise à jour.
@@ -424,90 +492,109 @@ def tenir(partage: Path, tenus: contextlib.ExitStack) -> bool:
     return True
 
 
-def lire_en_partage(slot: Path, partage: Path, titre: str) -> str | None:
-    """Le dossier du titre dans l'emplacement, un lien par entrée de l'installation.
+def lire_en_partage(
+    slot: Path, partage: Path, titre: str, dossiers: Sequence[str] = ()
+) -> str | None:
+    """Le dossier du titre et ceux des contenus du reçu, un lien par entrée de chacun.
 
-    Chaque lien vise `/partage-rpcs3/game/<titre>/<entrée>`, un chemin du
+    Chaque lien vise `/partage-rpcs3/game/<dossier>/<entrée>`, un chemin du
     conteneur: l'hôte ne le suit jamais, et le conteneur le résout dans son
     propre montage en lecture seule. RPCS3 remplace le lien de PARAM.SFO par son
     propre fichier en le réécrivant (renommage par-dessus), dans l'emplacement.
-    Rend None une fois les liens posés, ou la raison de jouer en privé sans rien
-    écrire: une installation propre à l'emplacement (un vrai dossier dans celui
-    du titre) n'est ni remplacée ni effacée.
+    `dossiers` vient du reçu (`lire_recu`): un dossier du partage qu'il ne nomme
+    pas n'est jamais relié. Rend None une fois les liens posés, ou la raison de
+    jouer en privé sans rien écrire: une installation propre à l'emplacement (un
+    vrai dossier dans l'un de ces dossiers) n'est ni remplacée ni effacée.
     """
-    source = ouvrir_dossier(partage, "game", titre)
-    if source is None:
-        return "l'installation a quitté le partage pendant la préparation"
-    try:
-        noms = os.listdir(source)
-    finally:
-        os.close(source)
-    if len(noms) > ENTREES_MAX:
-        return (
-            f"le dossier du titre dans le partage tient {len(noms)} entrées, "
-            f"plus que les {ENTREES_MAX} d'un dossier de jeu"
-        )
-    chemin = (*PARTAGES["game"], titre)
-    sans_lien(slot, *chemin)
-    if (propre := ouvrir_dossier(slot, *chemin)) is not None:
+    lus = [titre, *(dossier for dossier in dict.fromkeys(dossiers) if dossier != titre)]
+    entrees: dict[str, list[str]] = {}
+    for dossier in lus:
+        source = ouvrir_dossier(partage, "game", dossier)
+        if source is None:
+            if dossier == titre:
+                return "l'installation a quitté le partage pendant la préparation"
+            return f"le contenu {dossier} que le reçu nomme n'est pas un dossier du partage"
         try:
-            if any(
-                stat.S_ISDIR(os.stat(nom, dir_fd=propre, follow_symlinks=False).st_mode)
-                for nom in os.listdir(propre)
-            ):
-                return "l'emplacement a sa propre installation de ce titre"
+            noms = os.listdir(source)
         finally:
-            os.close(propre)
-    dossier = descendre(slot, chemin)
-    try:
-        for nom in noms:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(nom, dir_fd=dossier)
-            os.symlink(f"{LECTURE}/{titre}/{nom}", nom, dir_fd=dossier)
-    finally:
-        os.close(dossier)
+            os.close(source)
+        if len(noms) > ENTREES_MAX:
+            return (
+                f"le dossier {dossier} dans le partage tient {len(noms)} entrées, "
+                f"plus que les {ENTREES_MAX} d'un dossier de jeu"
+            )
+        entrees[dossier] = noms
+    for dossier in lus:
+        chemin = (*PARTAGES["game"], dossier)
+        sans_lien(slot, *chemin)
+        if (propre := ouvrir_dossier(slot, *chemin)) is not None:
+            try:
+                if any(
+                    stat.S_ISDIR(os.stat(nom, dir_fd=propre, follow_symlinks=False).st_mode)
+                    for nom in os.listdir(propre)
+                ):
+                    return "l'emplacement a sa propre installation de " + (
+                        "ce titre" if dossier == titre else dossier
+                    )
+            finally:
+                os.close(propre)
+    # Une lecture d'hier peut avoir relié un contenu que le reçu ne nomme plus.
+    defaire_les_lectures(slot)
+    for dossier in lus:
+        fd = descendre(slot, (*PARTAGES["game"], dossier))
+        try:
+            for nom in entrees[dossier]:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(nom, dir_fd=fd)
+                os.symlink(f"{LECTURE}/{dossier}/{nom}", nom, dir_fd=fd)
+        finally:
+            os.close(fd)
     return None
 
 
-def defaire_la_lecture(slot: Path, titre: str) -> None:
-    """Retire le dossier du titre qu'une lecture d'hier a composé, et lui seul.
+def defaire_les_lectures(slot: Path) -> None:
+    """Retire chaque dossier de dev_hdd0/game qu'une lecture d'hier a composé, et eux seuls.
 
     Sans le montage de `/partage-rpcs3`, ses liens ne mènent nulle part et le jeu
     ne pourrait pas s'installer dans l'emplacement. Un dossier qui contient un
     vrai sous-dossier, ou aucun lien vers le partage, est une installation propre
-    à l'emplacement: il reste tel quel.
+    à l'emplacement, ou ce que RPCS3 y crée (son dossier des verrous, TEST12345):
+    il reste tel quel.
     """
     parent = ouvrir_dossier(slot, *PARTAGES["game"])
     if parent is None:
         return
     try:
-        try:
-            dossier = os.open(titre, DOSSIER, dir_fd=parent)
-        except OSError as erreur:
-            if erreur.errno in ABSENT:
-                return
-            raise
-        try:
-            entrees = {
-                nom: os.stat(nom, dir_fd=dossier, follow_symlinks=False).st_mode
-                for nom in os.listdir(dossier)
-            }
-            lus = [
-                os.readlink(nom, dir_fd=dossier)
-                for nom, mode in entrees.items()
-                if stat.S_ISLNK(mode)
-            ]
-            if any(stat.S_ISDIR(mode) for mode in entrees.values()) or not any(
-                lu.startswith(f"{LECTURE}/") for lu in lus
-            ):
-                return
-            for nom in entrees:
-                os.unlink(nom, dir_fd=dossier)
-        finally:
-            os.close(dossier)
-        os.rmdir(titre, dir_fd=parent)
+        for nom in os.listdir(parent):
+            defaire_dans(parent, nom)
     finally:
         os.close(parent)
+
+
+def defaire_dans(parent: int, nom_du_dossier: str) -> None:
+    try:
+        dossier = os.open(nom_du_dossier, DOSSIER, dir_fd=parent)
+    except OSError as erreur:
+        if erreur.errno in ABSENT:
+            return
+        raise
+    try:
+        entrees = {
+            nom: os.stat(nom, dir_fd=dossier, follow_symlinks=False).st_mode
+            for nom in os.listdir(dossier)
+        }
+        lus = [
+            os.readlink(nom, dir_fd=dossier) for nom, mode in entrees.items() if stat.S_ISLNK(mode)
+        ]
+        if any(stat.S_ISDIR(mode) for mode in entrees.values()) or not any(
+            lu.startswith(f"{LECTURE}/") for lu in lus
+        ):
+            return
+        for nom in entrees:
+            os.unlink(nom, dir_fd=dossier)
+    finally:
+        os.close(dossier)
+    os.rmdir(nom_du_dossier, dir_fd=parent)
 
 
 class Partage(NamedTuple):
@@ -518,8 +605,11 @@ class Partage(NamedTuple):
     montages: list[str]
 
 
-def partager(contexte: Contexte) -> Partage:
-    """Écrire le partage, le lire, ou jouer en privé: le verrou et l'installation décident."""
+def partager(contexte: Contexte, dossiers: Sequence[str] = ()) -> Partage:
+    """Écrire le partage, le lire, ou jouer en privé: le verrou et l'installation décident.
+
+    `dossiers`: ceux des contenus du reçu, qu'une salle qui lit relie aussi.
+    """
     slot, titre = contexte.emplacement, contexte.titre.upper()
     racine = creer_sans_lien(slot.parent, PARTAGE)
     if tenir(racine, contexte.tenus):
@@ -535,13 +625,14 @@ def partager(contexte: Contexte) -> Partage:
             "ecriture", "cette salle est la seule à écrire le partage du titre", montages
         )
     if not installe(racine, titre):
-        defaire_la_lecture(slot, titre)
+        defaire_les_lectures(slot)
         return Partage(
             "prive",
             "une autre salle écrit le partage et l'installation n'y est pas achevée",
             [],
         )
-    if (refus := lire_en_partage(slot, racine, titre)) is not None:
+    if (refus := lire_en_partage(slot, racine, titre, dossiers)) is not None:
+        defaire_les_lectures(slot)
         return Partage("prive", refus, [])
     return Partage(
         "lecture",
@@ -604,6 +695,174 @@ def reglages_du_jeu(titre: str, jeux: dict[str, str]) -> str | None:
     return texte if texte.endswith("\n") else texte + "\n"
 
 
+class Contenu(NamedTuple):
+    """Un contenu que le reçu du partage nomme: ce que la salle en lit."""
+
+    content_id: str
+    #: Le titre que porte le content ID (BLES01717, BCES00141).
+    titre: str
+    #: Son dossier dans dev_hdd0/game du partage.
+    dossier: str
+    drm: int
+
+
+def titres_permis(titre: str) -> tuple[str, ...]:
+    """Le titre du disque, puis ceux dont il porte les contenus (`CONTENUS_D_UN_AUTRE_TITRE`)."""
+    return (titre, *CONTENUS_D_UN_AUTRE_TITRE.get(titre, ()))
+
+
+def lire_sans_lien(dossier: int, nom: str, plafond: int, lieu: Path) -> bytes:
+    """Les octets d'un fichier ordinaire de `dossier`, sans suivre de lien, `plafond` au plus.
+
+    O_NONBLOCK: un tube nommé posé à sa place est refusé au lieu de faire
+    attendre l'hôte. Un lien est refusé sous le message de D36.
+    """
+    try:
+        fd = os.open(
+            nom, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=dossier
+        )
+    except OSError as erreur:
+        if erreur.errno == errno.ELOOP:
+            raise OSError(errno.ELOOP, REFUS, str(lieu)) from erreur
+        raise
+    with os.fdopen(fd, "rb") as fichier:
+        if not stat.S_ISREG(os.fstat(fichier.fileno()).st_mode):
+            raise OSError(errno.EINVAL, "pas un fichier ordinaire", str(lieu))
+        octets = fichier.read(plafond + 1)
+    if len(octets) > plafond:
+        raise ValueError(f"{lieu} is larger than {plafond} bytes")
+    return octets
+
+
+def lire_recu(partage: Path, titre: str) -> list[Contenu]:
+    """Les contenus que le reçu du partage nomme, [] sans reçu, ou un refus.
+
+    Le partage n'est pas créé ici: une lecture, faite avant toute écriture. Un
+    partage qui serait un lien se lit comme absent; `partager` le refuse ensuite.
+    """
+    racine = ouvrir_dossier(partage)
+    if racine is None:
+        return []
+    lieu = partage / RECU
+    try:
+        octets = lire_sans_lien(racine, RECU, RECU_MAX, lieu)
+    except FileNotFoundError:
+        return []
+    finally:
+        os.close(racine)
+
+    def refus(raison: str) -> ValueError:
+        return ValueError(f"PlayStation 3 contents receipt {lieu}: {raison}")
+
+    try:
+        brut = json.loads(octets)
+    except ValueError:
+        raise refus("not JSON") from None
+    if not isinstance(brut, dict) or brut.get("format") != RECU_FORMAT:
+        raise refus(f"not a receipt of format {RECU_FORMAT}")
+    if brut.get("titre") != titre:
+        raise refus(f"written for {brut.get('titre')!r}, not {titre}")
+    if not isinstance(brut.get("contenus"), list):
+        raise refus("no list of contents")
+    permis = titres_permis(titre)
+    contenus = []
+    for entree in brut["contenus"]:
+        entree = entree if isinstance(entree, dict) else {}
+        cid, dossier, drm = entree.get("content_id"), entree.get("dossier"), entree.get("drm")
+        forme = CONTENT_ID.fullmatch(cid) if isinstance(cid, str) else None
+        if forme is None:
+            raise refus(f"{cid!r} is not a PlayStation 3 content ID")
+        if forme.group(1) not in permis:
+            raise refus(f"{cid} belongs to {forme.group(1)}, not to {' or '.join(permis)}")
+        if not (
+            isinstance(dossier, str)
+            and DOSSIER_DE_CONTENU.fullmatch(dossier)
+            and dossier.startswith(forme.group(1))
+        ):
+            raise refus(f"folder {dossier!r} of {cid} is not a game folder of {forme.group(1)}")
+        if type(drm) is not int:
+            raise refus(f"DRM type {drm!r} of {cid} is not a number")
+        contenus.append(Contenu(cid, forme.group(1), dossier, drm))
+    return contenus
+
+
+def lire_licences(config: dict, titres: Collection[str]) -> dict[str, bytes]:
+    """Les licences du dossier `licences` qui appartiennent à ces titres, par content ID.
+
+    Tout le dossier est lu, pas seulement ce qui est choisi: un fichier qui n'est
+    pas un `<content ID>.rap` ordinaire de 16 octets refuse la partie par son nom,
+    avant toute écriture. Sans la clé, aucune licence.
+    """
+    if "licences" not in config:
+        return {}
+    nomme = config["licences"]
+    if not isinstance(nomme, str) or not nomme:
+        raise ValueError("PlayStation 3 licences must name a folder of <content ID>.rap files")
+    dossier = Path(nomme)
+    try:
+        fd = os.open(dossier, DOSSIER)
+    except OSError as erreur:
+        raise ValueError(
+            f"PlayStation 3 licences {dossier} is not a folder, and a link is not followed "
+            f"({erreur.strerror})"
+        ) from None
+    try:
+        hors_forme, choisies = [], []
+        with os.scandir(fd) as entrees:
+            for entree in entrees:
+                forme = LICENCE.fullmatch(entree.name)
+                if (
+                    forme is None
+                    or not entree.is_file(follow_symlinks=False)
+                    or entree.stat(follow_symlinks=False).st_size != LICENCE_OCTETS
+                ):
+                    hors_forme.append(entree.name)
+                elif forme.group(2) in titres:
+                    choisies.append(forme.group(1))
+        if hors_forme:
+            raise ValueError(
+                f"PlayStation 3 licences {dossier} must hold only <content ID>.rap files of "
+                f"{LICENCE_OCTETS} bytes, not {', '.join(sorted(hors_forme)[:5])}"
+            )
+        lues = {}
+        for cid in sorted(choisies):
+            octets = lire_sans_lien(fd, f"{cid}.rap", LICENCE_OCTETS, dossier / f"{cid}.rap")
+            if len(octets) != LICENCE_OCTETS:
+                raise ValueError(f"PlayStation 3 licence {dossier / cid}.rap changed while read")
+            lues[cid] = octets
+        return lues
+    finally:
+        os.close(fd)
+
+
+def copier_licences(slot: Path, licences: dict[str, bytes]) -> None:
+    """Chaque licence dans exdata, réécrite à chaque départ, sans suivre aucun lien."""
+    for cid, octets in licences.items():
+        chemin = (*EXDATA, f"{cid}.rap")
+        sans_lien(slot, *chemin)
+        with ouvrir_sans_lien(slot, *chemin, mode="wb") as fichier:
+            fichier.write(octets)
+
+
+def dire_les_contenus(contenus: list[Contenu], partage: Partage, licences: dict) -> None:
+    """Une ligne pour le journal du worker, s'il y a un reçu ou une licence."""
+    if not contenus and not licences:
+        return
+    ligne = {
+        "contenus_rpcs3": [contenu.content_id for contenu in contenus],
+        "dossiers": list(dict.fromkeys(contenu.dossier for contenu in contenus)),
+        "vus": partage.mode != "prive",
+        "licences": len(licences),
+        "sans_licence": [
+            contenu.content_id
+            for contenu in contenus
+            if contenu.drm == DRM_LOCALE and contenu.content_id not in licences
+        ],
+    }
+    sys.stderr.write(json.dumps(ligne, ensure_ascii=False) + "\n")
+    sys.stderr.flush()
+
+
 def preparer(contexte: Contexte) -> EngineLaunch:
     """Tous les contrôles, puis toutes les écritures, avant la première copie."""
     config, rom, slot = contexte.config, contexte.rom, contexte.emplacement
@@ -614,6 +873,8 @@ def preparer(contexte: Contexte) -> EngineLaunch:
     # Le titre du disque: verifier_disque l'a lu dans PARAM.SFO, égal à celui-ci.
     serie = contexte.titre.upper()
     reglages = reglages_du_jeu(serie, lire_base())
+    contenus = lire_recu(slot.parent / PARTAGE, serie)
+    licences = lire_licences(config, {serie, *(contenu.titre for contenu in contenus)})
     par_jeu = (*PAR_JEU, f"config_{serie}.yml")
     environment = [
         *engine_environment(config),
@@ -624,7 +885,7 @@ def preparer(contexte: Contexte) -> EngineLaunch:
         *(["-e", f"{VARIABLE_DU_JEU}={dans_le_conteneur(par_jeu)}"] if reglages else []),
     ]
     creer_sans_lien(slot, *DEV_FLASH)
-    partage = partager(contexte)
+    partage = partager(contexte, [contenu.dossier for contenu in contenus])
     ecrire(slot, (*RPCS3, "config.yml"), CONFIG_YML)
     # Réécrits ou retirés à chaque départ, comme config.yml: un fichier laissé
     # dans l'emplacement ne décide jamais à la place de la base.
@@ -639,12 +900,14 @@ def preparer(contexte: Contexte) -> EngineLaunch:
         (*RPCS3, "input_configs", "global", "salle.yml"),
         salle_yml(contexte.pads.name, contexte.console.players),
     )
+    copier_licences(slot, licences)
     # Une ligne pour le journal du worker, qui garde la sortie d'erreur de la salle.
     sys.stderr.write(
         json.dumps({"partage_rpcs3": partage.mode, "raison": partage.raison}, ensure_ascii=False)
         + "\n"
     )
     sys.stderr.flush()
+    dire_les_contenus(contenus, partage, licences)
     command = [
         "bash",
         "/playstation/rpcs3.sh",

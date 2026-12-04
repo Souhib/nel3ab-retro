@@ -389,6 +389,30 @@ MUTANTS = (
         lambda releve: bool(fichier(releve, "/custom_configs/config_BLES01951.yml")),
     ),
     Mutant(
+        # Le contenu payant de Black Ops II ne s'ouvrirait pas: sa licence resterait
+        # dans le dossier du propriétaire.
+        "ps3: les licences jamais copiées",
+        "moteurs/rpcs3/adaptateur.py",
+        "    copier_licences(slot, licences)\n",
+        "",
+        "ps3-contenus",
+        "docker/ps3-room.py",
+        lambda releve: not fichier(releve, "/exdata/EP0002-BLES01717_00-CODBLACKOPS2DLC2.rap"),
+    ),
+    Mutant(
+        # La salle qui lit pendant la partie d'une autre ne verrait que le dossier du
+        # titre, pas celui où un contenu s'installe.
+        "ps3: les dossiers du reçu jamais reliés",
+        "moteurs/rpcs3/adaptateur.py",
+        "    partage = partager(contexte, [contenu.dossier for contenu in contenus])\n",
+        "    partage = partager(contexte)\n",
+        "ps3-contenus-lecture",
+        "docker/ps3-room.py",
+        lambda releve: (
+            not any("/game/BLES01951DLC0/PARAM.SFO -> " in ligne for ligne in releve["arbre"])
+        ),
+    ),
+    Mutant(
         "ps2: contrôle du BIOS retiré",
         "moteurs/pcsx2/adaptateur.py",
         "    fichier_bios = bios(config)\n",

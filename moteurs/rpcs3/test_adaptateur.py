@@ -704,6 +704,402 @@ class Partage(unittest.TestCase):
                 self.assertEqual(list(ailleurs.iterdir()), [])
 
 
+#: Les content ID des essais, à la forme de Sony (région et éditeur, titre, version, nom):
+#: un contenu de Black Ops II et sa mise à jour 1.19 (en-têtes lus le 4 décembre 2026),
+#: un contenu de Black Ops (BLES01031, un jeu hors de la bibliothèque), un costume de
+#: LittleBigPlanet (édition standard BCES00141, que RPCS3 installe dans BCES00141DLC0 par
+#: le dossier que son paquet nomme) et un de LittleBigPlanet 2.
+BO2_DLC = "EP0002-BLES01717_00-CODBLACKOPS2DLC2"
+BO2_MAJ = "EP0002-BLES01717_00-CODBLOPS2PATCH09"
+BO1_DLC = "EP0002-BLES01031_00-CODBLACKOPSDLC02"
+LBP1_DLC = "EP9000-BCES00141_00-PLITTLEBIG000001"
+LBP2_DLC = "EP9000-BCES00850_00-LBPDLCDSTRCO0001"
+#: Un contenu de Naruto inventé pour les essais: le seul titre qu'une salle lit dans le
+#: partage pendant la partie d'une autre (sa marque d'installation est connue).
+NARUTO_DLC = "EP0700-BLES01951_00-NARUTOSTORM3DLC1"
+#: Là où RPCS3 cherche une licence: dev_hdd0/home/<compte>/exdata/<content id>.rap, en
+#: minuscules (unself.cpp:1491-1500, system_utils.cpp:423-447 de la 26c0f450).
+EXDATA = RPCS3 / "dev_hdd0/home/00000001/exdata"
+
+
+def licences(racine: Path, *noms: str, octets: bytes = bytes(range(16))) -> Path:
+    """Le dossier des licences du propriétaire: un `<content id>.rap` de 16 octets par nom."""
+    dossier = racine / "licences"
+    dossier.mkdir(exist_ok=True)
+    for nom in noms:
+        (dossier / f"{nom}.rap").write_bytes(octets)
+    return dossier
+
+
+def recu(partage: Path, titre: str, *contenus: tuple[str, str, int]) -> Path:
+    """Le reçu de l'outil d'installation (`contenus.json`): ce qu'il a installé, où, et sa DRM."""
+    partage.mkdir(parents=True, exist_ok=True)
+    chemin = partage / "contenus.json"
+    chemin.write_text(
+        json.dumps(
+            {
+                "format": 1,
+                "titre": titre,
+                "contenus": [
+                    {"content_id": cid, "dossier": dossier, "drm": drm}
+                    for cid, dossier, drm in contenus
+                ],
+            }
+        )
+    )
+    return chemin
+
+
+def contenus_du_journal(journal: list[dict]) -> list[dict]:
+    return [ligne for ligne in journal if "contenus_rpcs3" in ligne]
+
+
+def modes(journal: list[dict]) -> list[str]:
+    return [ligne["partage_rpcs3"] for ligne in journal if "partage_rpcs3" in ligne]
+
+
+def exdata(contexte) -> dict[str, bytes]:
+    dossier = contexte.emplacement / EXDATA
+    return {p.name: p.read_bytes() for p in sorted(dossier.iterdir())} if dossier.exists() else {}
+
+
+class Licences(unittest.TestCase):
+    """Les licences (`.rap`) du propriétaire, copiées dans l'emplacement à chaque départ (ADR D76).
+
+    Un contenu payant (DRM « locale ») ne s'ouvre qu'avec la licence de son
+    content ID dans dev_hdd0/home/<compte>/exdata/. La salle copie celles du
+    titre du disque et des titres des contenus que le reçu du partage nomme,
+    aucune autre.
+    """
+
+    def test_sans_cle_aucune_licence_et_la_salle_demarre(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            licences(racine, BO2_DLC)
+            contexte = preparation(racine, titre=BO2)
+            self.assertNotIn("licences", contexte.config)
+            plan, journal = preparer(contexte)
+            self.assertEqual(plan.controllers, PS3.players)
+            self.assertEqual(exdata(contexte), {})
+            self.assertEqual(contenus_du_journal(journal), [])
+
+    def test_les_licences_du_titre_sont_copiees_et_pas_celles_d_un_autre_jeu(self):
+        """Black Ops II reçoit les siennes, en `.rap` minuscule et à l'octet près;
+        celles de Black Ops (BLES01031) et de LittleBigPlanet 2, dans le même dossier,
+        restent où elles sont."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            dossier = licences(racine, BO2_DLC, BO2_MAJ, BO1_DLC, LBP2_DLC)
+            (dossier / f"{BO2_DLC}.rap").write_bytes(b"licence BO2 DLC2")
+            contexte = preparation(racine, titre=BO2, licences=str(dossier))
+            _plan, journal = preparer(contexte)
+            self.assertEqual(
+                exdata(contexte),
+                {f"{BO2_DLC}.rap": b"licence BO2 DLC2", f"{BO2_MAJ}.rap": bytes(range(16))},
+            )
+            (ligne,) = contenus_du_journal(journal)
+            self.assertEqual(ligne["licences"], 2)
+            self.assertEqual(ligne["contenus_rpcs3"], [])
+
+    def test_les_licences_des_contenus_d_un_autre_titre_que_le_recu_nomme(self):
+        """LittleBigPlanet GOTY (BCES00611) porte les contenus de l'édition standard
+        (BCES00141): le reçu de son partage les nomme, leurs licences viennent. Celles
+        de LittleBigPlanet 2 non. Sans reçu, aucune: le jumeau agit sur le même dossier."""
+        for avec_recu in (True, False):
+            with self.subTest(recu=avec_recu), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                dossier = licences(racine, LBP1_DLC, LBP2_DLC)
+                contexte = preparation(racine, titre="bces00611", licences=str(dossier))
+                if avec_recu:
+                    recu(partage(contexte), "BCES00611", (LBP1_DLC, "BCES00141DLC0", 2))
+                preparer(contexte)
+                attendu = [f"{LBP1_DLC}.rap"] if avec_recu else []
+                self.assertEqual(sorted(exdata(contexte)), attendu)
+
+    def test_une_licence_d_hier_est_remplacee_par_celle_du_dossier(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            dossier = licences(racine, BO2_DLC, octets=b"licence du jour!")
+            contexte = preparation(racine, titre=BO2, licences=str(dossier))
+            ancienne = contexte.emplacement / EXDATA / f"{BO2_DLC}.rap"
+            ancienne.parent.mkdir(parents=True)
+            ancienne.write_bytes(b"licence d'hier!!")
+            preparer(contexte)
+            self.assertEqual(ancienne.read_bytes(), b"licence du jour!")
+
+    def test_un_fichier_hors_forme_dans_le_dossier_refuse_avant_toute_commande(self):
+        """Le dossier ne tient que des `<content id>.rap` de 16 octets: autre chose est
+        refusé par son nom, avant toute commande ni copie, et rien n'est écrit."""
+        for nom, faire in (
+            ("README.md", lambda d: (d / "README.md").write_text("notes")),
+            (f"{BO2_DLC}.RAP", lambda d: (d / f"{BO2_DLC}.RAP").write_bytes(bytes(16))),
+            (
+                "EP0002-BLES01717_00-COURT.rap",
+                lambda d: (d / "EP0002-BLES01717_00-COURT.rap").write_bytes(bytes(16)),
+            ),
+            (f"{BO2_MAJ}.rap", lambda d: (d / f"{BO2_MAJ}.rap").write_bytes(bytes(15))),
+            ("sous-dossier", lambda d: (d / "sous-dossier").mkdir()),
+            (f"{BO2_MAJ}.rap", lambda d: (d / f"{BO2_MAJ}.rap").symlink_to(d.parent / "hote.rap")),
+        ):
+            with self.subTest(fichier=nom), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                (racine / "hote.rap").write_bytes(bytes(16))
+                dossier = licences(racine, BO2_DLC)
+                faire(dossier)
+                config = {**essai.reglages_essai(racine, FICHE), "licences": str(dossier)}
+                (racine / "bo2.iso").write_bytes(essai.disque("BLES01717"))
+                with contextlib.redirect_stderr(io.StringIO()):
+                    erreur, appels, servis, copies = commun.lancer_sans_commande(
+                        "ps3", VARIABLE, racine, config, "bo2.iso", BO2
+                    )
+                self.assertTrue((erreur or "").startswith("ValueError"), erreur)
+                self.assertIn(nom, erreur)
+                self.assertEqual((appels, servis, copies), ([], [], []))
+                self.assertEqual(list(racine.rglob("exdata")), [])
+
+    def test_le_dossier_des_licences_absent_vide_ou_lien_est_refuse(self):
+        for nom in ("absent", "texte vide", "lien", "fichier"):
+            with self.subTest(dossier=nom), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                vrai = licences(racine, BO2_DLC)
+                valeur = {
+                    "absent": str(racine / "nulle-part"),
+                    "texte vide": "",
+                    "lien": str(racine / "lien-licences"),
+                    "fichier": str(vrai / f"{BO2_DLC}.rap"),
+                }[nom]
+                (racine / "lien-licences").symlink_to(vrai)
+                config = {**essai.reglages_essai(racine, FICHE), "licences": valeur}
+                (racine / "bo2.iso").write_bytes(essai.disque("BLES01717"))
+                with contextlib.redirect_stderr(io.StringIO()):
+                    erreur, appels, servis, copies = commun.lancer_sans_commande(
+                        "ps3", VARIABLE, racine, config, "bo2.iso", BO2
+                    )
+                self.assertTrue((erreur or "").startswith("ValueError"), erreur)
+                self.assertIn("licences", erreur)
+                self.assertEqual((appels, servis, copies), ([], [], []))
+
+    def test_un_lien_dans_exdata_n_est_jamais_suivi(self):
+        """D36: le conteneur écrit dev_hdd0/home de son emplacement. Un lien à la place
+        d'exdata, ou d'une licence, est refusé et laissé où il est; l'hôte n'écrit rien."""
+        for lieu in ("exdata", "licence"):
+            with self.subTest(lien=lieu), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                dossier = licences(racine, BO2_DLC)
+                contexte = preparation(racine, titre=BO2, licences=str(dossier))
+                ailleurs = racine / "ailleurs"
+                ailleurs.mkdir()
+                hote = ailleurs / "hote"
+                hote.write_bytes(b"fichier de l'hote")
+                chemin = contexte.emplacement / EXDATA
+                if lieu == "exdata":
+                    chemin.parent.mkdir(parents=True)
+                    chemin.symlink_to(ailleurs)
+                else:
+                    chemin.mkdir(parents=True)
+                    chemin = chemin / f"{BO2_DLC}.rap"
+                    chemin.symlink_to(hote)
+                with self.assertRaisesRegex(OSError, "aucun lien"):
+                    preparer(contexte)
+                self.assertEqual(sorted(p.name for p in ailleurs.iterdir()), ["hote"])
+                self.assertEqual(hote.read_bytes(), b"fichier de l'hote")
+                self.assertTrue(chemin.is_symlink())
+
+
+class Contenus(unittest.TestCase):
+    """Le reçu des contenus installés dans le partage (`contenus.json`, ADR D76)."""
+
+    def test_l_ecrivain_dit_au_journal_les_contenus_qu_il_voit(self):
+        """Une ligne pour le journal du worker, comme `partage_rpcs3`: les content ID du
+        reçu, si la salle les voit, combien de licences sont venues, et le contenu payant
+        qui n'a pas la sienne (ici la mise à jour est gratuite, DLC2 a sa licence, DLC3 non)."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            dossier = licences(racine, BO2_DLC)
+            contexte = preparation(racine, titre=BO2, licences=str(dossier))
+            recu(
+                partage(contexte),
+                "BLES01717",
+                (BO2_MAJ, "BLES01717", 3),
+                (BO2_DLC, "BLES01717", 2),
+                ("EP0002-BLES01717_00-CODBLACKOPS2DLC3", "BLES01717", 2),
+            )
+            _plan, journal = preparer(contexte)
+            self.assertEqual(modes(journal), ["ecriture"])
+            self.assertEqual(
+                contenus_du_journal(journal),
+                [
+                    {
+                        "contenus_rpcs3": [
+                            BO2_MAJ,
+                            BO2_DLC,
+                            "EP0002-BLES01717_00-CODBLACKOPS2DLC3",
+                        ],
+                        "dossiers": ["BLES01717"],
+                        "vus": True,
+                        "licences": 1,
+                        "sans_licence": ["EP0002-BLES01717_00-CODBLACKOPS2DLC3"],
+                    }
+                ],
+            )
+
+    def test_une_salle_qui_lit_relie_aussi_les_dossiers_du_recu_et_eux_seuls(self):
+        """Pendant la partie d'une autre salle, Naruto lit son installation achevée ET le
+        dossier que le reçu nomme (un contenu s'installe dans le dossier que son paquet
+        nomme, BCES00141DLC0 pour LittleBigPlanet). Un dossier du partage que le reçu ne
+        nomme pas n'est pas relié: le jumeau est dans le même partage."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, choix="joueur-ami")
+            dossier = partage(contexte)
+            installer(dossier)
+            dlc = dossier / "game/BLES01951DLC0"
+            (dlc / "USRDIR").mkdir(parents=True)
+            (dlc / "PARAM.SFO").write_bytes(b"PSF\x00 du contenu")
+            (dlc / "USRDIR/costume.edat").write_bytes(b"NPD")
+            etranger = dossier / "game/NPEB00001"
+            etranger.mkdir()
+            (etranger / "PARAM.SFO").write_bytes(b"PSF\x00 d'un autre")
+            recu(dossier, "BLES01951", (NARUTO_DLC, "BLES01951DLC0", 2))
+            with autre_salle(dossier):
+                avant = arbre(dossier)
+                plan, journal = preparer(contexte)
+                apres = arbre(dossier)
+            self.assertEqual(modes(journal), ["lecture"])
+            jeu = contexte.emplacement / RPCS3 / "dev_hdd0/game"
+            self.assertEqual(sorted(os.listdir(jeu)), ["BLES01951", "BLES01951DLC0"])
+            self.assertEqual(
+                {
+                    nom: os.readlink(jeu / "BLES01951DLC0" / nom)
+                    for nom in os.listdir(jeu / "BLES01951DLC0")
+                },
+                {
+                    "PARAM.SFO": f"{LECTURE}/BLES01951DLC0/PARAM.SFO",
+                    "USRDIR": f"{LECTURE}/BLES01951DLC0/USRDIR",
+                },
+            )
+            self.assertEqual(apres, avant, "la salle lectrice n'écrit rien dans le partage")
+            self.assertEqual(
+                [m for m in montes(plan) if PARTAGE in m], [f"{dossier}/game:{LECTURE}:ro"]
+            )
+            (ligne,) = contenus_du_journal(journal)
+            self.assertEqual(ligne["vus"], True)
+            self.assertEqual(ligne["dossiers"], ["BLES01951DLC0"])
+
+    def test_une_lecture_d_hier_hors_du_recu_part(self):
+        """Un dossier qu'une lecture d'hier a composé pour un contenu que le reçu ne
+        nomme plus (retiré par le propriétaire) part, comme celui du titre."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, choix="joueur-ami")
+            dossier = partage(contexte)
+            installer(dossier)
+            hier = contexte.emplacement / RPCS3 / "dev_hdd0/game/BLES01951DLC0"
+            hier.mkdir(parents=True)
+            (hier / "PARAM.SFO").symlink_to(f"{LECTURE}/BLES01951DLC0/PARAM.SFO")
+            with autre_salle(dossier):
+                _plan, journal = preparer(contexte)
+            self.assertEqual(modes(journal), ["lecture"])
+            self.assertFalse(hier.exists() or hier.is_symlink())
+            self.assertEqual(contenus_du_journal(journal), [])
+
+    def test_en_prive_les_dossiers_lus_hier_partent_et_rien_n_est_vu(self):
+        """Une installation inachevée se joue en privé: les liens d'hier vers le
+        partage, titre et contenus, n'ont plus rien au bout et partent. La ligne dit
+        que la salle ne voit pas les contenus du reçu."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, choix="joueur-ami")
+            dossier = partage(contexte)
+            installer(dossier, achevee=False)
+            recu(dossier, "BLES01951", (NARUTO_DLC, "BLES01951DLC0", 3))
+            hier = contexte.emplacement / RPCS3 / "dev_hdd0/game/BLES01951DLC0"
+            hier.mkdir(parents=True)
+            (hier / "PARAM.SFO").symlink_to(f"{LECTURE}/BLES01951DLC0/PARAM.SFO")
+            with autre_salle(dossier):
+                _plan, journal = preparer(contexte)
+            self.assertEqual(modes(journal), ["prive"])
+            self.assertFalse(hier.exists() or hier.is_symlink())
+            (ligne,) = contenus_du_journal(journal)
+            self.assertEqual(ligne["vus"], False)
+            self.assertEqual(ligne["contenus_rpcs3"], [NARUTO_DLC])
+
+    def test_un_dossier_du_recu_qui_est_un_lien_dans_le_partage_n_est_pas_relie(self):
+        """Une salle qui écrit le partage peut y poser un lien: il n'est ni suivi ni
+        relié, la salle joue en privé et dit pourquoi."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, choix="joueur-ami")
+            dossier = partage(contexte)
+            installer(dossier)
+            ailleurs = racine / "ailleurs"
+            ailleurs.mkdir()
+            (dossier / "game/BLES01951DLC0").symlink_to(ailleurs)
+            recu(dossier, "BLES01951", (NARUTO_DLC, "BLES01951DLC0", 2))
+            with autre_salle(dossier):
+                plan, journal = preparer(contexte)
+            self.assertEqual(modes(journal), ["prive"])
+            self.assertIn("BLES01951DLC0", journal[0]["raison"])
+            self.assertEqual([m for m in montes(plan) if PARTAGE in m], [])
+            self.assertFalse(
+                (contexte.emplacement / RPCS3 / "dev_hdd0/game/BLES01951DLC0").exists()
+            )
+
+    def test_un_recu_hors_forme_refuse_la_salle_avant_toute_commande(self):
+        """Le reçu vient de l'outil de l'hôte: un chemin en `..`, une barre, un content ID
+        hors forme, un dossier qui ne commence pas par le titre du contenu, le contenu
+        d'un jeu que le titre ne déclare pas, ou le reçu d'un autre titre, et la salle
+        refuse, avant toute commande."""
+        for nom, titre, contenu in (
+            ("..", "BLES01717", (BO2_DLC, "..", 2)),
+            ("../x", "BLES01717", (BO2_DLC, "../BLES01717", 2)),
+            ("barre", "BLES01717", (BO2_DLC, "BLES01717/USRDIR", 2)),
+            ("content id", "BLES01717", ("EP0002-BLES01717-DLC", "BLES01717", 2)),
+            ("dossier d'un autre titre", "BLES01717", (BO2_DLC, "BCES00141DLC0", 2)),
+            ("jeu non déclaré", "BLES01717", (BO1_DLC, "BLES01031", 2)),
+            ("autre titre", "BLUS30001", (BO2_DLC, "BLES01717", 2)),
+            ("drm en texte", "BLES01717", (BO2_DLC, "BLES01717", "2")),
+        ):
+            with self.subTest(recu=nom), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                config = essai.reglages_essai(racine, FICHE)
+                (racine / "bo2.iso").write_bytes(essai.disque("BLES01717"))
+                recu(racine / "state" / BO2 / PARTAGE, titre, contenu)
+                with contextlib.redirect_stderr(io.StringIO()):
+                    erreur, appels, servis, copies = commun.lancer_sans_commande(
+                        "ps3", VARIABLE, racine, config, "bo2.iso", BO2
+                    )
+                self.assertTrue((erreur or "").startswith("ValueError"), erreur)
+                self.assertIn("contenus.json", erreur)
+                self.assertEqual((appels, servis, copies), ([], [], []))
+                self.assertEqual(list(racine.rglob("ecrivain.lock")), [])
+
+    def test_jumeau_le_meme_recu_bien_forme_va_jusqu_a_serve(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            config = essai.reglages_essai(racine, FICHE)
+            (racine / "bo2.iso").write_bytes(essai.disque("BLES01717"))
+            recu(racine / "state" / BO2 / PARTAGE, "BLES01717", (BO2_DLC, "BLES01717", 2))
+            with contextlib.redirect_stderr(io.StringIO()):
+                erreur, appels, servis, _copies = commun.lancer_sans_commande(
+                    "ps3", VARIABLE, racine, config, "bo2.iso", BO2
+                )
+            self.assertIsNone(erreur)
+            self.assertEqual(appels, [])
+            self.assertEqual(len(servis), 1)
+
+    def test_un_lien_a_la_place_du_recu_est_refuse(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, titre=BO2)
+            ailleurs = racine / "ailleurs.json"
+            ailleurs.write_text(json.dumps({"format": 1, "titre": "BLES01717", "contenus": []}))
+            partage(contexte).mkdir()
+            (partage(contexte) / "contenus.json").symlink_to(ailleurs)
+            with self.assertRaisesRegex(OSError, "aucun lien"):
+                preparer(contexte)
+
+
 class C4RefusAvantConteneur(unittest.TestCase):
     """Chaque refus arrive avant toute commande et avant toute copie."""
 

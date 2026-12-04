@@ -34,6 +34,17 @@ paquets à la fois:
 - un contenu payant (DRM 2) dont la licence `<content ID>.rap` n'est pas dans
   le dossier `licences` de la configuration: installé, il ne s'ouvrirait pas.
 
+Une mise à jour (drapeau PATCH de la métadonnée 3) passe avant les contenus de
+son dossier. RPCS3 vérifie qu'une mise à jour vise la version installée
+(TARGET_APP_VER contre l'APP_VER du PARAM.SFO du dossier, unpkg.cpp:723-790):
+au labo du 4 décembre 2026, il a refusé la 1.19 de Black Ops II seule, qui
+vise la 1.09. Mais un contenu installé écrit son propre PARAM.SFO dans le même
+dossier, sans APP_VER, et RPCS3 laisse alors passer sans comparer: la même
+1.19 s'est installée après un contenu. L'outil refuse donc une mise à jour
+après un contenu du même appel, ou sur un dossier dont le PARAM.SFO n'a pas
+d'APP_VER. `--sans-controle-de-version` passe outre, sur décision du
+propriétaire, et le reçu le garde (`controle_de_version`).
+
 Puis il refuse si une salle PS3 tourne (un conteneur étiqueté
 `nel3ab.room-root` qui monte l'état PS3 ou le moteur RPCS3 de la
 configuration) ou si un conteneur monte le partage, et s'il ne prend pas le
@@ -83,7 +94,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from moteurs.rpcs3 import adaptateur
-from moteurs.socle import fiche
+from moteurs.socle import disque, fiche
 from moteurs.socle.emplacement import ouvrir_sans_lien, sans_lien
 from moteurs.socle.lancement import DEPOT, ROOM_LABEL
 
@@ -102,6 +113,10 @@ TYPES_DE_CONTENU = {4: "données de jeu", 5: "programme de jeu"}
 DRMS = {adaptateur.DRM_LOCALE: "locale (licence .rap)", 3: "libre"}
 #: Des bornes qu'aucun paquet du propriétaire n'approche (9 métadonnées, 240 octets).
 METADONNEES_MAX, METADONNEES_OCTETS = 64, 4096
+#: Le drapeau d'une mise à jour dans la métadonnée 3 (`PKG_FLAG_PATCH`, unpkg.h:88).
+PATCH = 0x10
+#: Un PARAM.SFO tient en quelques centaines d'octets; 64 Kio le bornent.
+SFO_MAX = 64 << 10
 #: Le dossier de travail de RPCS3, à la racine du partage, refait pour chaque paquet:
 #: sa configuration, son journal. Aucune salle ne le monte.
 TRAVAIL = "installation"
@@ -156,6 +171,8 @@ class Paquet(NamedTuple):
     drm: int
     type_de_contenu: int
     octets: int
+    #: Les drapeaux de la métadonnée 3: PATCH pour une mise à jour.
+    drapeaux: int = 0
 
 
 def executer(argv: list[str], delai: float | None = None) -> subprocess.CompletedProcess:
@@ -211,10 +228,14 @@ def lire_entete(chemin: Path) -> Paquet:
         raise RefusError(f"{chemin}: ni DRM ni type de contenu dans les métadonnées")
     (drm,) = struct.unpack(">I", meta[1][:4])
     (type_de_contenu,) = struct.unpack(">I", meta[2][:4])
+    drapeaux = struct.unpack(">I", meta[3][:4])[0] if len(meta.get(3, b"")) >= 4 else 0
     dossier = forme.group(1)
     if len(meta.get(0xA, b"")) > 8:
         dossier = meta[0xA][8:].split(b"\0")[0].decode("ascii", "replace")
-    return Paquet(chemin, cid, forme.group(1), dossier, drm, type_de_contenu, chemin.stat().st_size)
+    taille_du_fichier = chemin.stat().st_size
+    return Paquet(
+        chemin, cid, forme.group(1), dossier, drm, type_de_contenu, taille_du_fichier, drapeaux
+    )
 
 
 def titre_du_dossier(config: dict, dossier: Path) -> str:
@@ -279,6 +300,49 @@ def verifier(config: dict, dossier: Path, chemins: list[Path]) -> list[Paquet]:
                 f"{config['licences']}"
             )
     return paquets
+
+
+def version_installee(partage: Path, dossier: str) -> str | None:
+    """L'APP_VER du PARAM.SFO de game/<dossier> du partage: None sans PARAM.SFO, ""
+    quand il n'en porte pas (celui d'un contenu). Lu sans suivre de lien."""
+    fd = adaptateur.ouvrir_dossier(partage, "game", dossier)
+    if fd is None:
+        return None
+    try:
+        octets = adaptateur.lire_sans_lien(
+            fd, "PARAM.SFO", SFO_MAX, partage / "game" / dossier / "PARAM.SFO"
+        )
+    except FileNotFoundError:
+        return None
+    finally:
+        os.close(fd)
+    try:
+        lu = disque.psf(octets).get("APP_VER")
+    except disque.DisqueInvalideError:
+        lu = None
+    return lu if isinstance(lu, str) else ""
+
+
+def verifier_l_ordre(partage: Path, paquets: list[Paquet]) -> None:
+    """Chaque mise à jour avant les contenus de son dossier, ou un refus (voir le module)."""
+    for rang, paquet in enumerate(paquets):
+        if not paquet.drapeaux & PATCH:
+            continue
+        avant = [
+            p for p in paquets[:rang] if p.dossier == paquet.dossier and not p.drapeaux & PATCH
+        ]
+        if avant:
+            raise RefusError(
+                f"{paquet.chemin.name}: une mise à jour passe avant les contenus de son dossier, "
+                f"et {avant[0].chemin.name} est avant elle: changer l'ordre des paquets"
+            )
+        if version_installee(partage, paquet.dossier) == "":
+            raise RefusError(
+                f"{paquet.chemin.name}: game/{paquet.dossier}/PARAM.SFO n'a pas d'APP_VER (celui "
+                "d'un contenu): RPCS3 ne vérifierait pas la version que la mise à jour vise. "
+                "Retirer ce dossier et le reçu de ses contenus, installer les mises à jour dans "
+                "l'ordre, puis les contenus; ou --sans-controle-de-version"
+            )
 
 
 def conteneurs_genants(config: dict, partage: Path, lancer: Executer) -> list[str]:
@@ -486,7 +550,11 @@ def dire(ligne: dict) -> None:
 
 
 def installer(
-    config: dict, dossier: Path, chemins: list[Path], executer: Executer = executer
+    config: dict,
+    dossier: Path,
+    chemins: list[Path],
+    executer: Executer = executer,
+    sans_controle_de_version: bool = False,
 ) -> int:
     """Chaque paquet dans le partage du titre, dans l'ordre; le code de sortie de l'outil."""
     titre = titre_du_dossier(config, dossier)
@@ -496,6 +564,8 @@ def installer(
         if not isinstance(config.get(cle), str) or not config[cle]:
             raise RefusError(f"la configuration ne nomme pas `{cle}`")
     partage = dossier / adaptateur.PARTAGE
+    if not sans_controle_de_version:
+        verifier_l_ordre(partage, paquets)
     if genants := conteneurs_genants(config, partage, executer):
         raise RefusError(f"des conteneurs tournent sur la PS3 ou ce partage: {', '.join(genants)}")
     dossier.mkdir(exist_ok=True)
@@ -518,6 +588,9 @@ def installer(
                 continue
             entree, _texte = installer_un(config, partage, paquet, executer)
             entree["sha256"] = somme
+            entree["controle_de_version"] = not (
+                sans_controle_de_version and bool(paquet.drapeaux & PATCH)
+            )
             entrees = [e for e in entrees if e["content_id"] != paquet.content_id] + [entree]
             ecrire_recu(partage, titre, entrees)
             dire(
@@ -542,6 +615,11 @@ def principal(arguments: list[str]) -> int:
     analyse.add_argument("--config", type=Path, required=True)
     analyse.add_argument("--titre", type=Path, required=True)
     analyse.add_argument("paquets", type=Path, nargs="+")
+    analyse.add_argument(
+        "--sans-controle-de-version",
+        action="store_true",
+        help="installer une mise à jour sur un dossier dont le PARAM.SFO n'a pas d'APP_VER",
+    )
     options = analyse.parse_args(arguments)
     try:
         config = json.loads(options.config.read_text())
@@ -550,7 +628,12 @@ def principal(arguments: list[str]) -> int:
                 ligne = {**paquet._asdict(), "chemin": str(paquet.chemin)}
                 sys.stdout.write(json.dumps(ligne, ensure_ascii=False) + "\n")
             return 0
-        return installer(config, options.titre, options.paquets)
+        return installer(
+            config,
+            options.titre,
+            options.paquets,
+            sans_controle_de_version=options.sans_controle_de_version,
+        )
     except (RefusError, fiche.FicheInvalideError, ValueError) as refus:
         sys.stderr.write(f"installation refusée: {refus}\n")
         return REFUS

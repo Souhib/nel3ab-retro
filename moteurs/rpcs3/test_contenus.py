@@ -21,8 +21,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from moteurs.rpcs3 import adaptateur, contenus
+from moteurs.rpcs3 import adaptateur, contenus, essai
 from moteurs.socle.lancement import DEPOT
+
+images = essai.images
 
 #: Les content ID des essais (en-têtes des paquets du propriétaire, lus le 4 décembre 2026).
 BO2_DLC = "EP0002-BLES01717_00-CODBLACKOPS2DLC2"
@@ -57,6 +59,7 @@ def paquet(
     type_de_contenu: int = 4,
     dossier: str | None = None,
     taille: int | None = None,
+    drapeaux: int = 0x8,
 ) -> Path:
     """Un paquet PS3 dont seul l'en-tête en clair est vrai (PKGHeader, unpkg.h:103-118).
 
@@ -64,8 +67,12 @@ def paquet(
     d'installation (0xA) quand `dossier` est donné, précédé de 8 octets comme
     dans les paquets de LittleBigPlanet.
     """
-    meta = struct.pack(">III", 1, 4, drm) + struct.pack(">III", 2, 4, type_de_contenu)
-    nombre = 2
+    meta = (
+        struct.pack(">III", 1, 4, drm)
+        + struct.pack(">III", 2, 4, type_de_contenu)
+        + struct.pack(">III", 3, 4, drapeaux)
+    )
+    nombre = 3
     if dossier is not None:
         valeur = bytes(8) + dossier.encode() + bytes(0x20 - len(dossier))
         meta += struct.pack(">II", 0xA, len(valeur)) + valeur
@@ -571,6 +578,82 @@ class Installation(unittest.TestCase):
             # Le journal d'hier ne fait pas passer un paquet que RPCS3 n'a pas installé.
             self.assertIsInstance(erreur, contenus.InstallationRateeError)
             self.assertFalse((titre(racine) / "partage-rpcs3/contenus.json").exists())
+
+
+#: Les drapeaux de la mise à jour 1.19 de Black Ops II (métadonnée 3, journal de RPCS3
+#: au labo: « EBOOT, HDD_MC, PATCH, RENAME_DIRECTORY, DISC_BOUND »), et d'un contenu (HDD_MC).
+MISE_A_JOUR = 0x85A
+
+
+def maj(racine: Path, nom: str = "maj.pkg") -> Path:
+    return paquet(racine / nom, BO2_MAJ, drm=3, drapeaux=MISE_A_JOUR)
+
+
+class OrdreDesMisesAJour(unittest.TestCase):
+    """Au labo le 4 décembre 2026, RPCS3 a refusé la 1.19 de Black Ops II seule (elle vise
+    la 1.09), puis l'a acceptée une fois un contenu installé: le PARAM.SFO du contenu n'a
+    pas d'APP_VER, et RPCS3 laisse passer sans comparer (unpkg.cpp:723-790). L'outil
+    refuse cet ordre, sauf si le propriétaire le demande."""
+
+    def test_une_mise_a_jour_sur_un_contenu_deja_installe_est_refusee(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            config = configuration(racine)
+            installer(config, titre(racine), paquet(racine / "dlc.pkg"))
+            docker, _lignes, erreur = installer(config, titre(racine), maj(racine))
+            self.assertIsInstance(erreur, contenus.RefusError, erreur)
+            self.assertIn("APP_VER", str(erreur))
+            self.assertEqual(docker.runs(), [])
+
+    def test_une_mise_a_jour_apres_un_contenu_du_meme_appel_est_refusee_avant_tout(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            docker, _lignes, erreur = installer(
+                configuration(racine), titre(racine), paquet(racine / "dlc.pkg"), maj(racine)
+            )
+            self.assertIsInstance(erreur, contenus.RefusError, erreur)
+            self.assertIn("avant les contenus", str(erreur))
+            self.assertEqual(docker.appels, [])
+
+    def test_jumeau_la_mise_a_jour_d_abord_puis_le_contenu_passe(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            docker, _lignes, erreur = installer(
+                configuration(racine), titre(racine), maj(racine), paquet(racine / "dlc.pkg")
+            )
+            self.assertIsNone(erreur)
+            self.assertEqual(len(docker.runs()), 2)
+
+    def test_jumeau_sur_une_mise_a_jour_deja_installee_la_suivante_passe(self):
+        """Un PARAM.SFO qui porte un APP_VER: RPCS3 compare lui-même les versions."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            jeu = titre(racine) / "partage-rpcs3/game/BLES01717"
+            jeu.mkdir(parents=True)
+            (jeu / "PARAM.SFO").write_bytes(
+                images.psf({"TITLE_ID": "BLES01717", "CATEGORY": "GD", "APP_VER": "01.09"})
+            )
+            docker, _lignes, erreur = installer(configuration(racine), titre(racine), maj(racine))
+            self.assertIsNone(erreur)
+            self.assertEqual(len(docker.runs()), 1)
+
+    def test_le_proprietaire_peut_passer_outre_et_le_recu_le_garde(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            config = configuration(racine)
+            installer(config, titre(racine), paquet(racine / "dlc.pkg"))
+            with contextlib.redirect_stdout(io.StringIO()):
+                contenus.installer(
+                    config,
+                    titre(racine),
+                    [maj(racine)],
+                    executer=FauxDocker(),
+                    sans_controle_de_version=True,
+                )
+            entrees = recu(titre(racine))["contenus"]
+            self.assertEqual(entrees[-1]["content_id"], BO2_MAJ)
+            self.assertIs(entrees[-1]["controle_de_version"], False)
+            self.assertIs(entrees[0]["controle_de_version"], True)
 
 
 class Principal(unittest.TestCase):

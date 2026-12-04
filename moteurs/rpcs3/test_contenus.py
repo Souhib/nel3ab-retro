@@ -250,10 +250,12 @@ class Refus(unittest.TestCase):
             ("thème", lambda r: paquet(r / "x.pkg", type_de_contenu=9), "type de contenu 9"),
             ("licence", lambda r: paquet(r / "x.pkg", type_de_contenu=0xB), "type de contenu 11"),
             ("DRM réseau", lambda r: paquet(r / "x.pkg", drm=1), "DRM 1"),
+            # Libre (DRM 3), pour que seule l'appartenance au titre le refuse: un contenu
+            # payant tomberait aussi sur sa licence, que le dossier ne donne qu'au titre.
             (
                 "Black Ops (BLES01031) pour Black Ops II",
-                lambda r: paquet(r / "x.pkg", BO1_DLC),
-                "BLES01031",
+                lambda r: paquet(r / "x.pkg", BO1_DLC, drm=3),
+                "est un contenu de BLES01031, pas de BLES01717",
             ),
             (
                 "dossier d'un autre titre",
@@ -554,8 +556,11 @@ class Installation(unittest.TestCase):
                 self.assertEqual((hote / "fichier").read_text(), "à l'hôte")
 
     def test_le_dossier_de_travail_d_une_installation_coupee_est_refait(self):
+        """Une installation coupée a laissé son journal, et le dossier qu'elle avait
+        commencé: seul un journal neuf peut dire que CE paquet est installé."""
         with tempfile.TemporaryDirectory() as temporaire:
             racine = Path(temporaire)
+            (titre(racine) / "partage-rpcs3/game/BLES01717").mkdir(parents=True)
             travail = titre(racine) / "partage-rpcs3/installation/home/.cache/rpcs3"
             travail.mkdir(parents=True)
             (travail / "RPCS3.log").write_text(ENTETE_DU_JOURNAL + SUCCES.format(titre="BLES01717"))

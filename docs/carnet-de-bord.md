@@ -37845,6 +37845,68 @@ son redémarrage. Un `TITLE` écrit sur deux lignes collerait ses deux mots :
 la lecture du disque retire le saut de ligne sans mettre d'espace. Aucun
 disque réel ne l'a encore montré.
 
+### 4 décembre 2026, la nuit : trois « tout débloqué » pour la PlayStation
+
+Le propriétaire voulait le mode « tout débloqué » pour Dragon Ball Z Budokai
+Tenkaichi 3 (PS2), Naruto Storm 3 Full Burst (PS3) et Guitar Hero III (PS3).
+Trois agents ont cherché des sauvegardes complètes. Chacune a été chargée au
+labo, sur la vraie carte graphique, avec les adaptateurs de `main` à b7601a6,
+avant d'aller en service.
+
+**D'où elles viennent.** Aucune ne vient d'un site sûr. GameFAQs et les
+forums refusent les robots, et ces refus n'ont pas été contournés. La
+sauvegarde de BT3 et celles de Guitar Hero III sont republiées par
+in-sidegame.com, sans auteur d'origine ; seules ces archives de sauvegarde
+en ont été prises. Celle de Naruto vient de la base de l'outil Apollo, sur
+GitHub, sans auteur non plus. Chaque reçu donne l'adresse et l'empreinte de
+chaque fichier.
+
+**Les convertir.** Une PS2 range ses sauvegardes sur une carte mémoire, et
+la salle donne à PCSX2 un fichier de carte, `Mcd001.ps2`. L'outil mymcplus a
+formaté une carte neuve de 8 Mio et y a importé le dossier de BT3 ; les
+fichiers relus sur la carte sont identiques à l'original. Une sauvegarde de
+vraie PS3 est chiffrée : son PARAM.PFD garde les sommes de contrôle, et le
+jeu donne la clé (son *secure file id*). RPCS3 garde les fichiers en clair,
+il faut donc les déchiffrer avant de les poser, et le PARAM.SFO dit à RPCS3
+quels fichiers étaient protégés (une clé `*NOM`). Pour Naruto, le fichier de
+jeu déchiffré a été posé à côté d'une fiche que RPCS3 avait écrite lui-même
+pour le disque européen.
+
+**Ce que le labo a montré.** Chaque jeu a été joué deux fois : sur
+l'emplacement « tout débloqué », puis sur un emplacement vide qui sert de
+témoin.
+
+- BT3 dit « Load successful » au démarrage, son menu a une entrée Shenron et
+  les sept boules, et toutes les rangées de personnages sont remplies. Le
+  témoin a Continue grisé et des cases « Z » verrouillées.
+- Naruto charge la sauvegarde sans message, propose le mode Survival, et
+  chaque case de la sélection a un visage. Le témoin dit « Save data not
+  found », n'a pas Survival et a une quarantaine de cases verrouillées.
+- Guitar Hero III : la sauvegarde européenne n'ouvrait que les chansons, la
+  carrière restait au premier palier. La sauvegarde américaine, plus
+  complète, a été essayée sur le disque européen : le jeu l'a lue, l'a
+  réécrite par son propre menu, puis l'a rechargée. Trois carrières à 42
+  chansons sur 42, l'Expert à 41, les bonus jusqu'à Through The Fire And
+  Flames, 11 personnages sur 12. C'est cette réécriture, faite par le jeu
+  européen, qui est installée. Le témoin s'arrête au deuxième palier, sans
+  chanson bonus.
+
+**En service.** Les trois emplacements `debloquee` ont été posés salle
+fermée, en un seul renommage chacun, puis `tools/save-unlocked.py` a écrit
+leurs reçus, qui disent ce que le labo a vu. Les salles les proposent à
+leur prochaine ouverture : ce n'est pas encore vu.
+
+**Ce qui n'est pas prouvé.** Rien n'a tourné dans une vraie salle. Seuls
+les écrans regardés sont débloqués à coup sûr ; les guitares de GH3, par
+exemple, n'ont pas été vérifiées. Pour BT3 et Naruto, aucune sauvegarde
+réécrite par le jeu n'a été rechargée. L'emplacement est commun : qui joue
+en « tout débloqué » y sauvegarde sa progression.
+
+**La leçon.** Une sauvegarde d'une autre région peut convenir, mais seul le
+jeu le dit. Les 480 000 octets de la sauvegarde américaine de GH3 semblaient
+exclus par la taille fixe que donnent les scripts du jeu (262 144) ; le jeu
+européen l'a lue, puis réécrite à son format.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -40429,3 +40491,15 @@ MOINS d'une manette tenue.
 **Touches directionnelles** : le nom que Sony donne à la croix
 directionnelle. Une salle PlayStation l'emploie depuis le 3 décembre 2026,
 parce que « flèches » nommait déjà les flèches du clavier.
+
+**PARAM.PFD** : la table de contrôle d'une sauvegarde PS3 chiffrée : les
+empreintes de ses fichiers, que la console vérifie au chargement.
+
+**Secure file id** : la clé qu'un jeu PS3 donne au système pour chiffrer
+ses fichiers de sauvegarde. Il est le même pour toutes les consoles.
+
+**ECC** : *Error Correction Code*. Les octets de correction d'erreurs qu'une
+carte mémoire PS2 garde après chaque page.
+
+**mymcplus** : l'outil libre qui crée, formate et remplit une carte mémoire
+PS2 au format de PCSX2.

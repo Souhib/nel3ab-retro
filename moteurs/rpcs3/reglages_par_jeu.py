@@ -44,6 +44,14 @@ chaque clé de chaque entrée de la base du 30 novembre y existe, donc aucune
 n'est écartée par la validation stricte de l'interface (`validate`,
 config_database.cpp:203). Les valeurs n'ont été lues que pour les cinq titres
 de la bibliothèque qui ont une entrée.
+
+POURQUOI des titres exclus (`EXCLUS`, ADR D75 amendé le 4 décembre 2026). La
+base garde ce que RPCS3 conseille, sauf pour un titre dont l'entrée a été
+essayée dans une salle et n'a pas tenu. Un titre exclu quitte la base filtrée
+avec sa raison datée (`exclus`), et la salle ne lui écrit aucun fichier.
+Black Ops II est le seul: `POURQUOI_EXCLUS` donne les nombres du labo. Une
+exclusion qui ne nomme aucune entrée de l'original est refusée, pour qu'une
+série mal écrite n'exclue rien en silence.
 """
 
 from __future__ import annotations
@@ -65,6 +73,29 @@ REGLE = (
     "et dans toute section; un en-tête qui n'a plus rien sous lui part aussi; une entrée qui "
     "n'a plus rien quitte la base (« vides »). Aucune entrée gardée ne contient plus ces "
     "deux noms, ni comme clé ni ailleurs."
+)
+#: Les séries que la base filtrée n'a plus, décision du propriétaire du 4 décembre 2026:
+#: les sept qui portent l'entrée de Black Ops II dans l'original du 30 novembre, le
+#: même texte (« SPU Block Size: Safe », « Accurate ZCULL stats: false », « Relaxed
+#: ZCULL Sync: false »), relevées dans l'original par `test_reglages_par_jeu.py`.
+EXCLUS = (
+    "BLES01717",
+    "BLES01718",
+    "BLES01719",
+    "BLES01720",
+    "BLUS31011",
+    "BLUS31140",
+    "NPUB31054",
+)
+POURQUOI_EXCLUS = (
+    "Black Ops II garde les réglages de RPCS3 par défaut, décision du propriétaire du "
+    "4 décembre 2026. Au labo ce jour-là (essais/bo2/rapport.md, caches chauds, phases "
+    "de 3 minutes alternées), son entrée n'a rien gagné en cadence au-delà du bruit "
+    "(p99 d'environ 33 ms dans les deux bras), elle a ajouté 2,1 points d'occupation de "
+    "la carte (36,5 % contre 34,5 %, test de permutation p = 0,005), et les deux seuls "
+    "blocages du jeu de l'essai (« Hang detected », image figée 36,6 s puis 32,7 s) sont "
+    "tombés dans le bras qui l'appliquait : 2 sur 8 phases contre 0 sur 9 sans elle "
+    "(Fisher unilatéral p = 0,21, cause non prouvée)."
 )
 POURQUOI = (
     "La salle PS3 impose « Renderer: Vulkan » et « Shader Mode: Async Recompiler "
@@ -143,6 +174,8 @@ def construire(octets: bytes, original: str, telecharge_le: str) -> dict:
     brut = json.loads(octets)
     if brut.get("return_code") != 0 or not isinstance(brut.get("games"), dict):
         raise ValueError("l'original n'est pas une base de RPCS3 (return_code 0, games)")
+    if absents := [serie for serie in EXCLUS if serie not in brut["games"]]:
+        raise ValueError(f"exclusions absentes de l'original, donc sans effet: {absents}")
     jeux: dict[str, str] = {}
     retires: dict[str, list[str]] = {}
     vides: list[str] = []
@@ -155,7 +188,7 @@ def construire(octets: bytes, original: str, telecharge_le: str) -> dict:
             retires[serie] = retirees
         if texte is None:
             vides.append(serie)
-        else:
+        elif serie not in EXCLUS:
             jeux[serie] = texte
     return {
         "source": SOURCE,
@@ -169,6 +202,7 @@ def construire(octets: bytes, original: str, telecharge_le: str) -> dict:
         "pourquoi": POURQUOI,
         "retires": retires,
         "vides": vides,
+        "exclus": {"titres": sorted(EXCLUS), "pourquoi": POURQUOI_EXCLUS},
         "jeux": jeux,
     }
 
@@ -191,7 +225,7 @@ def principal(arguments: list[str]) -> int:
     sys.stdout.write(
         f"{BASE.name}: {len(base['jeux'])} entrées gardées sur "
         f"{base['entrees_de_l_original']}, {len(base['retires'])} amputées, "
-        f"{len(base['vides'])} vidées\n"
+        f"{len(base['vides'])} vidées, {len(base['exclus']['titres'])} exclues\n"
     )
     return 0
 

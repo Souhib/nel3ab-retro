@@ -8,6 +8,7 @@ qu'ils rendent un jeu meilleur.
 import hashlib
 import json
 import unittest
+from unittest.mock import patch
 
 from moteurs.rpcs3 import adaptateur, reglages_par_jeu
 from moteurs.rpcs3.reglages_par_jeu import filtrer
@@ -21,6 +22,17 @@ BO2 = (
     "Core:\n  SPU Block Size: Safe\n"
     "Video:\n  Accurate ZCULL stats: false\n  Relaxed ZCULL Sync: false"
 )
+#: Les sept séries qui portent ce même texte dans l'original du 30 novembre 2026,
+#: relevées le 4 décembre 2026: la base les exclut toutes (ADR D75 amendé).
+SERIES_DE_BO2 = [
+    "BLES01717",
+    "BLES01718",
+    "BLES01719",
+    "BLES01720",
+    "BLUS31011",
+    "BLUS31140",
+    "NPUB31054",
+]
 
 
 def base() -> dict:
@@ -132,15 +144,18 @@ class CeQueLaBaseDit(unittest.TestCase):
         self.assertEqual(len(rangee["vides"]), 16)
         self.assertTrue(set(rangee["vides"]) <= set(rangee["retires"]))
         self.assertEqual(
-            len(rangee["jeux"]) + len(rangee["vides"]), rangee["entrees_de_l_original"]
+            len(rangee["jeux"]) + len(rangee["vides"]) + len(rangee["exclus"]["titres"]),
+            rangee["entrees_de_l_original"],
         )
         self.assertEqual(rangee["entrees_de_l_original"], 2299)
+        self.assertEqual(len(rangee["jeux"]), 2276)
 
     def test_les_titres_de_la_bibliotheque_relus_le_4_decembre(self):
         """La relecture: les sept disques PS3 de la bibliothèque du propriétaire ce
-        jour-là. Black Ops II reçoit ce que l'interface lui aurait donné; les trois
-        LittleBigPlanet et SSX écrivent leurs tampons de couleur; Naruto et Guitar
-        Hero III n'ont pas d'entrée."""
+        jour-là. Black Ops II n'a plus rien (exclu, décision du 4 décembre 2026);
+        les trois LittleBigPlanet et SSX écrivent leurs tampons de couleur; Naruto
+        et Guitar Hero III n'ont pas d'entrée. BCES00141, l'édition standard de
+        LittleBigPlanet dont la GOTY (BCES00611) porte les contenus, garde la sienne."""
         jeux = base()["jeux"]
         self.assertEqual(
             {
@@ -148,6 +163,7 @@ class CeQueLaBaseDit(unittest.TestCase):
                 for titre in (
                     "BLES01717",
                     "BCES00611",
+                    "BCES00141",
                     "BCES00850",
                     "BCES01663",
                     "BLES01437",
@@ -156,8 +172,9 @@ class CeQueLaBaseDit(unittest.TestCase):
                 )
             },
             {
-                "BLES01717": BO2,
+                "BLES01717": None,
                 "BCES00611": "Video:\n  MSAA: Auto\n  Write Color Buffers: true",
+                "BCES00141": "Video:\n  MSAA: Auto\n  Write Color Buffers: true",
                 "BCES00850": "Video:\n  Write Color Buffers: true",
                 "BCES01663": "Video:\n  Read Color Buffers: true\n  Write Color Buffers: true",
                 "BLES01437": "Video:\n  Write Color Buffers: true",
@@ -165,6 +182,53 @@ class CeQueLaBaseDit(unittest.TestCase):
                 "BLES00134": None,
             },
         )
+
+
+class Exclus(unittest.TestCase):
+    """Black Ops II sans réglage par jeu, décision du propriétaire du 4 décembre 2026.
+
+    Au labo ce jour-là (essais/bo2/rapport.md), son entrée n'a rien gagné en
+    cadence au-delà du bruit, a ajouté 2,1 points d'occupation de la carte
+    (p = 0,005), et les deux seuls blocages du jeu de l'essai sont tombés dans
+    le bras qui l'appliquait (2 sur 8 contre 0 sur 9, p = 0,21).
+    """
+
+    def test_les_exclus_sont_les_series_de_l_entree_de_black_ops_ii(self):
+        """Lues dans l'original: chaque série qui porte le texte de BLES01717, aucune autre."""
+        rangee = base()
+        original = json.loads(adaptateur.BASE.with_name(rangee["original"]).read_bytes())
+        jeux = original["games"]
+        portent = sorted(s for s, e in jeux.items() if e["config"] == jeux["BLES01717"]["config"])
+        self.assertEqual(portent, SERIES_DE_BO2)
+        self.assertEqual(sorted(reglages_par_jeu.EXCLUS), SERIES_DE_BO2)
+        self.assertEqual(rangee["exclus"]["titres"], SERIES_DE_BO2)
+
+    def test_aucun_exclu_dans_la_base_et_la_raison_est_datee(self):
+        rangee = base()
+        self.assertEqual([s for s in SERIES_DE_BO2 if s in rangee["jeux"]], [])
+        pourquoi = rangee["exclus"]["pourquoi"]
+        for attendu in ("4 décembre 2026", "2 sur 8", "0 sur 9", "p = 0,005", "p = 0,21"):
+            self.assertIn(attendu, pourquoi)
+
+    def test_jumeau_les_autres_jeux_de_la_bibliotheque_gardent_leur_entree(self):
+        """L'exclusion vise Black Ops II seul: LittleBigPlanet (les deux séries),
+        LittleBigPlanet 2 et 3 et SSX reçoivent toujours ce que RPCS3 conseille."""
+        jeux = base()["jeux"]
+        for titre in ("BCES00611", "BCES00141", "BCES00850", "BCES01663", "BLES01437"):
+            with self.subTest(titre=titre):
+                self.assertIn("Write Color Buffers: true", jeux.get(titre, ""))
+
+    def test_une_exclusion_absente_de_l_original_est_refusee(self):
+        """Une série mal écrite n'exclurait rien en silence: l'outil refuse."""
+        rangee = base()
+        original = adaptateur.BASE.with_name(rangee["original"])
+        with (
+            patch.object(reglages_par_jeu, "EXCLUS", (*reglages_par_jeu.EXCLUS, "BLES99999")),
+            self.assertRaisesRegex(ValueError, "BLES99999"),
+        ):
+            reglages_par_jeu.construire(
+                original.read_bytes(), original.name, rangee["telecharge_le"]
+            )
 
 
 if __name__ == "__main__":

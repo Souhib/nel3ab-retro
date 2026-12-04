@@ -42,8 +42,11 @@ ZELDA = "0400486024dec000"
 SONIC = "534507d6"
 BUDOKAI = "sles_549.45"
 NARUTO = "bles01951"
-#: Call of Duty: Black Ops II (Europe), qui a une entrée dans la base de RPCS3.
+#: Call of Duty: Black Ops II (Europe): son entrée dans la base de RPCS3 est exclue
+#: depuis le 4 décembre 2026 (ADR D75 amendé).
 BO2 = "bles01717"
+#: SSX (Europe), qui garde son entrée dans la base de RPCS3: ses tampons de couleur.
+SSX = "bles01437"
 CUPHEAD = "cusa20499"
 #: 4 Mio, la taille d'une ROM de BIOS de PS2, en fichier creux: rien n'est écrit.
 TAILLE_BIOS = 4 * 1024 * 1024
@@ -289,6 +292,19 @@ def ps3_deja_joue(racine: Path) -> dict:
     ecrire(rpcs3 / "dev_hdd0/game/BLES01951/USRDIR/data.cpk", b"installation du jeu")
     ecrire(rpcs3.parent.parent / ".cache/rpcs3/cache/BLES01951/ppu.obj", b"cache")
     ecrire(rpcs3 / "config.yml", b"Video:\n  Renderer: Vulkan\n")
+    return config
+
+
+def ps3_reglages_exclus(racine: Path) -> dict:
+    """Black Ops II avec le fichier qu'une salle de la branche du 4 décembre au
+    matin a écrit à son nom: son entrée est exclue, le fichier part (ADR D75)."""
+    config = ps3(racine, rom=disque_ps3("BLES01717"))
+    rpcs3 = racine / "state" / BO2 / "neuve/home/.config/rpcs3"
+    ecrire(
+        rpcs3 / "custom_configs/config_BLES01717.yml",
+        b"Core:\n  SPU Block Size: Safe\n"
+        b"Video:\n  Accurate ZCULL stats: false\n  Relaxed ZCULL Sync: false\n",
+    )
     return config
 
 
@@ -564,15 +580,17 @@ SCENARIOS_PS3 = [
     replace(P3, nom="ps3-joueur", emplacement="joueur-ami"),
     replace(P3, nom="ps3-mangohud", preparer=lambda r: ps3(r, mangohud=True)),
     replace(P3, nom="ps3-deja-joue", preparer=ps3_deja_joue),
-    # Les réglages par jeu de RPCS3 (ADR D75): Black Ops II a son entrée, Naruto
-    # n'en a pas et perd ce qu'une partie d'avant a laissé.
+    # Les réglages par jeu de RPCS3 (ADR D75): SSX a son entrée, Naruto n'en a pas
+    # et perd ce qu'une partie d'avant a laissé, Black Ops II est exclu et perd le
+    # fichier d'une partie du 4 décembre au matin.
     replace(
         P3,
         nom="ps3-reglages-du-jeu",
-        titre=BO2,
-        preparer=lambda r: ps3(r, rom=disque_ps3("BLES01717")),
+        titre=SSX,
+        preparer=lambda r: ps3(r, rom=disque_ps3("BLES01437")),
     ),
     replace(P3, nom="ps3-reglages-perimes", preparer=ps3_reglages_perimes),
+    replace(P3, nom="ps3-reglages-exclus", titre=BO2, preparer=ps3_reglages_exclus),
     # Le partage d'un titre: la deuxième personne après la partie de la première
     # écrit le partage à son tour; pendant, elle lit l'installation achevée, ou
     # joue en privé si elle ne l'est pas.

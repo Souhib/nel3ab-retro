@@ -50,11 +50,26 @@ LECTURE = "/partage-rpcs3/game"
 BO2 = "bles01717"
 #: Là où RPCS3 cherche les réglages de ce jeu (get_custom_config_path, 26c0f450).
 BO2_YML = RPCS3 / "custom_configs/config_BLES01717.yml"
-#: Son entrée dans la base de RPCS3 du 30 novembre 2026, qui n'a rien perdu.
+#: Son entrée dans la base de RPCS3 du 30 novembre 2026, qui n'a rien perdu, et que
+#: la salle n'écrit plus depuis le 4 décembre 2026 (exclue, ADR D75 amendé).
 BO2_TEXTE = (
     "Core:\n  SPU Block Size: Safe\n"
     "Video:\n  Accurate ZCULL stats: false\n  Relaxed ZCULL Sync: false\n"
 )
+#: SSX (Europe), qui garde l'entrée de la base: ses tampons de couleur.
+SSX = "bles01437"
+SSX_YML = RPCS3 / "custom_configs/config_BLES01437.yml"
+SSX_TEXTE = "Video:\n  Write Color Buffers: true\n"
+#: Ce que la base du 30 novembre 2026 donne aux autres jeux de la bibliothèque qui
+#: ont une entrée: les trois LittleBigPlanet (la GOTY du propriétaire et l'édition
+#: standard dont elle porte les contenus) et SSX.
+ENTREES_GARDEES = {
+    "BCES00611": "Video:\n  MSAA: Auto\n  Write Color Buffers: true\n",
+    "BCES00141": "Video:\n  MSAA: Auto\n  Write Color Buffers: true\n",
+    "BCES00850": "Video:\n  Write Color Buffers: true\n",
+    "BCES01663": "Video:\n  Read Color Buffers: true\n  Write Color Buffers: true\n",
+    "BLES01437": SSX_TEXTE,
+}
 #: Le chemin de ce fichier dans le conteneur, donné au lanceur.
 VARIABLE_JEU = "NEL3AB_RPCS3_REGLAGES_DU_JEU"
 
@@ -295,17 +310,17 @@ class ReglagesDuJeu(unittest.TestCase):
     l'entrée du titre là où RPCS3 cherche les réglages d'un jeu, à chaque départ.
     """
 
-    def test_black_ops_ii_recoit_ses_trois_cles_et_config_yml_ne_change_pas(self):
+    def test_ssx_recoit_son_entree_et_config_yml_ne_change_pas(self):
         with tempfile.TemporaryDirectory() as temporaire:
             racine = Path(temporaire)
-            contexte = preparation(racine, titre=BO2)
+            contexte = preparation(racine, titre=SSX)
             avant = commun.fichiers(racine)
             plan, _journal = preparer(contexte)
             slot = contexte.emplacement
-            self.assertEqual((slot / BO2_YML).read_text(), BO2_TEXTE)
+            self.assertEqual((slot / SSX_YML).read_text(), SSX_TEXTE)
             self.assertEqual(
-                (slot / BO2_YML).read_text(),
-                adaptateur.reglages_du_jeu(BO2, adaptateur.lire_base()),
+                (slot / SSX_YML).read_text(),
+                adaptateur.reglages_du_jeu(SSX, adaptateur.lire_base()),
             )
             self.assertEqual((slot / RPCS3 / "config.yml").read_text(), adaptateur.CONFIG_YML)
             self.assertEqual(
@@ -317,12 +332,43 @@ class ReglagesDuJeu(unittest.TestCase):
                 [
                     "GuiConfigs/CurrentSettings.ini",
                     "config.yml",
-                    "custom_configs/config_BLES01717.yml",
+                    "custom_configs/config_BLES01437.yml",
                     "input_configs/global/salle.yml",
                 ],
             )
             # Le lanceur le reçoit pour garder son texte et lire la ligne de RPCS3.
-            self.assertEqual(commun.variables(plan)[VARIABLE_JEU], f"/run-data/{BO2_YML}")
+            self.assertEqual(commun.variables(plan)[VARIABLE_JEU], f"/run-data/{SSX_YML}")
+
+    def test_les_littlebigplanet_et_ssx_gardent_leur_entree(self):
+        """Le jumeau de l'exclusion de Black Ops II: les autres jeux de la
+        bibliothèque qui ont une entrée la reçoivent toujours, à leur nom."""
+        for titre, texte in ENTREES_GARDEES.items():
+            with self.subTest(titre=titre), tempfile.TemporaryDirectory() as temporaire:
+                contexte = preparation(Path(temporaire), titre=titre.lower())
+                plan, _journal = preparer(contexte)
+                yml = RPCS3 / f"custom_configs/config_{titre}.yml"
+                self.assertEqual((contexte.emplacement / yml).read_text(), texte)
+                self.assertEqual(commun.variables(plan)[VARIABLE_JEU], f"/run-data/{yml}")
+
+    def test_black_ops_ii_n_a_aucun_fichier_et_celui_d_hier_part(self):
+        """Exclu le 4 décembre 2026 (ADR D75 amendé): au labo, son entrée n'a rien
+        gagné et les deux seuls blocages du jeu sont tombés dans le bras qui
+        l'appliquait. Le fichier qu'une salle de la branche du matin a écrit à
+        son nom part, et le lanceur ne reçoit aucune variable."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, titre=BO2)
+            ancien = contexte.emplacement / BO2_YML
+            ancien.parent.mkdir(parents=True)
+            ancien.write_text(BO2_TEXTE)
+            plan, _journal = preparer(contexte)
+            self.assertFalse(ancien.exists())
+            self.assertTrue(ancien.parent.is_dir())
+            self.assertNotIn(VARIABLE_JEU, commun.variables(plan))
+            self.assertIsNone(adaptateur.reglages_du_jeu(BO2, adaptateur.lire_base()))
+            self.assertEqual(
+                (contexte.emplacement / RPCS3 / "config.yml").read_text(), adaptateur.CONFIG_YML
+            )
 
     def test_un_titre_sans_entree_n_a_aucun_fichier_et_un_ancien_part(self):
         """Naruto n'a pas d'entrée: un fichier laissé à son nom, ou une base de
@@ -349,12 +395,12 @@ class ReglagesDuJeu(unittest.TestCase):
 
     def test_un_ancien_fichier_du_jeu_est_reecrit_depuis_la_base(self):
         with tempfile.TemporaryDirectory() as temporaire:
-            contexte = preparation(Path(temporaire), titre=BO2)
-            ancien = contexte.emplacement / BO2_YML
+            contexte = preparation(Path(temporaire), titre=SSX)
+            ancien = contexte.emplacement / SSX_YML
             ancien.parent.mkdir(parents=True)
             ancien.write_text("Video:\n  Shader Mode: Shader Interpreter only\n")
             preparer(contexte)
-            self.assertEqual(ancien.read_text(), BO2_TEXTE)
+            self.assertEqual(ancien.read_text(), SSX_TEXTE)
 
     def test_aucune_entree_de_la_base_ne_porte_une_cle_imposee(self):
         """La propriété, sur toute la base rangée: ce que la salle écrirait pour
@@ -400,9 +446,10 @@ class ReglagesDuJeu(unittest.TestCase):
 
     def test_un_lien_sur_le_chemin_des_reglages_du_jeu_est_refuse(self):
         """D36: un conteneur écrit le dossier de RPCS3 de son emplacement. Un lien n'y
-        est suivi ni pour écrire (Black Ops II) ni pour retirer (Naruto)."""
+        est suivi ni pour écrire (SSX) ni pour retirer (Naruto, Black Ops II)."""
         for titre, lieu in (
-            (BO2, "custom_configs"),
+            (SSX, "custom_configs"),
+            (SSX, "custom_configs/config_BLES01437.yml"),
             (BO2, "custom_configs/config_BLES01717.yml"),
             (NARUTO, "custom_configs"),
             (NARUTO, "custom_configs/config_BLES01951.yml"),

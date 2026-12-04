@@ -154,6 +154,18 @@
   "NPUB91029",
   "NPUB91034"
  ],
+ "exclus": {
+  "titres": [
+   "BLES01717",
+   "BLES01718",
+   "BLES01719",
+   "BLES01720",
+   "BLUS31011",
+   "BLUS31140",
+   "NPUB31054"
+  ],
+  "pourquoi": "Black Ops II garde les réglages de RPCS3 par défaut, décision du propriétaire du 4 décembre 2026. Au labo ce jour-là (essais/bo2/rapport.md, caches chauds, phases de 3 minutes alternées), son entrée n'a rien gagné en cadence au-delà du bruit (p99 d'environ 33 ms dans les deux bras), elle a ajouté 2,1 points d'occupation de la carte (36,5 % contre 34,5 %, test de permutation p = 0,005), et les deux seuls blocages du jeu de l'essai (« Hang detected », image figée 36,6 s puis 32,7 s) sont tombés dans le bras qui l'appliquait : 2 sur 8 phases contre 0 sur 9 sans elle (Fisher unilatéral p = 0,21, cause non prouvée)."
+ },
  "jeux": {
   "BCAS20014": "Core:\n  Libraries Control:\n    - libvdec.sprx:lle",
   "BCAS20016": "Video:\n  MSAA: Disabled",
@@ -709,10 +721,6 @@
   "BLES01709": "Video:\n  Write Color Buffers: true",
   "BLES01710": "Video:\n  Write Color Buffers: true",
   "BLES01714": "Core:\n  SPU XFloat Accuracy: Accurate",
-  "BLES01717": "Core:\n  SPU Block Size: Safe\nVideo:\n  Accurate ZCULL stats: false\n  Relaxed ZCULL Sync: false",
-  "BLES01718": "Core:\n  SPU Block Size: Safe\nVideo:\n  Accurate ZCULL stats: false\n  Relaxed ZCULL Sync: false",
-  "BLES01719": "Core:\n  SPU Block Size: Safe\nVideo:\n  Accurate ZCULL stats: false\n  Relaxed ZCULL Sync: false",
-  "BLES01720": "Core:\n  SPU Block Size: Safe\nVideo:\n  Accurate ZCULL stats: false\n  Relaxed ZCULL Sync: false",
   "BLES01721": "Video:\n  Write Color Buffers: true",
   "BLES01724": "Video:\n  Frame limit: 30\n  Vblank NTSC Fixup: true\n  Write Color Buffers: true",
   "BLES01733": "Video:\n  Write Color Buffers: true",
@@ -1193,7 +1201,6 @@
   "BLUS31002": "Video:\n  Frame limit: PS3 Native\n  Write Color Buffers: true",
   "BLUS31006": "Video:\n  Frame limit: PS3 Native",
   "BLUS31010": "Video:\n  Handle RSX Memory Tiling: true\n  Multithreaded RSX: true\n  Write Color Buffers: true",
-  "BLUS31011": "Core:\n  SPU Block Size: Safe\nVideo:\n  Accurate ZCULL stats: false\n  Relaxed ZCULL Sync: false",
   "BLUS31015": "Video:\n  Write Color Buffers: true",
   "BLUS31025": "Video:\n  Write Color Buffers: true",
   "BLUS31036": "Video:\n  Emulate Special Depth Comparison: true\n  Read Color Buffers: true",
@@ -1206,7 +1213,6 @@
   "BLUS31064": "Video:\n  Emulate Special Depth Comparison: true\n  Multithreaded RSX: true\n  Accurate ZCULL stats: false\n  Relaxed ZCULL Sync: true",
   "BLUS31069": "Video:\n  Write Color Buffers: true",
   "BLUS31139": "Video:\n  Anisotropic Filter Override: 0",
-  "BLUS31140": "Core:\n  SPU Block Size: Safe\nVideo:\n  Accurate ZCULL stats: false\n  Relaxed ZCULL Sync: false",
   "BLUS31142": "Video:\n  Write Color Buffers: true",
   "BLUS31145": "Core:\n  PPU Decoder: Interpreter (static)\nVideo:\n  Strict Rendering Mode: true",
   "BLUS31146": "Video:\n  Disable Vertex Cache: true\n  Write Color Buffers: true",
@@ -2214,7 +2220,6 @@
   "NPUB30987": "Video:\n  Write Color Buffers: true",
   "NPUB30991": "Video:\n  Strict Rendering Mode: true\n  Accurate ZCULL stats: false\n  Relaxed ZCULL Sync: true",
   "NPUB31052": "Video:\n  Anisotropic Filter Override: 0",
-  "NPUB31054": "Core:\n  SPU Block Size: Safe\nVideo:\n  Accurate ZCULL stats: false\n  Relaxed ZCULL Sync: false",
   "NPUB31069": "Video:\n  Disable Vertex Cache: true\n  Write Color Buffers: true",
   "NPUB31075": "VFS:\n  Emulate HDD Read Speed: true\nVideo:\n  Write Color Buffers: true",
   "NPUB31077": "Core:\n  Accurate RSX reservation access: true",

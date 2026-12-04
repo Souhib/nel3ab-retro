@@ -369,14 +369,14 @@ MUTANTS = (
         ),
     ),
     Mutant(
-        # Black Ops II jouerait sans les réglages que l'interface de RPCS3 lui donne.
+        # SSX jouerait sans les réglages que l'interface de RPCS3 lui donne.
         "ps3: les réglages du jeu jamais écrits",
         "moteurs/rpcs3/adaptateur.py",
         "        ecrire(slot, par_jeu, reglages)\n",
         "        pass\n",
         "ps3-reglages-du-jeu",
         "docker/ps3-room.py",
-        lambda releve: not fichier(releve, "/custom_configs/config_BLES01717.yml"),
+        lambda releve: not fichier(releve, "/custom_configs/config_BLES01437.yml"),
     ),
     Mutant(
         # Un Shader Mode laissé à son nom passerait après config.yml.

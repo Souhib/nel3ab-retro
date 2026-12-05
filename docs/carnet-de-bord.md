@@ -38763,7 +38763,9 @@ neuf. La copie chiffrée au NAS exclut déjà tout le dossier du jeu.
 erreur, sur des comportements : la salle joue en privé, ne défait rien, ne
 refuse rien. 32 défauts réintroduits un par un, chacun rouge sur son essai.
 Deux scénarios dorés nouveaux ; deux autres ne changent que la raison
-écrite au journal.
+écrite au journal. L'essai de la copie au NAS tient maintenant un
+emplacement dans la disposition C : rien n'en part, pas même un lien, et le
+dossier de la personne, à côté, part.
 
 **Ce qui n'est pas prouvé.** Aucune salle n'a démarré sur ce code : le
 labo a joué une copie de l'adaptateur, et un dernier labo suit. Le mode

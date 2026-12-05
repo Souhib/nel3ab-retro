@@ -7882,7 +7882,8 @@ patterns do not change.
 11 of the 13 first test methods of `DispositionC` (the two others are twins
 green there: a title outside the table, and the writer leaving a slot's C
 folder untouched) and the three private LittleBigPlanet 2 tests whose
-expected reason changed. On 46a2d6c, the depth sub-test of
+expected reason changed; 41 with the final test file (the walk test of
+f516a86 adds two). On 46a2d6c, the depth sub-test of
 `test_defaire_le_output_prive_ne_suit_aucun_lien_et_borne_sa_profondeur`
 was red, and the golden scenario `ps3-c-vers-prive` stopped on the shutil
 error. Twins act on the object they check: each marker refusal alters the
@@ -7910,7 +7911,11 @@ walk without a depth bound. Golden files: new `ps3-lecture-c` and
 `ps3-c-vers-prive`; `ps3-contenus-prive` and `ps3-copie-privee` change only
 their `partage_rpcs3` reason (their share has no `hash.dat`); every other
 golden file is identical. Bench mutants: C never taken, `EBOOT.BIN` linked,
-yesterday's C never undone.
+yesterday's C never undone. `abri-test` gains a slot in the C layout
+(ebb5b12): nothing of it reaches the NAS, not even a link (checked with
+`-L`, since `-e` follows a link), and the person's folder beside it does;
+with the `game/*` exclusion removed from a copy of `abri.sh`, its six
+checks are red.
 
 **Not proven.** No room has booted on this code: the lab ran a prototype,
 and a final lab follows. Create mode, online play and level saving were

@@ -33,7 +33,8 @@ propriétaire : « Fait le C directement tant qu'on y est ».
   `ps3-c-vers-prive`) ; `ps3-contenus-prive` et `ps3-copie-privee` ne
   changent que leur raison ; trois mutants du banc. La copie, la « partie
   neuve » et la copie chiffrée ne prennent rien de la disposition, sauf
-  l'archive d'une partie neuve, qui la garde telle quelle.
+  l'archive d'une partie neuve, qui la garde telle quelle ; `abri-test` le
+  vérifie maintenant pour la copie chiffrée, liens compris.
 - **Ce qui n'est pas prouvé.** Aucune salle n'a démarré sur ce code. Le mode
   création, le jeu en ligne et la sauvegarde d'un niveau n'ont jamais été
   joués ainsi ; que la copie de `dl` soit nécessaire. Un emplacement qui

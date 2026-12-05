@@ -2267,7 +2267,12 @@ def copier_en_prive(
     faits = lire_recu_prive(slot, serie)
     copie = ouvrir_dossier(slot, *PARTAGES["game"], serie)
     if copie is None:
-        # Le dossier du titre est parti (retiré à la main): le reçu privé ne dit plus rien.
+        # Le dossier du titre est parti (retiré à la main): le reçu privé ne dit plus rien,
+        # et il le dit tout de suite. Gardé jusqu'au premier paquet réussi, il ferait croire
+        # la copie complète au départ suivant si celui-ci échouait après que RPCS3 a recréé
+        # le dossier (revue du 5 décembre 2026).
+        if faits:
+            ecrire_recu_prive(slot, serie, [])
         faits = []
     else:
         os.close(copie)

@@ -2867,6 +2867,42 @@ class CopiePrivee(unittest.TestCase):
             (ligne,) = copie_du_journal(journal)
             self.assertEqual(ligne["deja_la"], 2)
 
+    def test_un_dossier_du_titre_retire_remet_le_recu_prive_a_zero_avant_d_installer(self):
+        """Le dossier du titre de l'emplacement est retiré à la main, et sa réinstallation
+        échoue après que RPCS3 l'a recréé (disque plein). Le départ suivant ne doit pas
+        croire la copie complète sur la foi du reçu privé d'avant: il réinstalle tout."""
+
+        class RateApresAvoirCree(essai.FauxDocker):
+            def installer(self, argv):
+                vus = essai.montages(argv)
+                (Path(vus[JEU]) / "BCES00850/USRDIR").mkdir(parents=True, exist_ok=True)
+                journal = Path(vus["/run-data"]) / "home/.cache/rpcs3/RPCS3.log"
+                journal.parent.mkdir(parents=True, exist_ok=True)
+                journal.write_text(essai.ENTETE_DU_JOURNAL + "·E 0:00:01 SYS: disque plein\n")
+                return 127
+
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = contexte_lbp2(racine)
+            maj1, maj2, costume, dlc0 = chaine_de_littlebigplanet_2(racine)
+            outil(contexte, maj1, maj2, costume, dlc0)
+            en_prive(contexte, essai.FauxDocker(versions=VERSIONS))
+            shutil.rmtree(jeu_de(contexte) / "BCES00850")
+            _plan, _journal, erreur = en_prive(contexte, RateApresAvoirCree())
+            self.assertIsInstance(erreur, RuntimeError)
+            self.assertTrue((jeu_de(contexte) / "BCES00850").is_dir())
+            docker = essai.FauxDocker(versions=VERSIONS)
+            _plan, journal, erreur = en_prive(contexte, docker)
+            self.assertIsNone(erreur)
+            self.assertEqual(
+                [essai.montages(run)["/paquet/paquet.pkg"] for run in docker.runs()],
+                [str(maj1.resolve()), str(maj2.resolve()), str(costume.resolve())],
+            )
+            (ligne,) = copie_du_journal(journal)
+            self.assertEqual(ligne["deja_la"], 0)
+            titre = jeu_de(contexte) / "BCES00850"
+            self.assertEqual(disque.psf((titre / "PARAM.SFO").read_bytes())["APP_VER"], "01.33")
+
     def test_jumeau_la_salle_qui_ecrit_n_installe_rien_dans_son_emplacement(self):
         """La salle qui écrit le partage voit son dev_hdd0/game, mises à jour comprises."""
         with tempfile.TemporaryDirectory() as temporaire:

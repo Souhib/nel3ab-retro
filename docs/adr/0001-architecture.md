@@ -6427,7 +6427,8 @@ the contents the owner's tool (D76) installs into the share's
 
 - `SANS_INSTALLATION` names these two titles. While another room writes the
   share, their room reads it without a marker: `game` mounted read only at
-  `/partage-rpcs3/game`, every folder the receipt names linked entry by
+  `/partage-rpcs3/game` (since D73's third amendment, each linked folder
+  mounted alone), every folder the receipt names linked entry by
   entry, the title folder included (the tool installs Black Ops II's
   updates and contents there), and its own private caches, as a Naruto
   reader.
@@ -6547,6 +6548,9 @@ RPCS3 logs of the three LittleBigPlanet games in that lab:
   empty mountpoint in the share, as for the other share mounts. The game
   finds the folder and writes into it without creating anything: the
   PARAM.SFO rewrite and LittleBigPlanet's own writes all stay inside it.
+  (Replaced the same evening: LittleBigPlanet 3 at 1.26 renames between its
+  title folder and this one, which two mounts refuse. The folder is now lent
+  to the share for the game, third amendment below.)
 - A person without the folder yet has the game create it in the share: the
   rename from `_GDATA_<n>` cannot cross a mount (EXDEV) or replace a taken
   name (`renameat2` with RENAME_NOREPLACE, File.cpp:1668), so no mount can
@@ -6633,6 +6637,138 @@ finds none, before as after. A room killed between the game and `backup`
 leaves a first-time profile in the share, which the next writer sets aside:
 that person starts again. The lobby still measures a PS3 save as
 `dev_hdd0/home` alone (`control/nel3ab_control/sauvegardes.py`, `PARTIE`).
+
+#### D73 third amendment, 2026-12-05 (evening): a person's folder is lent to the share for the game by one rename, and a reader mounts only the folders it links
+
+**What broke.** The `maj-lbp` lab installed the official LittleBigPlanet
+updates into lab shares (2026-12-05, 15:46 to 17:27 UTC, on a frozen copy of
+a063006, report `~/nel3ab-labo/playstation/essais/maj-lbp/rapport.md`,
+sections 4 and 5). With LittleBigPlanet 3 at 1.26, every return of a person
+to the room that writes the share stopped at 2:02, twice out of twice (r11,
+r12). The game renames a file from its title folder,
+`/dev_hdd0/game/BCES01663/USRDIR/output/playfartbuild_*`, to the person's
+folder, `/dev_hdd0/game/BCES01663_USER1/USRDIR/playfart_12_349_1`. Under the
+second amendment those were two mounts: the share's `game`, and the slot's
+folder mounted over it. Linux refuses a rename between mounts (EXDEV,
+« Invalid cross-device link »); RPCS3 treats it as fatal (sys_fs.cpp:2300 of
+26c0f450) and the guard stopped the engine (exit 154). The second
+amendment's reading of the lab's 35 LittleBigPlanet logs found no rename
+under `dev_hdd0/game`: those were disc versions. The update adds the path. The owner's answer, 2026-12-05:
+« Réparer d'abord ».
+
+**Decision** (code 11f1658 and d18c0aa, golden files 6b03a09, bench mutants
+46b5946).
+
+- **No mount over the share any more.** When the slot holds a person's
+  folders, `preparer` returns a deferred plan, which `serve` computes right
+  before its containers, after the first copy of the slot. It moves each
+  folder (`DOSSIER_D_UN_JOUEUR`) from the slot's `dev_hdd0/game` into the
+  share's by one `renameat` (`preter`). The writer's container then sees the
+  title folder and the person's folder inside one mount, and the game's
+  renames between them stay inside it. After `docker stop`, `backup` gives
+  each folder back by one `renameat` (`rendre_les_prets`), then moves in what
+  the game created for a first-time person (`rendre`, as before), then copies.
+- **One file system.** Slot and share are siblings under `<state>/<title>`.
+  The `st_dev` of both `game` folders is compared before anything moves; if
+  they differ, the room refuses. It never falls back to a copy or a mount.
+- **A durable record first.** Before the first move, the room writes
+  `partage-rpcs3/prets.json` (format 1: the slot's name relative to
+  `<state>/<title>`, and the folders), whole under a partial name, `fsync`ed,
+  renamed, without following links. It sits at the share's root, which no
+  container mounts. It is removed only once every folder is back.
+- **The next lock holder gives back first.** A writer of any person, or the
+  contents tool, reads the record right after taking `ecrivain.lock` and
+  moves each folder back to the slot the record names, never to its own and
+  never to another. It sets aside under `mis-de-cote/<time>/`, keeping both
+  and saying why in the journal, a folder the named slot already holds
+  (filled or empty: a rename onto an empty directory would replace it
+  silently), a slot that no longer exists (a « partie neuve » archived it;
+  recreating it would hand the old profile to a fresh game), and an entry
+  that is not a folder. A malformed record refuses the room, as does a link
+  in place of the record, of the named slot or of the share's `game`, never
+  followed. A folder already back in the slot (a room killed between two
+  renames) is skipped.
+- **No give-back without a confirmed stop.** A room whose `serve` fails
+  before `docker stop` gives nothing back: the engine may still write
+  (the second amendment rejected a closing callback for that reason). The
+  record waits for the next lock holder.
+- **The old empty mountpoints** left in the share are removed at the
+  writer's start, whether or not the slot has that folder: a lend would
+  replace one silently.
+- **Readers and private rooms mount only what they link.** Each receipt
+  folder a room links is mounted alone, read only, at
+  `/partage-rpcs3/game/<folder>`, at most 16 (`LUS_MAX`); the links keep
+  their container paths. Before, a reader mounted all of the share's `game`,
+  which would now show it a lent folder. A title with nothing to link mounts
+  nothing. More than 16 folders: private, nothing linked, and the reason says
+  so. The receipts of 2026-12-05 name at most two per title.
+- **The contents tool gives lent folders back rather than refusing.** It runs
+  only when no PS3 room and no container mounting the share is running (its
+  check comes before the lock), so a lent folder can only be a killed room's,
+  and its container mounts the share's `game` read-write. Refusing would make
+  the owner open a room only to clean up. Folders named by no record are
+  left for the next writer, which sets them aside as before.
+- **Journal.** `personnels_rpcs3` now names the folders lent (it named the
+  folders mounted). A new line, `prets_rendus_rpcs3`, says what a record gave
+  back, what it set aside and why, and whether the record named this room's
+  slot, without naming another slot.
+
+**Weighed and rejected.**
+
+- *Copying the person's folder into the share and back*: two copies of a
+  profile, and after a crash nothing says which is right.
+- *Mounting the slot's `dev_hdd0/game` and nesting the share's folders in
+  it*: rejected by the second amendment (the title's own install renames
+  `_GDATA_<n>`).
+- *Lending in `preparer`, before the first copy*: the socle calls `backup`
+  with the same argument before the container and after `docker stop`, so
+  it could not tell when to give back. The deferred plan lends after the
+  first copy, and `backup` gives back only what a record names.
+- *Giving back from the room's closing callback*: still rejected, for the
+  second amendment's reason.
+- *Keeping the whole-share mount for readers and hiding lent folders by
+  name*: a writer that starts after a reader lends a folder the reader
+  already sees.
+
+**Proof.** Red first on a063006: the new and changed adapter and tool tests
+gave 42 failures and 9 errors, then 44 and 21 once the mutant pass had added
+its tests, 42 test methods in all, every failure behavioural (LittleBigPlanet
+3's rename fails on the old plan because the person's content is not inside
+the share's mount; mounts of all of `game`; no record; no refusal). The
+twins stayed green there (a link in place of `game`, a writer with nothing to
+lend). 32 adapter and tool mutants, each red on its named test, among them:
+the record written after the moves; no deferred plan; no give-back by the
+next holder; an existing folder of the slot replaced; the record never
+removed; the record read through a link; the named slot not checked for a
+link; `st_dev` not compared; all of `game` mounted for a reader; no bound;
+`backup` not giving back; old empty folders kept; a taken name or a stale
+record ignored at the lend; the give-back sent to the room's own slot. The
+mutant pass found three guards no test could break and added their tests
+(an empty folder of the same name in the slot; a taken name or a record
+reappearing between preparation and lend; a malformed history entry, D76's
+third amendment). Golden files: `ps3-personnels`
+(no mount, lent then given back), `ps3-second-pendant`,
+`ps3-contenus-lecture` and `ps3-contenus-bo2-lecture` (only the per-folder
+mount changed; Black Ops II changes nothing else), the new
+`ps3-prets-d-une-salle-tuee`; bench mutants (no lend, the record ignored,
+all of `game` mounted). `abri-test` checks that `prets.json` is not copied
+to the NAS.
+
+**Not proven.** No room was booted: that LittleBigPlanet 3 at 1.26 passes
+its 2:02 rename with the folder lent, the next lab's first question. That
+Docker mounts a single share folder at `/partage-rpcs3/game/<folder>` as the
+plan asks. A residual race: a reader's mount source is an entry of the
+share's `game`, which the writer's container can rename; `examiner` opens it
+without following links, but a link put there between that check and
+Docker's mount would be followed by Docker, read only. The PS3's file calls
+offer no way to make a link that we know of, so it needs code execution in
+the writer's container; not closed. Equal `st_dev` does not prove one mount:
+a slot bind-mounted from elsewhere on the same file system would pass the
+check, and the lend would then fail with EXDEV before the engine, the record
+giving back what moved. The known limit stays: a killed room script releases
+the lock while its container still writes, and the next holder may then
+give back a folder under a live orphan; `room_held` stops that orphan only at
+the same room's next start.
 
 ### D74: The black box reads the kernel's GPU hangs, names their room and captures them under their own pause; RPCS3's applied shader mode is watched; the worker names its room script, 2026-12-03
 
@@ -7265,7 +7401,8 @@ in `BCES00850DLC0`.
 - A private room (a title without a known marker, an unfinished install, or
   a slot with its own install) now links the receipt's folders that are not
   the title folder, with the reader's rules: entry by entry, `game` mounted
-  read only, 64 entries at most, a slot's own folder never replaced. If one
+  read only (each linked folder alone since D73's third amendment), 64
+  entries at most, a slot's own folder never replaced. If one
   of them cannot be linked, none is, and the reason says which. The title
   folder stays the slot's: the game installs and writes there.
 - No room links a per-player folder (`<title>_USER…`), even one a receipt
@@ -7301,6 +7438,9 @@ edition's contents at all (D76).
 
 #### D76 second amendment, 2026-12-05: a person's folder, never linked, is now mounted from the slot
 
+(Mounted until the same evening; lent to the share since D73's third
+amendment.)
+
 The rule above, « no room links a per-player folder », covered the reader
 and the private room, whose `dev_hdd0/game` is the slot's. The writer still
 mounted the share's whole `dev_hdd0/game`, so the folder LittleBigPlanet
@@ -7313,3 +7453,133 @@ folder still has it ignored. None of the folders the owner's packages name
 
 The backups of a slot now copy these folders with `dev_hdd0/home`, as they
 already copied the licences of `exdata`.
+
+#### D76 third amendment, 2026-12-05 (evening): a private room installs the title folder's packages into its own slot, in the share's order
+
+**What broke.** In the `maj-lbp` lab (D73's third amendment), the second
+room of a LittleBigPlanet title played privately, so it played the disc
+without the updates installed in the share. Person A's LittleBigPlanet
+profile, written by 1.30 and wearing « Hulk's Hair » (a Marvel content the
+disc never looks for), was rewritten by the disc version, then RSX faulted
+reading address 0 on entering the pod, twice out of twice (r4, r14). A
+control profile written by 1.30 and never licensed (T) passed (r15). The
+owner, 2026-12-05: « Sa propre copie à jour ».
+
+**Decision** (same commits as D73's third amendment; golden
+`ps3-copie-privee`).
+
+- **The receipt keeps a history.** `contenus.json` gains `historique`: one
+  entry per package installed into the title folder itself (`dossier` equal
+  to the disc's title: updates, and contents that go there), in install
+  order, with its rank, content ID, absolute package path, sha256, the
+  version RPCS3 printed, DRM, content type, size, flags,
+  `controle_de_version`, date and kept log. `contenus` still keeps one entry
+  per content ID, the last: LittleBigPlanet 2's 32 updates share one. It is
+  a key added to format 1, not a new format: a room of `main` from before
+  ignores it and reads the rest, so the tool and the rooms need no deploy
+  order.
+- **A receipt from before.** Without the key, the tool starts an empty
+  history if the receipt has nothing in the title folder (the LittleBigPlanet
+  shares in production), and a null one otherwise (Black Ops II in
+  production): it cannot know which packages went there or in which order.
+  A null history stays null.
+- **The room reads it** with the rest of the receipt, refuses a malformed
+  entry before any command, and uses it only if it covers every title-folder
+  entry of the receipt (content ID and sha256).
+- **A private room makes its own updated copy.** With a covering history, it
+  reads its own record (`home/.cache/contenus-prives/recu.json` in the slot),
+  which must follow the history rank by rank (content ID and sha256; it
+  refuses otherwise and names what to remove). It checks the size and sha256
+  of each package still missing, before any command. It removes a container
+  of the slot left by a killed room (a fixed name from the title and a
+  digest of the slot's name; the slot lock makes it an orphan). Then it
+  installs each missing package in order into the slot's `dev_hdd0/game`,
+  through the tool's own container: the code moved into the adapter
+  (`installer_un_paquet`) and the tool calls it, since a room never loads
+  `contenus.py`. Same flags as the tool (no network, no capabilities,
+  `no-new-privileges`, 512 processes, CPU weight 128, the host account),
+  labels `nel3ab.contenus-ps3=<slot>` and `nel3ab.room-root=<room>` (so the
+  tool's `conteneurs_genants` refuses while it runs, and the room's next
+  `room_held` stops it as an orphan), 300 s per package, `docker rm --force`
+  in a `finally`. It rewrites its record after each package. An update
+  applied but not recorded (a room killed between the two) is recognised by
+  the copy's APP_VER and recorded without a container: RPCS3 would refuse it
+  again, since it targets the previous version.
+- **Any failure refuses the room**, with a `copie_privee_rpcs3` line saying
+  why. It never falls back to the disc: that is the crash above.
+- **Without title-folder entries**, nothing happens and nothing is said.
+  **With them but no covering history**, the room plays as before and the
+  line says so: Black Ops II's private room (rare: it reads the share
+  otherwise) keeps its behaviour.
+- **Licences** were already chosen by title: the title-folder contents' come
+  too (a test pins it). `contenus_rpcs3` counts the title folder as seen when
+  the copy is complete.
+- **Two fixes of the tool.** A kept log is never overwritten: two packages
+  of one content ID installed in the same second wrote the same name (the lab
+  kept 53 of its 62 update logs); the second now gets `-2`. A chain run again no
+  longer reinstalls the first update over the last: a package whose content
+  ID and sha256 are in the history is skipped.
+
+**Start deadlines, read in the code.** The worker sets none for an external
+room: `core/crates/emulator/src/external.rs` spawns the adapter and the
+worker polls its status; Dolphin's two-minute `startup_timeout` does not
+apply. The lobby's `ABANDON_S` (600 s, `control/nel3ab_control/demarrages.py`)
+only files a launch without a picture as « abandon » in its start statistics;
+it stops nothing. The page says « plus long que d'habitude » after 20 s, or
+after a game's measured 90th percentile, and after `PLAFOND_CHARGEMENT_MS`
+(60 s, `front/src/lib/booting.ts`) without a picture it stops waiting and
+offers an exit; it stops nothing either. Measured whole-title install times
+in the lab: 3.5 s (LittleBigPlanet), 53 s (LittleBigPlanet 2), 40 s
+(LittleBigPlanet 3), plus hashing the packages still missing and RPCS3's
+first compilation. So a first private start of LittleBigPlanet 2 may reach
+the page's 60 s offer before its picture. Nothing in code handles it; the
+guide says it. One limit matters on a stop: the adapter reads stdin only in
+`serve`, so a stop requested during the install waits for it, then the
+engine starts and stops. The worker unit allows 90 s (`TimeoutStopSec`): a
+package that hangs to its 300 s bound would pass it, systemd would kill the
+adapter, and the install container would remain until the room's next start
+(`room_held`) or the slot's next private start (by name) removes it.
+
+**Disk.** The copy stays in the slot (`dev_hdd0/game/<title>`), per person
+who plays a title privately at least once: about 85 MB for LittleBigPlanet
+(beside the 451 MB the game already installs there), 3.7 GB for
+LittleBigPlanet 2, 4.8 GB for LittleBigPlanet 3 (the lab's sizes of the
+updated title folders). A « partie neuve » archives the whole slot (D73),
+copy included, into a history nothing prunes. The NAS copy excludes it
+(`dev_hdd0/game/*`, and `**/.cache` for its record and logs).
+
+**Weighed and rejected.**
+
+- *A reader mode for LittleBigPlanet, linking the share's updated title
+  folder*: the game rewrites `USRDIR/output/dl` at every start (D73's first
+  amendment).
+- *Falling back to the disc when the copy fails*: the crash.
+- *Copying the share's title folder*: it also holds the game's own install
+  and the writer's live files (`USRDIR/output`); a copy during play could be
+  torn. Installing the same packages repeats exactly the tool's steps.
+- *A new receipt format*: a room of `main` before the merge would refuse
+  every receipt the new tool writes.
+- *A second copy of the install code in the adapter*: one copy, moved.
+- *A higher CPU weight for the room's install*: a live game in another room
+  comes first; the waiting person pays a few seconds.
+- *Reading stdin between packages to abort on a stop*: the golden bench's
+  selector counts calls; not done, and said above.
+
+**Proof.** Shared with D73's third amendment (the red counts include these
+tests). Mutants red on their named tests: the copy never made, the copy
+written into the share, no hash check, everything reinstalled at each start,
+a failure falling back to the disc, no room label, no time bound, no
+`docker rm`, APP_VER ignored, a non-covering history used, a log overwritten,
+a pre-history receipt starting an empty history, the tool not giving lent
+folders back, the history ignored on a rerun, a history entry of another
+folder, rank or hash accepted. Golden `ps3-copie-privee` (two install
+containers in order, each removed, then the engine; `BCES00850DLC0` linked;
+two licences) and `ps3-contenus-prive` (a receipt without history: the line
+says the room plays as before); a bench mutant (the copy never made).
+
+**Not proven.** No room was booted. That RPCS3 installs the updates over a
+slot where the disc version already installed its data (in the share the
+updates came first); that the second room then plays 1.30 and a licensed
+profile survives the pod; how long a real first private start takes. Nothing
+is installed in production: the LittleBigPlanet updates wait for the lab
+that follows this change.

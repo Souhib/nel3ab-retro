@@ -359,33 +359,98 @@ puis les contenus. Les contenus seuls s'installent.
 
 **Ce que les salles voient** (depuis le 5 décembre 2026, ADR D73 et D76
 amendés). La salle qui écrit le partage voit tout `dev_hdd0/game`. Une salle
-qui arrive pendant la partie d'une autre :
+qui arrive pendant la partie d'une autre ne monte du partage que les
+dossiers qu'elle relie, chacun seul, en lecture seule, seize au plus
+(depuis le soir du 5 décembre : la salle qui écrit y prête le dossier d'une
+personne, que personne d'autre ne doit voir) :
 
 | Titre | Mode | Ce qu'elle relie du partage |
 |---|---|---|
 | Naruto, installation finie | `lecture` | le dossier du titre et chaque dossier du reçu |
 | Black Ops II, SSX | `lecture` | chaque dossier du reçu, `BLES01717` compris : ces jeux n'écrivent rien dans `dev_hdd0/game`, leur dossier n'y vient que de l'outil |
 | Black Ops II ou SSX, dont le partage tient un dossier du titre que le reçu ne nomme pas | `prive` | rien : autre chose que l'outil l'a écrit |
-| LittleBigPlanet 1, 2 et 3 ; Naruto, installation pas finie | `prive` | les dossiers du reçu hors de celui du titre (`BCES00141DLC0`, `BCES00850DLC0`) ; le dossier du titre reste celui de l'emplacement, où le jeu s'installe |
+| LittleBigPlanet 1, 2 et 3 ; Naruto, installation pas finie | `prive` | les dossiers du reçu hors de celui du titre (`BCES00141DLC0`, `BCES00850DLC0`) ; le dossier du titre reste celui de l'emplacement, où le jeu s'installe, et la salle y refait les paquets que l'outil a mis dans le dossier du titre du partage (sa copie privée, plus bas) |
 
 Aucune salle ne relie un dossier par joueur, comme `BCES00850_USER1`, que
 LittleBigPlanet écrit à chaque partie : il vit dans l'emplacement de la
-personne (voir « Les dossiers d'une personne », plus bas). Conséquence pour LittleBigPlanet 2 et
-3 : les contenus que l'outil installe dans le dossier du titre (31 des 40 de
-LittleBigPlanet 2, les 15 de LittleBigPlanet 3) ne sont vus que par la salle
-qui écrit le partage. Chaque départ écrit au journal du worker une ligne
+personne (voir « Les dossiers d'une personne », plus bas). Les paquets que
+l'outil installe dans le dossier du titre (les mises à jour, 31 des 40
+contenus de LittleBigPlanet 2, les 15 de LittleBigPlanet 3) sont vus par la
+salle qui écrit le partage, et par une salle privée dans sa propre copie.
+Chaque départ écrit au journal du worker une ligne
 `{"contenus_rpcs3": [...], "dossiers": [...], "vus": true|false,
 "relies": [...], "licences": N, "sans_licence": [...]}`, s'il y a un reçu ou
 une licence : `relies` nomme les dossiers du reçu que la salle relie, `vus`
 dit si elle les voit tous.
 
+**La copie privée** (depuis le soir du 5 décembre 2026, ADR D76, troisième
+amendement, décision du propriétaire : « Sa propre copie à jour »). Au labo
+`maj-lbp`, la deuxième salle de LittleBigPlanet, privée, jouait le disque
+sans les mises à jour, réécrivait le profil d'une personne qui avait joué en
+1.30 avec ses contenus, et RPCS3 tombait en entrant dans la nacelle. Une
+salle privée refait maintenant dans son emplacement les paquets que l'outil
+a installés dans le dossier du titre, dans le même ordre, par le même
+conteneur, seulement ceux qui lui manquent, après avoir vérifié l'empreinte
+de chaque fichier. Si quelque chose échoue, elle refuse de démarrer, jamais
+elle ne joue le disque à la place. Ce qu'elle a installé est noté dans
+`home/.cache/contenus-prives/recu.json` de l'emplacement. Une ligne du
+journal du worker le dit : `{"copie_privee_rpcs3": [content ID installés],
+"deja_la": N, "paquets": N, "secondes": S, "raison": null}`, ou
+`{"copie_privee_rpcs3": null, "refus": …}`. Un reçu écrit avant
+l'historique (Black Ops II aujourd'hui) n'en a pas : la salle privée joue
+comme avant, et la ligne le dit (`"raison"`).
+
+Ce que la copie coûte, par personne qui joue un titre en privé au moins une
+fois, tailles du labo : environ 85 Mo pour LittleBigPlanet (à côté des
+451 Mo que le jeu installe déjà dans l'emplacement), 3,7 Go pour
+LittleBigPlanet 2, 4,8 Go pour LittleBigPlanet 3. Le premier départ privé
+attend l'installation (au labo, 3,5 s, 53 s et 40 s pour les titres entiers),
+plus le calcul des empreintes et la première compilation de RPCS3 : la page
+peut proposer de sortir après 60 s sans image, il suffit d'attendre. Une
+« partie neuve » archive la copie avec l'emplacement. La copie du NAS ne la
+prend pas.
+
 **Ce que le partage garde.** `partage-rpcs3/contenus.json`, le reçu : pour
 chaque contenu, son content ID, son dossier, sa DRM, le paquet, son
-empreinte, la ligne de RPCS3, la date. `partage-rpcs3/journaux-contenus/`,
-le journal de RPCS3 de chaque paquet installé. Après un refus de RPCS3,
+empreinte, la ligne de RPCS3, la date ; et, depuis le soir du 5 décembre,
+son `historique` : chaque paquet installé dans le dossier du titre, dans
+l'ordre, avec son chemin et son empreinte (le reste du reçu ne garde que le
+dernier paquet de chaque content ID). Un reçu d'avant qui avait déjà des
+paquets au dossier du titre garde un historique vide de sens (`null`).
+`partage-rpcs3/journaux-contenus/`, le journal de RPCS3 de chaque paquet
+installé, sous un nom qui n'écrase jamais un autre.
+`partage-rpcs3/prets.json`, pendant une partie de LittleBigPlanet, le
+registre des dossiers prêtés (plus bas, « Les dossiers d'une personne »). Après un refus de RPCS3,
 `partage-rpcs3/installation/` garde son journal jusqu'à l'installation
 suivante. La copie chiffrée du NAS exclut tout `partage-rpcs3` ; les
 licences copiées dans un emplacement partent, elles, avec ses copies.
+
+**Les mises à jour de LittleBigPlanet**, seulement après la fusion de
+`chantier/ps3-maj-lbp` et le labo qui la vérifie (rien n'est installé en
+service au soir du 5 décembre). Les listes d'ordre des mises à jour sont
+celles du labo, recoupées avec les listes de Sony ; les noms des mises à
+jour n'ont ni espace ni joker. Durées au labo : 3,5 s, 53 s, 40 s.
+
+```bash
+cd ~/nel3ab-retro
+L=~/nel3ab-labo/playstation/essais/maj-lbp/plans/maj
+C=~/.config/nel3ab/ps3.json
+S=~/.local/state/nel3ab/ps3
+# LittleBigPlanet GOTY : les 4 mises à jour (les 49 contenus, déjà là, ne repassent pas).
+/usr/bin/python3 -m moteurs.rpcs3.contenus verifier  --config $C --titre $S/bces00611 $(cat $L/ordre-BCES00611.txt) ~/roms/ps3/dlc/lbp/BCES00141_*.pkg
+/usr/bin/python3 -m moteurs.rpcs3.contenus installer --config $C --titre $S/bces00611 $(cat $L/ordre-BCES00611.txt) ~/roms/ps3/dlc/lbp/BCES00141_*.pkg
+# LittleBigPlanet 2 : les 32 mises à jour, puis les 40 contenus (les 9 de BCES00850DLC0 sont sautés).
+/usr/bin/python3 -m moteurs.rpcs3.contenus verifier  --config $C --titre $S/bces00850 $(cat $L/ordre-BCES00850.txt) ~/roms/ps3/dlc/lbp/BCES00850_*.pkg
+/usr/bin/python3 -m moteurs.rpcs3.contenus installer --config $C --titre $S/bces00850 $(cat $L/ordre-BCES00850.txt) ~/roms/ps3/dlc/lbp/BCES00850_*.pkg
+# LittleBigPlanet 3 : les 26 mises à jour, puis les 15 contenus.
+/usr/bin/python3 -m moteurs.rpcs3.contenus verifier  --config $C --titre $S/bces01663 $(cat $L/ordre-BCES01663.txt) ~/roms/ps3/dlc/lbp/BCES01663_*.pkg
+/usr/bin/python3 -m moteurs.rpcs3.contenus installer --config $C --titre $S/bces01663 $(cat $L/ordre-BCES01663.txt) ~/roms/ps3/dlc/lbp/BCES01663_*.pkg
+```
+
+Les partages de LittleBigPlanet 1 et 2 de production ont été écrits avant
+l'historique, mais ne tiennent rien dans le dossier du titre : leur
+historique commence vide, et chaque mise à jour y entre. Relancer une de ces
+commandes ne réinstalle rien de ce que l'historique tient déjà.
 
 **Revenir en arrière**, quand aucune salle PS3 ne tourne :
 
@@ -558,8 +623,10 @@ propriétaire a refusé le 28 novembre 2026 (ADR D54).
   `partage-rpcs3/ecrivain.lock`, pris quand la salle se prépare et rendu
   après l'arrêt de ses conteneurs.
 - **Une salle qui arrive pendant sa partie lit l'installation**, si elle est
-  finie. Son dossier du jeu est fait de liens vers le partage, monté en
-  lecture seule. Ses caches restent les siens : elle paie sa propre
+  finie. Son dossier du jeu est fait de liens vers le partage ; seul ce
+  dossier du partage est monté, en lecture seule, comme chaque dossier de
+  contenu qu'elle relie (jamais tout `dev_hdd0/game`, depuis le soir du
+  5 décembre). Ses caches restent les siens : elle paie sa propre
   compilation, une fois.
 - **Black Ops II et SSX se lisent sans marque** (depuis le 5 décembre 2026) :
   ces jeux n'écrivent rien dans `dev_hdd0/game`, mesuré sur le partage de la
@@ -594,8 +661,8 @@ lectrice de LittleBigPlanet, avec le journal de RPCS3 pour l'ouverture de
 `USRDIR/output/dl` et le jeu jusqu'à un niveau avec un costume de contenu.
 
 **Les dossiers d'une personne** (depuis le 5 décembre 2026, ADR D73,
-deuxième amendement). LittleBigPlanet garde le profil d'une personne dans
-`dev_hdd0/game/<titre>_USER1` (`BCES00141_USER1` pour la GOTY,
+deuxième et troisième amendements). LittleBigPlanet garde le profil d'une
+personne dans `dev_hdd0/game/<titre>_USER1` (`BCES00141_USER1` pour la GOTY,
 `BCES00850_USER1`, `BCES01663_USER1`), pas avec ses sauvegardes. Au labo,
 la salle qui écrivait le partage l'y a créé, et la personne suivante
 l'aurait reçu. Ce dossier vit maintenant dans l'emplacement, à sa place,
@@ -603,22 +670,40 @@ l'aurait reçu. Ce dossier vit maintenant dans l'emplacement, à sa place,
 
 - une salle privée, ou qui lit, a le `dev_hdd0/game` de son emplacement : le
   jeu y écrit directement ;
-- la salle qui écrit le partage monte le dossier de l'emplacement par-dessus
-  le partage, à sa place ; le point de montage vide reste dans le partage ;
-- la première fois, le jeu le crée dans le partage (RPCS3 l'écrit dans un
-  dossier provisoire puis le renomme, ce qu'aucun montage ne peut attendre) ;
-  après l'arrêt du conteneur, la copie de l'emplacement le range d'abord
-  dans l'emplacement ;
-- au départ, la salle qui écrit sort du partage tout dossier de personne qui
-  n'est pas un point de montage vide, vers `partage-rpcs3/mis-de-cote/<heure>/`,
-  et ne le donne à personne. Un point de montage vide d'avant est repris si
-  l'emplacement a ce dossier, retiré sinon.
+- la salle qui écrit le partage le lui PRÊTE le temps de la partie : juste
+  avant le moteur, un renommage le fait passer de l'emplacement au
+  `dev_hdd0/game` du partage, et après l'arrêt du moteur, un autre le rend,
+  avant la copie de fin de partie. Le jeu voit ainsi son dossier et celui de
+  la personne dans un seul montage : LittleBigPlanet 3 à jour renomme de l'un
+  à l'autre à 2 min 02 s, ce que deux montages refusent (EXDEV ; c'était la
+  façon du matin du 5 décembre, un montage par-dessus le partage).
+  L'emplacement et le partage doivent être sur le même disque, sinon la
+  salle refuse ;
+- avant de déplacer quoi que ce soit, la salle écrit le registre
+  `partage-rpcs3/prets.json` (quel emplacement, quels dossiers). Si elle
+  meurt pendant la partie, la prochaine salle qui prend le verrou, de
+  n'importe quelle personne, ou l'outil des contenus, rend d'abord chaque
+  dossier à l'emplacement que le registre nomme. Un dossier que cet
+  emplacement a déjà, ou un emplacement qui n'existe plus, va de côté, et le
+  journal dit pourquoi. Une salle qui échoue avant l'arrêt confirmé de son
+  moteur ne rend rien elle-même : le registre attend la suivante ;
+- la première fois, le jeu crée le dossier dans le partage (RPCS3 l'écrit
+  dans un dossier provisoire puis le renomme) ; après l'arrêt du conteneur,
+  la copie de l'emplacement le range d'abord dans l'emplacement ;
+- au départ, la salle qui écrit sort du partage tout dossier de personne
+  qu'aucun registre ne nomme, vers `partage-rpcs3/mis-de-cote/<heure>/`, et
+  ne le donne à personne. Un dossier vide de la façon d'avant (un point de
+  montage) est retiré.
 
 Le journal du worker le dit, seulement quand il y a quelque chose :
 `{"personnels_rpcs3": [...], "mis_de_cote": [...], "vers": …,
-"points_retires": [...]}` au départ, `{"personnels_rendus_rpcs3": [...],
-"laisses_au_partage": [...]}` après la partie. Un lien à la place d'un de ces
-dossiers dans l'emplacement refuse la partie, comme plus de huit dossiers.
+"points_retires": [...]}` au départ (les dossiers prêtés, mis de côté,
+retirés), `{"prets_rendus_rpcs3": [...], "a_cet_emplacement": true|false,
+"mis_de_cote": [...], "vers": …, "raisons": {…}}` quand un registre est
+rendu (au départ après une salle tuée, ou après la partie), et
+`{"personnels_rendus_rpcs3": [...], "laisses_au_partage": [...]}` pour ce que
+le jeu a créé. Un lien à la place d'un de ces dossiers dans l'emplacement
+refuse la partie, comme plus de huit dossiers.
 `NPEA00243`, que LittleBigPlanet 2 laisse aussi dans `dev_hdd0/game`, n'est à
 personne : RPCS3 l'installe une fois depuis le disque. Il reste au partage.
 
@@ -655,7 +740,8 @@ montages, ni lus ni effacés. Les effacer revient au propriétaire. Le premier
 
 **Ce qu'une « partie neuve » range.** Elle renomme l'emplacement de la
 personne dans son historique, que rien ne vide, avec ses dossiers
-`<titre>_USER*`. Le partage, à côté, n'y va jamais. Un emplacement neuf pesait 17 Mo au labo après une partie ; un
+`<titre>_USER*` et, si elle a joué en privé, sa copie à jour du dossier du
+titre (jusqu'à 4,8 Go pour LittleBigPlanet 3). Le partage, à côté, n'y va jamais. Un emplacement neuf pesait 17 Mo au labo après une partie ; un
 emplacement d'avant y emporterait sa copie cachée du firmware et son
 installation, environ 4,9 Go.
 

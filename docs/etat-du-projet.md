@@ -6,6 +6,50 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 5 décembre, le soir : le dossier d'une personne prêté au partage, et la
+copie privée à jour de la deuxième salle, sur `chantier/ps3-maj-lbp`, pas en
+service.** (Carnet : « 5 décembre 2026, le soir : un profil qui ne passait
+plus d'un montage à l'autre, et la deuxième salle qui jouait le disque ».
+ADR D73, troisième amendement ; D76, troisième amendement. Mode d'emploi :
+[le partage d'un titre](playstation.md#playstation-3-le-partage-dun-titre).)
+Le labo `maj-lbp` (`~/nel3ab-labo/playstation/essais/maj-lbp/rapport.md`)
+a trouvé deux blocages des mises à jour de LittleBigPlanet, chacun deux fois
+sur deux : LittleBigPlanet 3 à jour s'arrête à 2 min 02 s de chaque retour
+(un renommage entre deux montages, EXDEV), et la deuxième salle, qui joue le
+disque, réécrit un profil de la 1.30 puis tombe. Le propriétaire : « Réparer
+d'abord », et pour la deuxième salle « Sa propre copie à jour ».
+
+- **Livré sur la branche** (code 11f1658 et d18c0aa, dorés 6b03a09,
+  mutants du banc 46b5946, copie chiffrée 6e70a90). La salle qui écrit ne
+  monte plus le dossier de la personne par-dessus le partage : elle le lui
+  prête par un renommage juste avant le moteur, et `backup` le rend après
+  l'arrêt. Un registre (`partage-rpcs3/prets.json`) écrit avant le premier
+  déplacement permet au preneur suivant du verrou, salle ou outil, de rendre
+  le dossier d'une salle tuée à son emplacement. Les salles qui lisent, ou
+  jouent en privé, ne montent plus que les dossiers qu'elles relient. Le
+  reçu de l'outil garde l'historique des paquets du dossier du titre ; une
+  salle privée les refait dans son emplacement, dans l'ordre, ou refuse de
+  démarrer. Les journaux de l'outil ne s'écrasent plus.
+- **Les preuves.** Sur a063006 : 44 échecs et 21 erreurs des essais neufs ou
+  changés, tous sur des comportements. 32 défauts réintroduits dans
+  l'adaptateur et l'outil, chacun rouge sur son essai. Deux scénarios dorés
+  nouveaux (`ps3-prets-d-une-salle-tuee`, `ps3-copie-privee`), cinq changés,
+  quatre mutants du banc. Pour Black Ops II, seul le montage de lecture
+  change.
+- **Ce qui n'est pas prouvé.** Aucune salle n'a démarré : que
+  LittleBigPlanet 3 passe 2 min 02 s avec le dossier prêté, que la deuxième
+  salle joue la 1.30 et garde un profil avec contenus, la durée d'un vrai
+  premier départ privé (au labo, l'installation des titres entiers prenait
+  3,5 s, 53 s et 40 s ; la page propose de sortir après 60 s sans image, sans
+  rien arrêter).
+- **Ce qui attend.** Rien n'est installé en service. D'abord le labo sur
+  cette branche (les deux blocages rejoués), puis la fusion par
+  `git merge --ff-only` sans salle ouverte, puis les mises à jour de
+  LittleBigPlanet avec l'outil, dans l'ordre du labo (mode d'emploi).
+  Une copie privée coûte à chaque personne qui joue en privé environ 85 Mo
+  (LittleBigPlanet), 3,7 Go (2) ou 4,8 Go (3), qu'une « partie neuve »
+  archive avec l'emplacement.
+
 **Au 5 décembre, 15:04 UTC : les contenus PS3, les licences, les réglages
 par jeu et le dossier de chaque personne sont en service** (`main` 616a581,
 fusionné sans salle ouverte après la porte complète ; aucune image à
@@ -31,7 +75,9 @@ PS3](playstation.md#les-contenus-dun-jeu-ps3-mise-a-jour-contenus-additionnels-l
   processeur à la salle qui joue.
 - **Ce qui attend.** Les mises à jour de LittleBigPlanet 2 et 3, à
   récupérer, puis leurs 31 et 15 contenus, dans cet ordre : sans elles, leurs
-  disques ne cherchent que 4 des 40 et 1 des 15 contenus. Une vraie soirée : la
+  disques ne cherchent que 4 des 40 et 1 des 15 contenus. (Le soir même, le
+  labo `maj-lbp` les a installées sur des copies et trouvé deux blocages :
+  entrée ci-dessus.) Une vraie soirée : la
   première partie de LittleBigPlanet à deux personnes, et Black Ops II à deux
   salles.
 

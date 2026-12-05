@@ -38440,6 +38440,128 @@ jeu doit connaître son nom, et seul un écran du jeu le montre. Et une salle
 qui tient seule peut mourir quand une autre démarre : mesurer une salle à
 côté du démarrage d'une autre, pas seulement seule.
 
+### 5 décembre 2026, le soir : un profil qui ne passait plus d'un montage à l'autre, et la deuxième salle qui jouait le disque
+
+**Ce que le labo a trouvé.** Le propriétaire voulait les mises à jour
+officielles des trois LittleBigPlanet. Un labo les a installées sur des
+copies, de 15:46 à 17:27 UTC (`~/nel3ab-labo/playstation/essais/maj-lbp/rapport.md`).
+L'installation elle-même s'est bien passée : 62 mises à jour, aucune refusée,
+et chaque jeu à jour cherche bien plus de contenus que son disque. Mais deux
+choses ont cassé, chacune deux fois sur deux.
+
+**Premier blocage : EXDEV.** Avec LittleBigPlanet 3 à jour, chaque fois
+qu'une personne revenait dans la salle qui écrit le partage, la partie
+s'arrêtait à 2 min 02 s. Le jeu renommait un fichier de son propre dossier
+(`BCES01663/USRDIR/output/...`) vers le dossier de la personne
+(`BCES01663_USER1/USRDIR/...`). Or, depuis le matin, ces deux dossiers
+étaient deux montages différents : celui du partage, et celui de
+l'emplacement de la personne, posé par-dessus. Un renommage ne copie aucun
+octet ; il change seulement le nom d'un fichier dans un même système de
+fichiers, à l'intérieur d'un même montage. D'un montage à l'autre, Linux
+répond EXDEV, « Invalid cross-device link ». RPCS3 ne sait pas quoi faire de
+cette réponse et arrête le jeu. Le matin, on avait lu les 35 journaux de LittleBigPlanet du labo des
+réglages sans trouver un seul renommage de ce genre : c'étaient des journaux
+du disque. Le
+chemin vient de la mise à jour.
+
+**Deuxième blocage : la deuxième salle jouait le disque.** Quand une salle
+écrit déjà le partage d'un titre, la suivante joue en privé, avec sa propre
+installation. Pour LittleBigPlanet, cela voulait dire : le disque, sans les
+mises à jour. Une personne qui avait joué en 1.30 avec ses contenus (elle
+portait la coiffure de Hulk, un objet que le disque ne connaît pas) a vu sa
+salle privée réécrire son profil avec la version du disque, puis RPCS3
+tomber en entrant dans la nacelle. Le témoin, un profil de la 1.30 qui
+n'avait jamais eu de contenu, passait.
+
+**Les deux choix du propriétaire.** « Réparer d'abord », avant d'installer
+quoi que ce soit en service. Et, pour la deuxième salle : « Sa propre copie
+à jour ». Chaque personne qui joue en privé reçoit dans son emplacement les
+mêmes mises à jour que le partage, une fois : environ 85 Mo pour
+LittleBigPlanet, 3,7 Go pour LittleBigPlanet 2, 4,8 Go pour LittleBigPlanet 3,
+et environ une minute de plus au premier départ.
+
+**Le dossier de la personne est prêté au partage.** Plus de montage
+par-dessus. Juste avant que le moteur démarre, la salle qui écrit déplace
+le dossier de la personne de son emplacement vers le `dev_hdd0/game` du
+partage, par un seul renommage, qui ne copie rien. Le jeu voit alors son
+dossier et celui de la personne dans un seul montage, et ses renommages
+passent. Après l'arrêt du moteur, la salle le rend à l'emplacement par un
+autre renommage, puis fait la copie de fin de partie. Le prêt se fait après
+la copie d'avant la partie, pour qu'elle trouve le dossier à sa place
+habituelle : le plan de lancement est calculé au dernier moment (un « plan
+différé »), ce que le socle sait déjà faire pour la Switch. Pour que les
+renommages marchent, l'emplacement et le partage doivent être sur le même
+disque ; la salle le vérifie, et refuse sinon, au lieu de copier.
+
+**Si la salle meurt pendant la partie.** Le dossier serait resté dans le
+partage, et la salle suivante l'aurait mis de côté, à personne. Donc, avant
+de déplacer quoi que ce soit, la salle écrit un registre à la racine du
+partage, là où aucun conteneur ne regarde : quel emplacement, quels
+dossiers. Elle l'écrit en entier sous un autre nom, force son écriture sur
+le disque (`fsync`), puis le renomme : même une coupure de courant ne laisse
+pas un registre à moitié écrit. La prochaine salle qui prend le verrou du
+partage, quelle que soit la personne, ou l'outil des contenus, lit ce
+registre et rend chaque dossier à l'emplacement qu'il nomme, jamais à un
+autre. Si cet emplacement a déjà un dossier du même nom, rien n'est écrasé :
+celui du partage va de côté, et le journal le dit. Si l'emplacement n'existe
+plus (une « partie neuve » l'a archivé), le dossier va aussi de côté :
+le recréer redonnerait l'ancien profil à une partie neuve. Une salle qui
+échoue avant un arrêt confirmé du moteur ne rend rien elle-même, parce que
+le moteur pourrait encore écrire : le registre attend la suivante.
+
+**Les autres salles ne voient plus tout le partage.** Une salle qui lit le
+partage, ou qui joue en privé, montait tout son `dev_hdd0/game` en lecture
+seule. Avec le prêt, elle y aurait vu le profil d'une autre personne. Elle
+ne monte plus que les dossiers qu'elle relie vraiment, chacun à sa place,
+seize au plus. Pour Black Ops II, c'est le seul changement : un montage
+`BLES01717` au lieu de tout `game`.
+
+**La copie privée à jour.** L'outil des contenus ne gardait qu'une ligne par
+identifiant de contenu, la dernière : les 32 mises à jour de
+LittleBigPlanet 2 portent le même identifiant, et le reçu n'en disait
+qu'une. Il garde maintenant un historique : chaque paquet installé dans le
+dossier du titre, dans l'ordre, avec son chemin et son empreinte. La salle
+privée refait cette suite dans son emplacement, par le même conteneur que
+l'outil (le code est partagé, pas recopié), seulement ce qui lui manque,
+après avoir vérifié l'empreinte de chaque fichier. Si quelque chose échoue,
+la salle refuse de démarrer, et le dit au journal : retomber sur le disque,
+c'était justement le plantage. Le reçu de Black Ops II, écrit avant
+l'historique, n'en a pas : sa salle privée garde le comportement d'avant,
+et le journal le dit aussi. Une salle tuée juste après une mise à jour,
+avant de l'avoir notée, ne bloque pas la suivante : la version du dossier
+dit que la mise à jour est déjà là.
+
+**Deux défauts de l'outil, au passage.** Les journaux de RPCS3 portaient un
+nom à la seconde près, et deux mises à jour installées dans la même seconde
+s'écrasaient : le labo en a perdu 9 sur 62. Ils ont maintenant un nom
+unique. Et relancer la même commande réinstallait la première mise à jour
+par-dessus la dernière ; l'historique l'en empêche.
+
+**Les délais de démarrage, relus.** Une installation d'une minute avant le
+moteur pouvait-elle faire couper la salle ? Le worker n'a aucun délai pour
+une salle externe. Le salon note « abandon » dans ses statistiques après
+dix minutes sans image, sans rien arrêter. La page dit « plus long que
+d'habitude » après 20 s, et après 60 s sans image elle propose de sortir,
+sans rien arrêter non plus. Le premier départ privé de LittleBigPlanet 2
+peut donc montrer cette proposition : il suffit d'attendre. Un arrêt demandé
+pendant l'installation attend sa fin.
+
+**Les preuves.** Les nouveaux essais, lancés sur le code d'avant, échouent
+44 fois, avec 21 erreurs, sur des comportements : le profil n'est pas dans
+le montage du partage, une salle lectrice monte tout `game`, aucun registre,
+aucune copie privée. 32 défauts réintroduits un par un, chacun rouge sur
+son essai ; trois gardes ne se voyaient qu'à un défaut réintroduit, et ont
+reçu leur essai. Deux scénarios figés nouveaux au banc, cinq changés, quatre
+défauts du banc.
+
+**Ce qui n'est pas prouvé.** Aucune salle n'a démarré : que LittleBigPlanet 3
+passe ses 2 min 02 s avec le dossier prêté, que la deuxième salle joue bien
+la 1.30, combien dure un vrai premier départ privé. Rien n'est installé en
+service : le labo suivant le vérifiera d'abord.
+
+**La leçon.** Lire 35 journaux d'un jeu dit ce que fait CETTE version du
+jeu. Une mise à jour est un autre programme : elle se relit, ou se rejoue.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -41104,12 +41226,47 @@ SPU. Un réglage de RPCS3 peut limiter le nombre de ses fils.
 **Dossier d'une personne (PS3)** : un dossier que le jeu écrit pour une
 personne dans `dev_hdd0/game`, à côté de son installation, comme le
 `BCES00850_USER1` de LittleBigPlanet 2. Il vit dans l'emplacement de la
-personne, jamais dans le partage du titre (ADR D73, deuxième amendement).
+personne (ADR D73, deuxième amendement) ; le temps d'une partie dans la
+salle qui écrit le partage, il y est prêté (troisième amendement).
 
 **Montage par-dessus** : un montage Docker posé à l'intérieur d'un autre.
 Le conteneur voit, à cet endroit précis, le dossier du second montage au
-lieu de ce que le premier y montrait.
+lieu de ce que le premier y montrait. Employé pour le dossier d'une
+personne du matin au soir du 5 décembre 2026, remplacé par le prêt : un
+renommage ne passe pas d'un montage à l'autre.
 
 **EXDEV** : l'erreur que Linux rend quand on renomme un fichier d'un montage
 vers un autre. Un renommage ne copie aucun octet ; il ne marche qu'à
-l'intérieur d'un même montage.
+l'intérieur d'un même montage. RPCS3 en fait une erreur fatale : c'est ce
+qui arrêtait LittleBigPlanet 3 à jour à 2 min 02 s (5 décembre 2026).
+
+**Prêt d'un dossier (PS3)** : le déplacement, par un seul renommage, du
+dossier d'une personne de son emplacement vers le `dev_hdd0/game` du
+partage, le temps d'une partie dans la salle qui écrit, puis son retour.
+Rien n'est copié (ADR D73, troisième amendement).
+
+**Registre des prêts** : le fichier `prets.json` à la racine du partage
+d'un titre PS3. Il nomme l'emplacement et les dossiers prêtés, et il est
+écrit avant le premier déplacement : si la salle meurt, la suivante sait à
+qui rendre quoi.
+
+**fsync** : l'appel qui demande au noyau d'écrire vraiment sur le disque ce
+qu'un programme a écrit, au lieu de le garder un moment en mémoire. Après
+lui, une coupure de courant ne perd plus ce fichier.
+
+**st_dev** : le numéro du système de fichiers qui tient un fichier, tel que
+Linux le donne. Deux dossiers au même `st_dev` sont sur le même disque ; un
+renommage de l'un à l'autre peut alors marcher.
+
+**Plan différé** : un plan de lancement qu'une salle calcule au dernier
+moment, juste avant ses conteneurs, et pas pendant sa préparation. La Switch
+s'en sert pour Ryubing ; la PS3, pour prêter le dossier d'une personne
+après la copie d'avant la partie.
+
+**Historique du reçu** : dans le reçu des contenus d'un titre PS3, la liste
+ordonnée de chaque paquet installé dans le dossier du titre, avec son chemin
+et son empreinte. Le reste du reçu ne garde qu'une ligne par contenu.
+
+**Copie privée (PS3)** : le dossier du titre qu'une salle privée tient dans
+son emplacement, mis à jour par les mêmes paquets que le partage, dans le
+même ordre (ADR D76, troisième amendement).

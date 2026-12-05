@@ -372,14 +372,16 @@ lit ne le relie, et son jeu ne le voit pas :
 | Naruto, installation finie | `lecture` | le dossier du titre et chaque dossier du reçu |
 | Black Ops II, SSX | `lecture` | chaque dossier du reçu, `BLES01717` compris : ces jeux n'écrivent rien dans `dev_hdd0/game`, leur dossier n'y vient que de l'outil |
 | Black Ops II ou SSX, dont le partage tient un dossier du titre que le reçu ne nomme pas | `prive` | rien : autre chose que l'outil l'a écrit |
-| LittleBigPlanet 1, 2 et 3 ; Naruto, installation pas finie | `prive` | les dossiers du reçu hors de celui du titre (`BCES00141DLC0`, `BCES00850DLC0`) ; le dossier du titre reste celui de l'emplacement, où le jeu s'installe, et la salle y refait les paquets que l'outil a mis dans le dossier du titre du partage (sa copie privée, plus bas) |
+| LittleBigPlanet 1, 2 et 3, partage marqué, emplacement sans installation à lui | `lecture-c` | le dossier du titre dans la disposition C (des liens, sauf `USRDIR/output`, privé, et `USRDIR/EBOOT.BIN`, copié ; « La disposition C de LittleBigPlanet », plus bas) et chaque dossier du reçu |
+| LittleBigPlanet 1, 2 et 3, sinon ; Naruto, installation pas finie | `prive` | les dossiers du reçu hors de celui du titre (`BCES00141DLC0`, `BCES00850DLC0`) ; le dossier du titre reste celui de l'emplacement, où le jeu s'installe, et la salle y refait les paquets que l'outil a mis dans le dossier du titre du partage (sa copie privée, plus bas) |
 
 Aucune salle ne relie un dossier par joueur, comme `BCES00850_USER1`, que
 LittleBigPlanet écrit à chaque partie : il vit dans l'emplacement de la
 personne (voir « Les dossiers d'une personne », plus bas). Les paquets que
 l'outil installe dans le dossier du titre (les mises à jour, 31 des 40
 contenus de LittleBigPlanet 2, les 15 de LittleBigPlanet 3) sont vus par la
-salle qui écrit le partage, et par une salle privée dans sa propre copie.
+salle qui écrit le partage, par une salle C à travers ses liens, et par une
+salle privée dans sa propre copie.
 Chaque départ écrit au journal du worker une ligne
 `{"contenus_rpcs3": [...], "dossiers": [...], "vus": true|false,
 "relies": [...], "licences": N, "sans_licence": [...]}`, s'il y a un reçu ou
@@ -657,6 +659,9 @@ propriétaire a refusé le 28 novembre 2026 (ADR D54).
   soirée du 4 décembre et dans deux labos. Leur dossier dans le partage ne
   vient que de l'outil des contenus, qui le nomme dans son reçu ; un dossier
   du titre que le reçu ne nomme pas fait jouer la salle en privé.
+- **LittleBigPlanet se lit dans la disposition C** (depuis la nuit du
+  5 décembre 2026, ADR D77), si l'emplacement n'a pas sa propre
+  installation du jeu et que le partage porte sa marque : plus bas.
 - **Sinon, elle joue en privé**, comme avant le partage : l'installation
   n'est pas finie, le titre n'a pas de marque de fin connue, ou
   l'emplacement a sa propre installation. Elle relie quand même les
@@ -664,14 +669,16 @@ propriétaire a refusé le 28 novembre 2026 (ADR D54).
   d'un jeu PS3 »).
 
 Chaque départ écrit sa décision dans le journal du worker, une ligne
-`{"partage_rpcs3": "ecriture" | "lecture" | "prive", "raison": …}`. La
+`{"partage_rpcs3": "ecriture" | "lecture" | "lecture-c" | "prive", "raison": …}`. La
 raison dit pourquoi : « ce jeu n'écrit rien dans dev_hdd0/game, il se lit
 sans marque d'installation », « ce titre n'a pas de marque d'installation
-connue », « son dossier BLES01717 n'est pas dans le reçu », et, en privé,
+connue », « son dossier BLES01717 n'est pas dans le reçu », « la disposition
+C n'est pas prise : » et pourquoi, et, en privé,
 « les dossiers du reçu hors de celui du titre sont lus en lecture seule »
 ou « aucun dossier du reçu n'est relié : … ». L'installation est « finie »
 quand le jeu a écrit son dernier fichier. Pour Naruto (`BLES01951`), c'est
-`USRDIR/installlog.log` ; c'est le seul titre dont la marque est connue.
+`USRDIR/installlog.log`. LittleBigPlanet a la sienne depuis la nuit du
+5 décembre, celle de la disposition C.
 
 **Pourquoi LittleBigPlanet n'a pas de marque.** Son installation est
 atomique : le jeu écrit et ferme tous ses fichiers dans un dossier
@@ -683,6 +690,67 @@ l'outil installe des contenus de LittleBigPlanet 2 et 3 dans le dossier du
 titre lui-même. Ce qui le prouverait : un essai au labo d'une salle
 lectrice de LittleBigPlanet, avec le journal de RPCS3 pour l'ouverture de
 `USRDIR/output/dl` et le jeu jusqu'à un niveau avec un costume de contenu.
+(Fait le 5 décembre au soir, labo `lbp-lecteur` : il en est sorti la
+disposition C, qui suit.)
+
+**La disposition C de LittleBigPlanet** (depuis la nuit du 5 décembre 2026,
+ADR D77, décision du propriétaire : « Fait le C directement tant qu'on y
+est »). Pour une salle des trois LittleBigPlanet qui arrive pendant la
+partie d'une autre, dans cet ordre :
+
+1. si son emplacement a déjà sa propre installation du jeu (sa copie
+   privée, ou le disque d'une partie d'avant), elle la garde et joue sa
+   copie privée. Rien ne la retire ni ne la déplace ;
+2. sinon, si le partage porte la marque et que ses dossiers de contenus se
+   relient, elle lit le partage dans la disposition C ;
+3. sinon, elle défait la disposition C de la veille, s'il y en a une, et
+   installe sa copie privée.
+
+La marque : `USRDIR/hash.dat` dans le dossier du titre du partage, un
+fichier que seul le jeu écrit à la fin de son installation (jamais l'outil
+seul), et, pour LittleBigPlanet 2 et 3, `USRDIR/patches/cumulative.txt` égal
+à la version du jeu sans le point (« 0133 ») et plus aucun
+`USRDIR/patches/patch_*.farc`. Le jeu fusionne les mises à jour de l'outil à
+sa première partie dans la salle qui écrit : une nouvelle mise à jour
+installée par l'outil défait donc la marque jusqu'à cette partie, et les
+deuxièmes salles jouent leur copie privée entre-temps.
+
+La disposition, refaite à chaque départ dans
+`home/.config/rpcs3/dev_hdd0/game/<TITRE>` de l'emplacement : un lien par
+entrée du dossier du titre du partage, sauf `USRDIR` ; `USRDIR` est un vrai
+dossier, un lien par entrée, sauf `output`, un vrai dossier à la personne,
+et `EBOOT.BIN`, copié (4 à 7 Mo, recopié quand celui du partage change :
+relié, RPCS3 jouerait la version du disque). `output` relie les
+`brg_patch.*` du partage et reçoit `dl`, copié creux s'il manque ; ce que
+le jeu y écrit reste. Le dossier de la personne, à côté, ne bouge pas. Un
+emplacement neuf écrit ainsi environ 150 Mo (1,3 Go pour LittleBigPlanet 2,
+dont 1,12 Go de `NPEA00243` que RPCS3 tire du disque pour chaque
+emplacement).
+
+Le journal du worker dit `{"partage_rpcs3": "lecture-c", …}` puis
+`{"disposition_c_rpcs3": "faite", "liens": N, "eboot": "copie" |
+"identique", "output_relies": [...], "output_gardes": [...], "semes":
+[...]}` ; ou, quand la salle défait la disposition avant sa copie privée,
+`{"disposition_c_rpcs3": "defaite", "titre": …, "liens": N, "fichiers":
+[...], "output": [...], "output_entrees": N}` (le `output` part en entier :
+`dl`, `dad_cache`, ce que le jeu refait à chaque départ).
+
+**Un dossier mêlé refuse la salle.** Si le dossier du jeu de l'emplacement
+tient des liens de la disposition C et autre chose (un vrai dossier dans
+`USRDIR`, un fichier inconnu, un lien vers ailleurs), la salle refuse de
+démarrer : `{"disposition_c_rpcs3": null, "refus": …}`, qui nomme jusqu'à
+trois entrées. Ni la disposition C ni la copie privée ne le remplacent, et
+rien ne dit à qui est chaque fichier. La progression de la personne n'y est
+pas (elle est dans `<TITRE>_USER*` et `dev_hdd0/home`) : salle fermée,
+mettre ce dossier de côté, hors de `dev_hdd0/game` ; le départ suivant le
+refait. Un tel dossier voudrait dire que le jeu a écrit hors de `output`,
+ce qu'aucun départ du labo n'a fait : le signaler.
+
+**Un emplacement qui tombe une fois sur sa copie privée la garde.** C'est
+la règle 1 : sa copie est son installation. Pour qu'il revienne à la
+disposition C, une « partie neuve », ou, décision du propriétaire, salle
+fermée, mettre de côté `dev_hdd0/game/<TITRE>` de l'emplacement et son
+`home/.cache/contenus-prives/`.
 
 **Les dossiers d'une personne** (depuis le 5 décembre 2026, ADR D73,
 deuxième et troisième amendements). LittleBigPlanet garde le profil d'une
@@ -780,7 +848,8 @@ montages, ni lus ni effacés. Les effacer revient au propriétaire. Le premier
 **Ce qu'une « partie neuve » range.** Elle renomme l'emplacement de la
 personne dans son historique, que rien ne vide, avec ses dossiers
 `<titre>_USER*` et, si elle a joué en privé, sa copie à jour du dossier du
-titre (jusqu'à 4,8 Go pour LittleBigPlanet 3). Le partage, à côté, n'y va jamais. Un emplacement neuf pesait 17 Mo au labo après une partie ; un
+titre (jusqu'à 4,8 Go pour LittleBigPlanet 3), ou sa disposition C telle
+quelle (des liens, la copie d'`EBOOT.BIN`, 4 à 7 Mo, et `dl`, creux). Le partage, à côté, n'y va jamais. Un emplacement neuf pesait 17 Mo au labo après une partie ; un
 emplacement d'avant y emporterait sa copie cachée du firmware et son
 installation, environ 4,9 Go.
 

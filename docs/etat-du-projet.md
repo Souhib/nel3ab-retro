@@ -6,6 +6,44 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 5 décembre, la nuit : la deuxième salle d'un LittleBigPlanet lit le
+partage à jour dans la disposition C, sur `chantier/ps3-lbp-c` (partie de
+1f07b4c, la branche du soir), pas en service.** (Carnet : « 5 décembre 2026,
+la nuit : la deuxième salle de LittleBigPlanet lit le partage, avec un
+dossier à elle et une copie du programme ». ADR D77. Mode d'emploi :
+[le partage d'un titre](playstation.md#playstation-3-le-partage-dun-titre).)
+Le labo `lbp-lecteur` (`~/nel3ab-labo/playstation/essais/lbp-lecteur/rapport.md`)
+a joué la disposition C sur une copie de l'adaptateur : dix salles sans
+ligne fatale, les trois titres, à côté d'une salle qui écrit ou seules. Le
+propriétaire : « Fait le C directement tant qu'on y est ».
+
+- **Livré sur la branche** (code 46a2d6c, f516a86 et 73c8098, banc 5f730c2,
+  dorés 504bfaa). Dans l'ordre du propriétaire : un emplacement qui a sa
+  propre installation du titre la garde et joue sa copie privée ; sinon, si
+  le partage porte la marque (`USRDIR/hash.dat`, et des mises à jour
+  fusionnées) et que les dossiers du reçu se relient, la disposition C ;
+  sinon la copie privée, après avoir défait la disposition d'hier. La
+  disposition est refaite à chaque départ : des liens, sauf `USRDIR/output`,
+  privé, et `USRDIR/EBOOT.BIN`, copié ; `dl` semé creux. Un dossier qui mêle
+  la disposition et autre chose refuse la salle. La salle qui écrit ne
+  change pas.
+- **Les preuves.** Sur 1f07b4c : 39 sous-essais en échec, aucune erreur. 32
+  défauts réintroduits dans l'adaptateur, chacun rouge sur son essai par une
+  assertion. Deux scénarios dorés nouveaux (`ps3-lecture-c`,
+  `ps3-c-vers-prive`) ; `ps3-contenus-prive` et `ps3-copie-privee` ne
+  changent que leur raison ; trois mutants du banc. La copie, la « partie
+  neuve » et la copie chiffrée ne prennent rien de la disposition, sauf
+  l'archive d'une partie neuve, qui la garde telle quelle.
+- **Ce qui n'est pas prouvé.** Aucune salle n'a démarré sur ce code. Le mode
+  création, le jeu en ligne et la sauvegarde d'un niveau n'ont jamais été
+  joués ainsi ; que la copie de `dl` soit nécessaire. Un emplacement qui
+  tombe une fois sur la copie privée la garde ensuite (règle 1 du
+  propriétaire), jusqu'à une partie neuve.
+- **Ce qui attend.** Un dernier labo sur cette branche, puis les deux
+  branches fusionnées dans l'ordre (`chantier/ps3-maj-lbp`, puis celle-ci)
+  par `git merge --ff-only` sans salle ouverte, puis les mises à jour de
+  LittleBigPlanet avec l'outil (mode d'emploi).
+
 **Au 5 décembre, le soir : le dossier d'une personne prêté au partage, et la
 copie privée à jour de la deuxième salle, sur `chantier/ps3-maj-lbp`, pas en
 service.** (Carnet : « 5 décembre 2026, le soir : un profil qui ne passait

@@ -6457,7 +6457,9 @@ failed rename leaves no title folder. The first starts of the
 inside `_GDATA_` before that rename: 8 files for LittleBigPlanet GOTY
 (BCES00611), 14 for LittleBigPlanet 2 (BCES00850), 630 for LittleBigPlanet 3
 (BCES01663). The final folders hold exactly those files, PARAM.SFO and
-`USRDIR/output/dl`. Two facts still keep it out of `INSTALLE`:
+`USRDIR/output/dl`. Two facts still keep it out of `INSTALLE` (D77, the
+night of 2026-12-05, gives LittleBigPlanet its own marker and its own
+reader, the C layout, with a private `USRDIR/output`):
 
 - the game opens `USRDIR/output/dl` (100 MiB) to create and write it at
   every start, in all 31 LittleBigPlanet starts of that lab read on
@@ -6537,7 +6539,8 @@ RPCS3 logs of the three LittleBigPlanet games in that lab:
 - A reader or a private room already got its own folder: its
   `dev_hdd0/game` is the slot's, and no room links a `_USER` folder (D76's
   amendment). LittleBigPlanet has no reader mode; its private rooms write the
-  folder into the slot.
+  folder into the slot. (Since D77, a second LittleBigPlanet room reads the
+  share in the C layout; the person's folder stays in the slot.)
 
 **Decision** (4226760, golden file in 74801be).
 
@@ -7650,7 +7653,10 @@ copy included, into a history nothing prunes. The NAS copy excludes it
 
 - *A reader mode for LittleBigPlanet, linking the share's updated title
   folder*: the game rewrites `USRDIR/output/dl` at every start (D73's first
-  amendment).
+  amendment). Replaced the same night by D77: the `lbp-lecteur` lab kept
+  `USRDIR/output` private and copied `EBOOT.BIN`, and the private copy
+  stays for slots with their own install and when the share lacks the
+  marker.
 - *Falling back to the disc when the copy fails*: the crash.
 - *Copying the share's title folder*: it also holds the game's own install
   and the writer's live files (`USRDIR/output`); a copy during play could be
@@ -7720,3 +7726,212 @@ The fake RPCS3 of the tests does not check an update's target version, so
 no test shows RPCS3 refusing a retried update. Nothing is installed in
 production: the LittleBigPlanet updates wait for the lab that follows this
 change.
+
+### D77: A second LittleBigPlanet room reads the updated share in the C layout, links with a private `USRDIR/output` and a copied `EBOOT.BIN`, 2026-12-05 (night)
+
+**Context.** D73's and D76's third amendments (branch
+`chantier/ps3-maj-lbp`, 1f07b4c) give the second room of a LittleBigPlanet
+title, while another room writes the share, its own updated copy (« B »):
+every package the tool installed into the title folder, installed again
+into the slot. That costs the size of the title folder per person: 0.56 GB
+for LittleBigPlanet, 4.16 GB plus 1.12 GB of `NPEA00243` for
+LittleBigPlanet 2, 7.98 GB for LittleBigPlanet 3, and an install before the
+first picture. LittleBigPlanet could not be read like Naruto: a person's
+profile lives in `dev_hdd0/game` (`<title>_USER1`), and the game opens
+`USRDIR/output/dl` for writing at every start (D73's first amendment), so a
+title folder made of links into a read-only share dies. The `lbp-lecteur`
+lab tried a third way, « C », on a prototype adapter (2026-12-05, 18:06 to
+19:11 UTC, 19 rooms, report
+`~/nel3ab-labo/playstation/essais/lbp-lecteur/rapport.md`). The owner, the
+same night: « Fait le C directement tant qu'on y est ».
+
+**What the lab found.** C works for the three updated LittleBigPlanet
+titles with three things beyond « links, except `USRDIR/output` »:
+
+- `USRDIR/EBOOT.BIN` must be a copy. RPCS3 resolves links on the
+  executable's path (`resolve_path`, System.cpp:1681 and 2667-2692 of
+  26c0f450). Linked into `/partage-rpcs3`, the game is no longer « in
+  `dev_hdd0/game` »: RPCS3 logs `Elf path: /dev_bdvd/PS3_GAME/...` instead of
+  `Boot path: /dev_hdd0/game/<title>/`, `cellGamePatchCheck` reads the disc's
+  PARAM.SFO, LittleBigPlanet 3 believes it is 01.00 and redoes its update
+  merge into the read-only `USRDIR/patches`: fatal (rooms c4 and c5).
+- A marker of the game's own install, which the tool alone never writes:
+  `USRDIR/hash.dat` (20 bytes, written after `data.sdat`, last file of the
+  install: logs r1, r8, r9 of the `maj-lbp` lab), and, where
+  `USRDIR/patches` exists (LittleBigPlanet 2 and 3), `cumulative.txt` equal
+  to the PARAM.SFO's APP_VER without its dot and no `patch_*.farc` left: the
+  game merges the tool's updates into `cumulative_<version>.farc`, writes
+  `cumulative.txt`, then deletes the `patch_*.farc`.
+- In the private `output`: links to the `brg_patch.*` files the updates put
+  there, and a sparse copy of `output/dl` (100 MiB, 0 bytes on disk). That
+  the copy is needed is not proven: c5 showed it did not save c4, and every
+  passing room had it.
+
+With these, no fatal line in the 10 rooms of the last prototype: person
+A's LittleBigPlanet 1 profile at 1.30, the one the disc version crashed
+(D76's third amendment), reached the pod with « Hulk's Hair »;
+LittleBigPlanet 3 at 1.26 passed its 2:02 rename, inside the slot's own
+mount; a new person in LittleBigPlanet 2 was offered title-folder contents
+(« Beaker Costume »). Beside a writer and alone. The negative twin, `output`
+linked read only, died on opening `output/dl` (c12). Cost per new slot: 151 MB,
+1.30 GB (1.12 GB of it `NPEA00243`, which RPCS3 installs from the disc into
+every slot) and 159 MB. The lab named two gaps of its prototype:
+`defaire_les_lectures` did not recognise a C folder (a later private room
+would find dangling links), and a slot with its own install of the title
+blocked C.
+
+**Decision** (code 46a2d6c, f516a86 and 73c8098; golden files 504bfaa).
+
+- **The owner's order**, for a room of the three LittleBigPlanet titles
+  (`LECTEUR_C`: BCES00611, BCES00850, BCES01663) that does not hold the
+  share's lock:
+  1. the slot already holds its own install of the title (B's copy, or the
+     disc's from an earlier private game: a title folder with no link of the
+     C layout): it keeps it and plays its private copy, which updates it.
+     Nothing removes or moves a person's install;
+  2. otherwise, the share holds the marker (`marque_c`) and the receipt's
+     other folders link: C;
+  3. otherwise (the game has not installed its data into the share yet, or
+     a new update waits for a writer's merge): B, after undoing any C layout
+     the slot holds.
+  The writer keeps D73's mode. No title outside the table changes.
+- **The layout** (`disposer_c`), rebuilt at every start, through directory
+  descriptors, `O_NOFOLLOW`, never following a link on the host (D36): the
+  slot's title folder is a real folder holding one link per entry of the
+  share's title folder, to `/partage-rpcs3/game/<title>/<name>`, except
+  `USRDIR`; `USRDIR` is a real folder holding one link per entry, except
+  `output`, a real private folder, and `EBOOT.BIN`, a copy written under a
+  partial name, synced, renamed over, and rewritten only when its bytes
+  differ from the share's. `output` links the share's `brg_patch.*` and
+  receives `dl`, copied sparse (only non-zero blocks written), when it lacks
+  one. Yesterday's links go, today's arrive: a content removed from the share
+  leaves no stale link. The PARAM.SFO that RPCS3 rewrote over its link
+  becomes a link again, so RPCS3 reads the share's updated one at start;
+  RPCS3's own temporary file, left if it dies while rewriting it
+  (`＄PARAM.SFO.<base57>.tmp`, File.cpp:3062, cellGame.cpp:1057), goes too.
+  `output` and what the game wrote there stay.
+- **The share is mounted as for any reader**: all of `game`, read only, at
+  `/partage-rpcs3/game` (D73's third amendment). Caches stay the slot's;
+  licences are chosen as before (D76).
+- **Recognised and undone** (`forme_dans`, `defaire_c`). A C folder holds
+  only links of the exact C form, the real `USRDIR` and `output`, the copy of
+  `EBOOT.BIN` (and its partial name), RPCS3's PARAM.SFO and its temporary
+  file; `output` is not checked. `defaire_les_lectures` removes such a
+  folder: its links, the `EBOOT.BIN` copy, RPCS3's PARAM.SFO (a copy of the
+  share's), and all of `output`, which holds only what the game remakes at
+  every start (`dl`, `dad_cache`, the `playfartbuild_*` LittleBigPlanet 3
+  renames into `<title>_USER1`) and the layout's links. `output` is emptied
+  by an explicit descriptor walk that unlinks a link as a file and refuses
+  beyond 8 levels. The journal line names what left.
+- **A mixed folder refuses the room**: C links together with something C
+  never makes (a real folder in `USRDIR`, a regular file, a link elsewhere).
+  Neither layout replaces it, and nothing says whose each file is. The
+  refusal names up to three entries and says to move the folder aside by
+  hand; a person's progress is not in it.
+- **Bounds**, measured on the lab's shares (`etats/c`): the share's title
+  folder at most 64 entries (5 to 7 measured), `USRDIR` 128 (9, 38, 22: 38 is
+  LittleBigPlanet 2 with the owner's 31 title-folder contents), `output` 64
+  (2, 3, 6), `patches` 128 (3, 30). Beyond, no C, and the reason says so.
+  In the slot, twice these per level, beyond which the folder is mixed.
+  `EBOOT.BIN` at most 64 MiB (4.2 to 7.0 MB measured), `dl` seeded only from
+  a regular file of at most 256 MiB.
+- **Journal.** `partage_rpcs3` says `lecture-c` with its reason, or `prive`
+  with « la disposition C n'est pas prise: » and why. A new line,
+  `disposition_c_rpcs3`, says `faite` (links, `eboot` « copie » or
+  « identique », the `output` links, what was seeded), `defaite` (the title,
+  the links, the `output` entries removed), or a refusal.
+
+**What other code does with a C slot.** `backup` copies `dev_hdd0/home` and
+the person's `<title>_USER*` folders only: no link, no `EBOOT.BIN`, no `dl`
+(pinned by a test). A « partie neuve » (`personal.rs`, `begin`) renames the
+whole slot into `history/<name>-<ns>`: the archive keeps the layout as it
+was, links as links, the `EBOOT.BIN` copy (4 to 7 MB) and the sparse `dl`
+(a rename keeps its holes); nothing prunes the history, as for B's copies.
+The next room builds C again in the fresh slot. The NAS copy
+(`tools/abri.sh`) excludes `**/home/.config/rpcs3/dev_hdd0/game/*` except
+`*_USER*`, in slots and archives alike: the C folder is not copied, and its
+patterns do not change.
+
+**Weighed and rejected.**
+
+- *B for every second room* (1f07b4c): kept as the fallback and for slots
+  with their own install; C writes about 150 MB per new slot instead of 0.56
+  to 8 GB, with no install wait.
+- *C always*, even for the room that holds the lock (the lab's `toujours`
+  mode, rooms c13 to c19): every person would compile into their own slot
+  (72 to 236 s the first time, lab), while the writer shares the compile
+  cache; and the first game of a title, and the first after each new update,
+  still need a writer to install and merge.
+- *Linking `NPEA00243` from the share and placing RPCS3's lock in the slot*:
+  would save 1.12 GB per LittleBigPlanet 2 slot. Not tried in the lab.
+- *Replacing or moving a slot's own install to take C*: the owner's rule.
+- *Treating a mixed folder as an own install*: B would install through
+  dangling links (on 1f07b4c the fake RPCS3 failed with ENOENT on one), and
+  undoing would guess whose each file is.
+- *Keeping unknown files in `USRDIR` and going on* (the prototype kept them):
+  a write the lab never saw would pass silently; a refusal shows it.
+- *`shutil.rmtree(dir_fd=)` for `output`*: it refuses to work when `os.stat`
+  was replaced before shutil's import, which the golden bench does; the C to
+  B golden scenario stopped on « dir_fd unavailable on this platform » at
+  46a2d6c.
+- *Linking `EBOOT.BIN`* (c4, c5) and *linking `output` read only* (c12): the
+  lab's fatal lines.
+- *No `dl` seed*: not proven needed, but every passing room had it.
+
+**Proof.** Red first on 1f07b4c: 39 sub-test failures and no error, from
+11 of the 13 first test methods of `DispositionC` (the two others are twins
+green there: a title outside the table, and the writer leaving a slot's C
+folder untouched) and the three private LittleBigPlanet 2 tests whose
+expected reason changed. On 46a2d6c, the depth sub-test of
+`test_defaire_le_output_prive_ne_suit_aucun_lien_et_borne_sa_profondeur`
+was red, and the golden scenario `ps3-c-vers-prive` stopped on the shutil
+error. Twins act on the object they check: each marker refusal alters the
+share that the room then reads (no `hash.dat`, `hash.dat` a link to a real
+file, a `patch_0127.farc` left, `cumulative.txt` at « 0100 », no
+`cumulative.txt` beside `patches/`, the tool-only state), with the
+unaltered share as control; a slot with its own install, including one made
+only of files C also has, never gets C; C then a lost marker gives B after
+the undo; `EBOOT.BIN` and `output` linked by the first prototype are
+rebuilt as a copy and a real folder; the share's `EBOOT.BIN` missing or
+linked, or its `output` linked, gives B. 32 adapter mutants, each red on its
+named test by an assertion: `EBOOT.BIN` linked; `output` linked; `hash.dat`
+ignored; `hash.dat` read through a link; `patch_*.farc` ignored;
+`cumulative.txt` not compared; `patches/` without `cumulative.txt`
+accepted; an own install taken for C; C never undone; the title folder
+undone by `relier` in C; stale `USRDIR` links kept; `EBOOT.BIN` not
+recopied when it differs; RPCS3's PARAM.SFO kept; `output` emptied at every
+start; C for every title; each of the four bounds removed; a mixed folder
+taken for C; a mixed folder not refused; any link taken for a C link;
+RPCS3's temporary file taken for a mix; `dl` never seeded; `dl` seeded over
+the game's; zero blocks written; `dl` seeded through a link; the share not
+mounted; `output` kept when undoing; the share's `EBOOT.BIN` read through a
+link; the share's linked `output` accepted; the walk following a link; the
+walk without a depth bound. Golden files: new `ps3-lecture-c` and
+`ps3-c-vers-prive`; `ps3-contenus-prive` and `ps3-copie-privee` change only
+their `partage_rpcs3` reason (their share has no `hash.dat`); every other
+golden file is identical. Bench mutants: C never taken, `EBOOT.BIN` linked,
+yesterday's C never undone.
+
+**Not proven.** No room has booted on this code: the lab ran a prototype,
+and a final lab follows. Create mode, online play and level saving were
+never played in C: a mode that writes elsewhere in the title folder would
+die on a read-only link, or, in `USRDIR` itself, make the folder mixed and
+refuse that person's next non-writer room until the owner moves it. That
+the `dl` seed is needed. That another RPCS3 version resolves no other path
+(an SPRX module in `USRDIR`, for example). A consequence of the owner's
+order: a slot that falls to B once (for example while an update waits for a
+writer) then holds its own install, and keeps B until a « partie neuve » or
+a manual removal. The reader reads the share's PARAM.SFO by a link at
+start; the writer rewrites it by a rename, so at once.
+
+**Why its own number.** By this file's habits, a decision the owner takes on
+its own day, with alternatives weighed and its own proof, gets a number
+(D55, D56, D60, D73). It adds a third way for a room to see its title's
+share, beside D73's reader and private modes, and a marker for titles that
+D73 said had none.
+
+**Deployment.** After `chantier/ps3-maj-lbp`, on which this branch is built
+(1f07b4c), and after the final lab. Merge into `main` with `git merge
+--ff-only` while no room container runs; no worker build, no service
+restart. The next start of a LittleBigPlanet room that does not write the
+share uses it.

@@ -38475,7 +38475,8 @@ n'avait jamais eu de contenu, passait.
 
 **Les deux choix du propriétaire.** « Réparer d'abord », avant d'installer
 quoi que ce soit en service. Et, pour la deuxième salle : « Sa propre copie
-à jour ». Chaque personne qui joue en privé reçoit dans son emplacement les
+à jour ». (La nuit suivante, la disposition C l'a remplacée pour un
+emplacement sans installation à lui : voir « 5 décembre 2026, la nuit ».) Chaque personne qui joue en privé reçoit dans son emplacement les
 mêmes mises à jour que le partage, une fois : environ 85 Mo pour
 LittleBigPlanet, 3,7 Go pour LittleBigPlanet 2, 4,8 Go pour LittleBigPlanet 3,
 et environ une minute de plus au premier départ.
@@ -38669,6 +38670,112 @@ code exécuté dans cet orphelin ; ce n'est pas fermé.
 « l'emplacement n'existe plus » n'arrive jamais, parce que le worker le
 recrée avant. Et une parade se vérifie sur le vrai outil avant de s'écrire :
 celle que proposait la revue, raisonnable sur le papier, runc la refuse.
+
+### 5 décembre 2026, la nuit : la deuxième salle de LittleBigPlanet lit le partage, avec un dossier à elle et une copie du programme
+
+**Pourquoi LittleBigPlanet n'est pas Naruto.** Chaque jeu PS3 a un
+« partage » : à côté des emplacements des personnes, un dossier qui garde
+une fois ce que le jeu installe, et les mises à jour et contenus que
+l'outil du propriétaire y ajoute. Une seule salle l'écrit à la fois. Quand
+une deuxième salle du même jeu s'ouvre pendant ce temps, elle doit lire ce
+partage sans y écrire. Pour Naruto, c'est simple : son dossier, dans
+l'emplacement, est fait de liens vers celui du partage, monté en lecture
+seule ; le jeu n'y réécrit rien. Black Ops II et SSX n'écrivent rien du
+tout dans `dev_hdd0/game` : même chose. LittleBigPlanet a deux habitudes
+qui cassent cette recette. Le profil d'une personne (ses niveaux, ses
+costumes) vit dans `dev_hdd0/game`, à côté du jeu, dans un dossier
+`<titre>_USER1`, et pas dans `dev_hdd0/home` comme les sauvegardes des
+autres jeux. Et le jeu rouvre en écriture le fichier `USRDIR/output/dl`, à
+l'intérieur de son propre dossier, à chaque démarrage. Un dossier fait de
+liens vers un partage en lecture seule tue donc la partie dès les
+premières secondes. Le soir même, la parade avait été la « copie privée » :
+la deuxième salle installe dans l'emplacement toutes les mises à jour du
+partage. Elle marche, mais coûte jusqu'à 8 Go par personne et par jeu, et
+une attente avant la première image.
+
+**Ce qu'est la disposition C.** Un labo l'a essayée sur une copie de
+l'adaptateur, de 18 h à 19 h 11 UTC, en 19 salles. Le dossier du jeu, dans
+l'emplacement, est un vrai dossier, rempli de liens vers le dossier à jour
+du partage. Son sous-dossier `USRDIR` est lui aussi un vrai dossier de
+liens, avec deux exceptions : `output`, un vrai dossier à la personne, où
+le jeu écrit ce qu'il veut, et `EBOOT.BIN`, le programme du jeu, copié. Le
+dossier de la personne reste à côté, dans l'emplacement. LittleBigPlanet 3
+déplace à 2 min 02 s un fichier de `output` vers ce dossier : les deux sont
+dans le même montage, le renommage passe. Une personne neuve écrit
+ainsi environ 150 Mo dans son emplacement, au lieu de 0,56 à 8 Go (1,3 Go
+pour LittleBigPlanet 2, à cause d'un paquet que RPCS3 tire du disque pour
+chaque emplacement, quelle que soit la façon de jouer).
+
+**Le piège de l'EBOOT.** Le premier essai reliait aussi `EBOOT.BIN`. Or
+RPCS3 suit ce lien pour savoir d'où vient le programme : il a cru que le
+jeu venait du disque, a lu la version du disque (01.00) au lieu de celle
+du partage (01.26), et LittleBigPlanet 3 a voulu refaire la fusion de ses
+mises à jour dans un dossier en lecture seule. Arrêt, deux fois. Un lien
+n'est pas invisible pour qui demande d'où vient un fichier. La copie, de 4
+à 7 Mo, règle la question ; la salle la refait quand le programme du
+partage change.
+
+**La marque.** Une salle ne lit le partage ainsi que s'il tient vraiment
+l'installation du jeu, à jour. L'outil des contenus ne pose que les
+paquets ; c'est le jeu, à sa première partie dans la salle qui écrit, qui
+installe ses données et écrit en dernier un petit fichier, `hash.dat`.
+LittleBigPlanet 2 et 3 fusionnent ensuite les mises à jour de l'outil en
+un seul fichier, notent la version dans `cumulative.txt` et effacent les
+morceaux (`patch_*.farc`). La marque, c'est donc : `hash.dat` présent, et,
+s'il y a des mises à jour à fusionner, plus aucun morceau et la bonne
+version notée. Une nouvelle mise à jour de l'outil défait la marque jusqu'à
+la partie suivante de la salle qui écrit.
+
+**L'ordre du propriétaire.** « Fait le C directement tant qu'on y est »,
+avec trois règles, dans cet ordre. Si l'emplacement a déjà sa propre
+installation du jeu (une copie privée, ou le disque d'une partie
+d'avant), elle reste, et la salle joue sa copie privée : on ne retire ni
+ne déplace jamais l'installation de quelqu'un. Sinon, si le partage porte
+la marque, la disposition C. Sinon, la copie privée, après avoir défait la
+disposition C de la veille. La salle qui écrit ne change pas. Un dossier
+qui mêle la disposition C et autre chose (un vrai dossier dans `USRDIR`,
+un fichier inconnu) fait refuser la salle, avec ce qu'il faut déplacer à
+la main : on ne sait pas à qui est chaque fichier.
+
+**Défaire.** Le labo avait nommé un trou : la fonction qui nettoie les
+lectures d'hier ne reconnaissait pas ce dossier, et une salle privée
+suivante y aurait trouvé des liens qui ne mènent nulle part. Le code d'avant,
+rejoué sur ce cas, échoue bien ainsi : l'installation privée tombe sur un
+lien mort. La salle retire maintenant les liens, la copie du programme, la
+fiche que RPCS3 y a réécrite et tout `output`, qui ne tient que ce que le
+jeu refait à chaque départ, et elle dit au journal ce qui est parti.
+
+**Un piège de plus, trouvé par le banc doré.** Pour vider `output`, le
+code appelait la fonction de Python qui efface un dossier sans suivre de
+lien. Dans le banc, qui remplace une fonction du système pour simuler la
+carte graphique, cette fonction refuse de marcher : « dir_fd unavailable
+on this platform ». Une garde de sécurité ne doit pas dépendre d'un détail
+interne d'une bibliothèque ; la salle descend maintenant elle-même, dossier
+par dossier, et s'arrête au-delà de huit niveaux.
+
+**La copie, la partie neuve, le NAS.** La copie de chaque partie ne prend
+que les sauvegardes et le dossier de la personne : rien de la disposition.
+Une « partie neuve » range l'emplacement entier dans l'historique, la
+disposition telle quelle, et la salle suivante la refait dans l'emplacement
+neuf. La copie chiffrée au NAS exclut déjà tout le dossier du jeu.
+
+**Les preuves.** Sur le code d'avant, 39 sous-essais échouent, sans
+erreur, sur des comportements : la salle joue en privé, ne défait rien, ne
+refuse rien. 32 défauts réintroduits un par un, chacun rouge sur son essai.
+Deux scénarios dorés nouveaux ; deux autres ne changent que la raison
+écrite au journal.
+
+**Ce qui n'est pas prouvé.** Aucune salle n'a démarré sur ce code : le
+labo a joué une copie de l'adaptateur, et un dernier labo suit. Le mode
+création, le jeu en ligne et la sauvegarde d'un niveau n'ont jamais été
+joués ainsi. Que la copie de `dl` soit nécessaire. Et une conséquence de
+l'ordre : un emplacement qui tombe une fois sur la copie privée (le soir
+où une mise à jour attend d'être fusionnée, par exemple) a ensuite sa
+propre installation, et la garde jusqu'à une partie neuve.
+
+**La leçon.** Un lien n'est pas transparent : un programme peut demander
+d'où vient un fichier, et le lien le lui dit. Et une garde de sécurité doit
+tenir sans l'état d'une bibliothèque qu'un autre code a pu changer.
 
 ## 12. Glossaire complet
 
@@ -41264,12 +41371,14 @@ de RPCS3 et le cache de Mesa. Une seule salle à la fois l'écrit, celle qui
 tient son verrou ; une autre lit l'installation finie, ou joue en privé
 (ADR D73). Depuis le 5 décembre 2026, Black Ops II et SSX se lisent sans
 marque, et une salle privée relie quand même les contenus rangés hors du
-dossier du titre.
+dossier du titre. Depuis la nuit du 5 décembre, LittleBigPlanet se lit dans la
+disposition C (ADR D77).
 
 **Marque d'installation (PS3)** : le fichier qu'un jeu écrit en dernier en
 s'installant dans `dev_hdd0/game` (`USRDIR/installlog.log` pour Naruto). Une
 salle ne lit l'installation d'un partage que si elle la trouve, sauf pour un
-jeu mesuré pour ne rien y écrire (ADR D73).
+jeu mesuré pour ne rien y écrire (ADR D73). Pour LittleBigPlanet, `USRDIR/hash.dat`
+et des mises à jour fusionnées (ADR D77).
 
 **Dossier provisoire `_GDATA_`** : le dossier où RPCS3 laisse un jeu PS3
 écrire ses données, avant de le renommer d'un coup sous le nom du jeu.
@@ -41396,3 +41505,29 @@ montage dont la source est un descripteur d'un autre processus.
 **`--rm` (Docker)** : l'option qui fait disparaître un conteneur dès qu'il
 s'arrête. Pratique seule, elle fait échouer qui veut l'arrêter puis le
 retirer, puisqu'il n'est plus là au retrait.
+
+**Disposition C (PS3)** : la façon dont la deuxième salle d'un
+LittleBigPlanet lit le partage pendant qu'une autre l'écrit. Le dossier du
+jeu de l'emplacement est fait de liens vers le partage, sauf
+`USRDIR/output`, un vrai dossier à la personne, et `USRDIR/EBOOT.BIN`,
+copié (ADR D77). « C » est le nom de l'option au labo, après A (prêter le
+dossier de la personne) et B (la copie privée).
+
+**EBOOT.BIN** : le programme d'un jeu PS3, dans `USRDIR`. Une mise à jour
+le remplace. RPCS3 suit un lien vers lui pour savoir d'où vient le jeu :
+dans la disposition C, il est donc copié, jamais relié.
+
+**Fichier creux** : un fichier dont une partie n'existe pas sur le disque :
+Linux la rend comme des zéros sans l'avoir stockée. Le `dl` de
+LittleBigPlanet fait 100 Mio mais n'occupe presque rien ; la disposition C
+le copie en gardant ses trous.
+
+**Fusion des mises à jour (LittleBigPlanet)** : à sa première partie après
+une mise à jour, LittleBigPlanet 2 ou 3 rassemble les morceaux que l'outil
+a posés (`patch_*.farc`) en un seul fichier, note la version dans
+`cumulative.txt`, puis efface les morceaux. Tant qu'elle n'est pas faite,
+le partage n'a pas la marque de la disposition C.
+
+**Dossier mêlé (PS3)** : un dossier de jeu, dans un emplacement, qui tient
+des liens de la disposition C et autre chose qu'elle ne fait jamais. La
+salle refuse de démarrer et dit quoi déplacer à la main.

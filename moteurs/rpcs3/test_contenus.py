@@ -699,6 +699,24 @@ class Historique(unittest.TestCase):
                         len(adaptateur.lire_le_recu(partage, "BCES00850").historique), 1
                     )
 
+    def test_une_version_hors_forme_n_entre_pas_dans_l_historique(self):
+        """La salle refuse un historique dont une version sort de la forme de RPCS3
+        (« 01.33 »): l'outil n'y écrit donc qu'une version de cette forme, sinon rien.
+        Sans cela, une ligne inattendue de RPCS3 refuserait chaque salle du titre."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            maj1, *_reste = chaine_de_littlebigplanet_2(racine)
+            docker = FauxDocker(versions={"maj-0101.pkg": "01.01 beta"})
+            _docker, _lignes, erreur = installer(
+                configuration(racine), titre(racine, "bces00850"), maj1, docker=docker
+            )
+            self.assertIsNone(erreur)
+            partage = titre(racine, "bces00850") / "partage-rpcs3"
+            lu = json.loads((partage / "contenus.json").read_text())
+            self.assertEqual([e["version"] for e in lu["historique"]], [""])
+            self.assertEqual(lu["contenus"][0]["version"], "01.01 beta")
+            self.assertEqual(len(adaptateur.lire_le_recu(partage, "BCES00850").historique), 1)
+
     def test_relancer_la_meme_suite_ne_reinstalle_rien(self):
         """Le reçu n'avait que la dernière mise à jour d'un content ID: relancée, la suite
         réinstallait la première par-dessus la dernière. L'historique dit qu'elle l'est."""

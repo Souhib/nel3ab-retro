@@ -465,7 +465,12 @@ def installer(
                         "dossier": paquet.dossier,
                         "paquet": str(paquet.chemin),
                         "sha256": somme,
-                        "version": entree["version"],
+                        # La forme que la salle accepte (« 01.33 »), sinon rien: une ligne
+                        # inattendue de RPCS3 refuserait sinon chaque salle du titre. Une
+                        # version vide ne fait que priver la salle de son repère d'APP_VER.
+                        "version": entree["version"]
+                        if adaptateur.VERSION_ANNONCEE.fullmatch(entree["version"])
+                        else "",
                         "drm": paquet.drm,
                         "type_de_contenu": paquet.type_de_contenu,
                         "octets": paquet.octets,

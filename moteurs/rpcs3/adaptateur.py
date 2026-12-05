@@ -2133,9 +2133,9 @@ def copier_en_prive(
                     "content_id": paquet.content_id,
                     "sha256": installe.sha256,
                     **{
-                        cle: entree[cle]
-                        for cle in ("version", "installe_le", "journal", "trouve_installe")
-                        if cle in entree
+                        champ: entree[champ]
+                        for champ in ("version", "installe_le", "journal", "trouve_installe")
+                        if champ in entree
                     },
                 }
             )

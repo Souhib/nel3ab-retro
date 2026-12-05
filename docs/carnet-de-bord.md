@@ -38856,12 +38856,88 @@ vraie fonction de l'outil et un faux RPCS3, jamais avec l'outil et une
 salle en même temps sur la machine. Les bornes de `output` sont très
 au-dessus de ce que le labo a vu (moins de dix entrées), mais pas mesurées
 sur une longue partie : un cache du jeu qui les dépasserait ferait refuser
-la salle jusqu'à ce que le propriétaire déplace le dossier.
+la salle jusqu'à ce que le propriétaire déplace le dossier. (Le labo final,
+entrée suivante, a vu le verrou des lecteurs avec l'outil réel et une salle,
+dans des partages de labo.)
 
 **La leçon.** Deux programmes qui prennent le même verrou pour des raisons
 différentes ne se distinguent plus : celui qui le trouve pris ne sait pas
 qui le tient. Un verrou par rôle. Et une borne n'est testée que si un
 essai la franchit d'une entrée, à côté d'un témoin posé juste dessus.
+
+### 5 décembre 2026, la nuit : le labo final de la disposition C, et ce que le propriétaire accepte
+
+Le code corrigé (8feec79) a tourné dans de vraies salles de labo, de 22 h 34
+à 23 h 16 UTC : 13 salles avec le moteur, 61,6 minutes de jeu, et 67
+conteneurs d'installation. Le code venait d'une copie figée de la branche,
+1 611 fichiers revérifiés à chaque départ. Les partages étaient ceux du labo,
+pas ceux de la production. Le rapport est
+`~/nel3ab-labo/playstation/essais/c-final/rapport.md`. Le labo a dû
+attendre : une vraie salle Switch a joué de 21 h 33 à 22 h 34, et rien n'a
+démarré à côté d'elle.
+
+**Ce qui a marché.** Les 13 salles se sont arrêtées avec le code 0, et aucun
+journal de RPCS3 n'a de ligne fatale.
+
+- LittleBigPlanet, deuxième salle à côté d'une partie : la disposition C
+  est prise, le jeu tourne en 1.30, et le profil de la personne arrive au
+  pod avec sa coiffure de Hulk.
+- LittleBigPlanet 3 : le jeu renomme son fichier dans le dossier de la
+  personne sans planter. Le premier départ d'une personne en C met environ
+  140 s de plus : RPCS3 compile les modules du jeu dans le cache de son
+  emplacement. Les départs suivants retrouvent ce cache.
+- LittleBigPlanet 2 : une personne nouvelle voit les costumes de Beaker et
+  d'Aerith. Son emplacement pèse 1,2 Go, au lieu de 5,2 Go avec sa propre
+  copie.
+- Le partage sans sa marque : la salle défait la disposition C, installe sa
+  copie privée et joue. Quand la marque revient, l'emplacement garde sa
+  copie, comme le propriétaire l'a demandé.
+- Un fichier ajouté dans un dossier C : la salle refuse avant de lancer quoi
+  que ce soit, et le journal dit pourquoi.
+- Une salle ouverte pendant l'outil des contenus refuse 0,45 s après le
+  premier conteneur de l'outil, et l'outil termine ses 63 paquets. C'est le
+  verrou des lecteurs de la revue, vu cette fois avec l'outil réel.
+
+**Ce que le propriétaire accepte.** Pendant qu'une salle joue un
+LittleBigPlanet, le dossier de la personne qui y joue est prêté au partage
+(entrée du soir). Une deuxième salle du même jeu monte tout le dossier
+`game` du partage en lecture seule. Son jeu ne voit pas le dossier prêté :
+aucun lien ne le relie dans son emplacement, et son journal n'ouvre que son
+propre profil. Mais un programme qui tournerait dans le conteneur de cette
+deuxième salle pourrait lister ce dossier et lire ses fichiers. Deux labos
+l'ont vu : celui du prêt, puis le labo final, où les quatre fichiers lus
+dans le conteneur avaient la même empreinte (SHA-256) que sur la machine.
+Fermer cette vue demanderait de monter chaque dossier à part, ce que la
+revue du soir a écarté : Docker suit un lien à la source d'un montage. Le
+propriétaire a choisi : « Accepter et l'écrire ». La limite, telle
+qu'acceptée :
+
+- lecture seule : rien dans la deuxième salle ne peut changer le dossier ;
+- seulement pendant que deux salles du même LittleBigPlanet jouent en même
+  temps : le dossier ne reste dans le partage que pendant la partie de la
+  salle qui écrit ;
+- hors d'atteinte du jeu : il faut faire tourner son propre programme dans
+  le conteneur, la menace que pèse la règle D36.
+
+Pas vérifié : qu'un chemin du jeu ne puisse pas sortir de `/dev_hdd0` par
+un dossier relié, comme `USRDIR/gamedata`. RPCS3 normalise les chemins du
+jeu, mais aucun essai ne l'a tenté.
+
+**Ce qui reste à décider ou à voir.** La copie privée de LittleBigPlanet 3
+(41 paquets, environ 8 Go) n'a tourné dans aucun labo. Une personne dont la
+salle tombe une fois sur sa copie privée la garde ensuite, jusqu'à une
+partie neuve : c'est la règle du propriétaire, et le labo l'a vue. Pour
+LittleBigPlanet, la marque n'est que `hash.dat`, donc elle ne verrait pas
+une mise à jour ajoutée plus tard par-dessus. Le mode création, le jeu en
+ligne et l'enregistrement de niveaux n'ont pas été joués en C. Black Ops II
+lit bien sa mise à jour et ses packs, mais le fichier `dlc4.edat` ne se
+déchiffre toujours pas, dans la salle qui écrit comme dans celle qui lit ;
+la cause n'est pas connue.
+
+**La leçon.** Une limite acceptée s'écrit avec ses bornes et sa preuve,
+sinon elle devient un défaut oublié. Ici, les bornes sont : lecture seule,
+deux salles du même jeu en même temps, et un programme étranger dans le
+conteneur.
 
 ## 12. Glossaire complet
 

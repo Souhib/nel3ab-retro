@@ -35,12 +35,14 @@ propriétaire : « Fait le C directement tant qu'on y est ».
   neuve » et la copie chiffrée ne prennent rien de la disposition, sauf
   l'archive d'une partie neuve, qui la garde telle quelle ; `abri-test` le
   vérifie maintenant pour la copie chiffrée, liens compris.
-- **Ce qui n'est pas prouvé.** Aucune salle n'a démarré sur ce code. Le mode
+- **Ce qui n'est pas prouvé.** Avant le labo final, aucune salle n'avait
+  démarré sur ce code (voir « Le labo final » plus bas). Le mode
   création, le jeu en ligne et la sauvegarde d'un niveau n'ont jamais été
   joués ainsi ; que la copie de `dl` soit nécessaire. Un emplacement qui
   tombe une fois sur la copie privée la garde ensuite (règle 1 du
-  propriétaire), jusqu'à une partie neuve. Le verrou des lecteurs n'a été
-  essayé qu'avec la vraie fonction de l'outil et un faux RPCS3 ; les bornes
+  propriétaire), jusqu'à une partie neuve. Le verrou des lecteurs n'avait
+  été essayé qu'avec la vraie fonction de l'outil et un faux RPCS3 (le labo
+  final l'a vu avec l'outil réel) ; les bornes
   de `output` dépassent de loin ce que le labo a vu, sans mesure d'une
   longue partie.
 - **La revue de la même nuit** (code 895a966, 55904ce, 0ec9dcb, 4f93132 et
@@ -61,10 +63,29 @@ propriétaire : « Fait le C directement tant qu'on y est ».
   23 défauts réintroduits pour cette revue, chacun rouge sur son essai ; un
   scénario doré de plus (`ps3-pendant-l-outil`) et son mutant du banc ;
   huit dorés gagnent la seule ligne du verrou des lecteurs.
-- **Ce qui attend.** Un dernier labo sur cette branche, puis les deux
-  branches fusionnées dans l'ordre (`chantier/ps3-maj-lbp`, puis celle-ci)
-  par `git merge --ff-only` sans salle ouverte, puis les mises à jour de
-  LittleBigPlanet avec l'outil (mode d'emploi).
+- **Le labo final** (8feec79, 22:34 à 23:16 UTC ; carnet : « 5 décembre
+  2026, la nuit : le labo final de la disposition C, et ce que le
+  propriétaire accepte » ; rapport
+  `~/nel3ab-labo/playstation/essais/c-final/rapport.md`). 13 salles avec le
+  moteur, toutes arrêtées avec le code 0, aucune ligne fatale de RPCS3.
+  LittleBigPlanet en C au pod avec le profil de la personne (1.30) ;
+  LittleBigPlanet 3 en C passe son renommage (le premier départ en C d'une
+  personne compile seul, environ 140 s de plus) ; LittleBigPlanet 2 en C,
+  costumes de Beaker et d'Aerith, 1,2 Go par emplacement. La marque absente
+  défait C et joue la copie privée ; revenue, l'emplacement garde sa copie.
+  Un dossier mêlé refuse ; une salle ouverte pendant l'outil réel refuse en
+  0,45 s et l'outil finit ses 63 paquets. Black Ops II lit 1.19 ;
+  `dlc4.edat` ne se déchiffre toujours pas, cause inconnue.
+- **La limite acceptée.** Le dossier prêté par la salle qui écrit est
+  lisible, jamais modifiable, depuis le conteneur d'une deuxième salle du
+  même titre, pendant que les deux jouent ; son jeu ne l'atteint pas (labos
+  L3 et F7). Le propriétaire : « Accepter et l'écrire ». ADR D73, troisième
+  amendement ; mode d'emploi, « Les dossiers d'une personne ».
+- **Ce qui attend.** La fusion de cette branche, qui contient celle du soir
+  (`chantier/ps3-maj-lbp`), par `git merge --ff-only` sans salle ouverte,
+  puis, avec l'accord du propriétaire, les mises à jour de LittleBigPlanet
+  avec l'outil (mode d'emploi). La copie privée de LittleBigPlanet 3 n'a
+  tourné dans aucun labo.
 
 **Au 5 décembre, le soir : le dossier d'une personne prêté au partage, et la
 copie privée à jour de la deuxième salle, sur `chantier/ps3-maj-lbp`, pas en

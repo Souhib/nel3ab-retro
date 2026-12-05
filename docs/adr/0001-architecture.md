@@ -6805,6 +6805,31 @@ what D36 asks.
 - *Refusing to start while another room's orphan writes the share*: the
   title would stay closed in every room until that room starts again.
 
+**The owner's acceptance, 2026-12-05 (night).** Two labs saw the lent
+folder from a reading room's container. On 1f07b4c, the `maj-lbp-reparee`
+lab (L3, `salles/l3t/ls-partage-dans-le-conteneur.txt`). On 8feec79 (D77),
+the `c-final` lab (F7, `salles/f1a/voisin-*`, at 22:35:33 UTC, during the
+writer's game): inside the container of a LittleBigPlanet room in the C
+layout, `ls /partage-rpcs3/game` lists the `BCES00141_USER1` the writer
+lent, and its four files read with the same SHA-256 as on the host. Docker
+mounts it read only (`RW false`); the reading slot holds no link to any
+`_USER` folder, and the reading game's log opens only its own profile.
+Asked to choose between accepting this and closing it, the owner answered
+« Accepter et l'écrire ». The exposure, as accepted:
+
+- read only: nothing in the reading container can change the lent folder;
+- only while two rooms of the same title run at once: the folder is in the
+  share only between the writer's lend and its give-back. In the library
+  today, only the three LittleBigPlanet titles create a `<title>_USER*`
+  folder (`DOSSIER_D_UN_JOUEUR`);
+- out of the game's reach: the game opens only the paths its slot links.
+  Reading the folder takes code execution in the reading container, the
+  threat D36 weighs.
+
+Not checked: whether a game path can leave `/dev_hdd0` through a linked
+folder (`USRDIR/gamedata` is one in the C layout). RPCS3 normalises guest
+paths, but no test tried it.
+
 **Proof.** Red first on a063006: the new and changed adapter and tool tests
 gave 42 failures and 9 errors, then 44 and 21 once the mutant pass had added
 its tests, 42 test methods in all, every failure behavioural (LittleBigPlanet
@@ -7976,8 +8001,45 @@ slot) and the mutant « la salle lit sans le verrou des lecteurs ». Eight
 PS3 golden files of a non-writer room gain one line, the empty
 `lecteurs.lock`; their commands do not change.
 
-**Not proven.** No room has booted on this code: the lab ran a prototype,
-and a final lab follows. Create mode, online play and level saving were
+**Final lab, 2026-12-05 (night).** The `c-final` lab ran 8feec79 from a
+frozen `git archive` (1,611 files, checked at every start) in lab shares:
+13 engine rooms, 61.6 min, 22:34 to 23:16 UTC, plus 67 install containers
+and two starts refused on purpose (report
+`~/nel3ab-labo/playstation/essais/c-final/rapport.md`). Every engine room
+stopped with exit code 0 (`docker stop` in 1.3 to 2.7 s); no RPCS3 log
+holds a fatal line or a « Read only » error.
+
+- F1, LittleBigPlanet beside a writer: `"partage_rpcs3": "lecture-c"`,
+  `{"disposition_c_rpcs3": "faite", "liens": 12, "eboot": "copie"}`,
+  `APP_VER=01.30`, `Boot path: /dev_hdd0/game/BCES00611/`; person A's own
+  profile at the pod with « Hulk's Hair » at 92.9 s.
+- F2, LittleBigPlanet 3, A in C: the game's rename into
+  `BCES01663_USER1/USRDIR/playfart_12_349_1` at 4:22, the pod at 274 s.
+  A's first C start compiled 234 modules into the slot's own cache, which
+  moved the whole route by about 140 s; F3, A as the writer right after,
+  renamed at 2:02.
+- F4, LittleBigPlanet 2, a new person in C: `"liens": 43`, `APP_VER=01.33`,
+  no `LICENSE_NOT_FOUND`; the Beaker and Aerith costumes shown. The slot
+  holds 1.2 GB, 1.12 GB of it `NPEA00243`.
+- F5, the marker gone (the tool's install, no `hash.dat`): the room undid
+  the C folder (`"defaite"`, 10 links), installed 4 packages in 3.5 s and
+  played 1.30 to the pod. F6, the same slot once the writer had installed
+  the game's data: the slot kept its own install, `"deja_la": 4`, no
+  install container (the owner's first rule).
+- F7: D73's third amendment, « The owner's acceptance ».
+- F8, Black Ops II reading beside a writer: `"lecture"`, `APP_VER=01.19`.
+  `dlc4.edat` does not decrypt, in the writer and the reader alike, as in
+  the earlier lab.
+- F9: a file added to a C folder refused the room before any container,
+  with its `disposition_c_rpcs3` refusal line. F10: a room started while
+  the real tool installed refused 0.45 s after the tool's first container
+  (`RuntimeError: … contenus.py is installing …`); the tool finished, 63
+  packages, rc 0. F11: a LittleBigPlanet 2 C slot without the marker fell
+  to its private copy, 63 packages in 58.1 s, and the game merged its
+  updates in the slot (`cumulative.txt` 0133).
+
+**Not proven.** (Before the final lab, no room had booted on this code;
+see « Final lab ».) Create mode, online play and level saving were
 never played in C: a mode that writes elsewhere in the title folder would
 die on a read-only link, or, in `USRDIR` itself, make the folder mixed and
 refuse that person's next non-writer room until the owner moves it. That
@@ -7987,8 +8049,13 @@ order: a slot that falls to B once (for example while an update waits for a
 writer) then holds its own install, and keeps B until a « partie neuve » or
 a manual removal. The reader reads the share's PARAM.SFO by a link at
 start; the writer rewrites it by a rename, so at once. The readers' lock
-was proven with the real tool function and a fake RPCS3, never with the
-tool and a room running at once on this machine. `VIDER_MAX` (16,384) and
+was proven with the real tool function and a fake RPCS3, then in lab
+shares with the frozen tool and a room (F10), never in production. The
+LittleBigPlanet 3 private copy (41 packages, about 8 GB) has run in no
+lab. The first C start of a person compiles the game's modules into the
+slot alone: about 140 s more before the pod (F2), once. For LittleBigPlanet
+the marker is `hash.dat` only, so it would not see a later update added
+over an existing install. `VIDER_MAX` (16,384) and
 the 128 entries of `output`'s first level are bounds far above what the lab
 saw (fewer than ten), not measurements of a long game: a `dad_cache` that
 grew beyond them would make the undo, or the room, refuse until the owner

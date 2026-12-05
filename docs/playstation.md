@@ -837,6 +837,19 @@ Pour retrouver un profil mis de côté : `ls <state>/<titre>/partage-rpcs3/mis-d
 Le rendre à quelqu'un est une décision du propriétaire : salle fermée, le
 déplacer dans `home/.config/rpcs3/dev_hdd0/game/` de son emplacement.
 
+**Une limite acceptée par le propriétaire** (5 décembre 2026, ADR D73,
+troisième amendement). Pendant qu'une salle écrit le partage d'un
+LittleBigPlanet, le dossier prêté est dans le `dev_hdd0/game` du partage.
+Une deuxième salle du même titre, qui lit ou joue sa copie privée, monte ce
+`game` entier en lecture seule. Son jeu ne voit pas le dossier prêté :
+aucun lien ne le relie dans son emplacement. Mais un programme qui
+tournerait dans le conteneur de cette deuxième salle pourrait le lister et
+lire ses fichiers (vu aux labos `maj-lbp-reparee`, L3, et `c-final`, F7).
+Le propriétaire l'a accepté : lecture seule, seulement pendant que deux
+salles du même titre jouent en même temps, hors d'atteinte du jeu. Pas
+vérifié : qu'un chemin du jeu ne puisse pas sortir de `/dev_hdd0` par un
+dossier relié comme `USRDIR/gamedata`.
+
 Ce que coûte un premier lancement, mesuré au labo le 3 décembre 2026 avec
 Naruto, à la fin de l'initialisation PPU de RPCS3 :
 

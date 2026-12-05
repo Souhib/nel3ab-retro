@@ -1,0 +1,409 @@
+{
+ "commandes": [
+  {
+   "appel": "run",
+   "options": {
+    "capture_output": "True",
+    "check": "True",
+    "text": "True"
+   },
+   "argv": [
+    "docker",
+    "ps",
+    "--all",
+    "--filter",
+    "label=nel3ab.room-root=@TMP@/salles/1",
+    "--format",
+    "{{.Names}}"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "docker",
+    "run",
+    "-d",
+    "--name",
+    "nel3ab-switch-room-switch-k3y9q2xw-pads",
+    "--label",
+    "nel3ab.room-root=@TMP@/salles/1",
+    "--network",
+    "none",
+    "--cap-drop=ALL",
+    "--cap-add=CHOWN",
+    "--cap-add=FOWNER",
+    "--group-add",
+    "@GID@",
+    "--security-opt=no-new-privileges",
+    "--pids-limit=32",
+    "--device=/dev/uinput",
+    "-v",
+    "/dev/input:/dev/input",
+    "-v",
+    "@TMP@/salles/1/room-switch-k3y9q2xw:/run-data",
+    "-v",
+    "@DEPOT@/spikes/switch-room:/probe:ro",
+    "-e",
+    "HOST_UID=@UID@",
+    "-e",
+    "NEL3AB_PAD_LABEL=nel3ab room-switch-k3y9q2xw",
+    "-e",
+    "NEL3AB_PAD_LAYOUT=xbox",
+    "sha256:5a1e0000000000000000000000000000000000000000000000000000000000d0",
+    "python3",
+    "/probe/pads.py"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "docker",
+    "run",
+    "-d",
+    "--name",
+    "nel3ab-switch-room-switch-k3y9q2xw",
+    "--label",
+    "nel3ab.room-root=@TMP@/salles/1",
+    "--network",
+    "none",
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges",
+    "--pids-limit=512",
+    "--user",
+    "@UID@:@GID@",
+    "--group-add",
+    "44",
+    "--device=/dev/dri/renderD128",
+    "--shm-size=8g",
+    "-e",
+    "DISPLAY_BACKEND=wayland",
+    "-e",
+    "SWITCH_COMPOSITOR=sway",
+    "-e",
+    "SWITCH_REFRESH_HZ=120",
+    "-e",
+    "NEL3AB_SEATS_FILE=/pads/seats",
+    "-e",
+    "NEL3AB_CAPTURES_S=30",
+    "-e",
+    "NEL3AB_RPCS3_REGLAGES_DU_JEU=/run-data/home/.config/rpcs3/custom_configs/config_BCES00850.yml",
+    "-v",
+    "@TMP@/moteurs/rpcs3:/emulator:ro",
+    "-v",
+    "@TMP@/state/bces00850/joueur-ami:/run-data",
+    "-v",
+    "@DEPOT@/spikes/switch-room:/probe:ro",
+    "-v",
+    "@TMP@/salles/1/room-switch-k3y9q2xw:/pads",
+    "-v",
+    "@TMP@/roms/jeu.iso:/game/input.iso:ro",
+    "-v",
+    "@DEPOT@/spikes/playstation:/playstation:ro",
+    "-v",
+    "@TMP@/firmware/dev_flash:/run-data/home/.config/rpcs3/dev_flash:ro",
+    "-v",
+    "@TMP@/state/bces00850/partage-rpcs3/game:/partage-rpcs3/game:ro",
+    "--device",
+    "/dev/input/event0",
+    "--device",
+    "/dev/input/event1",
+    "--device",
+    "/dev/input/event2",
+    "--device",
+    "/dev/input/event3",
+    "sha256:5a1e0000000000000000000000000000000000000000000000000000000000d0",
+    "bash",
+    "/probe/runtime.sh",
+    "bash",
+    "/playstation/rpcs3.sh",
+    "--no-gui",
+    "--fullscreen",
+    "--input-config",
+    "salle",
+    "/game/input.iso"
+   ]
+  },
+  {
+   "appel": "Popen",
+   "options": {
+    "stderr": "DEVNULL",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "/usr/bin/docker",
+    "wait",
+    "nel3ab-switch-room-switch-k3y9q2xw"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True"
+   },
+   "argv": [
+    "docker",
+    "exec",
+    "nel3ab-switch-room-switch-k3y9q2xw",
+    "python3",
+    "/probe/capture_control.py",
+    "stop"
+   ]
+  },
+  {
+   "appel": "Popen",
+   "options": {},
+   "argv": [
+    "/usr/bin/docker",
+    "exec",
+    "nel3ab-switch-room-switch-k3y9q2xw",
+    "python3",
+    "/probe/capture.py"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "False"
+   },
+   "argv": [
+    "/usr/bin/docker",
+    "exec",
+    "nel3ab-switch-room-switch-k3y9q2xw",
+    "python3",
+    "/probe/capture_control.py",
+    "stop"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "docker",
+    "stop",
+    "--timeout",
+    "40",
+    "nel3ab-switch-room-switch-k3y9q2xw"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "capture_output": "True",
+    "check": "True",
+    "text": "True"
+   },
+   "argv": [
+    "docker",
+    "inspect",
+    "-f",
+    "{{json .State}}",
+    "nel3ab-switch-room-switch-k3y9q2xw"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stderr": "STDOUT",
+    "stdout": "fichier:@TMP@/state/bces00850/joueur-ami/emulator.log"
+   },
+   "argv": [
+    "docker",
+    "logs",
+    "--timestamps",
+    "nel3ab-switch-room-switch-k3y9q2xw"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "docker",
+    "rm",
+    "nel3ab-switch-room-switch-k3y9q2xw"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "docker",
+    "stop",
+    "--timeout",
+    "5",
+    "nel3ab-switch-room-switch-k3y9q2xw-pads"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stderr": "STDOUT",
+    "stdout": "fichier:@TMP@/state/bces00850/joueur-ami/pads.log"
+   },
+   "argv": [
+    "docker",
+    "logs",
+    "nel3ab-switch-room-switch-k3y9q2xw-pads"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "check": "True",
+    "stdout": "DEVNULL"
+   },
+   "argv": [
+    "docker",
+    "rm",
+    "nel3ab-switch-room-switch-k3y9q2xw-pads"
+   ]
+  }
+ ],
+ "erreur": null,
+ "sortie": 0,
+ "flux": {
+  "stdout": "",
+  "stderr": "{\"partage_rpcs3\": \"lecture-c\", \"raison\": \"une autre salle écrit le partage: son installation à jour est lue dans la disposition C, USRDIR/output privé et USRDIR/EBOOT.BIN copié\"}\n{\"disposition_c_rpcs3\": \"faite\", \"liens\": 9, \"eboot\": \"copie\", \"output_relies\": [\"brg_patch.map\"], \"output_gardes\": [], \"semes\": [\"dl\"]}\n{\"contenus_rpcs3\": [\"EP9000-BCES00850_00-LBPDLCDSTRCO0001\"], \"dossiers\": [\"BCES00850DLC0\"], \"vus\": true, \"relies\": [\"BCES00850\", \"BCES00850DLC0\"], \"licences\": 1, \"sans_licence\": []}\n"
+ },
+ "arbre": [
+  "f 644 68338d352a6e10ee config.json",
+  "d 755 cwd/",
+  "d 755 firmware/",
+  "d 755 firmware/dev_flash/",
+  "d 755 firmware/dev_flash/sys/",
+  "d 755 firmware/dev_flash/sys/external/",
+  "f 644 e41efbcee3898725 firmware/dev_flash/sys/external/libsysutil.sprx",
+  "d 755 firmware/dev_flash/vsh/",
+  "d 755 firmware/dev_flash/vsh/etc/",
+  "f 644 80b3331cdbede3c1 firmware/dev_flash/vsh/etc/version.txt",
+  "d 755 home/",
+  "d 755 licences/",
+  "f 644 be45cb2605bf36be licences/EP9000-BCES00850_00-LBPDLCDSTRCO0001.rap",
+  "d 755 moteurs/",
+  "d 755 moteurs/rpcs3/",
+  "d 755 moteurs/rpcs3/usr/",
+  "d 755 moteurs/rpcs3/usr/bin/",
+  "f 644 7a24204135f141ef moteurs/rpcs3/usr/bin/rpcs3",
+  "d 755 roms/",
+  "f 644 7f5e2cf4998b30fc roms/jeu.iso",
+  "d 755 salles/",
+  "d 755 salles/1/",
+  "d 770 salles/1/room-switch-k3y9q2xw/",
+  "f 644 25e2eda0ec9763b5 salles/1/room-switch-k3y9q2xw/devices.json",
+  "f 644 e3b0c44298fc1c14 salles/1/salle-externe.lock",
+  "d 755 state/",
+  "d 755 state/bces00850/",
+  "d 755 state/bces00850/joueur-ami/",
+  "d 755 state/bces00850/joueur-ami/backups/",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000001/",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000001/game/",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000001/game/BCES00850_USER1/",
+  "f 644 2087cef0185c89e9 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000001/game/BCES00850_USER1/PARAM.SFO",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000001/game/BCES00850_USER1/USRDIR/",
+  "f 644 2dae801ecb014d73 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000001/game/BCES00850_USER1/USRDIR/littlefart3",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000001/home/",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000001/home/00000001/",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000001/home/00000001/exdata/",
+  "f 644 be45cb2605bf36be state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000001/home/00000001/exdata/EP9000-BCES00850_00-LBPDLCDSTRCO0001.rap",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000002/",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000002/game/",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000002/game/BCES00850_USER1/",
+  "f 644 2087cef0185c89e9 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000002/game/BCES00850_USER1/PARAM.SFO",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000002/game/BCES00850_USER1/USRDIR/",
+  "f 644 2dae801ecb014d73 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000002/game/BCES00850_USER1/USRDIR/littlefart3",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000002/home/",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000002/home/00000001/",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000002/home/00000001/exdata/",
+  "f 644 be45cb2605bf36be state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000002/home/00000001/exdata/EP9000-BCES00850_00-LBPDLCDSTRCO0001.rap",
+  "f 644 9e0d33c0a8aff950 state/bces00850/joueur-ami/display.json",
+  "f 644 8eb5c78a634595b0 state/bces00850/joueur-ami/emulator.log",
+  "f 644 4bc69646f1644ff9 state/bces00850/joueur-ami/exit.json",
+  "d 755 state/bces00850/joueur-ami/home/",
+  "d 755 state/bces00850/joueur-ami/home/.config/",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/GuiConfigs/",
+  "f 644 4654c9982fbd5bf4 state/bces00850/joueur-ami/home/.config/rpcs3/GuiConfigs/CurrentSettings.ini",
+  "f 644 855966a2b79edac5 state/bces00850/joueur-ami/home/.config/rpcs3/config.yml",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/custom_configs/",
+  "f 644 38db138644b5d73f state/bces00850/joueur-ami/home/.config/rpcs3/custom_configs/config_BCES00850.yml",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/dev_flash/",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850/",
+  "l 777 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850/ICON0.PNG -> /partage-rpcs3/game/BCES00850/ICON0.PNG",
+  "l 777 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850/PARAM.SFO -> /partage-rpcs3/game/BCES00850/PARAM.SFO",
+  "l 777 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850/TROPDIR -> /partage-rpcs3/game/BCES00850/TROPDIR",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850/USRDIR/",
+  "f 644 1dfbe6c4855d8430 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850/USRDIR/EBOOT.BIN",
+  "l 777 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850/USRDIR/data.farc -> /partage-rpcs3/game/BCES00850/USRDIR/data.farc",
+  "l 777 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850/USRDIR/finalfantasy.edat -> /partage-rpcs3/game/BCES00850/USRDIR/finalfantasy.edat",
+  "l 777 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850/USRDIR/gamedata -> /partage-rpcs3/game/BCES00850/USRDIR/gamedata",
+  "l 777 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850/USRDIR/hash.dat -> /partage-rpcs3/game/BCES00850/USRDIR/hash.dat",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850/USRDIR/output/",
+  "l 777 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850/USRDIR/output/brg_patch.map -> /partage-rpcs3/game/BCES00850/USRDIR/output/brg_patch.map",
+  "f 644 21fc7cea54574b25 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850/USRDIR/output/dl",
+  "l 777 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850/USRDIR/patches -> /partage-rpcs3/game/BCES00850/USRDIR/patches",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850DLC0/",
+  "l 777 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850DLC0/PARAM.SFO -> /partage-rpcs3/game/BCES00850DLC0/PARAM.SFO",
+  "l 777 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850DLC0/USRDIR -> /partage-rpcs3/game/BCES00850DLC0/USRDIR",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1/",
+  "f 644 2087cef0185c89e9 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1/PARAM.SFO",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1/USRDIR/",
+  "f 644 2dae801ecb014d73 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1/USRDIR/littlefart3",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/home/",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/home/00000001/",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/home/00000001/exdata/",
+  "f 644 be45cb2605bf36be state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/home/00000001/exdata/EP9000-BCES00850_00-LBPDLCDSTRCO0001.rap",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/input_configs/",
+  "d 755 state/bces00850/joueur-ami/home/.config/rpcs3/input_configs/global/",
+  "f 644 da9fd5711b721afe state/bces00850/joueur-ami/home/.config/rpcs3/input_configs/global/salle.yml",
+  "f 644 5f7cf50f9e572f30 state/bces00850/joueur-ami/pads.log",
+  "f 644 e3b0c44298fc1c14 state/bces00850/joueur-ami/running.lock",
+  "d 755 state/bces00850/partage-rpcs3/",
+  "f 644 b5b09d2afb77312e state/bces00850/partage-rpcs3/contenus.json",
+  "f 644 e3b0c44298fc1c14 state/bces00850/partage-rpcs3/ecrivain.lock",
+  "d 755 state/bces00850/partage-rpcs3/game/",
+  "d 755 state/bces00850/partage-rpcs3/game/BCES00850/",
+  "f 644 f7492d3290d1885a state/bces00850/partage-rpcs3/game/BCES00850/ICON0.PNG",
+  "f 644 bcd74adcf1247b34 state/bces00850/partage-rpcs3/game/BCES00850/PARAM.SFO",
+  "d 755 state/bces00850/partage-rpcs3/game/BCES00850/TROPDIR/",
+  "d 755 state/bces00850/partage-rpcs3/game/BCES00850/TROPDIR/NPWR01224_00/",
+  "f 644 11379d1c4bbdeb98 state/bces00850/partage-rpcs3/game/BCES00850/TROPDIR/NPWR01224_00/TROPHY.TRP",
+  "d 755 state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/",
+  "f 644 1dfbe6c4855d8430 state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/EBOOT.BIN",
+  "f 644 755388774f712e1e state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/data.farc",
+  "f 644 a284ef1fafd3d823 state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/finalfantasy.edat",
+  "d 755 state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/gamedata/",
+  "d 755 state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/gamedata/audio/",
+  "f 644 98aa667548255288 state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/gamedata/audio/musique.fsb",
+  "f 644 e7aebf577f60412f state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/hash.dat",
+  "d 755 state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/output/",
+  "f 644 5154562a373bb498 state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/output/brg_patch.map",
+  "f 644 21fc7cea54574b25 state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/output/dl",
+  "d 755 state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/patches/",
+  "f 644 339e8e63e3b56cc6 state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/patches/cumulative.txt",
+  "f 644 f5d36c673cea1d80 state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/patches/cumulative_0133.farc",
+  "d 755 state/bces00850/partage-rpcs3/game/BCES00850DLC0/",
+  "f 644 563cd22e5fad02b1 state/bces00850/partage-rpcs3/game/BCES00850DLC0/PARAM.SFO",
+  "d 755 state/bces00850/partage-rpcs3/game/BCES00850DLC0/USRDIR/",
+  "f 644 a284ef1fafd3d823 state/bces00850/partage-rpcs3/game/BCES00850DLC0/USRDIR/costume.edat"
+ ]
+}

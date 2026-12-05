@@ -48,12 +48,18 @@ propriétaire, et le reçu le garde (`controle_de_version`).
 Puis il refuse si une salle PS3 tourne (un conteneur étiqueté
 `nel3ab.room-root` qui monte l'état PS3 ou le moteur RPCS3 de la
 configuration, ce que porte aussi le conteneur où une salle privée fait sa
-copie) ou si un conteneur monte le partage, et s'il ne prend pas le
-verrou d'écriture du partage (`ecrivain.lock`, celui des salles). Le verrou
-pris, il rend d'abord à son emplacement (ou à son archive, après une « partie
-neuve ») le dossier d'une personne qu'une salle tuée a laissé prêté au partage,
-et ce que sa partie y a créé (`adaptateur.rendre_les_prets`, ADR D73, troisième
-amendement): son conteneur monte dev_hdd0/game en écriture. Chaque
+copie) ou si un conteneur monte le partage, s'il ne prend pas le verrou
+d'écriture du partage (`ecrivain.lock`, celui des salles), et s'il ne prend
+pas seul le verrou des lecteurs (`lecteurs.lock`), que chaque salle qui
+n'écrit pas le partage tient en partage, de sa préparation à l'arrêt de ses
+conteneurs: une salle préparée dont le conteneur n'a pas encore démarré
+n'est pas encore un conteneur, et une salle qui arrive pendant l'outil
+refuse au lieu de lire un dossier que RPCS3 réécrit (revue du 5 décembre
+2026, la nuit). Les verrous pris, il rend d'abord à son emplacement (ou à son
+archive, après une « partie neuve ») le dossier d'une personne qu'une salle
+tuée a laissé prêté au partage, et ce que sa partie y a créé
+(`adaptateur.rendre_les_prets`, ADR D73, troisième amendement): son conteneur
+monte dev_hdd0/game en écriture. Chaque
 paquet passe alors seul dans un conteneur bâti comme celui d'une salle, sans
 manette ni carte: l'image et le moteur de la configuration, aucun réseau,
 aucune capacité, le compte de l'hôte, le dev_hdd0/game du partage en écriture
@@ -424,6 +430,14 @@ def installer(
     with contextlib.ExitStack() as tenus:
         if not adaptateur.tenir(partage, tenus):
             raise RefusError(f"une salle tient {partage / adaptateur.VERROU}")
+        # Une salle préparée qui lit le partage, même si son conteneur n'a pas encore démarré
+        # (`conteneurs_genants` ne le voit pas encore): l'outil réécrirait en place ce qu'elle
+        # relie ou copie (revue du 5 décembre 2026, la nuit).
+        if not adaptateur.ecarter_les_lecteurs(partage, tenus):
+            raise RefusError(
+                f"une salle lit le partage, de sa préparation à l'arrêt de ses conteneurs: elle "
+                f"tient {partage / adaptateur.LECTEURS}"
+            )
         # Une salle tuée pendant sa partie a pu laisser le dossier d'une personne prêté au
         # dev_hdd0/game du partage, que le conteneur de l'outil monte en écriture, ou un
         # dossier que sa partie y a créé: ils retournent d'abord là où son registre le dit,

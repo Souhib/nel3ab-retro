@@ -102,7 +102,12 @@ chemins d'aujourd'hui. Une salle qui arrive pendant sa partie:
   installation. Elle relie alors les dossiers du reçu hors de celui du titre
   (voir LES CONTENUS D'UN TITRE).
 
-Elle dit au journal du worker son mode et sa raison (`partage_rpcs3`).
+Elle dit au journal du worker son mode et sa raison (`partage_rpcs3`). Avant de lire quoi
+que ce soit du partage, elle prend le verrou des lecteurs (`lecteurs.lock`) en partage, et le
+tient jusqu'à l'arrêt de ses conteneurs: l'outil des contenus, qui tient aussi
+`ecrivain.lock`, le prend seul pour tout son passage. Une salle qui arrive pendant l'outil
+refuse, au lieu de lire un dossier du titre que RPCS3 réécrit en place, et l'outil refuse tant
+qu'une salle lit, même préparée sans conteneur encore (revue du 5 décembre 2026, la nuit).
 
 LA DISPOSITION C (ADR D77, décision du propriétaire du 5 décembre 2026, la nuit:
 « Fait le C directement tant qu'on y est »). LittleBigPlanet n'est ni Naruto, ni
@@ -348,6 +353,14 @@ DEV_FLASH = (*RPCS3, "dev_flash")
 PARTAGE = "partage-rpcs3"
 #: Le verrou d'écriture du partage, à sa racine, qu'aucun conteneur ne voit.
 VERROU = "ecrivain.lock"
+#: Le verrou des salles qui lisent le partage, à sa racine, à côté de VERROU. Chaque salle qui
+#: ne l'écrit pas le tient en partage (LOCK_SH), de sa préparation à l'arrêt de ses conteneurs
+#: (`contexte.tenus`); l'outil des contenus le prend seul (LOCK_EX), après VERROU, pour tout son
+#: passage. L'outil tient le même VERROU qu'une salle qui écrit: une salle qui arrivait pendant
+#: son passage lisait un dossier du titre que RPCS3 réécrit en place, et l'outil, qui ne
+#: regarde les conteneurs qu'une fois, ne voyait pas une salle préparée dont le conteneur
+#: n'avait pas encore démarré (revue du 5 décembre 2026, la nuit).
+LECTEURS = "lecteurs.lock"
 #: Chaque dossier du partage et l'endroit de l'emplacement qu'il remplace, les
 #: chemins où RPCS3 a écrit au labo: dev_hdd0/game (« VFS: Mounted path
 #: "/dev_hdd0" »), sa compilation (« SYS: Cache: /run-data/home/.cache/rpcs3/
@@ -800,8 +813,9 @@ def installe(partage: Path, titre: str) -> bool:
     )
 
 
-def tenir(partage: Path, tenus: contextlib.ExitStack) -> bool:
-    """Le verrou d'écriture du partage, tenu jusqu'à la fin de la salle, ou False.
+def prendre(partage: Path, nom: str, operation: int, tenus: contextlib.ExitStack) -> bool:
+    """Le verrou `nom` du partage, pris sans attendre (`operation`: LOCK_EX ou LOCK_SH) et tenu
+    jusqu'à la fin de `tenus`, ou False.
 
     Le fichier s'ouvre sans suivre de lien (`ouvrir_sans_lien`, O_CLOEXEC: un
     processus lancé ensuite ne le garde pas après son exec). Tenu, il passe à
@@ -809,13 +823,31 @@ def tenir(partage: Path, tenus: contextlib.ExitStack) -> bool:
     aussi quand le script meurt.
     """
     with contextlib.ExitStack() as essai:
-        verrou = essai.enter_context(ouvrir_sans_lien(partage, VERROU))
+        verrou = essai.enter_context(ouvrir_sans_lien(partage, nom))
         try:
-            fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(verrou, operation | fcntl.LOCK_NB)
         except BlockingIOError:
             return False
         tenus.enter_context(essai.pop_all())
     return True
+
+
+def tenir(partage: Path, tenus: contextlib.ExitStack) -> bool:
+    """Le verrou d'écriture du partage (VERROU), tenu jusqu'à la fin de la salle, ou False."""
+    return prendre(partage, VERROU, fcntl.LOCK_EX, tenus)
+
+
+def lire_sous_verrou(partage: Path, tenus: contextlib.ExitStack) -> bool:
+    """Le verrou des lecteurs (LECTEURS), tenu en partage jusqu'à la fin de la salle, ou False:
+    l'outil des contenus le tient, et réécrit le partage en ce moment."""
+    return prendre(partage, LECTEURS, fcntl.LOCK_SH, tenus)
+
+
+def ecarter_les_lecteurs(partage: Path, tenus: contextlib.ExitStack) -> bool:
+    """Le verrou des lecteurs (LECTEURS), tenu seul par l'outil des contenus jusqu'à la fin de
+    `tenus`, ou False: une salle qui n'écrit pas le partage le tient, de sa préparation à
+    l'arrêt de ses conteneurs."""
+    return prendre(partage, LECTEURS, fcntl.LOCK_EX, tenus)
 
 
 class Examen(NamedTuple):
@@ -2374,6 +2406,15 @@ def partager(contexte: Contexte, dossiers: Sequence[str] = ()) -> Partage:
             montages,
             personnels=personnels,
             retour=retour,
+        )
+    # Avant de lire quoi que ce soit du partage, et jusqu'à l'arrêt des conteneurs: l'outil
+    # des contenus ne le réécrit pas pendant ce temps, et ne commence pas tant qu'une salle le
+    # lit (LECTEURS). La salle qui tient VERROU n'en a pas besoin: l'outil prend VERROU aussi.
+    if not lire_sous_verrou(racine, contexte.tenus):
+        raise RuntimeError(
+            f"moteurs/rpcs3/contenus.py is installing into the PlayStation 3 share {racine} "
+            f"(it holds {racine / LECTEURS}): this room would read a title folder being "
+            "rewritten. Start it again when the tool ends"
         )
     lisibles = [d for d in dict.fromkeys(dossiers) if not DOSSIER_D_UN_JOUEUR.fullmatch(d)]
     raison = raison_du_prive(racine, titre, lisibles)

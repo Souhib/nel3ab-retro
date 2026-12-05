@@ -556,6 +556,21 @@ MUTANTS = (
         ),
     ),
     Mutant(
+        # La deuxième salle lirait un dossier du titre que l'outil des contenus réécrit en
+        # place: un EBOOT.BIN à moitié copié, des liens vers ce qui s'écrit (revue du 5
+        # décembre 2026, la nuit).
+        "ps3: la salle lit sans le verrou des lecteurs",
+        "moteurs/rpcs3/adaptateur.py",
+        "    if not lire_sous_verrou(racine, contexte.tenus):\n",
+        "    if False:\n",
+        "ps3-pendant-l-outil",
+        "docker/ps3-room.py",
+        lambda releve: (
+            any("/game/BCES00850/USRDIR/EBOOT.BIN" in ligne for ligne in releve["arbre"])
+            and "contenus.py is installing" not in (releve["erreur"] or "")
+        ),
+    ),
+    Mutant(
         "ps2: contrôle du BIOS retiré",
         "moteurs/pcsx2/adaptateur.py",
         "    fichier_bios = bios(config)\n",

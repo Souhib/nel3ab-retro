@@ -252,10 +252,11 @@ class Installation(unittest.TestCase):
                 [adaptateur.Contenu(BO2_DLC, "BLES01717", "BLES01717", 2)],
             )
             self.assertEqual(lignes[-1]["installe"], BO2_DLC)
-            # Le dossier de travail de RPCS3 part; le verrou du partage est rendu.
+            # Le dossier de travail de RPCS3 part; les verrous du partage sont rendus.
             self.assertFalse((partage / "installation").exists())
-            with open(partage / "ecrivain.lock", "a") as verrou:
-                fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for nom in ("ecrivain.lock", "lecteurs.lock"):
+                with open(partage / nom, "a") as verrou:
+                    fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
             (run,) = docker.runs()
             self.verifier_le_conteneur(run, racine, chemin)
 
@@ -389,6 +390,28 @@ class Installation(unittest.TestCase):
             self.assertIsInstance(erreur, contenus.RefusError)
             self.assertIn("ecrivain.lock", str(erreur))
             self.assertEqual(docker.runs(), [])
+
+    def test_un_partage_lu_par_une_salle_refuse_l_installation(self):
+        """Une salle qui n'écrit pas le partage tient le verrou des lecteurs en partage, de sa
+        préparation à l'arrêt de ses conteneurs, même avant que `docker ps` la montre: l'outil
+        refuse avant tout conteneur et le nomme. Le jumeau: le verrou rendu, il installe."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            partage = titre(racine) / "partage-rpcs3"
+            partage.mkdir(parents=True)
+            with open(partage / "lecteurs.lock", "a") as verrou:
+                fcntl.flock(verrou, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                docker, _lignes, erreur = installer(
+                    configuration(racine), titre(racine), paquet(racine / "dlc.pkg")
+                )
+            self.assertIsInstance(erreur, contenus.RefusError)
+            self.assertIn("lecteurs.lock", str(erreur))
+            self.assertEqual(docker.runs(), [])
+            docker, _lignes, erreur = installer(
+                configuration(racine), titre(racine), paquet(racine / "dlc.pkg")
+            )
+            self.assertIsNone(erreur)
+            self.assertEqual(len(docker.runs()), 1)
 
     def test_un_contenu_deja_installe_a_l_identique_ne_repart_pas(self):
         """Relancer la commande après un refus ne réinstalle pas ce qui l'est déjà; un

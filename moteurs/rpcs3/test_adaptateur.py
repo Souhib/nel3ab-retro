@@ -180,6 +180,13 @@ def installer(dossier: Path, titre: str = "BLES01951", achevee: bool = True) -> 
     return jeu
 
 
+def avec_le_verrou_des_lecteurs(avant: dict[str, bytes | str]) -> dict[str, bytes | str]:
+    """L'arbre d'un partage après la préparation d'une salle qui ne l'écrit pas: le même, plus
+    le fichier vide du verrou des lecteurs (`adaptateur.LECTEURS`), qu'elle crée s'il manque
+    pour le tenir jusqu'à l'arrêt de ses conteneurs (revue du 5 décembre 2026, la nuit)."""
+    return {**avant, "lecteurs.lock": b""}
+
+
 def arbre(racine: Path) -> dict[str, bytes | str]:
     """Chaque fichier (son contenu), lien (sa cible) et dossier (« / ») sous `racine`."""
     vus: dict[str, bytes | str] = {}
@@ -569,7 +576,11 @@ class Partage(unittest.TestCase):
                 {nom: os.readlink(titre / nom) for nom in os.listdir(titre)},
                 {nom: f"{LECTURE}/BLES01951/{nom}" for nom in os.listdir(jeu)},
             )
-            self.assertEqual(apres, avant, "la salle lectrice n'écrit rien dans le partage")
+            self.assertEqual(
+                apres,
+                avec_le_verrou_des_lecteurs(avant),
+                "la salle lectrice n'écrit rien dans le partage",
+            )
 
     def test_jumeau_une_installation_inachevee_se_joue_en_prive(self):
         """Le dossier et son PARAM.SFO existent dès le début de l'installation:
@@ -1006,7 +1017,11 @@ class Contenus(unittest.TestCase):
                     "USRDIR": f"{LECTURE}/BLES01951DLC0/USRDIR",
                 },
             )
-            self.assertEqual(apres, avant, "la salle lectrice n'écrit rien dans le partage")
+            self.assertEqual(
+                apres,
+                avec_le_verrou_des_lecteurs(avant),
+                "la salle lectrice n'écrit rien dans le partage",
+            )
             self.assertEqual(
                 [m for m in montes(plan) if PARTAGE in m],
                 lus(dossier, "BLES01951", "BLES01951DLC0"),
@@ -1248,7 +1263,11 @@ class LectureSansMarque(unittest.TestCase):
                 liens(jeu_de(contexte) / "BLES01717"),
                 {nom: f"{LECTURE}/BLES01717/{nom}" for nom in sorted(os.listdir(jeu))},
             )
-            self.assertEqual(apres, avant, "la salle lectrice n'écrit rien dans le partage")
+            self.assertEqual(
+                apres,
+                avec_le_verrou_des_lecteurs(avant),
+                "la salle lectrice n'écrit rien dans le partage",
+            )
             (ligne,) = contenus_du_journal(journal)
             self.assertEqual((ligne["relies"], ligne["vus"]), (["BLES01717"], True))
             self.assertEqual(exdata(contexte), {f"{BO2_DLC}.rap": bytes(range(16))})
@@ -1341,7 +1360,11 @@ class PriveAvecContenus(unittest.TestCase):
         with autre_salle(partage_lbp2):
             avant = arbre(partage_lbp2)
             plan, journal = preparer(contexte)
-            self.assertEqual(arbre(partage_lbp2), avant, "rien n'est écrit dans le partage")
+            self.assertEqual(
+                arbre(partage_lbp2),
+                avec_le_verrou_des_lecteurs(avant),
+                "rien n'est écrit dans le partage",
+            )
         return contexte, plan, journal
 
     def test_littlebigplanet_2_en_prive_relie_ses_contenus_hors_du_dossier_du_titre(self):
@@ -1761,7 +1784,7 @@ class DossiersDUnePersonne(unittest.TestCase):
                 avant = arbre(dossier)
                 _plan, journal = preparer(contexte)
                 _copie, rendus = sauvegarder(contexte.emplacement)
-                self.assertEqual(arbre(dossier), avant)
+                self.assertEqual(arbre(dossier), avec_le_verrou_des_lecteurs(avant))
             self.assertEqual(modes(journal), ["prive"])
             self.assertEqual(personnels_du_journal(journal), [])
             self.assertEqual(rendus, [])
@@ -2455,7 +2478,11 @@ class LectureParDossier(unittest.TestCase):
                 cibles = [os.readlink(chemin) for chemin in jeu.rglob("*") if chemin.is_symlink()]
                 self.assertTrue(cibles)
                 self.assertFalse(any(f"/{prete}" in cible for cible in cibles), cibles)
-                self.assertEqual(apres, avant, "ni le dossier prêté ni le registre ne bougent")
+                self.assertEqual(
+                    apres,
+                    avec_le_verrou_des_lecteurs(avant),
+                    "ni le dossier prêté ni le registre ne bougent",
+                )
 
     def test_un_lien_pose_par_l_ecrivain_apres_l_examen_ne_mene_docker_nulle_part(self):
         """Docker suit un lien à la source d'un montage (Docker 29.3, revue du 5 décembre
@@ -2684,6 +2711,9 @@ class CopiePrivee(unittest.TestCase):
             with maj3.open("r+b") as fichier:
                 fichier.seek(-2, os.SEEK_END)
                 fichier.write(b"!!")
+            # Les deux salles sont finies: `principal` a fermé leur `tenus`, et le verrou des
+            # lecteurs avec, après l'arrêt de leurs conteneurs.
+            contexte.tenus.close()
             outil(contexte, maj3)
             docker = essai.FauxDocker(versions=VERSIONS)
             _plan, journal, erreur = en_prive(contexte, docker)
@@ -3325,7 +3355,11 @@ class DispositionC(unittest.TestCase):
                 self.assertEqual(modes(journal), ["lecture-c"])
                 self.assertEqual(journal[0]["raison"], LU_EN_C)
                 self.assertEqual(docker.appels, [])
-                self.assertEqual(arbre(dossier), avant, "rien n'est écrit au partage")
+                self.assertEqual(
+                    arbre(dossier),
+                    avec_le_verrou_des_lecteurs(avant),
+                    "rien n'est écrit au partage",
+                )
                 self.assertEqual([m for m in montes(plan) if PARTAGE in m], lus(dossier, titre))
                 self.assertFalse(
                     any(m.split(":")[1] in (JEU, CACHE, MESA) for m in montes(plan)), montes(plan)
@@ -4102,6 +4136,138 @@ class RevueDeLaDispositionC(unittest.TestCase):
                     journal[0]["raison"], f"{SANS_C}USRDIR/EBOOT.BIN du partage {raison}"
                 )
                 self.assertFalse(titre_de(contexte).exists())
+
+
+def lbp2_ecrit_et_fusionne(racine: Path):
+    """LittleBigPlanet 2 tel que le propriétaire et un écrivain l'ont laissé: l'outil a installé
+    deux mises à jour, un costume et un contenu de BCES00850DLC0, puis le jeu a installé ses
+    données et fusionné la 01.33 (la marque de la disposition C). La personne de joueur-ami a
+    son dossier dans son emplacement. Rend le contexte, et la mise à jour 01.34 que le
+    propriétaire installera ensuite."""
+    contexte = contexte_lbp2(racine)
+    maj1, maj2, costume, dlc0 = chaine_de_littlebigplanet_2(racine)
+    outil(contexte, maj1, maj2, costume, dlc0)
+    source = partage(contexte) / "game/BCES00850"
+    completer = partage_a_jour(racine / "modele", "bces00850")
+    for chemin in sorted(completer.rglob("*")):
+        cible = source / chemin.relative_to(completer)
+        if chemin.is_dir():
+            cible.mkdir(exist_ok=True)
+        elif chemin.name != "PARAM.SFO" and not cible.exists():
+            shutil.copyfile(chemin, cible)
+    a_soi(contexte)
+    maj3 = essai.paquet(racine / "maj-0134.pkg", LBP2_MAJ, drm=3, drapeaux=MISE_A_JOUR)
+    with maj3.open("r+b") as fichier:
+        fichier.seek(-2, os.SEEK_END)
+        fichier.write(b"!!")
+    return contexte, maj3
+
+
+class VerrouDesLecteurs(unittest.TestCase):
+    """L'outil des contenus réécrit en place le dossier du titre du partage, et tient le même
+    verrou qu'une salle qui écrit: une salle qui arrivait pendant son passage lisait un partage
+    à moitié écrit, et l'outil ne voyait pas une salle préparée dont le conteneur n'avait pas
+    encore démarré (revue du 5 décembre 2026, la nuit, point 1). Chaque salle qui n'écrit pas le
+    partage tient le verrou des lecteurs en partage, de sa préparation à l'arrêt de ses
+    conteneurs; l'outil le prend seul pour tout son passage."""
+
+    def test_une_salle_qui_arrive_pendant_l_outil_ne_lit_rien_du_partage(self):
+        """Le propriétaire installe la 01.34 de LittleBigPlanet 2. RPCS3 extrait le paquet en
+        place, entrée par entrée et sur plusieurs fils: EBOOT.BIN peut être à moitié écrit
+        avant le PARAM.SFO et le patch_0134.farc, et la marque tient encore. Une deuxième salle
+        qui arrive à ce moment-là refuse, sans rien relier ni copier dans son emplacement. Le
+        témoin: la même salle, l'outil fini, joue sa copie privée (la 01.34 attend la fusion
+        d'un écrivain)."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte, maj3 = lbp2_ecrit_et_fusionne(racine)
+            eboot = partage(contexte) / "game/BCES00850/USRDIR/EBOOT.BIN"
+            pendant = {}
+
+            class SalleEnCours(essai.FauxDocker):
+                def installer(self, argv):
+                    entier = eboot.read_bytes()
+                    eboot.write_bytes(entier[: len(entier) // 2])
+                    pendant["salle"] = en_prive(contexte, essai.FauxDocker(), ecrivain=True)
+                    return super().installer(argv)
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                fini = contenus.installer(
+                    contexte.config,
+                    contexte.emplacement.parent,
+                    [maj3],
+                    executer=SalleEnCours(versions=VERSIONS),
+                )
+            self.assertEqual(fini, 0)
+            _plan, journal, erreur = pendant["salle"]
+            self.assertIsInstance(erreur, RuntimeError)
+            self.assertIn("contenus.py is installing", str(erreur))
+            self.assertIn("lecteurs.lock", str(erreur))
+            self.assertEqual(modes(journal), [])
+            self.assertFalse(titre_de(contexte).exists())
+            self.assertFalse(any(p.is_symlink() for p in contexte.emplacement.rglob("*")))
+            docker = essai.FauxDocker(versions=VERSIONS)
+            _plan, journal, erreur = en_prive(contexte, docker)
+            self.assertIsNone(erreur)
+            self.assertEqual(modes(journal), ["prive"])
+            self.assertIn("la fusion n'est pas celle de cette version", journal[0]["raison"])
+            self.assertEqual(len(docker.runs()), 4)
+
+    def test_l_outil_refuse_tant_qu_une_salle_lit_le_partage(self):
+        """Une deuxième salle est préparée et l'écrivain a fini; son conteneur n'a pas encore
+        démarré, et `docker ps` ne la montre pas. L'outil refuse quand même, avant tout
+        conteneur, et nomme le verrou des lecteurs. La salle finie (`principal` ferme son
+        `tenus` après l'arrêt de ses conteneurs), l'outil installe."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte, maj3 = lbp2_ecrit_et_fusionne(racine)
+            _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertIsNone(erreur)
+            self.assertEqual(modes(journal), ["lecture-c"])
+            docker = essai.FauxDocker(versions=VERSIONS)
+            with (
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaises(contenus.RefusError) as refus,
+            ):
+                contenus.installer(
+                    contexte.config, contexte.emplacement.parent, [maj3], executer=docker
+                )
+            self.assertIn("lecteurs.lock", str(refus.exception))
+            self.assertEqual(docker.runs(), [])
+            contexte.tenus.close()
+            outil(contexte, maj3)
+            self.assertEqual(
+                disque.psf((partage(contexte) / "game/BCES00850/PARAM.SFO").read_bytes())[
+                    "APP_VER"
+                ],
+                "01.34",
+            )
+
+    def test_deux_salles_lisent_le_meme_partage_en_meme_temps(self):
+        """Le verrou des lecteurs se tient en partage: pendant la partie de l'écrivain, une
+        deuxième et une troisième salle lisent le même partage, chacune dans la disposition
+        C. Le jumeau: l'outil, lui, le prend seul, et refuse tant que l'une d'elles le tient."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte, maj3 = lbp2_ecrit_et_fusionne(racine)
+            troisieme = voisin(contexte, "joueur-tiers")
+            with autre_salle(partage(contexte)):
+                for salle in (contexte, troisieme):
+                    _plan, journal, erreur = en_prive(salle, essai.FauxDocker(), ecrivain=True)
+                    self.assertIsNone(erreur)
+                    self.assertEqual(modes(journal), ["lecture-c"])
+            contexte.tenus.close()
+            docker = essai.FauxDocker(versions=VERSIONS)
+            with (
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaises(contenus.RefusError) as refus,
+            ):
+                contenus.installer(
+                    contexte.config, contexte.emplacement.parent, [maj3], executer=docker
+                )
+            self.assertIn("lecteurs.lock", str(refus.exception))
+            troisieme.tenus.close()
+            outil(contexte, maj3)
 
 
 class BornesDeLaDispositionC(unittest.TestCase):

@@ -361,6 +361,9 @@ LBP2_DANS_LE_TITRE = "EP9000-BCES00850_00-LBP2COSTUME00031"
 #: Les verrous des partages de Black Ops II et de LittleBigPlanet 2, tenus par une autre salle.
 VERROU_BO2 = f"state/{BO2}/partage-rpcs3/ecrivain.lock"
 VERROU_LBP2 = f"state/{LBP2}/partage-rpcs3/ecrivain.lock"
+#: Le verrou des lecteurs du partage de LittleBigPlanet 2, que l'outil des contenus tient seul
+#: avec celui de l'écrivain pendant qu'il installe (revue du 5 décembre 2026, la nuit).
+LECTEURS_LBP2 = f"state/{LBP2}/partage-rpcs3/lecteurs.lock"
 
 
 def recu_des_contenus(partage: Path, titre: str, *contenus: tuple[str, str, int]) -> None:
@@ -1045,6 +1048,17 @@ SCENARIOS_PS3 = [
         emplacement="joueur-ami",
         preparer=ps3_c_vers_prive,
         tenus=(VERROU_LBP2,),
+    ),
+    # L'outil des contenus installe dans le partage marqué de LittleBigPlanet 2: il tient le
+    # verrou de l'écrivain et, seul, celui des lecteurs. La deuxième salle refuse avant de
+    # rien relier ni copier (revue du 5 décembre 2026, la nuit).
+    replace(
+        P3,
+        nom="ps3-pendant-l-outil",
+        titre=LBP2,
+        emplacement="joueur-ami",
+        preparer=ps3_lecture_c,
+        tenus=(VERROU_LBP2, LECTEURS_LBP2),
     ),
     *communs(P3),
     replace(P3, nom="ps3-refus-titre", titre=SWITCH),

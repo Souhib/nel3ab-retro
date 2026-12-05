@@ -970,7 +970,13 @@ def defaire_les_lectures(slot: Path, garder: Collection[str] = ()) -> list[dict]
             if nom in garder:
                 continue
             if nom in LECTEUR_C and forme_dans(parent, nom).etat == "c":
-                defaits.append(defaire_c(parent, nom))
+                try:
+                    defaits.append(defaire_c(parent, nom))
+                except (OSError, ValueError) as erreur:
+                    # Le journal dit aussi une défaite qui n'a pas eu lieu (revue du 5
+                    # décembre 2026): la salle refuse ensuite sur la même erreur.
+                    dire_le_refus_c(erreur)
+                    raise
             else:
                 defaire_dans(parent, nom)
     finally:
@@ -1848,6 +1854,18 @@ def forme_dans(jeu: int, titre: str) -> FormeC:
                         ("un fichier", PROVISOIRE_C.format(EBOOT)),
                     ):
                         autres.append(f"USRDIR/{nom}")
+                if PRIVE_C in noms and (sien := sous_dossier(u, PRIVE_C)) is not None:
+                    # Le contenu du output n'est pas vérifié, mais chaque départ en relit le
+                    # premier niveau (`retirer_liens_c`): il a la borne des autres niveaux de
+                    # l'emplacement (revue du 5 décembre 2026).
+                    try:
+                        if (compte := compter(sien, 2 * OUTPUT_MAX)) > 2 * OUTPUT_MAX:
+                            autres.append(
+                                f"USRDIR/{PRIVE_C}: {compte} entrées ou plus, au-delà de "
+                                f"{2 * OUTPUT_MAX}"
+                            )
+                    finally:
+                        os.close(sien)
             finally:
                 os.close(u)
     finally:
@@ -1855,6 +1873,18 @@ def forme_dans(jeu: int, titre: str) -> FormeC:
     if not liens:
         return FormeC("propre")
     return FormeC("melange", tuple(autres)) if autres else FormeC("c")
+
+
+def compter(dossier: int, plafond: int) -> int:
+    """Les entrées du dossier ouvert en `dossier`, comptées jusqu'à `plafond` + 1 au plus:
+    `os.scandir` s'arrête là, sans lire le reste d'un dossier qu'un conteneur a rempli."""
+    compte = 0
+    with os.scandir(dossier) as entrees:
+        for _entree in entrees:
+            compte += 1
+            if compte > plafond:
+                break
+    return compte
 
 
 def forme_c(slot: Path, titre: str) -> FormeC:
@@ -2071,6 +2101,43 @@ def disposer_c(slot: Path, partage: Path, titre: str, lu: TitreC) -> dict:
 #: Les niveaux de sous-dossiers que `vider` descend au plus dans le output privé: le jeu n'y a
 #: créé que dad_cache, vide, dans les salles du labo lbp-lecteur (5 décembre 2026).
 VIDER_PROFONDEUR = 8
+#: Les entrées du output privé, à tous les niveaux, que la défaite retire au plus. Les salles
+#: du labo lbp-lecteur n'y ont laissé que dl, dad_cache vide et deux liens brg_patch.* (5
+#: décembre 2026). La revue de la même nuit a retiré 50 000 fichiers en 0,88 s: 16 384
+#: bornent la défaite sous une demi-seconde, mille fois ce que le labo a vu. Le premier
+#: niveau a déjà sa borne, celle des autres niveaux de l'emplacement (`forme_dans`).
+VIDER_MAX = 1 << 14
+
+
+def mesurer(dossier: int, profondeur: int, reste: int) -> int:
+    """Ce qui reste de `reste` après les entrées du dossier ouvert en `dossier`, à tous les
+    niveaux, sans rien suivre ni rien retirer: un refus au-delà de `profondeur` niveaux de
+    sous-dossiers ou de `reste` entrées. La défaite mesure AVANT de retirer quoi que ce soit:
+    un refus laisse le dossier du titre entier, et le départ suivant le reconnaît encore
+    (revue du 5 décembre 2026). `os.scandir` s'arrête à la première entrée de trop, sans lire
+    le reste d'un dossier sans fin."""
+    with os.scandir(dossier) as entrees:
+        for entree in entrees:
+            reste -= 1
+            if reste < 0:
+                raise ValueError(
+                    f"PlayStation 3 private output folder holds more than {VIDER_MAX} entries: "
+                    "nothing was removed, move its title folder aside by hand"
+                )
+            if nature(dossier, entree.name) != "un dossier":
+                continue
+            if profondeur <= 0:
+                raise ValueError(
+                    f"PlayStation 3 private output folder holds folders deeper than "
+                    f"{VIDER_PROFONDEUR} levels ({entree.name}): nothing was removed, move its "
+                    "title folder aside by hand"
+                )
+            sous = os.open(entree.name, DOSSIER, dir_fd=dossier)
+            try:
+                reste = mesurer(sous, profondeur - 1, reste)
+            finally:
+                os.close(sous)
+    return reste
 
 
 def vider(dossier: int, profondeur: int) -> None:
@@ -2079,7 +2146,7 @@ def vider(dossier: int, profondeur: int) -> None:
     retire comme un fichier. Pas `shutil.rmtree(dir_fd=)`: il refuse de marcher dès que
     `os.stat` est remplacé avant son import (« dir_fd unavailable on this platform »), ce
     que fait le banc doré, et rien ne doit dépendre de cet état. Au-delà de `profondeur`
-    niveaux, un refus."""
+    niveaux, un refus: `mesurer` l'a déjà dit avant, celui-ci reste la garde du parcours."""
     for nom in os.listdir(dossier):
         if nature(dossier, nom) != "un dossier":
             os.unlink(nom, dir_fd=dossier)
@@ -2106,9 +2173,10 @@ def defaire_c(jeu: int, titre: str) -> dict:
     progression vit dans <titre>_USER1 et dev_hdd0/home. Rend ce qui est parti, pour le
     journal.
 
-    L'ordre garde un dossier reconnaissable si la salle meurt au milieu: les copies d'abord,
-    puis le output, puis les liens de USRDIR, puis ceux du premier niveau. Le output se vide
-    par `vider`, de descripteur en descripteur, sans suivre aucun lien.
+    Le output se mesure d'abord (`mesurer`): trop profond ou trop plein, un refus avant de
+    rien retirer. Puis l'ordre garde un dossier reconnaissable si la salle meurt au milieu:
+    les copies, puis le output, puis les liens de USRDIR, puis ceux du premier niveau. Le
+    output se vide par `vider`, de descripteur en descripteur, sans suivre aucun lien.
     """
     fd = os.open(titre, DOSSIER, dir_fd=jeu)
     base = f"{LECTURE}/{titre}"
@@ -2117,16 +2185,21 @@ def defaire_c(jeu: int, titre: str) -> dict:
         usr = sous_dossier(fd, "USRDIR")
         if usr is not None:
             try:
-                for nom in (EBOOT, PROVISOIRE_C.format(EBOOT)):
-                    if nature(usr, nom) == "un fichier":
-                        os.unlink(nom, dir_fd=usr)
-                        fichiers.append(f"USRDIR/{nom}")
-                if (sien := sous_dossier(usr, PRIVE_C)) is not None:
-                    try:
+                sien = sous_dossier(usr, PRIVE_C)
+                try:
+                    if sien is not None:
+                        mesurer(sien, VIDER_PROFONDEUR, VIDER_MAX)
+                    for nom in (EBOOT, PROVISOIRE_C.format(EBOOT)):
+                        if nature(usr, nom) == "un fichier":
+                            os.unlink(nom, dir_fd=usr)
+                            fichiers.append(f"USRDIR/{nom}")
+                    if sien is not None:
                         output = sorted(os.listdir(sien))
                         vider(sien, VIDER_PROFONDEUR)
-                    finally:
+                finally:
+                    if sien is not None:
                         os.close(sien)
+                if sien is not None:
                     os.rmdir(PRIVE_C, dir_fd=usr)
                 liens += retirer_liens_c(usr, f"{base}/USRDIR", lambda _nom, _etat: False)[0]
             finally:
@@ -2157,6 +2230,15 @@ def defaire_c(jeu: int, titre: str) -> dict:
     }
 
 
+def dire_le_refus_c(erreur: Exception) -> None:
+    """La ligne `disposition_c_rpcs3` d'une disposition C ni faite ni défaite: un dossier mêlé,
+    ou une défaite refusée (trop profonde, trop pleine) ou en échec."""
+    sys.stderr.write(
+        json.dumps({"disposition_c_rpcs3": None, "refus": str(erreur)}, ensure_ascii=False) + "\n"
+    )
+    sys.stderr.flush()
+
+
 def essayer_c(contexte: Contexte, racine: Path, titre: str, autres: Sequence[str]) -> Partage | str:
     """La salle lit le partage dans la disposition C, ou la raison de jouer sa copie privée.
 
@@ -2176,11 +2258,7 @@ def essayer_c(contexte: Contexte, racine: Path, titre: str, autres: Sequence[str
             "copy replaces it. Move that folder aside by hand: a person's progress is not in "
             f"it ({titre}_USER* and dev_hdd0/home hold it), and the next start rebuilds it"
         )
-        sys.stderr.write(
-            json.dumps({"disposition_c_rpcs3": None, "refus": str(erreur)}, ensure_ascii=False)
-            + "\n"
-        )
-        sys.stderr.flush()
+        dire_le_refus_c(erreur)
         raise erreur
     if forme.etat == "propre":
         return (

@@ -3929,6 +3929,126 @@ class RevueDeLaDispositionC(unittest.TestCase):
                 )
                 self.assertFalse(hier.exists())
 
+    def test_un_refus_pendant_la_defaite_le_dit_au_journal_avant_de_rien_retirer(self):
+        """La défaite mesure le output privé avant de retirer quoi que ce soit. Neuf niveaux de
+        dossiers: la salle refuse, le dit au journal (`disposition_c_rpcs3` à None et son
+        `refus`), et le dossier du titre reste entier, copie d'EBOOT.BIN comprise, si bien que
+        le départ suivant le reconnaît encore."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = lbp_c(Path(temporaire), LBP3)
+            _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertEqual(modes(journal), ["lecture-c"])
+            output = titre_de(contexte) / "USRDIR/output"
+            profond = output.joinpath(*[f"n{rang}" for rang in range(9)])
+            profond.mkdir(parents=True)
+            (profond / "cache").write_bytes(b"cache du jeu")
+            (partage(contexte) / "game/BCES01663/USRDIR/hash.dat").unlink()
+            avant = arbre(titre_de(contexte))
+            _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertIsInstance(erreur, ValueError)
+            self.assertIn("deeper than 8 levels", str(erreur))
+            self.assertEqual(
+                disposition_du_journal(journal),
+                [{"disposition_c_rpcs3": None, "refus": str(erreur)}],
+            )
+            self.assertEqual(arbre(titre_de(contexte)), avant)
+            self.assertEqual(adaptateur.forme_c(contexte.emplacement, "BCES01663").etat, "c")
+
+    def test_une_erreur_du_systeme_pendant_la_defaite_se_dit_au_journal(self):
+        """Un dossier du output privé que son conteneur a fermé en écriture: la défaite échoue
+        sur une erreur du système, et le journal le dit comme un refus."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = lbp_c(Path(temporaire), LBP3)
+            _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertEqual(modes(journal), ["lecture-c"])
+            ferme = titre_de(contexte) / "USRDIR/output/dad_cache"
+            ferme.mkdir()
+            (ferme / "cache").write_bytes(b"cache du jeu")
+            (partage(contexte) / "game/BCES01663/USRDIR/hash.dat").unlink()
+            ferme.chmod(0o500)
+            try:
+                _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            finally:
+                ferme.chmod(0o700)
+            self.assertIsInstance(erreur, PermissionError)
+            self.assertEqual(
+                disposition_du_journal(journal),
+                [{"disposition_c_rpcs3": None, "refus": str(erreur)}],
+            )
+
+    def test_le_output_prive_a_sa_borne_au_premier_niveau(self):
+        """Le output privé est écrit par le conteneur de l'emplacement, et chaque départ en
+        relit le premier niveau. Comme les autres niveaux de l'emplacement, au plus le double
+        de OUTPUT_MAX, 128 entrées: à la borne, la disposition C se refait et garde ce que le
+        jeu y a mis; une de plus, le dossier est mêlé, et la salle refuse avant toute
+        commande, le dit au journal et ne change rien."""
+        for de_plus in (0, 1):
+            with self.subTest(de_plus=de_plus), tempfile.TemporaryDirectory() as temporaire:
+                contexte = lbp_c(Path(temporaire), LBP3)
+                _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+                self.assertEqual(modes(journal), ["lecture-c"])
+                output = titre_de(contexte) / "USRDIR/output"
+                for rang in range(128 + de_plus - len(os.listdir(output))):
+                    (output / f"ecrit_{rang:04}").write_bytes(b"")
+                self.assertEqual(len(os.listdir(output)), 128 + de_plus)
+                avant = arbre(titre_de(contexte))
+                docker = essai.FauxDocker()
+                _plan, journal, erreur = en_prive(contexte, docker)
+                self.assertEqual(docker.appels, [])
+                if not de_plus:
+                    self.assertIsNone(erreur)
+                    self.assertEqual(modes(journal), ["lecture-c"])
+                    self.assertEqual(arbre(titre_de(contexte)), avant)
+                    continue
+                self.assertIsInstance(erreur, ValueError)
+                self.assertIn("USRDIR/output: 129", str(erreur))
+                self.assertEqual(
+                    disposition_du_journal(journal),
+                    [{"disposition_c_rpcs3": None, "refus": str(erreur)}],
+                )
+                self.assertEqual(arbre(titre_de(contexte)), avant)
+
+    def test_defaire_un_output_prive_trop_plein_refuse_avant_de_rien_retirer(self):
+        """Sous le premier niveau, le output privé n'a pas de borne par dossier: la défaite
+        compte ses entrées, à tous les niveaux, avant d'en retirer une. À sa borne, 16 384
+        (VIDER_MAX), elle les retire toutes; une de plus, la salle refuse, le dit au journal, et
+        le dossier du titre reste entier."""
+        borne = 16384
+        for de_plus in (0, 1):
+            with self.subTest(de_plus=de_plus), tempfile.TemporaryDirectory() as temporaire:
+                contexte = lbp_c(Path(temporaire), LBP3)
+                _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+                self.assertEqual(modes(journal), ["lecture-c"])
+                output = titre_de(contexte) / "USRDIR/output"
+                cache = output / "dad_cache"
+                cache.mkdir()
+                deja = len(list(output.rglob("*")))
+                fd = os.open(cache, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    for rang in range(borne + de_plus - deja):
+                        os.close(os.open(f"c{rang}", os.O_WRONLY | os.O_CREAT, 0o644, dir_fd=fd))
+                finally:
+                    os.close(fd)
+                self.assertEqual(len(list(output.rglob("*"))), borne + de_plus)
+                (partage(contexte) / "game/BCES01663/USRDIR/hash.dat").unlink()
+                eboot = (titre_de(contexte) / "USRDIR/EBOOT.BIN").read_bytes()
+                _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+                if not de_plus:
+                    self.assertIsNone(erreur)
+                    self.assertEqual(modes(journal), ["prive"])
+                    self.assertFalse(titre_de(contexte).exists())
+                    (ligne,) = disposition_du_journal(journal)
+                    self.assertEqual(ligne["output_entrees"], 4)
+                    continue
+                self.assertIsInstance(erreur, ValueError)
+                self.assertIn(f"more than {borne} entries", str(erreur))
+                self.assertEqual(
+                    disposition_du_journal(journal),
+                    [{"disposition_c_rpcs3": None, "refus": str(erreur)}],
+                )
+                self.assertEqual(len(list(output.rglob("*"))), borne + 1)
+                self.assertEqual((titre_de(contexte) / "USRDIR/EBOOT.BIN").read_bytes(), eboot)
+
 
 class C4RefusAvantConteneur(unittest.TestCase):
     """Chaque refus arrive avant toute commande et avant toute copie."""

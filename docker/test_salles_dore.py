@@ -449,8 +449,8 @@ MUTANTS = (
         # personne resterait dans l'emplacement, hors du montage du partage (labo maj-lbp).
         "ps3: le dossier de la personne jamais prêté au partage",
         "moteurs/rpcs3/adaptateur.py",
-        "    if partage.personnels is not None and partage.personnels.prets:\n",
-        "    if False:\n",
+        "        return PretPuis(slot, slot.parent / PARTAGE, partage.personnels.prets, plan)\n",
+        "        return plan\n",
         "ps3-personnels",
         "docker/ps3-room.py",
         lambda releve: "prets_rendus_rpcs3" not in releve["flux"]["stderr"],

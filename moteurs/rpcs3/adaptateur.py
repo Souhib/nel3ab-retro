@@ -161,7 +161,7 @@ l'introduction. Ces dossiers vivent maintenant dans l'emplacement, à leur place
 - la salle qui écrit monte tout dev_hdd0/game du partage, et y PRÊTE le temps de
   sa partie chaque dossier de la personne: juste avant le moteur, un renommage le
   fait passer de l'emplacement au dev_hdd0/game du partage (`preter`, que `serve`
-  appelle par le plan différé), et après le `docker stop`, `backup` le rend par un
+  appelle par le plan différé, `PretPuis`), et après le `docker stop`, `backup` le rend par un
   autre renommage (`rendre_les_prets`), avant de copier. Le jeu voit alors le
   dossier de son titre et celui de la personne dans un SEUL montage: LittleBigPlanet
   3 à jour renomme, à 2:02 de chaque retour, un fichier du premier vers le second
@@ -189,9 +189,13 @@ l'introduction. Ces dossiers vivent maintenant dans l'emplacement, à leur place
   preneur suivant, comme pour une salle tuée;
 - une personne qui n'a pas encore son dossier le fait créer par le jeu dans le
   partage: RPCS3 l'écrit dans _GDATA_<n> puis le renomme (cellGame.cpp:1310 et
-  1042). Après l'arrêt du conteneur, `backup` le range dans l'emplacement par un
-  seul renommage (`rendre`), avant de copier. Si la salle meurt avant, il reste
-  au partage, sans registre qui le nomme, et la salle suivante le met de côté;
+  1042). Toute partie de la salle qui écrit a donc son jeton et son registre, même
+  sans dossier à prêter: le partage n'en tenait aucun au prêt, et tout dossier de
+  personne que le rendu y trouve est à cette partie. Après l'arrêt du conteneur,
+  `backup` le range dans l'emplacement avec les prêts, par un seul renommage
+  (`rendre_les_prets`), avant de copier. Si la salle meurt avant, le preneur
+  suivant du verrou le rend de même (revue du 5 décembre 2026: il allait de côté,
+  à personne);
 - au départ, après le rendu des prêts d'une salle tuée, la salle qui écrit sort de
   dev_hdd0/game tout dossier de personne qu'elle y trouve (une copie du labo, un
   dossier qu'une partie n'a pas rendu): il va à la racine du partage, sous
@@ -205,11 +209,10 @@ l'introduction. Ces dossiers vivent maintenant dans l'emplacement, à leur place
   de PERSONNELS_MAX dossiers, la salle refuse aussi.
 
 Des lignes du journal du worker disent ce que la salle qui écrit prête, met de
-côté (et où) ou retire (`personnels_rpcs3`), ce qu'un registre a rendu, et si
-c'était à cet emplacement (`prets_rendus_rpcs3`, sans le nom d'un autre
-emplacement), et ce que `backup` a rangé de ce que le jeu a créé
-(`personnels_rendus_rpcs3`). Sans dossier de personne, aucune ligne: Naruto et
-Black Ops II n'en écrivent pas.
+côté (et où) ou retire (`personnels_rpcs3`), et ce qu'un registre a rendu, prêté
+ou créé par le jeu, si c'était à cet emplacement ou à son archive
+(`prets_rendus_rpcs3`, sans le nom d'un autre emplacement). Sans dossier de
+personne, aucune ligne: Naruto et Black Ops II n'en écrivent pas.
 
 NPEA00243, que LittleBigPlanet 2 laisse aussi dans dev_hdd0/game, n'est pas à une
 personne: RPCS3 l'installe au premier démarrage depuis PS3_EXTRA/D000/DATA000.PKG
@@ -223,7 +226,6 @@ from __future__ import annotations
 import contextlib
 import errno
 import fcntl
-import functools
 import hashlib
 import json
 import os
@@ -1000,8 +1002,8 @@ def preparer_les_personnels(slot: Path, racine: Path) -> Personnels:
     un refus laisse le partage tel quel.
     """
     siens = a_la_personne(slot, stricte=True)
-    if siens:
-        meme_systeme(slot, racine)
+    # Même sans dossier à prêter: le rendu ramène aussi ce que le jeu crée (`rendre_les_prets`).
+    meme_systeme(slot, racine)
     jeu = ouvrir_dossier(racine, "game")
     if jeu is None:
         raise OSError(errno.ENOENT, "le dossier game du partage a disparu", str(racine / "game"))
@@ -1073,13 +1075,20 @@ def preter(slot: Path, racine: Path, noms: Sequence[str]) -> None:
         os.close(jeu_slot)
 
 
-def preter_puis(
-    slot: Path, racine: Path, noms: tuple[str, ...], plan: EngineLaunch
-) -> EngineLaunch:
-    """Le plan différé de la salle qui écrit: `serve` le calcule juste avant ses conteneurs,
-    après la copie d'avant la partie, qui prend donc les dossiers dans l'emplacement."""
-    preter(slot, racine, noms)
-    return plan
+class PretPuis(NamedTuple):
+    """Le plan différé de la salle qui écrit: `serve` l'appelle juste avant ses conteneurs,
+    après la copie d'avant la partie, qui prend donc les dossiers dans l'emplacement. Il
+    prête (`preter`: le jeton, le registre, puis chaque dossier), puis rend le plan, que
+    l'on peut lire sans rien prêter."""
+
+    slot: Path
+    racine: Path
+    noms: tuple[str, ...]
+    plan: EngineLaunch
+
+    def __call__(self) -> EngineLaunch:
+        preter(self.slot, self.racine, self.noms)
+        return self.plan
 
 
 class Pret(NamedTuple):
@@ -1146,6 +1155,8 @@ class Retour(NamedTuple):
     raisons: dict[str, str]
     #: Les dossiers sont allés à l'archive de l'emplacement (une « partie neuve »).
     a_l_archive: bool = False
+    #: Les dossiers de personne que le jeu a créés pendant la partie, rendus avec les prêts.
+    crees: tuple[str, ...] = ()
 
 
 def jeton_de(dossier: int, lieu: Path) -> str | None:
@@ -1232,10 +1243,13 @@ def rendre_les_prets(racine: Path) -> Retour | None:
         return None
     sans_lien(racine, "game")
     jeu = ouvrir_dossier(racine, "game")
-    rendus, mis, raisons = [], [], {}
+    rendus, crees, mis, raisons = [], [], [], {}
     vers, cote, cible, a_l_archive, pourquoi = None, None, None, False, None
     try:
         presents = [] if jeu is None else [nom for nom in pret.dossiers if existe(jeu, nom)]
+        # Le partage ne tenait aucun dossier de personne au prêt (`preparer_les_personnels`,
+        # sous le même verrou): tout autre que la partie y a créé est à cette partie.
+        presents += [] if jeu is None else [n for n in noms_de_personne(jeu) if n not in presents]
         if presents:
             lieu, a_l_archive, pourquoi = ou_rendre(racine.parent, pret)
             if lieu is not None:
@@ -1256,7 +1270,7 @@ def rendre_les_prets(racine: Path) -> Retour | None:
                         raise
                     raisons[nom] = "l'emplacement a déjà ce dossier"
                 else:
-                    rendus.append(nom)
+                    (rendus if nom in pret.dossiers else crees).append(nom)
                     continue
             if cote is None:
                 heure = horodatage()
@@ -1276,7 +1290,9 @@ def rendre_les_prets(racine: Path) -> Retour | None:
         os.close(fd)
     # Après le registre: une salle tuée entre les deux ne laisse qu'un jeton, sans effet.
     retirer_le_jeton(racine.parent / pret.emplacement, pret.jeton)
-    return Retour(pret.emplacement, tuple(rendus), tuple(mis), vers, raisons, a_l_archive)
+    return Retour(
+        pret.emplacement, tuple(rendus), tuple(mis), vers, raisons, a_l_archive, tuple(crees)
+    )
 
 
 def retirer_le_jeton(slot: Path, jeton: str) -> None:
@@ -1293,59 +1309,24 @@ def retirer_le_jeton(slot: Path, jeton: str) -> None:
 
 
 def dire_les_prets_rendus(retour: Retour | None, slot: Path) -> None:
-    """Une ligne pour le journal du worker, si un registre a été lu. Le nom de l'emplacement
-    n'y est pas: seulement s'il est celui de cette salle."""
+    """Une ligne pour le journal du worker, si un registre a rendu ou mis de côté un dossier,
+    ou s'il n'était pas celui de cette salle. Le nom de l'emplacement n'y est pas: seulement
+    s'il est celui de cette salle. Une partie sans dossier de personne n'en écrit aucune."""
     if retour is None:
+        return
+    ici = retour.emplacement == slot.name and not retour.a_l_archive
+    if ici and not (retour.rendus or retour.crees or retour.mis_de_cote):
         return
     ligne = {
         "prets_rendus_rpcs3": list(retour.rendus),
-        "a_cet_emplacement": retour.emplacement == slot.name and not retour.a_l_archive,
+        "crees": list(retour.crees),
+        "a_cet_emplacement": ici,
         "a_son_archive": retour.a_l_archive,
         "mis_de_cote": list(retour.mis_de_cote),
         "vers": retour.vers,
         "raisons": retour.raisons,
     }
     sys.stderr.write(json.dumps(ligne, ensure_ascii=False) + "\n")
-    sys.stderr.flush()
-
-
-def rendre(slot: Path) -> None:
-    """Après la partie de la salle qui écrit, chaque dossier de personne que le jeu a créé
-    dans le partage rejoint l'emplacement, par un seul renommage.
-
-    Les dossiers prêtés sont déjà rendus (`rendre_les_prets`, juste avant). Un dossier que
-    l'emplacement a déjà, ou qui n'en est pas un, reste: la salle suivante le met de côté.
-    Appelée par `backup`, que le socle n'appelle qu'avant le conteneur ou après son
-    `docker stop`.
-    """
-    racine = slot.parent / PARTAGE
-    jeu = ouvrir_dossier(racine, "game")
-    if jeu is None:
-        return
-    rendus, laisses = [], []
-    try:
-        noms = noms_de_personne(jeu)
-        if not noms:
-            return
-        cible = descendre(slot, PARTAGES["game"])
-        try:
-            for nom in noms:
-                mode = os.stat(nom, dir_fd=jeu, follow_symlinks=False).st_mode
-                try:
-                    os.stat(nom, dir_fd=cible, follow_symlinks=False)
-                except FileNotFoundError:
-                    if stat.S_ISDIR(mode):
-                        os.rename(nom, nom, src_dir_fd=jeu, dst_dir_fd=cible)
-                        rendus.append(nom)
-                        continue
-                laisses.append(nom)
-        finally:
-            os.close(cible)
-    finally:
-        os.close(jeu)
-    sys.stderr.write(
-        json.dumps({"personnels_rendus_rpcs3": rendus, "laisses_au_partage": laisses}) + "\n"
-    )
     sys.stderr.flush()
 
 
@@ -2285,8 +2266,9 @@ def dire_la_copie(copie: Copie | None, refus: Exception | None = None) -> None:
 def preparer(contexte: Contexte) -> EngineLaunch | Callable[[], EngineLaunch]:
     """Tous les contrôles, puis toutes les écritures, avant la première copie.
 
-    Le plan est différé quand la salle qui écrit a des dossiers de la personne à prêter
-    au partage: `serve` le calcule juste avant ses conteneurs (`preter_puis`).
+    Le plan de la salle qui écrit est différé (`PretPuis`): `serve` l'appelle juste avant
+    ses conteneurs, et il prête alors au partage les dossiers de la personne, après avoir
+    écrit le registre, même sans dossier à prêter.
     """
     config, rom, slot = contexte.config, contexte.rom, contexte.emplacement
     verifier_disque(rom, contexte.titre, contexte.console.extensions)
@@ -2370,10 +2352,11 @@ def preparer(contexte: Contexte) -> EngineLaunch | Callable[[], EngineLaunch]:
         contexte.console.players,
         contexte.fiche.pad_layout,
     )
-    if partage.personnels is not None and partage.personnels.prets:
-        return functools.partial(
-            preter_puis, slot, slot.parent / PARTAGE, partage.personnels.prets, plan
-        )
+    if partage.personnels is not None:
+        # Toute partie de la salle qui écrit a son registre, même sans dossier à prêter: une
+        # salle tuée ne perd pas ce que le jeu y crée, et le preneur suivant sait qu'un
+        # moteur peut encore y écrire (`arreter_les_orphelins`).
+        return PretPuis(slot, slot.parent / PARTAGE, partage.personnels.prets, plan)
     return plan
 
 
@@ -2388,14 +2371,13 @@ def backup(slot: Path) -> Path | None:
     est l'installation du jeu, une copie privée ou un contenu, qui se refont.
 
     Le socle l'appelle avant le conteneur et après son `docker stop`, jamais pendant.
-    Si la salle écrit le partage, ce qu'elle y a prêté revient d'abord à l'emplacement
-    (`rendre_les_prets`), puis ce que la partie y a créé (`rendre`): la copie d'après
-    les tient. Avant la partie, rien n'est encore prêté (`preter_puis`): la copie
-    d'avant les prend dans l'emplacement.
+    Si la salle écrit le partage, ce qu'elle y a prêté et ce que la partie y a créé
+    reviennent d'abord à l'emplacement (`rendre_les_prets`): la copie d'après les tient.
+    Avant la partie, rien n'est encore prêté ni écrit au registre (`PretPuis`): la copie
+    d'avant prend les dossiers dans l'emplacement.
     """
     if slot in ECRIVAINS:
         dire_les_prets_rendus(rendre_les_prets(slot.parent / PARTAGE), slot)
-        rendre(slot)
     source = sans_lien(slot, *SAUVEGARDES)
     siens = a_la_personne(slot, stricte=False)
     if not source.exists() and not siens:

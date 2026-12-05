@@ -811,9 +811,11 @@ class PretsDUneSalleTuee(unittest.TestCase):
             self.assertEqual((rendu / "USRDIR/littlefart3").read_bytes(), b"profil de la personne")
             self.assertFalse((partage / "prets.json").exists())
             self.assertEqual(lignes[0]["prets_rendus_rpcs3"], ["BCES00850_USER1"])
-            # Un dossier qu'aucun registre ne nomme n'est pas à l'outil: la salle qui écrira
-            # le partage le mettra de côté.
-            self.assertTrue(anonyme.is_dir())
+            # Le partage ne tenait aucun dossier de personne au prêt: celui que le registre ne
+            # nomme pas, la partie de la salle tuée l'a créé, et il la suit.
+            self.assertEqual(lignes[0]["crees"], ["BCES00850_USER2"])
+            self.assertTrue((rendu.parent / "BCES00850_USER2/USRDIR").is_dir())
+            self.assertFalse(anonyme.exists())
 
 
 class Principal(unittest.TestCase):

@@ -112,8 +112,15 @@ def preparer(contexte) -> tuple[EngineLaunch, list[dict]]:
     return plan, [json.loads(ligne) for ligne in sortie.getvalue().splitlines()]
 
 
-def montes(plan: EngineLaunch) -> list[str]:
+def vu(plan) -> EngineLaunch:
+    """Le plan, lu sans rien prêter: celui de la salle qui écrit est différé
+    (`adaptateur.PretPuis`), et l'appeler prête les dossiers de la personne au partage."""
+    return plan.plan if isinstance(plan, adaptateur.PretPuis) else plan
+
+
+def montes(plan) -> list[str]:
     """Chaque `-v` du plan, tel qu'il part vers Docker."""
+    plan = vu(plan)
     return [plan.mounts[n + 1] for n, valeur in enumerate(plan.mounts) if valeur == "-v"]
 
 
@@ -186,9 +193,9 @@ class C3Preparation(unittest.TestCase):
             plan, _journal = preparer(contexte)
             nouveaux = commun.fichiers(racine) - avant
             slot = contexte.emplacement
-            self.assertEqual(plan.controllers, PS3.players)
-            self.assertEqual(plan.pad_layout, FICHE.pad_layout)
-            self.assertEqual(commun.chemins_hors_montages(plan), [])
+            self.assertEqual(vu(plan).controllers, PS3.players)
+            self.assertEqual(vu(plan).pad_layout, FICHE.pad_layout)
+            self.assertEqual(commun.chemins_hors_montages(vu(plan)), [])
             self.assertEqual(
                 sorted(
                     c.relative_to(slot / RPCS3).as_posix()
@@ -209,8 +216,8 @@ class C3Preparation(unittest.TestCase):
                 ],
                 [f"{PARTAGE}/ecrivain.lock"],
             )
-            self.assertEqual(plan.command[-1], "/game/input.iso")
-            self.assertEqual(plan.command[:2], ["bash", "/playstation/rpcs3.sh"])
+            self.assertEqual(vu(plan).command[-1], "/game/input.iso")
+            self.assertEqual(vu(plan).command[:2], ["bash", "/playstation/rpcs3.sh"])
 
     def test_le_mode_de_shaders_est_toujours_l_async_recompiler(self):
         """Le mode par défaut a bloqué la carte dans 6 essais sur 6 le 2 décembre 2026.
@@ -257,7 +264,7 @@ class C3Preparation(unittest.TestCase):
     def test_un_chemin_de_l_hote_dans_la_commande_est_nomme(self):
         with tempfile.TemporaryDirectory() as temporaire:
             plan, _journal = preparer(preparation(Path(temporaire)))
-        fuite = plan._replace(command=[*plan.command, "/home/joueur/autre.iso"])
+        fuite = vu(plan)._replace(command=[*vu(plan).command, "/home/joueur/autre.iso"])
         self.assertEqual(commun.chemins_hors_montages(fuite), ["/home/joueur/autre.iso"])
 
 
@@ -346,7 +353,7 @@ class ReglagesDuJeu(unittest.TestCase):
                 ],
             )
             # Le lanceur le reçoit pour garder son texte et lire la ligne de RPCS3.
-            self.assertEqual(commun.variables(plan)[VARIABLE_JEU], f"/run-data/{SSX_YML}")
+            self.assertEqual(commun.variables(vu(plan))[VARIABLE_JEU], f"/run-data/{SSX_YML}")
 
     def test_les_littlebigplanet_et_ssx_gardent_leur_entree(self):
         """Le jumeau de l'exclusion de Black Ops II: les autres jeux de la
@@ -357,7 +364,7 @@ class ReglagesDuJeu(unittest.TestCase):
                 plan, _journal = preparer(contexte)
                 yml = RPCS3 / f"custom_configs/config_{titre}.yml"
                 self.assertEqual((contexte.emplacement / yml).read_text(), texte)
-                self.assertEqual(commun.variables(plan)[VARIABLE_JEU], f"/run-data/{yml}")
+                self.assertEqual(commun.variables(vu(plan))[VARIABLE_JEU], f"/run-data/{yml}")
 
     def test_black_ops_ii_n_a_aucun_fichier_et_celui_d_hier_part(self):
         """Exclu le 4 décembre 2026 (ADR D75 amendé): au labo, son entrée n'a rien
@@ -373,7 +380,7 @@ class ReglagesDuJeu(unittest.TestCase):
             plan, _journal = preparer(contexte)
             self.assertFalse(ancien.exists())
             self.assertTrue(ancien.parent.is_dir())
-            self.assertNotIn(VARIABLE_JEU, commun.variables(plan))
+            self.assertNotIn(VARIABLE_JEU, commun.variables(vu(plan)))
             self.assertIsNone(adaptateur.reglages_du_jeu(BO2, adaptateur.lire_base()))
             self.assertEqual(
                 (contexte.emplacement / RPCS3 / "config.yml").read_text(), adaptateur.CONFIG_YML
@@ -399,7 +406,7 @@ class ReglagesDuJeu(unittest.TestCase):
             self.assertFalse(ancien.exists())
             self.assertFalse(interface.exists())
             self.assertEqual(autre.read_text(), BO2_TEXTE)
-            self.assertNotIn(VARIABLE_JEU, commun.variables(plan))
+            self.assertNotIn(VARIABLE_JEU, commun.variables(vu(plan)))
             self.assertEqual((dossier / "config.yml").read_text(), adaptateur.CONFIG_YML)
 
     def test_un_ancien_fichier_du_jeu_est_reecrit_depuis_la_base(self):
@@ -786,7 +793,7 @@ class Licences(unittest.TestCase):
             contexte = preparation(racine, titre=BO2)
             self.assertNotIn("licences", contexte.config)
             plan, journal = preparer(contexte)
-            self.assertEqual(plan.controllers, PS3.players)
+            self.assertEqual(vu(plan).controllers, PS3.players)
             self.assertEqual(exdata(contexte), {})
             self.assertEqual(contenus_du_journal(journal), [])
 
@@ -1585,6 +1592,7 @@ class DossiersDUnePersonne(unittest.TestCase):
                 [
                     {
                         "prets_rendus_rpcs3": ["BCES01663_USER1"],
+                        "crees": [],
                         "a_cet_emplacement": True,
                         "a_son_archive": False,
                         "mis_de_cote": [],
@@ -1679,17 +1687,32 @@ class DossiersDUnePersonne(unittest.TestCase):
             plan, _journal = preparer(contexte)
             demarrer(plan)
             dossier = partage(contexte)
-            self.assertFalse((dossier / PRETS).exists(), "rien à prêter, aucun registre")
+            self.assertEqual(
+                json.loads((dossier / PRETS).read_text())["dossiers"],
+                [],
+                "rien à prêter, mais un registre pour la partie",
+            )
             cree = dossier_de_jeu(dossier / "game/BCES00850_USER1", "ICON0.PNG", "USRDIR/bigfart1")
             ecrit = arbre(cree)
             copie, journal = sauvegarder(contexte.emplacement)
             sien = jeu_de(contexte) / "BCES00850_USER1"
             self.assertEqual(arbre(sien) if sien.exists() else {}, ecrit)
             self.assertFalse((dossier / "game/BCES00850_USER1").exists())
+            self.assertFalse((dossier / PRETS).exists())
             self.assertEqual(arbre(copie / "game/BCES00850_USER1"), ecrit)
             self.assertEqual(
                 journal,
-                [{"personnels_rendus_rpcs3": ["BCES00850_USER1"], "laisses_au_partage": []}],
+                [
+                    {
+                        "prets_rendus_rpcs3": [],
+                        "crees": ["BCES00850_USER1"],
+                        "a_cet_emplacement": True,
+                        "a_son_archive": False,
+                        "mis_de_cote": [],
+                        "vers": None,
+                        "raisons": {},
+                    }
+                ],
             )
             contexte.tenus.close()
             suivante = replace(contexte, tenus=contextlib.ExitStack())
@@ -1909,6 +1932,7 @@ class PretsAuPartage(unittest.TestCase):
                 [
                     {
                         "prets_rendus_rpcs3": ["BCES00850_USER1"],
+                        "crees": [],
                         "a_cet_emplacement": False,
                         "a_son_archive": False,
                         "mis_de_cote": [],
@@ -1926,27 +1950,27 @@ class PretsAuPartage(unittest.TestCase):
     def test_un_registre_rend_chaque_dossier_a_l_emplacement_qu_il_nomme(self):
         """Le registre nomme joueur-autre; la salle qui prend le verrou est celle de
         joueur-ami. Le dossier va à joueur-autre, pas à la salle qui lit le registre. Un
-        dossier de personne que le registre ne nomme pas reste à personne: mis de côté."""
+        dossier de personne que le registre ne nomme pas, la partie de joueur-autre l'a
+        créé (le partage n'en tenait aucun au prêt): il la suit, rendu comme créé."""
         with tempfile.TemporaryDirectory() as temporaire:
             ami = preparation(Path(temporaire), choix="joueur-ami", titre=LBP2)
             dossier = partage(ami)
             prete = dossier_de_jeu(dossier / "game/BCES00850_USER1", "USRDIR/littlefart9")
             avant = arbre(prete)
-            anonyme = dossier_de_jeu(dossier / "game/BCES00850_USER2", "USRDIR/bigfart1")
-            laisse = arbre(anonyme)
+            cree = dossier_de_jeu(dossier / "game/BCES00850_USER2", "USRDIR/bigfart1")
+            ecrit = arbre(cree)
             registre(dossier, "joueur-autre", "BCES00850_USER1")
             _plan, journal = preparer(ami)
             rendu = ami.emplacement.parent / "joueur-autre" / RPCS3 / "dev_hdd0/game"
             self.assertEqual(arbre(rendu / "BCES00850_USER1"), avant)
+            self.assertEqual(arbre(rendu / "BCES00850_USER2"), ecrit)
             self.assertFalse((jeu_de(ami) / "BCES00850_USER1").exists())
             self.assertFalse((dossier / PRETS).exists())
-            (cote,) = (dossier / "mis-de-cote").iterdir()
-            self.assertEqual(os.listdir(cote), ["BCES00850_USER2"])
-            self.assertEqual(arbre(cote / "BCES00850_USER2"), laisse)
+            self.assertFalse((dossier / "mis-de-cote").exists())
             (ligne,) = prets_du_journal(journal)
             self.assertEqual(ligne["prets_rendus_rpcs3"], ["BCES00850_USER1"])
-            (personnels,) = personnels_du_journal(journal)
-            self.assertEqual(personnels["mis_de_cote"], ["BCES00850_USER2"])
+            self.assertEqual(ligne["crees"], ["BCES00850_USER2"])
+            self.assertIs(ligne["a_cet_emplacement"], False)
 
     def test_un_dossier_que_l_emplacement_a_deja_est_mis_de_cote_et_les_deux_restent(self):
         """L'emplacement nommé a déjà un dossier de ce nom, rempli ou vide: rien n'est
@@ -1977,6 +2001,7 @@ class PretsAuPartage(unittest.TestCase):
                     [
                         {
                             "prets_rendus_rpcs3": [],
+                            "crees": [],
                             "a_cet_emplacement": False,
                             "a_son_archive": False,
                             "mis_de_cote": ["BCES00850_USER1"],
@@ -2067,6 +2092,32 @@ class PretsAuPartage(unittest.TestCase):
             self.assertTrue((cote / "BCES00850_USER1/USRDIR/littlefart3").is_file())
             (ligne,) = prets_du_journal(journal)
             self.assertIn("partie neuve", ligne["raisons"]["BCES00850_USER1"])
+
+    def test_le_dossier_qu_une_partie_cree_revient_a_la_personne_apres_une_salle_tuee(self):
+        """Une personne joue LittleBigPlanet 2 pour la première fois dans la salle qui écrit:
+        rien à prêter, et le jeu crée BCES00850_USER1 dans le partage. Ou elle avait déjà le
+        sien, prêté, et le jeu crée BCES00850_USER2. La salle est tuée avant son `backup`.
+        La salle suivante, d'une autre personne, rend ce dossier à la première: le partage
+        n'en tenait aucun au prêt, il est à la partie de cette salle, et une salle tuée ne
+        doit pas perdre le dossier d'une personne (revue du 5 décembre 2026)."""
+        for deja in (False, True):
+            with self.subTest(deja=deja), tempfile.TemporaryDirectory() as temporaire:
+                ami = preparation(Path(temporaire), choix="joueur-ami", titre=LBP2)
+                if deja:
+                    a_soi(ami)
+                plan, _journal = preparer(ami)
+                demarrer(plan)
+                cree = "BCES00850_USER2" if deja else "BCES00850_USER1"
+                dossier_de_jeu(partage(ami) / "game" / cree, "USRDIR/bigfart1")
+                ami.tenus.close()
+                autre = voisin(ami, "joueur-autre")
+                _plan, journal = preparer(autre)
+                self.assertTrue((jeu_de(ami) / cree / "USRDIR/bigfart1").is_file())
+                self.assertFalse((jeu_de(autre) / cree).exists())
+                self.assertFalse((partage(ami) / "mis-de-cote").exists())
+                (ligne,) = prets_du_journal(journal)
+                self.assertEqual(ligne["crees"], [cree])
+                self.assertEqual(ligne["prets_rendus_rpcs3"], ["BCES00850_USER1"] if deja else [])
 
     def test_un_dossier_deja_rendu_n_est_pas_cherche(self):
         """La salle est morte entre deux renommages, au prêt ou au rendu: le registre nomme
@@ -2797,7 +2848,7 @@ class C4RefusAvantConteneur(unittest.TestCase):
         self.assertIsNone(erreur)
         self.assertEqual(appels, [])
         (arguments,) = servis
-        self.assertEqual(arguments[4].controllers, 4)
+        self.assertEqual(vu(arguments[4]).controllers, 4)
         self.assertIs(arguments[5], adaptateur.backup)
 
 
@@ -2860,17 +2911,17 @@ class C7Affichage(unittest.TestCase):
     def test_wayland_ne_demande_pas_xwayland_et_x11_une_seule_fois(self):
         with tempfile.TemporaryDirectory() as temporaire:
             wayland, _journal = preparer(preparation(Path(temporaire)))
-        self.assertNotIn("NEL3AB_SWAY_X11", commun.variables(wayland))
+        self.assertNotIn("NEL3AB_SWAY_X11", commun.variables(vu(wayland)))
         with tempfile.TemporaryDirectory() as temporaire:
             x11, _journal = preparer(preparation(Path(temporaire), replace(FICHE, display="x11")))
-        self.assertEqual(commun.variables(x11)["NEL3AB_SWAY_X11"], "1")
+        self.assertEqual(commun.variables(vu(x11))["NEL3AB_SWAY_X11"], "1")
 
 
 class Environnement(unittest.TestCase):
     def test_ni_mangohud_ni_les_variables_d_un_autre_moteur(self):
         with tempfile.TemporaryDirectory() as temporaire:
             plan, _journal = preparer(preparation(Path(temporaire)))
-        noms = set(commun.variables(plan))
+        noms = set(commun.variables(vu(plan)))
         self.assertEqual(
             noms,
             {
@@ -2885,7 +2936,7 @@ class Environnement(unittest.TestCase):
     def test_mangohud_demande_passe_par_le_seul_drapeau_du_lanceur(self):
         with tempfile.TemporaryDirectory() as temporaire:
             plan, _journal = preparer(preparation(Path(temporaire), mangohud=True))
-        trouvees = commun.variables(plan)
+        trouvees = commun.variables(vu(plan))
         self.assertEqual(trouvees["NEL3AB_MANGOHUD"], "1")
         self.assertEqual([n for n in trouvees if "MANGOHUD" in n], ["NEL3AB_MANGOHUD"])
 

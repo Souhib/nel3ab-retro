@@ -50,9 +50,10 @@ Puis il refuse si une salle PS3 tourne (un conteneur étiqueté
 configuration, ce que porte aussi le conteneur où une salle privée fait sa
 copie) ou si un conteneur monte le partage, et s'il ne prend pas le
 verrou d'écriture du partage (`ecrivain.lock`, celui des salles). Le verrou
-pris, il rend d'abord à son emplacement le dossier d'une personne qu'une salle
-tuée a laissé prêté au partage (`adaptateur.rendre_les_prets`, ADR D73,
-troisième amendement): son conteneur monte dev_hdd0/game en écriture. Chaque
+pris, il rend d'abord à son emplacement (ou à son archive, après une « partie
+neuve ») le dossier d'une personne qu'une salle tuée a laissé prêté au partage,
+et ce que sa partie y a créé (`adaptateur.rendre_les_prets`, ADR D73, troisième
+amendement): son conteneur monte dev_hdd0/game en écriture. Chaque
 paquet passe alors seul dans un conteneur bâti comme celui d'une salle, sans
 manette ni carte: l'image et le moteur de la configuration, aucun réseau,
 aucune capacité, le compte de l'hôte, le dev_hdd0/game du partage en écriture
@@ -424,13 +425,14 @@ def installer(
         if not adaptateur.tenir(partage, tenus):
             raise RefusError(f"une salle tient {partage / adaptateur.VERROU}")
         # Une salle tuée pendant sa partie a pu laisser le dossier d'une personne prêté au
-        # dev_hdd0/game du partage, que le conteneur de l'outil monte en écriture: il
-        # retourne d'abord à l'emplacement que son registre nomme, comme le ferait la
-        # prochaine salle qui écrit (ADR D73, troisième amendement).
+        # dev_hdd0/game du partage, que le conteneur de l'outil monte en écriture, ou un
+        # dossier que sa partie y a créé: ils retournent d'abord là où son registre le dit,
+        # comme le ferait la prochaine salle qui écrit (ADR D73, troisième amendement).
         if (retour := adaptateur.rendre_les_prets(partage)) is not None:
             dire(
                 {
                     "prets_rendus_rpcs3": list(retour.rendus),
+                    "crees": list(retour.crees),
                     "a_son_archive": retour.a_l_archive,
                     "mis_de_cote": list(retour.mis_de_cote),
                     "vers": retour.vers,

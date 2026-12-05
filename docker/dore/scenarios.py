@@ -427,8 +427,9 @@ def ps3_contenus_bo2_lecture(racine: Path) -> dict:
 
 
 def ps3_contenus_prive(racine: Path) -> dict:
-    """LittleBigPlanet 2 pendant la partie d'une autre salle: sans marque connue, il se
-    joue en privé, son installation dans l'emplacement. Il relie BCES00850DLC0, que le
+    """LittleBigPlanet 2 pendant la partie d'une autre salle: son partage n'a pas
+    USRDIR/hash.dat, la marque de la disposition C (ADR D77), et il se joue en privé, son
+    installation dans l'emplacement. Il relie BCES00850DLC0, que le
     reçu nomme (les 9 contenus du partage de production y vont); ni BCES00850, où le jeu
     s'installe, ni BCES00850_USER1, son cache par joueur, que le reçu ne nomme pas. Un
     paquet au dossier du titre passe par la copie privée (`ps3-copie-privee`): sans son

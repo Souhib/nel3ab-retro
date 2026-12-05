@@ -447,6 +447,26 @@ def ps3_contenus_prive(racine: Path) -> dict:
     return config
 
 
+def ps3_personnels(racine: Path) -> dict:
+    """LittleBigPlanet 2, la salle qui écrit le partage (5 décembre 2026): la personne a
+    déjà son dossier BCES00850_USER1, monté par-dessus le partage. Le partage, copié du
+    labo, tient le dossier BCES00850_USER1 de quelqu'un d'autre, mis de côté, et le point
+    de montage vide BCES00850_USER2 d'une partie d'avant, retiré. L'installation du jeu et
+    NPEA00243, que RPCS3 installe depuis le disque, restent au partage."""
+    config = ps3(racine, rom=disque_ps3("BCES00850"))
+    partage = racine / "state" / LBP2 / "partage-rpcs3"
+    ecrire(partage / "game/BCES00850/PARAM.SFO", b"PSF\x00 de l'installation")
+    ecrire(partage / "game/BCES00850/USRDIR/data.farc", b"installation du jeu")
+    ecrire(partage / "game/NPEA00243/PARAM.SFO", b"PSF\x00 du disque")
+    ecrire(partage / "game/BCES00850_USER1/PARAM.SFO", b"PSF\x00 de quelqu'un d'autre")
+    ecrire(partage / "game/BCES00850_USER1/USRDIR/bigfart1", b"profil de quelqu'un d'autre")
+    (partage / "game/BCES00850_USER2").mkdir()
+    sien = racine / "state" / LBP2 / "joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1"
+    ecrire(sien / "PARAM.SFO", b"PSF\x00 de la personne")
+    ecrire(sien / "USRDIR/littlefart3", b"profil de la personne")
+    return config
+
+
 # --- PlayStation 4 (shadPS4) ----------------------------------------------------------
 
 
@@ -742,6 +762,11 @@ SCENARIOS_PS3 = [
         emplacement="joueur-ami",
         preparer=ps3_contenus_prive,
         tenus=(VERROU_LBP2,),
+    ),
+    # Les dossiers qu'un jeu écrit pour une personne vivent dans son emplacement: la
+    # salle qui écrit le partage monte le sien, et sort du partage celui d'un autre.
+    replace(
+        P3, nom="ps3-personnels", titre=LBP2, emplacement="joueur-ami", preparer=ps3_personnels
     ),
     *communs(P3),
     replace(P3, nom="ps3-refus-titre", titre=SWITCH),

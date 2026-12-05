@@ -4049,6 +4049,60 @@ class RevueDeLaDispositionC(unittest.TestCase):
                 self.assertEqual(len(list(output.rglob("*"))), borne + 1)
                 self.assertEqual((titre_de(contexte) / "USRDIR/EBOOT.BIN").read_bytes(), eboot)
 
+    def test_l_eboot_du_partage_n_est_copie_que_s_il_est_un_executable_entier(self):
+        """La disposition C copie USRDIR/EBOOT.BIN du partage tel quel. Vide, sans « SCE\\0 »,
+        l'en-tête des exécutables signés de la PS3 (ceux des trois partages du labo l'ont, lus
+        le 5 décembre 2026), ou changé pendant sa lecture: la disposition C n'est pas prise, la
+        salle joue sa copie privée, faite des paquets du propriétaire, et la raison le dit. Le
+        témoin, le même partage sans changement, donne la disposition C. Le changement se fait
+        entre les deux lectures de sa taille et de sa date, par la fonction qui lit les octets
+        (`lire_jusqu_a`), à la place de l'outil des contenus qui l'écrirait en même temps."""
+
+        def grandit_pendant(eboot: Path, reelle):
+            def lire(fd: int, limite: int) -> bytes:
+                octets = reelle(fd, limite)
+                with eboot.open("ab") as ecrit:
+                    ecrit.write(b"suite ecrite pendant la lecture")
+                return octets
+
+            return lire
+
+        cas = {
+            "entier": (None, None),
+            "vide": (b"", "est vide"),
+            "sans en-tête": (
+                b"\x7fELF un executable dechiffre",
+                "ne commence pas par « SCE\\0 », l'en-tête des exécutables de la PS3",
+            ),
+            "changé pendant sa lecture": ("pendant", "a changé pendant sa lecture"),
+        }
+        for nom, (octets, raison) in cas.items():
+            with self.subTest(nom), tempfile.TemporaryDirectory() as temporaire:
+                contexte = lbp_c(Path(temporaire), LBP3)
+                lu = partage(contexte) / "game/BCES01663/USRDIR/EBOOT.BIN"
+                avec = contextlib.ExitStack()
+                if octets == "pendant":
+                    # create=True: avant la correction, rien ne s'appelle ainsi, et l'essai
+                    # tombe sur son assertion, pas sur le remplacement.
+                    reelle = getattr(adaptateur, "lire_jusqu_a", None)
+                    lire = grandit_pendant(lu, reelle)
+                    avec.enter_context(patch.object(adaptateur, "lire_jusqu_a", lire, create=True))
+                elif octets is not None:
+                    lu.write_bytes(octets)
+                with avec:
+                    docker = essai.FauxDocker()
+                    _plan, journal, erreur = en_prive(contexte, docker)
+                self.assertIsNone(erreur)
+                self.assertEqual(docker.appels, [])
+                if raison is None:
+                    self.assertEqual(modes(journal), ["lecture-c"])
+                    continue
+                self.assertEqual(modes(journal), ["prive"])
+                self.assertEqual(
+                    journal[0]["raison"], f"{SANS_C}USRDIR/EBOOT.BIN du partage {raison}"
+                )
+                self.assertFalse(titre_de(contexte).exists())
+
 
 class C4RefusAvantConteneur(unittest.TestCase):
     """Chaque refus arrive avant toute commande et avant toute copie."""

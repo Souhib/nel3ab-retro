@@ -503,6 +503,10 @@ PRIVE_C = "output"
 EBOOT = "EBOOT.BIN"
 #: Les EBOOT.BIN des trois partages du labo font 4,2 à 7,0 Mo (5 décembre 2026).
 EBOOT_MAX = 64 << 20
+#: Le début d'un exécutable signé de la PS3 (SELF): les EBOOT.BIN des trois partages des labos
+#: maj-lbp et lbp-lecteur commencent ainsi (lus le 5 décembre 2026, la nuit). Un fichier vide
+#: ou coupé avant son en-tête n'est pas copié (revue de la même nuit).
+EN_TETE_SELF = b"SCE\x00"
 #: Ce que les paquets de mise à jour posent dans USRDIR/output, relié dans le output privé:
 #: brg_patch.map, et brg_patch.map.csv pour LittleBigPlanet 3 (partages du labo).
 RELIES_DANS_OUTPUT = re.compile(r"brg_patch\.[A-Za-z0-9_.]{1,32}")
@@ -1729,11 +1733,64 @@ class TitreC(NamedTuple):
     eboot: bytes
 
 
+def lire_jusqu_a(fd: int, limite: int) -> bytes:
+    """Au plus `limite` octets du fichier ouvert en `fd`, depuis sa position, jusqu'à sa fin."""
+    morceaux, reste = [], limite
+    while reste > 0:
+        morceau = os.read(fd, min(reste, 1 << 20))
+        if not morceau:
+            break
+        morceaux.append(morceau)
+        reste -= len(morceau)
+    return b"".join(morceaux)
+
+
+def lire_l_eboot(usr: int) -> bytes | str:
+    """USRDIR/EBOOT.BIN du USRDIR du partage ouvert en `usr`, ou pourquoi la disposition C ne le
+    copie pas: absent, un lien, autre chose qu'un fichier, plus grand que EBOOT_MAX, vide, sans
+    EN_TETE_SELF, ou changé pendant sa lecture (sa taille et sa date, lues avant et après sur
+    le même descripteur, diffèrent). Rien n'est suivi (D36).
+
+    Le verrou des lecteurs écarte l'outil des contenus pendant la préparation (`partager`), et
+    le jeu de la salle qui écrit ne réécrit pas EBOOT.BIN (labo lbp-lecteur, section 6): ces
+    deux refus gardent ce qu'un autre écrivain laisserait, un fichier coupé ou en cours.
+    """
+    try:
+        fd = os.open(EBOOT, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=usr)
+    except FileNotFoundError:
+        return "est absent"
+    except OSError as erreur:
+        return "est un lien" if erreur.errno == errno.ELOOP else "est autre chose qu'un fichier"
+    try:
+        avant = os.fstat(fd)
+        if not stat.S_ISREG(avant.st_mode):
+            return "est autre chose qu'un fichier"
+        if avant.st_size > EBOOT_MAX:
+            return f"est plus grand que {EBOOT_MAX} octets"
+        octets = lire_jusqu_a(fd, EBOOT_MAX + 1)
+        apres = os.fstat(fd)
+    finally:
+        os.close(fd)
+    if len(octets) > EBOOT_MAX:
+        return f"est plus grand que {EBOOT_MAX} octets"
+    if (avant.st_size, avant.st_mtime_ns, len(octets)) != (
+        apres.st_size,
+        apres.st_mtime_ns,
+        apres.st_size,
+    ):
+        return "a changé pendant sa lecture"
+    if not octets:
+        return "est vide"
+    if not octets.startswith(EN_TETE_SELF):
+        return "ne commence pas par « SCE\\0 », l'en-tête des exécutables de la PS3"
+    return octets
+
+
 def lire_le_titre_c(partage: Path, titre: str) -> TitreC | str:
     """Ce que la disposition C fera du dossier du titre du partage, ou pourquoi elle n'est pas
     prise: un niveau au-delà de sa borne, pas de vrai USRDIR, un EBOOT.BIN qui n'est pas un
-    fichier ordinaire, un USRDIR/output qui n'est pas un dossier. Rien n'est suivi."""
-    lieu = partage / "game" / titre
+    exécutable entier (`lire_l_eboot`), un USRDIR/output qui n'est pas un dossier. Rien n'est
+    suivi."""
     titre_fd = ouvrir_dossier(partage, "game", titre)
     if titre_fd is None:
         return f"le partage n'a pas de dossier {titre}"
@@ -1753,9 +1810,9 @@ def lire_le_titre_c(partage: Path, titre: str) -> TitreC | str:
         usrdir = os.listdir(usr)
         if len(usrdir) > USRDIR_MAX:
             return f"USRDIR du partage tient {len(usrdir)} entrées, plus que les {USRDIR_MAX} lues"
-        eboot = lire_ou_dire(usr, EBOOT, EBOOT_MAX, lieu / "USRDIR" / EBOOT)
+        eboot = lire_l_eboot(usr)
         if isinstance(eboot, str):
-            return f"USRDIR/{EBOOT} du partage est {eboot}"
+            return f"USRDIR/{EBOOT} du partage {eboot}"
         etat = nature(usr, PRIVE_C)
         out = sous_dossier(usr, PRIVE_C) if etat == "un dossier" else None
     finally:

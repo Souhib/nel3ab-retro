@@ -76,8 +76,11 @@ après l'arrêt de ses conteneurs. Elle monte les trois dossiers en écriture, a
 chemins d'aujourd'hui. Une salle qui arrive pendant sa partie:
 
 - lit l'installation si elle est achevée (`INSTALLE`): le dossier du titre est à
-  elle, fait de liens vers `/partage-rpcs3/game`, monté en lecture seule. Pas
-  tout dev_hdd0/game en lecture seule: RPCS3 réécrit le PARAM.SFO du titre à
+  elle, fait de liens vers `/partage-rpcs3/game/<titre>`, où ce seul dossier du
+  partage est monté en lecture seule (chaque dossier lu a son montage, jamais
+  tout dev_hdd0/game: la salle qui écrit y prête le dossier d'une personne, voir
+  LES DOSSIERS D'UNE PERSONNE; LUS_MAX au plus). Pas tout dev_hdd0/game de
+  l'emplacement en lecture seule: RPCS3 réécrit le PARAM.SFO du titre à
   chaque démarrage (cellGameContentPermit), et sa source fait d'un échec une
   erreur fatale (`ensure(temp.commit())`, 26c0f450). Ses caches restent ceux de
   son emplacement: RPCS3 ouvre son cache SPU en écriture et s'en passe s'il ne
@@ -119,11 +122,23 @@ dossier de dev_hdd0/game où RPCS3 l'a installé, et sa DRM. À chaque départ:
   aussi chaque dossier que le reçu nomme, entrée par entrée comme celui du
   titre: un contenu va dans le dossier que son paquet nomme, pas toujours dans
   celui du disque (les 49 de LittleBigPlanet vont dans BCES00141DLC0);
-- la salle privée relie, de la même façon et avec le même montage en lecture
+- la salle privée relie, de la même façon et avec les mêmes montages en lecture
   seule, les dossiers du reçu hors de celui du titre (5 décembre 2026, demande
   du propriétaire: la deuxième salle d'un jeu jouait sans ses contenus). Le
   dossier du titre reste le sien: le jeu s'y installe et y écrit à chaque
   départ. Si l'un de ces dossiers ne se relie pas, aucun ne l'est;
+- la salle privée a sa propre copie à jour du dossier du titre (5 décembre 2026
+  au soir, décision du propriétaire: « Sa propre copie à jour »). Le reçu garde
+  l'historique de chaque paquet que l'outil a installé dans le dossier du titre,
+  dans l'ordre (`historique`); la salle les refait dans dev_hdd0/game de son
+  emplacement, par le même conteneur que l'outil (`installer_un_paquet`), après
+  avoir vérifié l'empreinte de chaque fichier, et seulement ce que sa copie n'a
+  pas encore (son reçu privé, sous COPIE_PRIVEE). Au labo maj-lbp, la deuxième
+  salle de LittleBigPlanet, qui jouait le disque, a réécrit le profil qu'une
+  personne avait joué en 1.30, et RPCS3 est tombé en entrant au pod (r4, r14):
+  si la copie échoue, la salle refuse, jamais elle ne retombe sur le disque. Un
+  reçu sans historique complet (Black Ops II en production) garde la salle
+  d'avant, et le journal le dit (`copie_privee_rpcs3`);
 - aucune salle ne relie un dossier par joueur que le jeu écrit à chaque partie
   (`DOSSIER_D_UN_JOUEUR`), même nommé par le reçu;
 - une ligne du journal du worker dit les contenus du reçu, si la salle les
@@ -141,42 +156,53 @@ l'introduction. Ces dossiers vivent maintenant dans l'emplacement, à leur place
 
 - une salle qui lit ou joue en privé a le dev_hdd0/game de son emplacement: le
   jeu y crée et y écrit le sien, et aucune ne relie celui du partage;
-- la salle qui écrit monte tout dev_hdd0/game du partage, puis chaque dossier de
-  la personne PAR-DESSUS, de son emplacement à sa place
-  (`-v <emplacement>/.../game/BCES00850_USER1:/run-data/.../game/BCES00850_USER1`).
-  Le jeu le trouve (cellGameDataCheck lit son PARAM.SFO) et y écrit sans rien
-  créer: RPCS3 réécrit son PARAM.SFO par un fichier temporaire du même dossier
-  (cellGame.cpp:1054-1059 de la 26c0f450), et LittleBigPlanet n'y fait que créer,
-  écrire et effacer ses fichiers (aucun sys_fs_rename sous dev_hdd0/game dans les
-  46 journaux du labo). Le point de montage, vide, est créé par l'hôte dans le
-  partage, comme ceux de PARTAGES. Le plan donne ce montage après celui du
-  partage, et Docker trie aussi ses montages pour qu'un chemin ne cache pas un
-  montage plus profond (sortMounts de moby). Aucune vraie salle ne l'a encore
-  monté: c'est la preuve qui manque;
+- la salle qui écrit monte tout dev_hdd0/game du partage, et y PRÊTE le temps de
+  sa partie chaque dossier de la personne: juste avant le moteur, un renommage le
+  fait passer de l'emplacement au dev_hdd0/game du partage (`preter`, que `serve`
+  appelle par le plan différé), et après le `docker stop`, `backup` le rend par un
+  autre renommage (`rendre_les_prets`), avant de copier. Le jeu voit alors le
+  dossier de son titre et celui de la personne dans un SEUL montage: LittleBigPlanet
+  3 à jour renomme, à 2:02 de chaque retour, un fichier du premier vers le second
+  (labo maj-lbp, r11 et r12), et entre deux montages Linux refuse (EXDEV,
+  « Invalid cross-device link »), RPCS3 en fait une erreur fatale (sys_fs.cpp:2300)
+  et la garde arrête le moteur. C'était la façon d'avant: chaque dossier monté
+  par-dessus le partage (ADR D73, deuxième amendement). L'emplacement et le partage
+  doivent être sur un même système de fichiers (`meme_systeme`), sinon la salle
+  refuse: ni copie, ni montage à la place;
+- avant de déplacer quoi que ce soit, la salle écrit à la racine du partage, qu'aucun
+  conteneur ne voit, un registre (PRETS) qui nomme l'emplacement et ses dossiers,
+  écrit en entier, synchronisé, renommé d'un coup, sans suivre de lien. Une salle
+  tuée pendant sa partie le laisse: le preneur suivant du verrou (une salle qui
+  écrit, de n'importe quelle personne, ou l'outil des contenus) rend d'abord chaque
+  dossier à l'emplacement que le registre nomme, jamais à un autre. Un dossier que
+  cet emplacement a déjà, un emplacement qui n'existe plus (une « partie neuve » l'a
+  archivé), ou une entrée qui n'est pas un dossier vont de côté, et le journal le
+  dit. Le registre part quand tout est revenu. Une salle qui échoue sans `docker
+  stop` confirmé (le moteur peut encore écrire) ne rend rien: le registre attend le
+  preneur suivant, comme pour une salle tuée;
 - une personne qui n'a pas encore son dossier le fait créer par le jeu dans le
   partage: RPCS3 l'écrit dans _GDATA_<n> puis le renomme (cellGame.cpp:1310 et
-  1042), et un renommage ne traverse pas un montage (EXDEV), ni ne remplace un
-  nom pris (renameat2 avec RENAME_NOREPLACE, File.cpp:1668): aucun montage ne peut
-  l'attendre à sa place. Après l'arrêt du conteneur, `backup` le range dans
-  l'emplacement par un seul renommage (`rendre`), avant de copier. Si la salle
-  meurt avant, il reste au partage, et la salle suivante le met de côté;
-- au départ, la salle qui écrit sort de dev_hdd0/game tout dossier de personne
-  qu'elle y trouve et qui n'est pas un point de montage vide (une copie du labo,
-  un dossier que la salle d'avant n'a pas rendu): il va à la racine du partage,
-  qu'aucun conteneur ne voit, sous `mis-de-cote/<heure>/`, par un renommage qui
-  ne le suit pas. Personne ne le reçoit. Un point de montage vide d'une partie
-  d'avant est repris si l'emplacement a ce dossier, retiré sinon, parce que
-  RPCS3 ne créerait pas le dossier d'une personne par-dessus;
+  1042). Après l'arrêt du conteneur, `backup` le range dans l'emplacement par un
+  seul renommage (`rendre`), avant de copier. Si la salle meurt avant, il reste
+  au partage, sans registre qui le nomme, et la salle suivante le met de côté;
+- au départ, après le rendu des prêts d'une salle tuée, la salle qui écrit sort de
+  dev_hdd0/game tout dossier de personne qu'elle y trouve (une copie du labo, un
+  dossier qu'une partie n'a pas rendu): il va à la racine du partage, sous
+  `mis-de-cote/<heure>/`, par un renommage qui ne le suit pas. Personne ne le
+  reçoit. Un dossier de personne vide (un point de montage de la façon d'avant) est
+  retiré, parce que RPCS3 ne créerait pas le dossier d'une personne par-dessus, et
+  qu'un prêt le remplacerait sans rien dire;
 - un `_GDATA_<n>` qu'une partie tuée a laissé est effacé par RPCS3 lui-même au
   démarrage suivant (Emulator::Init, System.cpp:800-813), dans le partage;
-- un lien à la place d'un dossier de la personne refuse la partie (D36): Docker
-  suivrait sur l'hôte un lien donné comme source d'un montage. Au-delà de
-  PERSONNELS_MAX dossiers, la salle refuse aussi.
+- un lien à la place d'un dossier de la personne refuse la partie (D36). Au-delà
+  de PERSONNELS_MAX dossiers, la salle refuse aussi.
 
-Une ligne du journal du worker dit ce que la salle qui écrit a monté, mis de côté
-(et où) ou retiré (`personnels_rpcs3`), une autre ce que `backup` a rendu à
-l'emplacement ou laissé au partage (`personnels_rendus_rpcs3`). Sans dossier de
-personne, aucune ligne: Naruto et Black Ops II n'en écrivent pas.
+Des lignes du journal du worker disent ce que la salle qui écrit prête, met de
+côté (et où) ou retire (`personnels_rpcs3`), ce qu'un registre a rendu, et si
+c'était à cet emplacement (`prets_rendus_rpcs3`, sans le nom d'un autre
+emplacement), et ce que `backup` a rangé de ce que le jeu a créé
+(`personnels_rendus_rpcs3`). Sans dossier de personne, aucune ligne: Naruto et
+Black Ops II n'en écrivent pas.
 
 NPEA00243, que LittleBigPlanet 2 laisse aussi dans dev_hdd0/game, n'est pas à une
 personne: RPCS3 l'installe au premier démarrage depuis PS3_EXTRA/D000/DATA000.PKG
@@ -190,14 +216,17 @@ from __future__ import annotations
 import contextlib
 import errno
 import fcntl
+import functools
+import hashlib
 import json
 import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import time
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -209,8 +238,10 @@ from moteurs.socle.emplacement import (
     ouvrir_sans_lien,
     sans_lien,
 )
+from moteurs.socle.emplacement import valide as emplacement_valide
 from moteurs.socle.lancement import (
     DEPOT,
+    ROOM_LABEL,
     EngineLaunch,
     captures_s,
     engine_environment,
@@ -263,8 +294,14 @@ PARTAGES = {
     "cache": ("home", ".cache", "rpcs3", "cache"),
     "mesa_shader_cache": ("home", ".cache", "mesa_shader_cache"),
 }
-#: Là où une salle lectrice voit dev_hdd0/game du partage, en lecture seule.
+#: Là où une salle lectrice voit les dossiers du partage qu'elle relie: chacun monté seul,
+#: en lecture seule, à `/partage-rpcs3/game/<dossier>` (ADR D73, troisième amendement).
 LECTURE = "/partage-rpcs3/game"
+#: Les dossiers du partage qu'une salle qui lit, ou qui joue en privé, monte au plus: un
+#: montage par dossier lu. Les reçus du 5 décembre 2026 en font lire deux au plus par titre
+#: (Naruto et un contenu, ou BCES00850 et BCES00850DLC0); seize laissent de la marge et
+#: bornent les montages qu'un reçu ferait demander à Docker.
+LUS_MAX = 16
 #: Ce qu'un jeu écrit en DERNIER quand son installation est finie, par titre du
 #: disque, relatif à dev_hdd0/game/<titre>. Naruto (BLES01951), labo j2: le jeu
 #: crée son dossier et son PARAM.SFO dès le début (cellGameContentPermit, 56,3 s),
@@ -326,12 +363,19 @@ PERSONNELS_MAX = 8
 #: Là où la salle qui écrit range un dossier de personne trouvé dans le partage, à sa
 #: racine, qu'aucun conteneur ne voit: `mis-de-cote/<heure>/<dossier>`.
 MIS_DE_COTE = "mis-de-cote"
-#: Les emplacements dont la salle écrit en ce moment le partage de leur titre, et les
-#: points de montage qu'elle y a créés pour leurs dossiers. `backup` le lit après la
-#: partie; la salle le retire en se fermant (`contexte.tenus`), juste avant de rendre
-#: le verrou. Une salle est un processus: le dictionnaire n'a qu'une entrée, sauf dans
-#: les essais, qui ouvrent plusieurs salles.
-ECRIVAINS: dict[Path, frozenset[str]] = {}
+#: Le registre des dossiers d'une personne que la salle qui écrit prête au dev_hdd0/game du
+#: partage le temps de sa partie, à la racine du partage, qu'aucun conteneur ne voit: quel
+#: emplacement, quels dossiers. Écrit en entier et synchronisé AVANT le premier
+#: déplacement, retiré quand le dernier dossier est revenu (ADR D73, troisième amendement).
+PRETS = "prets.json"
+PRETS_FORMAT = 1
+#: Un registre de huit dossiers pèse moins de 300 octets.
+PRETS_MAX = 4096
+#: Les emplacements dont la salle écrit en ce moment le partage de leur titre. `backup` le
+#: lit; la salle le retire en se fermant (`contexte.tenus`), juste avant de rendre le
+#: verrou. Une salle est un processus: l'ensemble n'a qu'une entrée, sauf dans les
+#: essais, qui ouvrent plusieurs salles.
+ECRIVAINS: set[Path] = set()
 #: Les raisons que le journal du worker donne pour une salle qui lit sans marque, pour
 #: un titre sans marque connue, et ce qu'ajoute une salle privée qui relie le reçu.
 LU_SANS_MARQUE = (
@@ -650,6 +694,12 @@ def examiner(
     l'emplacement (un vrai dossier dans l'un de ces dossiers) n'est ni remplacée ni
     effacée: elle refuse la lecture.
     """
+    if len(dossiers) > LUS_MAX:
+        return Examen(
+            {},
+            f"le reçu fait lire {len(dossiers)} dossiers du partage, plus que les "
+            f"{LUS_MAX} qu'une salle monte",
+        )
     entrees: dict[str, list[str]] = {}
     for dossier in dossiers:
         source = ouvrir_dossier(partage, "game", dossier)
@@ -803,13 +853,14 @@ def defaire_dans(parent: int, nom_du_dossier: str) -> None:
 class Personnels(NamedTuple):
     """Ce que la salle qui écrit le partage fait des dossiers d'une personne."""
 
-    #: Les dossiers de l'emplacement, montés chacun à sa place dans dev_hdd0/game.
-    montes: tuple[str, ...]
+    #: Les dossiers de l'emplacement, prêtés au dev_hdd0/game du partage au départ du moteur.
+    prets: tuple[str, ...]
     #: Les dossiers de personne trouvés dans le partage, sortis de dev_hdd0/game, et
     #: où ils sont, relatif au dossier du titre.
     mis_de_cote: tuple[str, ...] = ()
     vers: str | None = None
-    #: Les points de montage vides qu'une partie d'avant a laissés, retirés.
+    #: Les dossiers de personne vides trouvés dans le partage (les points de montage de la
+    #: façon d'avant le 5 décembre 2026 au soir), retirés.
     points_retires: tuple[str, ...] = ()
 
 
@@ -820,9 +871,10 @@ def noms_de_personne(dossier: int) -> list[str]:
 def a_la_personne(slot: Path, stricte: bool) -> list[str]:
     """Les dossiers d'une personne de l'emplacement: de vrais dossiers, jamais un lien.
 
-    `stricte`, pour un montage: Docker suivrait sur l'hôte un lien donné comme source,
-    il refuse la partie sous le message de D36, comme ce qui n'est pas un dossier ou un
-    nombre au-delà de PERSONNELS_MAX. Sinon, pour une copie, un lien est laissé de côté.
+    `stricte`, pour un prêt: un lien prêté au partage mènerait le conteneur, et l'hôte au
+    rendu, ailleurs; il refuse la partie sous le message de D36, comme ce qui n'est pas un
+    dossier ou un nombre au-delà de PERSONNELS_MAX. Sinon, pour une copie, un lien est
+    laissé de côté.
     """
     sans_lien(slot, *PARTAGES["game"])
     jeu = ouvrir_dossier(slot, *PARTAGES["game"])
@@ -844,7 +896,7 @@ def a_la_personne(slot: Path, stricte: bool) -> list[str]:
     if stricte and len(siens) > PERSONNELS_MAX:
         raise ValueError(
             f"PlayStation 3 slot {slot} holds {len(siens)} personal game folders, "
-            f"more than the {PERSONNELS_MAX} a room mounts"
+            f"more than the {PERSONNELS_MAX} a room lends to its share"
         )
     return siens
 
@@ -863,22 +915,74 @@ def vide(dossier: int, nom: str) -> bool:
         os.close(fd)
 
 
+def existe(dossier: int, nom: str) -> bool:
+    """Une entrée `nom` de `dossier`, quelle qu'elle soit, lien compris, sans la suivre."""
+    try:
+        os.stat(nom, dir_fd=dossier, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def horodatage() -> str:
     """Un nom de dossier unique et daté, comme celui d'une copie de `backup`."""
     return f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime())}-{time.time_ns()}"
 
 
-def monter_les_personnels(slot: Path, racine: Path) -> tuple[Personnels, list[str]]:
-    """Les dossiers de la personne montés par-dessus le partage, qui n'en garde aucun autre.
+def ecrire_en_entier(racine: Path, nom: str, texte: str) -> None:
+    """`racine/nom` écrit sous un nom partiel, synchronisé, puis renommé d'un coup, sans
+    suivre de lien: un lecteur, ou la salle qui suit une salle tuée, ne lit jamais un
+    fichier à moitié écrit. Le reçu des contenus et le registre des prêts passent par là."""
+    partiel = nom + ".partiel"
+    sans_lien(racine, partiel)
+    with ouvrir_sans_lien(racine, partiel) as fichier:
+        fichier.write(texte)
+        fichier.flush()
+        os.fsync(fichier.fileno())
+    fd = os.open(racine, DOSSIER)
+    try:
+        os.rename(partiel, nom, src_dir_fd=fd, dst_dir_fd=fd)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
-    Dans le partage, un dossier de personne vide est un point de montage qu'une partie
-    d'avant a laissé: repris si l'emplacement a le sien, retiré sinon (RPCS3 ne crée
-    pas un dossier par-dessus un nom pris). Tout autre (rempli, lien, fichier) est le
-    profil de quelqu'un d'autre: sorti de dev_hdd0/game vers MIS_DE_COTE par un seul
-    renommage, sans le suivre, et donné à personne. Le contrôle de l'emplacement vient
-    d'abord: un refus laisse le partage tel quel.
+
+def meme_systeme(slot: Path, racine: Path) -> None:
+    """dev_hdd0/game de l'emplacement et celui du partage sont sur un même système de
+    fichiers, ou un refus: un renommage ne passe pas de l'un à l'autre (EXDEV). Ni copie ni
+    montage à la place: la copie laisserait deux profils, le montage est le défaut que le
+    prêt répare (labo maj-lbp, r11 et r12). Les deux sont frères sous `<state>/<titre>`."""
+    jeu_slot = ouvrir_dossier(slot, *PARTAGES["game"])
+    jeu_partage = ouvrir_dossier(racine, "game")
+    try:
+        if jeu_slot is None or jeu_partage is None:
+            raise OSError(errno.ENOENT, "dev_hdd0/game manque", str(slot))
+        if os.fstat(jeu_slot).st_dev != os.fstat(jeu_partage).st_dev:
+            raise ValueError(
+                f"PlayStation 3 slot {slot} and its title's share {racine} are not on the same "
+                "file system: a person's folder cannot be lent to the share by one rename"
+            )
+    finally:
+        for fd in (jeu_slot, jeu_partage):
+            if fd is not None:
+                os.close(fd)
+
+
+def preparer_les_personnels(slot: Path, racine: Path) -> Personnels:
+    """Les dossiers que la salle qui écrit prêtera au partage, et le partage vidé de ceux
+    de quiconque, avant le moteur et sans rien prêter encore (voir `preter`).
+
+    Dans le partage, après le rendu des prêts d'une salle tuée (`rendre_les_prets`), un
+    dossier de personne vide est un point de montage de la façon d'avant: retiré, parce que
+    RPCS3 ne crée pas un dossier par-dessus un nom pris, et qu'un renommage le remplacerait
+    sans rien dire. Tout autre (rempli, lien, fichier) est le profil de quelqu'un que
+    personne ne réclame: sorti de dev_hdd0/game vers MIS_DE_COTE par un seul renommage,
+    sans le suivre, et donné à personne. Les contrôles de l'emplacement viennent d'abord:
+    un refus laisse le partage tel quel.
     """
     siens = a_la_personne(slot, stricte=True)
+    if siens:
+        meme_systeme(slot, racine)
     jeu = ouvrir_dossier(racine, "game")
     if jeu is None:
         raise OSError(errno.ENOENT, "le dossier game du partage a disparu", str(racine / "game"))
@@ -886,9 +990,8 @@ def monter_les_personnels(slot: Path, racine: Path) -> tuple[Personnels, list[st
     try:
         for nom in noms_de_personne(jeu):
             if vide(jeu, nom):
-                if nom not in siens:
-                    os.rmdir(nom, dir_fd=jeu)
-                    retires.append(nom)
+                os.rmdir(nom, dir_fd=jeu)
+                retires.append(nom)
                 continue
             if cote is None:
                 heure = horodatage()
@@ -896,29 +999,220 @@ def monter_les_personnels(slot: Path, racine: Path) -> tuple[Personnels, list[st
                 vers = f"{PARTAGE}/{MIS_DE_COTE}/{heure}"
             os.rename(nom, nom, src_dir_fd=jeu, dst_dir_fd=cote)
             mis.append(nom)
-        for nom in siens:
-            # Le point de montage, créé par l'hôte comme ceux de PARTAGES.
-            with contextlib.suppress(FileExistsError):
-                os.mkdir(nom, dir_fd=jeu)
     finally:
         os.close(jeu)
         if cote is not None:
             os.close(cote)
-    montages = []
-    for nom in siens:
-        chemin = (*PARTAGES["game"], nom)
-        montages += ["-v", f"{slot.joinpath(*chemin)}:{dans_le_conteneur(chemin)}"]
-    return Personnels(tuple(siens), tuple(mis), vers, tuple(retires)), montages
+    return Personnels(tuple(siens), tuple(mis), vers, tuple(retires))
 
 
-def rendre(slot: Path, points: Collection[str]) -> None:
-    """Après la partie de la salle qui écrit, chaque dossier de personne que le jeu a
-    créé dans le partage rejoint l'emplacement, par un seul renommage.
+def preter(slot: Path, racine: Path, noms: Sequence[str]) -> None:
+    """Chaque dossier de la personne passe de l'emplacement au dev_hdd0/game du partage, par
+    un seul renommage, juste avant le moteur: le jeu renomme alors entre le dossier du titre
+    et le sien dans un seul montage (labo maj-lbp: LittleBigPlanet 3 à jour le fait à 2:02).
 
-    `points`: les points de montage de la salle, vides après l'arrêt; ils restent, la
-    salle suivante les reprend ou les retire. Un dossier que l'emplacement a déjà, ou
-    qui n'en est pas un, reste aussi: la salle suivante le met de côté. Appelée par
-    `backup`, que le socle n'appelle qu'avant le conteneur ou après son `docker stop`.
+    Le registre d'abord, en entier et synchronisé: une salle tuée entre deux renommages
+    laisse un registre qui nomme tout ce qui a pu partir. Un registre déjà là, ou un nom
+    déjà pris dans le partage, refuse: `rendre_les_prets` et `preparer_les_personnels` les
+    ont retirés sous le même verrou, quelque chose d'autre écrit donc le partage.
+    """
+    meme_systeme(slot, racine)
+    jeu_slot = descendre(slot, PARTAGES["game"])
+    try:
+        jeu_partage = descendre(racine, ("game",))
+        try:
+            racine_fd = os.open(racine, DOSSIER)
+            try:
+                if existe(racine_fd, PRETS):
+                    raise RuntimeError(f"{racine / PRETS} is already there: the share is in use")
+            finally:
+                os.close(racine_fd)
+            if pris := [nom for nom in noms if existe(jeu_partage, nom)]:
+                raise RuntimeError(f"{racine / 'game'} already holds {', '.join(pris)}")
+            ecrire_en_entier(
+                racine,
+                PRETS,
+                json.dumps(
+                    {"format": PRETS_FORMAT, "emplacement": slot.name, "dossiers": list(noms)}
+                )
+                + "\n",
+            )
+            for nom in noms:
+                os.rename(nom, nom, src_dir_fd=jeu_slot, dst_dir_fd=jeu_partage)
+        finally:
+            os.close(jeu_partage)
+    finally:
+        os.close(jeu_slot)
+
+
+def preter_puis(
+    slot: Path, racine: Path, noms: tuple[str, ...], plan: EngineLaunch
+) -> EngineLaunch:
+    """Le plan différé de la salle qui écrit: `serve` le calcule juste avant ses conteneurs,
+    après la copie d'avant la partie, qui prend donc les dossiers dans l'emplacement."""
+    preter(slot, racine, noms)
+    return plan
+
+
+class Pret(NamedTuple):
+    """Ce qu'un registre dit: l'emplacement, relatif au dossier du titre, et ses dossiers."""
+
+    emplacement: str
+    dossiers: tuple[str, ...]
+
+
+def lire_les_prets(racine: Path) -> Pret | None:
+    """Le registre des prêts du partage, None sans registre, ou un refus.
+
+    Seule une salle qui tient le verrou l'écrit, à la racine du partage: hors forme, c'est
+    une erreur à lire, pas un dossier à donner à quelqu'un. Un lien à sa place est refusé
+    sans être suivi (D36).
+    """
+    fd = ouvrir_dossier(racine)
+    if fd is None:
+        return None
+    lieu = racine / PRETS
+    try:
+        octets = lire_sans_lien(fd, PRETS, PRETS_MAX, lieu)
+    except FileNotFoundError:
+        return None
+    finally:
+        os.close(fd)
+
+    def refus(raison: str) -> ValueError:
+        return ValueError(f"PlayStation 3 lending record {lieu}: {raison}")
+
+    try:
+        brut = json.loads(octets)
+    except ValueError:
+        raise refus("not JSON") from None
+    if not isinstance(brut, dict) or brut.get("format") != PRETS_FORMAT:
+        raise refus(f"not a record of format {PRETS_FORMAT}")
+    nom = brut.get("emplacement")
+    if not isinstance(nom, str) or not emplacement_valide(nom):
+        raise refus(f"{nom!r} is not a save slot")
+    dossiers = brut.get("dossiers")
+    if (
+        not isinstance(dossiers, list)
+        or len(dossiers) > PERSONNELS_MAX
+        or not all(isinstance(d, str) and DOSSIER_D_UN_JOUEUR.fullmatch(d) for d in dossiers)
+        or len(set(dossiers)) != len(dossiers)
+    ):
+        raise refus(f"not a list of at most {PERSONNELS_MAX} distinct personal game folders")
+    return Pret(nom, tuple(dossiers))
+
+
+class Retour(NamedTuple):
+    """Ce que `rendre_les_prets` a fait des dossiers qu'un registre nomme."""
+
+    emplacement: str
+    rendus: tuple[str, ...]
+    mis_de_cote: tuple[str, ...]
+    vers: str | None
+    #: Pourquoi chaque dossier mis de côté n'est pas rendu.
+    raisons: dict[str, str]
+
+
+def ouvrir_le_jeu_de(slot: Path) -> int | None:
+    """dev_hdd0/game de l'emplacement, ses niveaux créés, ou None s'il n'existe plus.
+
+    Un emplacement qui n'existe plus a été archivé en entier par une « partie neuve »:
+    le recréer rendrait l'ancien profil à une partie neuve. Un lien à sa place, ou sur le
+    chemin, est refusé sans être suivi.
+    """
+    sans_lien(slot.parent, slot.name)
+    try:
+        os.close(os.open(slot, DOSSIER))
+    except FileNotFoundError:
+        return None
+    return descendre(slot, PARTAGES["game"])
+
+
+def rendre_les_prets(racine: Path) -> Retour | None:
+    """Chaque dossier qu'un registre nomme, encore dans le dev_hdd0/game du partage, revient
+    à l'emplacement que le registre nomme, par un seul renommage; puis le registre part.
+
+    Appelée par `backup` de la salle qui écrit, après son `docker stop` (le cas ordinaire),
+    et par le preneur suivant du verrou avant tout (une salle tuée pendant sa partie): une
+    salle qui écrit, de n'importe quelle personne, ou l'outil des contenus. Jamais vers un
+    autre emplacement que celui que le registre nomme. Un dossier absent du partage y est
+    déjà revenu, ou n'en est jamais parti. Mis de côté, et dit, sans rien remplacer: un
+    dossier que l'emplacement a déjà (les deux restent), un emplacement qui n'existe plus,
+    une entrée qui n'est pas un dossier. Une erreur imprévue garde le registre: le preneur
+    suivant recommence.
+    """
+    pret = lire_les_prets(racine)
+    if pret is None:
+        return None
+    sans_lien(racine, "game")
+    jeu = ouvrir_dossier(racine, "game")
+    rendus, mis, raisons = [], [], {}
+    vers, cote, cible = None, None, None
+    try:
+        presents = [] if jeu is None else [nom for nom in pret.dossiers if existe(jeu, nom)]
+        if presents:
+            cible = ouvrir_le_jeu_de(racine.parent / pret.emplacement)
+        for nom in presents:
+            if cible is None:
+                raisons[nom] = "l'emplacement n'existe plus"
+            elif not stat.S_ISDIR(os.stat(nom, dir_fd=jeu, follow_symlinks=False).st_mode):
+                raisons[nom] = "ce n'est pas un dossier"
+            elif existe(cible, nom):
+                raisons[nom] = "l'emplacement a déjà ce dossier"
+            else:
+                try:
+                    os.rename(nom, nom, src_dir_fd=jeu, dst_dir_fd=cible)
+                except OSError as erreur:
+                    # Apparu entre le contrôle et le renommage: rien n'est remplacé.
+                    if erreur.errno not in (errno.EEXIST, errno.ENOTEMPTY):
+                        raise
+                    raisons[nom] = "l'emplacement a déjà ce dossier"
+                else:
+                    rendus.append(nom)
+                    continue
+            if cote is None:
+                heure = horodatage()
+                cote = descendre(racine, (MIS_DE_COTE, heure))
+                vers = f"{PARTAGE}/{MIS_DE_COTE}/{heure}"
+            os.rename(nom, nom, src_dir_fd=jeu, dst_dir_fd=cote)
+            mis.append(nom)
+    finally:
+        for fd in (jeu, cible, cote):
+            if fd is not None:
+                os.close(fd)
+    fd = os.open(racine, DOSSIER)
+    try:
+        os.unlink(PRETS, dir_fd=fd)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return Retour(pret.emplacement, tuple(rendus), tuple(mis), vers, raisons)
+
+
+def dire_les_prets_rendus(retour: Retour | None, slot: Path) -> None:
+    """Une ligne pour le journal du worker, si un registre a été lu. Le nom de l'emplacement
+    n'y est pas: seulement s'il est celui de cette salle."""
+    if retour is None:
+        return
+    ligne = {
+        "prets_rendus_rpcs3": list(retour.rendus),
+        "a_cet_emplacement": retour.emplacement == slot.name,
+        "mis_de_cote": list(retour.mis_de_cote),
+        "vers": retour.vers,
+        "raisons": retour.raisons,
+    }
+    sys.stderr.write(json.dumps(ligne, ensure_ascii=False) + "\n")
+    sys.stderr.flush()
+
+
+def rendre(slot: Path) -> None:
+    """Après la partie de la salle qui écrit, chaque dossier de personne que le jeu a créé
+    dans le partage rejoint l'emplacement, par un seul renommage.
+
+    Les dossiers prêtés sont déjà rendus (`rendre_les_prets`, juste avant). Un dossier que
+    l'emplacement a déjà, ou qui n'en est pas un, reste: la salle suivante le met de côté.
+    Appelée par `backup`, que le socle n'appelle qu'avant le conteneur ou après son
+    `docker stop`.
     """
     racine = slot.parent / PARTAGE
     jeu = ouvrir_dossier(racine, "game")
@@ -926,7 +1220,7 @@ def rendre(slot: Path, points: Collection[str]) -> None:
         return
     rendus, laisses = [], []
     try:
-        noms = [nom for nom in noms_de_personne(jeu) if nom not in points]
+        noms = noms_de_personne(jeu)
         if not noms:
             return
         cible = descendre(slot, PARTAGES["game"])
@@ -952,13 +1246,13 @@ def rendre(slot: Path, points: Collection[str]) -> None:
 
 
 def dire_les_personnels(personnels: Personnels | None) -> None:
-    """Une ligne pour le journal du worker, si la salle monte, sort ou retire un dossier."""
+    """Une ligne pour le journal du worker, si la salle prête, sort ou retire un dossier."""
     if personnels is None or not any(
-        (personnels.montes, personnels.mis_de_cote, personnels.points_retires)
+        (personnels.prets, personnels.mis_de_cote, personnels.points_retires)
     ):
         return
     ligne = {
-        "personnels_rpcs3": list(personnels.montes),
+        "personnels_rpcs3": list(personnels.prets),
         "mis_de_cote": list(personnels.mis_de_cote),
         "vers": personnels.vers,
         "points_retires": list(personnels.points_retires),
@@ -979,6 +1273,21 @@ class Partage(NamedTuple):
     #: Ce que la salle qui écrit fait des dossiers d'une personne; None pour les autres,
     #: dont le dev_hdd0/game est celui de l'emplacement.
     personnels: Personnels | None = None
+    #: Ce que la salle qui écrit a rendu des prêts d'une salle tuée, avant tout.
+    retour: Retour | None = None
+
+
+def montages_de_lecture(racine: Path, dossiers: Collection[str]) -> list[str]:
+    """Chaque dossier relié, et lui seul, monté en lecture seule à sa place sous LECTURE.
+
+    Pas tout dev_hdd0/game du partage: la salle qui écrit y prête le dossier d'une personne
+    le temps de sa partie, et une autre personne ne doit pas le voir. Chaque dossier a été
+    ouvert sans suivre de lien par `examiner` juste avant (D36).
+    """
+    montages = []
+    for dossier in dossiers:
+        montages += ["-v", f"{racine / 'game' / dossier}:{LECTURE}/{dossier}:ro"]
+    return montages
 
 
 def partager(contexte: Contexte, dossiers: Sequence[str] = ()) -> Partage:
@@ -992,6 +1301,9 @@ def partager(contexte: Contexte, dossiers: Sequence[str] = ()) -> Partage:
     slot, titre = contexte.emplacement, contexte.titre.upper()
     racine = creer_sans_lien(slot.parent, PARTAGE)
     if tenir(racine, contexte.tenus):
+        # Avant tout: ce qu'une salle tuée pendant sa partie a laissé prêté au partage
+        # retourne à l'emplacement que son registre nomme.
+        retour = rendre_les_prets(racine)
         montages = []
         for nom, chemin in PARTAGES.items():
             creer_sans_lien(racine, nom)
@@ -1000,18 +1312,16 @@ def partager(contexte: Contexte, dossiers: Sequence[str] = ()) -> Partage:
             # journal dans home/.cache/rpcs3.
             creer_sans_lien(slot, *chemin)
             montages += ["-v", f"{racine / nom}:{dans_le_conteneur(chemin)}"]
-        # Après ceux du partage: chaque dossier de la personne se monte DANS le
-        # dev_hdd0/game qu'il monte (voir LES DOSSIERS D'UNE PERSONNE).
-        personnels, siens = monter_les_personnels(slot, racine)
-        ECRIVAINS[slot] = frozenset(personnels.montes)
-        contexte.tenus.callback(ECRIVAINS.pop, slot, None)
+        personnels = preparer_les_personnels(slot, racine)
+        ECRIVAINS.add(slot)
+        contexte.tenus.callback(ECRIVAINS.discard, slot)
         return Partage(
             "ecriture",
             "cette salle est la seule à écrire le partage du titre",
-            montages + siens,
+            montages,
             personnels=personnels,
+            retour=retour,
         )
-    lecture_seule = ["-v", f"{racine / 'game'}:{LECTURE}:ro"]
     lisibles = [d for d in dict.fromkeys(dossiers) if not DOSSIER_D_UN_JOUEUR.fullmatch(d)]
     raison = raison_du_prive(racine, titre, lisibles)
     if raison is None:
@@ -1024,7 +1334,9 @@ def partager(contexte: Contexte, dossiers: Sequence[str] = ()) -> Partage:
                 if titre in INSTALLE
                 else LU_SANS_MARQUE
             )
-            return Partage("lecture", texte, lecture_seule, tuple(lisibles))
+            return Partage(
+                "lecture", texte, montages_de_lecture(racine, examen.entrees), tuple(lisibles)
+            )
         if examen.en_cause != titre:
             # Un dossier du reçu que le partage ne tient pas comme il le dit: rien
             # n'est relié, pas même les autres.
@@ -1041,7 +1353,12 @@ def partager(contexte: Contexte, dossiers: Sequence[str] = ()) -> Partage:
         defaire_les_lectures(slot)
         return Partage("prive", f"{raison}; aucun dossier du reçu n'est relié: {examen.refus}", [])
     relier(slot, examen.entrees)
-    return Partage("prive", raison + RELIES_EN_PRIVE, lecture_seule, tuple(autres))
+    return Partage(
+        "prive",
+        raison + RELIES_EN_PRIVE,
+        montages_de_lecture(racine, examen.entrees),
+        tuple(autres),
+    )
 
 
 def ecrire(slot: Path, chemin: tuple[str, ...], texte: str) -> None:
@@ -1137,20 +1454,116 @@ def lire_sans_lien(dossier: int, nom: str, plafond: int, lieu: Path) -> bytes:
     return octets
 
 
-def lire_recu(partage: Path, titre: str) -> list[Contenu]:
-    """Les contenus que le reçu du partage nomme, [] sans reçu, ou un refus.
+class Paquet(NamedTuple):
+    """Un paquet PKG de PS3, tel que son en-tête en clair le dit (moteurs/rpcs3/contenus.py)."""
+
+    chemin: Path
+    content_id: str
+    #: Le titre que porte le content ID.
+    titre: str
+    #: Le dossier de dev_hdd0/game où RPCS3 l'installe.
+    dossier: str
+    drm: int
+    type_de_contenu: int
+    octets: int
+    #: Les drapeaux de la métadonnée 3: PATCH pour une mise à jour.
+    drapeaux: int = 0
+
+
+class Installe(NamedTuple):
+    """Un paquet que l'outil a installé dans le dossier du titre, à son rang (`historique`)."""
+
+    ordre: int
+    paquet: Paquet
+    sha256: str
+    #: La version que RPCS3 a annoncée (« Successfully installed ... version=01.33 »).
+    version: str
+    controle_de_version: bool
+
+
+class Recu(NamedTuple):
+    """Ce que la salle lit du reçu: ses contenus, et l'historique du dossier du titre."""
+
+    contenus: list[Contenu]
+    #: Chaque paquet installé dans le dossier du titre, dans l'ordre, s'il couvre chaque
+    #: entrée du reçu qui y va; None sinon (un reçu d'avant l'historique, Black Ops II en
+    #: production, ou un historique qui en oublie une).
+    historique: tuple[Installe, ...] | None
+    #: Le reçu a au moins une entrée dans le dossier du titre.
+    au_titre: bool
+
+
+#: Un historique tient les 63 paquets de LittleBigPlanet 2 au dossier du titre (32 mises à
+#: jour et 31 contenus) et les 41 de LittleBigPlanet 3; 1 024 en laissent de la marge.
+HISTORIQUE_MAX = 1024
+SHA256 = re.compile(r"[0-9a-f]{64}")
+#: La version que RPCS3 annonce d'un paquet: « 01.33 », « 01.00 ».
+VERSION_ANNONCEE = re.compile(r"[0-9A-Za-z._-]{0,16}")
+
+
+def lire_historique(brut: object, titre: str, refus) -> tuple[Installe, ...] | None:
+    """L'historique du reçu, vérifié entrée par entrée, ou None s'il n'y en a pas.
+
+    Écrit par l'outil des contenus depuis le 5 décembre 2026 au soir, en plus des clés que
+    lit une salle d'avant: un reçu de format 1 sans lui se lit toujours. Hors forme, il
+    refuse la salle, comme le reste du reçu.
+    """
+    if brut is None:
+        return None
+    if not isinstance(brut, list) or len(brut) > HISTORIQUE_MAX:
+        raise refus(f"history is not a list of at most {HISTORIQUE_MAX} packages")
+    permis = titres_permis(titre)
+    lus = []
+    for rang, entree in enumerate(brut, start=1):
+        entree = entree if isinstance(entree, dict) else {}
+        cid, chemin, somme = entree.get("content_id"), entree.get("paquet"), entree.get("sha256")
+        forme = CONTENT_ID.fullmatch(cid) if isinstance(cid, str) else None
+        nombres = [entree.get(cle) for cle in ("drm", "type_de_contenu", "octets", "drapeaux")]
+        if entree.get("ordre") != rang:
+            raise refus(f"history entry {rang} is not at its rank")
+        if forme is None or forme.group(1) not in permis:
+            raise refus(f"history entry {rang}: {cid!r} is not a content of {titre}")
+        if entree.get("dossier") != titre:
+            raise refus(f"history entry {rang} was not installed into {titre}")
+        if not (
+            isinstance(chemin, str)
+            and Path(chemin).is_absolute()
+            and ":" not in chemin
+            and "," not in chemin
+        ):
+            raise refus(f"history entry {rang}: package path {chemin!r} cannot be mounted")
+        if not isinstance(somme, str) or not SHA256.fullmatch(somme):
+            raise refus(f"history entry {rang}: {somme!r} is not a SHA-256")
+        version = entree.get("version")
+        if not isinstance(version, str) or not VERSION_ANNONCEE.fullmatch(version):
+            raise refus(f"history entry {rang}: version {version!r}")
+        if any(type(n) is not int or n < 0 for n in nombres):
+            raise refus(f"history entry {rang}: DRM, type, size and flags are not numbers")
+        if type(entree.get("controle_de_version")) is not bool:
+            raise refus(f"history entry {rang}: controle_de_version is not true or false")
+        drm, type_de_contenu, octets, drapeaux = nombres
+        paquet = Paquet(
+            Path(chemin), cid, forme.group(1), titre, drm, type_de_contenu, octets, drapeaux
+        )
+        lus.append(Installe(rang, paquet, somme, version, entree["controle_de_version"]))
+    return tuple(lus)
+
+
+def lire_le_recu(partage: Path, titre: str) -> Recu:
+    """Les contenus que le reçu du partage nomme et l'historique du dossier du titre,
+    un reçu vide sans reçu, ou un refus.
 
     Le partage n'est pas créé ici: une lecture, faite avant toute écriture. Un
     partage qui serait un lien se lit comme absent; `partager` le refuse ensuite.
     """
     racine = ouvrir_dossier(partage)
     if racine is None:
-        return []
+        return Recu([], None, False)
     lieu = partage / RECU
     try:
         octets = lire_sans_lien(racine, RECU, RECU_MAX, lieu)
     except FileNotFoundError:
-        return []
+        return Recu([], None, False)
     finally:
         os.close(racine)
 
@@ -1168,7 +1581,7 @@ def lire_recu(partage: Path, titre: str) -> list[Contenu]:
     if not isinstance(brut.get("contenus"), list):
         raise refus("no list of contents")
     permis = titres_permis(titre)
-    contenus = []
+    contenus, au_titre = [], []
     for entree in brut["contenus"]:
         entree = entree if isinstance(entree, dict) else {}
         cid, dossier, drm = entree.get("content_id"), entree.get("dossier"), entree.get("drm")
@@ -1186,7 +1599,19 @@ def lire_recu(partage: Path, titre: str) -> list[Contenu]:
         if type(drm) is not int:
             raise refus(f"DRM type {drm!r} of {cid} is not a number")
         contenus.append(Contenu(cid, forme.group(1), dossier, drm))
-    return contenus
+        if dossier == titre:
+            au_titre.append((cid, entree.get("sha256")))
+    historique = lire_historique(brut.get("historique"), titre, refus)
+    if historique is not None:
+        faits = {(installe.paquet.content_id, installe.sha256) for installe in historique}
+        if not all(paire in faits for paire in au_titre):
+            historique = None
+    return Recu(contenus, historique, bool(au_titre))
+
+
+def lire_recu(partage: Path, titre: str) -> list[Contenu]:
+    """Les contenus que le reçu du partage nomme, [] sans reçu, ou un refus."""
+    return lire_le_recu(partage, titre).contenus
 
 
 def lire_licences(config: dict, titres: Collection[str]) -> dict[str, bytes]:
@@ -1247,8 +1672,14 @@ def copier_licences(slot: Path, licences: dict[str, bytes]) -> None:
             fichier.write(octets)
 
 
-def dire_les_contenus(contenus: list[Contenu], partage: Partage, licences: dict) -> None:
-    """Une ligne pour le journal du worker, s'il y a un reçu ou une licence."""
+def dire_les_contenus(
+    contenus: list[Contenu], partage: Partage, licences: dict, vus_en_copie: Collection[str] = ()
+) -> None:
+    """Une ligne pour le journal du worker, s'il y a un reçu ou une licence.
+
+    `vus_en_copie`: le dossier du titre, quand la salle privée a sa copie à jour (tout ce
+    que l'outil y a installé y est aussi).
+    """
     if not contenus and not licences:
         return
     dossiers = list(dict.fromkeys(contenu.dossier for contenu in contenus))
@@ -1256,8 +1687,9 @@ def dire_les_contenus(contenus: list[Contenu], partage: Partage, licences: dict)
         "contenus_rpcs3": [contenu.content_id for contenu in contenus],
         "dossiers": dossiers,
         # Chaque dossier du reçu est vu: la salle qui écrit monte tout dev_hdd0/game,
-        # les autres ne voient que ce qu'elles relient.
-        "vus": partage.mode == "ecriture" or set(dossiers) <= set(partage.relies),
+        # les autres ne voient que ce qu'elles relient, et ce que leur copie tient.
+        "vus": partage.mode == "ecriture"
+        or set(dossiers) <= set(partage.relies) | set(vus_en_copie),
         "relies": list(partage.relies),
         "licences": len(licences),
         "sans_licence": [
@@ -1270,8 +1702,478 @@ def dire_les_contenus(contenus: list[Contenu], partage: Partage, licences: dict)
     sys.stderr.flush()
 
 
-def preparer(contexte: Contexte) -> EngineLaunch:
-    """Tous les contrôles, puis toutes les écritures, avant la première copie."""
+# --- Installer un paquet par RPCS3 (l'outil des contenus, et la salle privée) ---------------
+
+#: Le dossier de travail de RPCS3, refait pour chaque paquet: sa configuration, son
+#: journal. À la racine du partage pour l'outil, dans COPIE_PRIVEE pour une salle.
+TRAVAIL = "installation"
+#: Les journaux de RPCS3 des paquets installés, gardés à côté du reçu.
+JOURNAUX = "journaux-contenus"
+#: Là où le conteneur voit le dossier de travail et le paquet.
+RUN_DATA = "/run-data"
+PAQUET = "/paquet/paquet.pkg"
+#: Le journal de RPCS3 dans le dossier de travail: $XDG_CACHE_HOME/rpcs3/RPCS3.log.
+JOURNAL = ("home", ".cache", "rpcs3", "RPCS3.log")
+JOURNAL_MAX = 64 << 20
+#: L'étiquette du conteneur d'installation, sa valeur le dossier qu'il écrit.
+ETIQUETTE = "nel3ab.contenus-ps3"
+#: Le poids processeur du conteneur (cgroup cpu.weight d'environ 5 sur 100): une
+#: installation cède la place à une partie, à Jellyfin ou à un labo qui mesure. Le même
+#: pour la salle privée, que sa personne attend: une partie qui tourne dans une autre
+#: salle passe avant, un accroc y coûte plus que quelques secondes d'attente ici.
+POIDS = "128"
+#: Le drapeau d'une mise à jour dans la métadonnée 3 (`PKG_FLAG_PATCH`, unpkg.h:88).
+PATCH = 0x10
+#: Un PARAM.SFO tient en quelques centaines d'octets; 64 Kio le bornent.
+SFO_MAX = 64 << 10
+#: Sortie 0, ou 127: le plantage de RPCS3 0.0.44-20683 au démontage après
+#: --installpkg, mesuré au labo le 4 décembre 2026 (moteurs/rpcs3/contenus.py).
+FINS_CONNUES = (0, 127)
+SUCCES = re.compile(
+    r"^·S [0-9:.]+ GUI: Successfully installed /paquet/paquet\.pkg "
+    r"\(title_id=(?P<titre>[^,]*), title=(?P<nom>.*?), version=(?P<version>[^)\n]*)\)\.$",
+    re.MULTILINE | re.DOTALL,
+)
+ERREUR = re.compile(r"^·[EF] .*$", re.MULTILINE)
+VERSION = re.compile(r"^\ufeff?RPCS3 v(\S+)")
+HEURE = "%Y-%m-%dT%H:%M:%SZ"
+
+
+class InstallationRateeError(RuntimeError):
+    """RPCS3 n'a pas installé un paquet; ceux d'avant restent installés."""
+
+
+def executer(argv: list[str], delai: float | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(  # noqa: S603 -- programme fixe, tableau d'arguments, aucun shell
+        argv, capture_output=True, text=True, check=False, timeout=delai
+    )
+
+
+def version_du_dossier(racine: Path, *parties: str) -> str | None:
+    """L'APP_VER du PARAM.SFO de `racine/parties`: None sans PARAM.SFO, "" quand il n'en
+    porte pas (celui d'un contenu). Lu sans suivre de lien."""
+    fd = ouvrir_dossier(racine, *parties)
+    if fd is None:
+        return None
+    try:
+        octets = lire_sans_lien(fd, "PARAM.SFO", SFO_MAX, racine.joinpath(*parties, "PARAM.SFO"))
+    except FileNotFoundError:
+        return None
+    finally:
+        os.close(fd)
+    try:
+        lu = disque.psf(octets).get("APP_VER")
+    except disque.DisqueInvalideError:
+        lu = None
+    return lu if isinstance(lu, str) else ""
+
+
+def refaire_le_travail(racine: Path) -> Path:
+    """Le dossier de travail de RPCS3, vidé de ce qu'une installation coupée a laissé.
+
+    `shutil.rmtree` ne suit aucun lien sous Linux (`avoids_symlink_attacks`), et
+    un lien à la place du dossier lui-même est refusé avant.
+    """
+    sans_lien(racine, TRAVAIL)
+    if (racine / TRAVAIL).exists():
+        shutil.rmtree(racine / TRAVAIL)
+    # Le point de montage du jeu, créé par l'hôte: Docker le créerait sinon sous
+    # root, et RPCS3 ne pourrait plus écrire le reste de dev_hdd0.
+    creer_sans_lien(racine, TRAVAIL, *PARTAGES["game"])
+    return racine / TRAVAIL
+
+
+def commande_d_installation(
+    config: dict,
+    executable: str,
+    travail: Path,
+    jeu: Path,
+    paquet: Paquet,
+    nom: str,
+    etiquettes: Sequence[str],
+) -> list[str]:
+    """Le conteneur d'un paquet, bâti comme celui d'une salle sans manette ni carte:
+    l'image et le moteur de la configuration, aucun réseau, aucune capacité, le compte
+    de l'hôte, le dev_hdd0/game à écrire et le paquet en lecture seule. `--headless`:
+    `--no-gui` refuse d'installer (rpcs3.cpp:1146-1189)."""
+    return [
+        "docker",
+        "run",
+        "--rm",
+        "--name",
+        nom,
+        *(valeur for etiquette in etiquettes for valeur in ("--label", etiquette)),
+        "--network",
+        "none",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--pids-limit=512",
+        f"--cpu-shares={POIDS}",
+        "--user",
+        f"{os.getuid()}:{os.getgid()}",
+        "-e",
+        f"HOME={RUN_DATA}/home",
+        "-e",
+        f"XDG_CONFIG_HOME={RUN_DATA}/home/.config",
+        "-e",
+        f"XDG_CACHE_HOME={RUN_DATA}/home/.cache",
+        "-v",
+        f"{Path(config['engine']).resolve()}:/emulator:ro",
+        "-v",
+        f"{travail}:{RUN_DATA}",
+        "-v",
+        f"{jeu}:{dans_le_conteneur(PARTAGES['game'])}",
+        "-v",
+        f"{paquet.chemin}:{PAQUET}:ro",
+        config["image"],
+        f"/emulator/{executable}",
+        "--headless",
+        "--installpkg",
+        PAQUET,
+    ]
+
+
+def garder_le_journal(racine: Path, maintenant: str, content_id: str, texte: str) -> str:
+    """Le journal de RPCS3 d'un paquet, gardé sous un nom neuf, relatif à `racine`.
+
+    `<heure>-<content ID>.log`, puis `-2`, `-3`... si ce nom est pris: les 32 mises à
+    jour de LittleBigPlanet 2 portent un seul content ID, et celles installées dans la
+    même seconde s'écrasaient (27 journaux gardés sur 32 au labo maj-lbp). Jamais
+    d'écrasement, aucun lien suivi.
+    """
+    base = f"{maintenant.replace(':', '-')}-{content_id}"
+    sans_lien(racine, JOURNAUX)
+    for rang in range(1, 1001):
+        nom = f"{base}.log" if rang == 1 else f"{base}-{rang}.log"
+        try:
+            with ouvrir_sans_lien(racine, JOURNAUX, nom, neuf=True) as copie:
+                copie.write(texte)
+        except FileExistsError:
+            continue
+        return f"{JOURNAUX}/{nom}"
+    raise InstallationRateeError(f"{racine / JOURNAUX}: 1000 journaux de {content_id} à {base}")
+
+
+def installer_un_paquet(
+    config: dict,
+    executable: str,
+    racine: Path,
+    jeu: tuple[Path, tuple[str, ...]],
+    paquet: Paquet,
+    lancer: Callable[..., subprocess.CompletedProcess],
+    nom: str,
+    etiquettes: Sequence[str],
+    delai: float,
+) -> tuple[dict, str]:
+    """Un paquet dans son conteneur, puis son entrée de reçu, ou InstallationRateeError.
+
+    `racine` tient le dossier de travail et les journaux; `jeu` est le dev_hdd0/game à
+    écrire (une base et ses parties, ouvertes sans suivre de lien). La ligne
+    « Successfully installed » d'un journal neuf décide, avec une sortie 0 ou 127
+    (moteurs/rpcs3/contenus.py). Le conteneur est retiré quoi qu'il arrive: un client
+    docker coupé le laisse sous dockerd (ADR D55).
+    """
+    travail = refaire_le_travail(racine)
+    base, parties = jeu
+    debut = time.monotonic()
+    try:
+        fini = lancer(
+            commande_d_installation(
+                config, executable, travail, base.joinpath(*parties), paquet, nom, etiquettes
+            ),
+            delai,
+        )
+    except subprocess.TimeoutExpired:
+        raise InstallationRateeError(
+            f"{paquet.chemin.name}: RPCS3 n'a pas fini en {delai} s, conteneur arrêté"
+        ) from None
+    finally:
+        lancer(["docker", "rm", "--force", nom])
+    secondes = round(time.monotonic() - debut, 1)
+    fd = ouvrir_dossier(travail, *JOURNAL[:-1])
+    texte = ""
+    if fd is not None:
+        try:
+            texte = lire_sans_lien(fd, JOURNAL[-1], JOURNAL_MAX, travail.joinpath(*JOURNAL)).decode(
+                "utf-8", "replace"
+            )
+        except FileNotFoundError:
+            pass
+        finally:
+            os.close(fd)
+    succes = SUCCES.search(texte)
+    if succes is None or fini.returncode not in FINS_CONNUES:
+        erreurs = [ligne.strip() for ligne in ERREUR.findall(texte)][:4]
+        raise InstallationRateeError(
+            f"{paquet.chemin.name} ({paquet.content_id}): RPCS3 ne l'a pas installé, "
+            f"sortie {fini.returncode}, "
+            + ("; ".join(erreurs) if erreurs else "aucune erreur dans son journal")
+        )
+    installe = ouvrir_dossier(base, *parties, paquet.dossier)
+    if installe is None:
+        raise InstallationRateeError(
+            f"{paquet.chemin.name}: RPCS3 dit l'avoir installé, mais game/{paquet.dossier} "
+            "n'est pas un dossier"
+        )
+    os.close(installe)
+    version = VERSION.match(texte)
+    maintenant = time.strftime(HEURE, time.gmtime())
+    garde = garder_le_journal(racine, maintenant, paquet.content_id, texte)
+    shutil.rmtree(travail)
+    entree = {
+        "content_id": paquet.content_id,
+        "dossier": paquet.dossier,
+        "drm": paquet.drm,
+        "type_de_contenu": paquet.type_de_contenu,
+        "paquet": paquet.chemin.name,
+        "octets": paquet.octets,
+        "sha256": "",
+        "title_id": succes.group("titre"),
+        "version": succes.group("version"),
+        "rpcs3": version.group(1) if version else None,
+        "sortie": fini.returncode,
+        "secondes": secondes,
+        "ligne": succes.group(0).removeprefix("·S ").split(" ", 1)[1],
+        "installe_le": maintenant,
+        "journal": garde,
+    }
+    return entree, texte
+
+
+def empreinte(chemin: Path) -> str:
+    somme = hashlib.sha256()
+    with chemin.open("rb") as fichier:
+        while bloc := fichier.read(1 << 20):
+            somme.update(bloc)
+    return somme.hexdigest()
+
+
+# --- La copie privée (ADR D76 amendé, 5 décembre 2026 au soir) -------------------------------
+
+#: Ce que la salle privée garde de ce qu'elle installe dans son emplacement: son reçu, le
+#: dossier de travail de RPCS3 et ses journaux. Sous home/.cache, que la copie chiffrée
+#: exclut (tools/abri.sh: `**/.cache`): tout s'y refait depuis les paquets du propriétaire.
+COPIE_PRIVEE = ("home", ".cache", "contenus-prives")
+RECU_PRIVE = "recu.json"
+#: Le délai d'un paquet dans une salle. Au labo maj-lbp (5 décembre 2026), chaque titre
+#: entier s'est installé en 3,5 s (LittleBigPlanet), 53 s (LittleBigPlanet 2, 63 paquets)
+#: et 40 s (LittleBigPlanet 3, 41 paquets, dont la 01.01 de 4,7 Go); 300 s pour un seul
+#: paquet, c'est plus de cinq fois le plus long de ces titres entiers.
+DELAI_EN_SALLE_S = 300
+#: La raison d'une salle privée qui joue sans les paquets du dossier du titre.
+SANS_HISTORIQUE = (
+    "le reçu n'a pas l'historique complet des paquets installés dans le dossier du titre "
+    "(écrit par l'outil depuis le 5 décembre 2026 au soir): la salle privée joue sans eux, "
+    "comme avant"
+)
+
+
+class Copie(NamedTuple):
+    """Ce que la salle privée a fait de sa copie du dossier du titre."""
+
+    #: Les content ID installés à ce départ, dans l'ordre.
+    installes: tuple[str, ...]
+    #: Les paquets de l'historique que la copie avait déjà.
+    deja_la: int
+    paquets: int
+    secondes: float
+    #: Pourquoi la copie n'est pas faite; None quand elle est à jour.
+    raison: str | None = None
+
+
+def lire_recu_prive(slot: Path, titre: str) -> list[tuple[str, str]]:
+    """(content ID, empreinte) de chaque paquet que la copie de l'emplacement tient déjà,
+    dans l'ordre; [] sans reçu privé. Hors forme: un refus qui dit quoi retirer."""
+    fd = ouvrir_dossier(slot, *COPIE_PRIVEE)
+    if fd is None:
+        return []
+    lieu = slot.joinpath(*COPIE_PRIVEE, RECU_PRIVE)
+    try:
+        octets = lire_sans_lien(fd, RECU_PRIVE, RECU_MAX, lieu)
+    except FileNotFoundError:
+        return []
+    finally:
+        os.close(fd)
+    try:
+        brut = json.loads(octets)
+    except ValueError:
+        brut = None
+    faits = brut.get("installes") if isinstance(brut, dict) else None
+    if (
+        not isinstance(brut, dict)
+        or brut.get("format") != 1
+        or brut.get("titre") != titre
+        or not isinstance(faits, list)
+        or not all(
+            isinstance(fait, dict)
+            and fait.get("ordre") == rang
+            and isinstance(fait.get("content_id"), str)
+            and isinstance(fait.get("sha256"), str)
+            for rang, fait in enumerate(faits, start=1)
+        )
+    ):
+        raise ValueError(
+            f"PlayStation 3 private copy record {lieu} is not one of {titre}: remove it and "
+            f"{slot.joinpath(*PARTAGES['game'], titre)}, the next start reinstalls them"
+        )
+    return [(fait["content_id"], fait["sha256"]) for fait in faits]
+
+
+def ecrire_recu_prive(slot: Path, titre: str, faits: list[dict]) -> None:
+    ecrire_en_entier(
+        dossier_sans_lien(slot, *COPIE_PRIVEE),
+        RECU_PRIVE,
+        json.dumps({"format": 1, "titre": titre, "installes": faits}, indent=1) + "\n",
+    )
+
+
+def verifier_le_paquet(installe: Installe, titre: str) -> None:
+    """Le fichier que l'historique nomme est encore celui que l'outil a installé: même
+    taille, même SHA-256. Sinon un refus qui le nomme, avant tout conteneur."""
+    chemin = installe.paquet.chemin
+    if not chemin.is_file():
+        raise ValueError(
+            f"PlayStation 3 private copy of {titre}: {chemin} is no longer there "
+            f"(rank {installe.ordre} of the share's history)"
+        )
+    if chemin.stat().st_size != installe.paquet.octets or empreinte(chemin) != installe.sha256:
+        raise ValueError(
+            f"PlayStation 3 private copy of {titre}: {chemin} changed since the tool installed "
+            f"it into the share (rank {installe.ordre}): reinstall it there with "
+            "moteurs/rpcs3/contenus.py"
+        )
+
+
+def copier_en_prive(
+    contexte: Contexte, recu: Recu, lancer: Callable[..., subprocess.CompletedProcess] = executer
+) -> Copie | None:
+    """La copie à jour du dossier du titre, dans l'emplacement, pour une salle privée.
+
+    Les paquets que l'outil a installés dans le dossier du titre du partage (mises à jour
+    et contenus qui y vont) sont refaits, dans le même ordre et par le même conteneur, dans
+    dev_hdd0/game de l'emplacement: la deuxième salle d'un titre joue la même version que
+    la première, jamais le disque (labo maj-lbp, r4 et r14: le disque réécrit un profil de
+    la 1.30 et RPCS3 tombe). Seulement ce qui manque: le reçu privé dit ce que la copie
+    tient, dans l'ordre de l'historique, empreinte par empreinte. Une mise à jour faite
+    mais pas inscrite (salle tuée entre les deux) se reconnaît à l'APP_VER de la copie, et
+    s'inscrit sans conteneur: RPCS3 refuserait de la refaire, elle vise la version d'avant.
+
+    None sans paquet au dossier du titre. Un reçu sans historique complet garde la salle
+    d'avant (SANS_HISTORIQUE). Tout échec lève: la salle refuse plutôt que de jouer le
+    disque.
+    """
+    serie, slot = contexte.titre.upper(), contexte.emplacement
+    if not recu.au_titre:
+        return None
+    if recu.historique is None:
+        return Copie((), 0, 0, 0.0, SANS_HISTORIQUE)
+    historique = recu.historique
+    debut = time.monotonic()
+    sans_lien(slot, *PARTAGES["game"], serie)
+    faits = lire_recu_prive(slot, serie)
+    copie = ouvrir_dossier(slot, *PARTAGES["game"], serie)
+    if copie is None:
+        # Le dossier du titre est parti (retiré à la main): le reçu privé ne dit plus rien.
+        faits = []
+    else:
+        os.close(copie)
+    for rang, (fait, installe) in enumerate(zip(faits, historique, strict=False), start=1):
+        if fait != (installe.paquet.content_id, installe.sha256):
+            raise ValueError(
+                f"PlayStation 3 private copy of {serie} in {slot} does not follow the share's "
+                f"history at rank {rang}: remove {slot.joinpath(*COPIE_PRIVEE)} and "
+                f"{slot.joinpath(*PARTAGES['game'], serie)}, the next start reinstalls them"
+            )
+    if len(faits) > len(historique):
+        raise ValueError(
+            f"PlayStation 3 private copy of {serie} in {slot} holds {len(faits)} packages, "
+            f"the share's history {len(historique)}: remove {slot.joinpath(*COPIE_PRIVEE)} and "
+            f"{slot.joinpath(*PARTAGES['game'], serie)}, the next start reinstalls them"
+        )
+    manquants = historique[len(faits) :]
+    for installe in manquants:
+        verifier_le_paquet(installe, serie)
+    inscrits = [
+        {"ordre": rang, "content_id": cid, "sha256": somme}
+        for rang, (cid, somme) in enumerate(faits, start=1)
+    ]
+    installes = []
+    if manquants:
+        racine = creer_sans_lien(slot, *COPIE_PRIVEE)
+        executable = contexte.fiche.executable
+        cle = hashlib.sha256(slot.name.encode()).hexdigest()[:12]
+        nom = f"nel3ab-contenus-ps3-{serie.lower()}-{cle}"
+        etiquettes = [f"{ETIQUETTE}={slot}", f"{ROOM_LABEL}={contexte.pads.parent}"]
+        # Un conteneur de cet emplacement laissé par une salle tuée: celle-ci tient le
+        # verrou de l'emplacement, il n'est à personne d'autre (ADR D55).
+        lancer(["docker", "rm", "--force", nom])
+        for installe in manquants:
+            paquet = installe.paquet
+            if (
+                paquet.drapeaux & PATCH
+                and version_du_dossier(slot, *PARTAGES["game"], serie) == installe.version
+            ):
+                entree = {"version": installe.version, "trouve_installe": True}
+            else:
+                entree, _texte = installer_un_paquet(
+                    contexte.config,
+                    executable,
+                    racine,
+                    (slot, PARTAGES["game"]),
+                    paquet,
+                    lancer,
+                    nom,
+                    etiquettes,
+                    DELAI_EN_SALLE_S,
+                )
+                installes.append(paquet.content_id)
+            inscrits.append(
+                {
+                    "ordre": installe.ordre,
+                    "content_id": paquet.content_id,
+                    "sha256": installe.sha256,
+                    **{
+                        cle: entree[cle]
+                        for cle in ("version", "installe_le", "journal", "trouve_installe")
+                        if cle in entree
+                    },
+                }
+            )
+            ecrire_recu_prive(slot, serie, inscrits)
+    return Copie(
+        tuple(installes),
+        len(historique) - len(installes),
+        len(historique),
+        round(time.monotonic() - debut, 1),
+    )
+
+
+def dire_la_copie(copie: Copie | None, refus: Exception | None = None) -> None:
+    """Une ligne pour le journal du worker, si le reçu a des paquets au dossier du titre."""
+    if refus is not None:
+        ligne = {"copie_privee_rpcs3": None, "refus": str(refus)}
+    elif copie is None:
+        return
+    elif copie.raison is not None:
+        ligne = {"copie_privee_rpcs3": None, "raison": copie.raison}
+    else:
+        ligne = {
+            "copie_privee_rpcs3": list(copie.installes),
+            "deja_la": copie.deja_la,
+            "paquets": copie.paquets,
+            "secondes": copie.secondes,
+            "raison": None,
+        }
+    sys.stderr.write(json.dumps(ligne, ensure_ascii=False) + "\n")
+    sys.stderr.flush()
+
+
+def preparer(contexte: Contexte) -> EngineLaunch | Callable[[], EngineLaunch]:
+    """Tous les contrôles, puis toutes les écritures, avant la première copie.
+
+    Le plan est différé quand la salle qui écrit a des dossiers de la personne à prêter
+    au partage: `serve` le calcule juste avant ses conteneurs (`preter_puis`).
+    """
     config, rom, slot = contexte.config, contexte.rom, contexte.emplacement
     verifier_disque(rom, contexte.titre, contexte.console.extensions)
     if not (Path(config["engine"]) / contexte.fiche.executable).is_file():
@@ -1280,7 +2182,8 @@ def preparer(contexte: Contexte) -> EngineLaunch:
     # Le titre du disque: verifier_disque l'a lu dans PARAM.SFO, égal à celui-ci.
     serie = contexte.titre.upper()
     reglages = reglages_du_jeu(serie, lire_base())
-    contenus = lire_recu(slot.parent / PARTAGE, serie)
+    recu = lire_le_recu(slot.parent / PARTAGE, serie)
+    contenus = recu.contenus
     licences = lire_licences(config, {serie, *(contenu.titre for contenu in contenus)})
     par_jeu = (*PAR_JEU, f"config_{serie}.yml")
     environment = [
@@ -1314,8 +2217,23 @@ def preparer(contexte: Contexte) -> EngineLaunch:
         + "\n"
     )
     sys.stderr.flush()
+    dire_les_prets_rendus(partage.retour, slot)
     dire_les_personnels(partage.personnels)
-    dire_les_contenus(contenus, partage, licences)
+    copie = None
+    if partage.mode == "prive":
+        try:
+            copie = copier_en_prive(contexte, recu)
+        except (OSError, RuntimeError, ValueError) as refus:
+            dire_la_copie(None, refus)
+            if isinstance(refus, InstallationRateeError):
+                raise RuntimeError(
+                    f"PlayStation 3 private copy of {serie} refused, the room does not play "
+                    f"the disc instead: {refus}"
+                ) from refus
+            raise
+        dire_la_copie(copie)
+    a_jour = copie is not None and copie.raison is None
+    dire_les_contenus(contenus, partage, licences, (serie,) if a_jour else ())
     command = [
         "bash",
         "/playstation/rpcs3.sh",
@@ -1325,7 +2243,7 @@ def preparer(contexte: Contexte) -> EngineLaunch:
         "salle",
         jeu_dans_le_conteneur(rom),
     ]
-    return EngineLaunch(
+    plan = EngineLaunch(
         environment,
         [
             "-v",
@@ -1338,6 +2256,11 @@ def preparer(contexte: Contexte) -> EngineLaunch:
         contexte.console.players,
         contexte.fiche.pad_layout,
     )
+    if partage.personnels is not None and partage.personnels.prets:
+        return functools.partial(
+            preter_puis, slot, slot.parent / PARTAGE, partage.personnels.prets, plan
+        )
+    return plan
 
 
 def backup(slot: Path) -> Path | None:
@@ -1348,14 +2271,17 @@ def backup(slot: Path) -> Path | None:
     titre de la famille et pas celui du disque (BLES01951): tout dev_hdd0/home
     est donc copié, sans filtre par titre. De dev_hdd0/game, seuls les dossiers
     d'une personne (DOSSIER_D_UN_JOUEUR, sous `game/` dans la copie): le reste
-    est l'installation du jeu ou un contenu, qui se refont.
+    est l'installation du jeu, une copie privée ou un contenu, qui se refont.
 
     Le socle l'appelle avant le conteneur et après son `docker stop`, jamais pendant.
-    Si la salle écrit le partage, les dossiers que la partie y a créés rejoignent
-    d'abord l'emplacement (`rendre`): la copie d'après les tient.
+    Si la salle écrit le partage, ce qu'elle y a prêté revient d'abord à l'emplacement
+    (`rendre_les_prets`), puis ce que la partie y a créé (`rendre`): la copie d'après
+    les tient. Avant la partie, rien n'est encore prêté (`preter_puis`): la copie
+    d'avant les prend dans l'emplacement.
     """
-    if (points := ECRIVAINS.get(slot)) is not None:
-        rendre(slot, points)
+    if slot in ECRIVAINS:
+        dire_les_prets_rendus(rendre_les_prets(slot.parent / PARTAGE), slot)
+        rendre(slot)
     source = sans_lien(slot, *SAUVEGARDES)
     siens = a_la_personne(slot, stricte=False)
     if not source.exists() and not siens:

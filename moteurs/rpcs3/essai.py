@@ -1,11 +1,16 @@
-"""Les réglages d'essai de RPCS3: un faux moteur, un faux firmware, un disque factice.
+"""Les réglages d'essai de RPCS3: un faux moteur, un faux firmware, un disque factice,
+des paquets dont seul l'en-tête en clair est vrai, et un faux `docker` qui les installe.
 
 Un module d'ESSAI: aucune salle ne le charge (moteurs/socle/test_regles.py).
 """
 
+import json
+import struct
+import subprocess
 import sys
 from pathlib import Path
 
+from moteurs.rpcs3 import contenus
 from moteurs.socle.fiche import Fiche
 from moteurs.socle.lancement import DEPOT
 
@@ -51,3 +56,164 @@ def reglages_essai(racine: Path, lue: Fiche) -> dict:
         "refresh_hz": 120,
         "captures_s": 30,
     }
+
+
+#: Le contenu par défaut d'un paquet d'essai: un contenu payant de Black Ops II.
+BO2_DLC = "EP0002-BLES01717_00-CODBLACKOPS2DLC2"
+#: Ce que RPCS3 0.0.44-20683 écrit, au labo du 4 décembre 2026, en tête de journal
+#: et pour un paquet installé (le titre du paquet de LittleBigPlanet tient sur deux lignes).
+ENTETE_DU_JOURNAL = "\ufeffRPCS3 v0.0.44-20683-26c0f450 Alpha | master\nArchitecture: x64\n"
+GABARIT_DU_SUCCES = (
+    "·S 0:00:00.123793 GUI: Successfully installed /paquet/paquet.pkg "
+    "(title_id={titre}, title=LittleBigPlanet™\nDownloadable Content, version={version}).\n"
+)
+SUCCES = GABARIT_DU_SUCCES.replace("{version}", "01.00")
+#: Le refus de la mise à jour 1.19 de Black Ops II sans la 1.09, au labo.
+REFUS_DE_VERSION = (
+    "·E 0:00:00.086572 {PKG Installer} PKG: A target app version is required (01.09), "
+    "but no PARAM.SFO was found for BLES01717. (path='/run-data/home/.config/rpcs3/dev_hdd0/"
+    "game/BLES01717/PARAM.SFO', error=Not found)\n"
+    "·E 0:00:00.091540 GUI: Cannot install /paquet/paquet.pkg.\n"
+)
+
+
+def paquet(
+    chemin: Path,
+    cid: str = BO2_DLC,
+    publication: int = 0x8000,
+    plateforme: int = 1,
+    drm: int = 2,
+    type_de_contenu: int = 4,
+    dossier: str | None = None,
+    taille: int | None = None,
+    drapeaux: int = 0x8,
+) -> Path:
+    """Un paquet PS3 dont seul l'en-tête en clair est vrai (PKGHeader, unpkg.h:103-118).
+
+    Les métadonnées suivent à 0xC0: DRM (1), type de contenu (2), et le dossier
+    d'installation (0xA) quand `dossier` est donné, précédé de 8 octets comme
+    dans les paquets de LittleBigPlanet.
+    """
+    meta = (
+        struct.pack(">III", 1, 4, drm)
+        + struct.pack(">III", 2, 4, type_de_contenu)
+        + struct.pack(">III", 3, 4, drapeaux)
+    )
+    nombre = 3
+    if dossier is not None:
+        valeur = bytes(8) + dossier.encode() + bytes(0x20 - len(dossier))
+        meta += struct.pack(">II", 0xA, len(valeur)) + valeur
+        nombre += 1
+    donnees = b"donnees chiffrees du paquet" * 4
+    total = 0xC0 + len(meta) + len(donnees)
+    entete = (
+        b"\x7fPKG"
+        + struct.pack(">HHIII", publication, plateforme, 0xC0, nombre, len(meta))
+        + struct.pack(">I", 3)
+        + struct.pack(">QQQ", total if taille is None else taille, 0xC0 + len(meta), len(donnees))
+        + cid.encode().ljust(0x30, b"\0")
+    )
+    entete = entete.ljust(0xC0, b"\0")
+    chemin.write_bytes(entete + meta + donnees)
+    return chemin
+
+
+def montages(argv: list[str]) -> dict[str, str]:
+    """Chaque `-v source:cible[:ro]` d'une commande, par cible."""
+    trouves = {}
+    for n, valeur in enumerate(argv):
+        if valeur == "-v":
+            source, cible, *_ro = argv[n + 1].split(":")
+            trouves[cible] = source
+    return trouves
+
+
+#: Un RPCS3 qui n'écrit aucun journal (tué avant, ou exécutable introuvable).
+SANS_JOURNAL = object()
+
+
+class FauxDocker:
+    """`docker` tel que le labo l'a vu: `ps` et `inspect` des conteneurs qui tournent,
+    `run` qui écrit le journal de RPCS3 et le dossier installé dans les montages,
+    puis sort sur 127 (le plantage de RPCS3 au démontage, après --installpkg).
+
+    Appelé comme l'outil l'appelle (`executer(argv, delai)`) ou comme `subprocess.run`
+    (`timeout=`), pour la salle privée. `versions` donne, par nom de fichier du
+    paquet, la version que RPCS3 annonce; une mise à jour (drapeau PATCH) écrit
+    alors un PARAM.SFO qui porte cet APP_VER, comme RPCS3 au labo. `trop_long`:
+    chaque `run` dépasse son délai."""
+
+    def __init__(
+        self,
+        journal: str | None = None,
+        sortie: int = 127,
+        conteneurs=(),
+        ps: int = 0,
+        versions: dict[str, str] | None = None,
+        trop_long: bool = False,
+    ):
+        self.journal = journal
+        self.sortie = sortie
+        self.conteneurs = list(conteneurs)
+        #: La sortie de `docker ps`: 1 quand dockerd ne répond pas.
+        self.ps = ps
+        self.versions = versions or {}
+        self.trop_long = trop_long
+        self.appels: list[list[str]] = []
+        #: Le délai donné à chaque `docker run`, dans l'ordre.
+        self.delais: list[float | None] = []
+
+    def __call__(self, argv: list[str], delai: float | None = None, **options):
+        argv = [str(valeur) for valeur in argv]
+        self.appels.append(list(argv))
+        delai = options.get("timeout", delai)
+        sortie, texte = 0, ""
+        if argv[:2] == ["docker", "ps"]:
+            texte = "".join(f"{nom}\n" for nom, _etiquettes, _montages in self.conteneurs)
+            sortie = self.ps
+        elif argv[:2] == ["docker", "inspect"]:
+            texte = "".join(
+                f"{nom}\t{json.dumps(etiquettes)}\t"
+                f"{json.dumps([{'Source': s, 'Destination': '/x'} for s in sources])}\n"
+                for nom, etiquettes, sources in self.conteneurs
+                if nom in argv
+            )
+        elif argv[:2] == ["docker", "run"]:
+            self.delais.append(delai)
+            if self.trop_long:
+                raise subprocess.TimeoutExpired(argv, delai or 0)
+            sortie = self.installer(argv)
+        return subprocess.CompletedProcess(argv, sortie, texte, "")
+
+    def installer(self, argv: list[str]) -> int:
+        vus = montages(argv)
+        travail = Path(vus["/run-data"])
+        jeu = Path(vus["/run-data/home/.config/rpcs3/dev_hdd0/game"])
+        source = Path(vus["/paquet/paquet.pkg"])
+        paquet_lu = contenus.lire_entete(source)
+        if self.journal is None:
+            version = self.versions.get(source.name, "01.00")
+            texte = ENTETE_DU_JOURNAL + GABARIT_DU_SUCCES.format(
+                titre=paquet_lu.titre, version=version
+            )
+            (jeu / paquet_lu.dossier / "USRDIR").mkdir(parents=True, exist_ok=True)
+            # RPCS3 remplace le PARAM.SFO pour une mise à jour, et laisse celui qui est là pour
+            # un contenu (« PKG: Didn't overwrite …/BCES00850/PARAM.SFO », labo maj-lbp).
+            sfo = jeu / paquet_lu.dossier / "PARAM.SFO"
+            if paquet_lu.drapeaux & contenus.PATCH:
+                sfo.write_bytes(
+                    images.psf({"TITLE_ID": paquet_lu.titre, "CATEGORY": "GD", "APP_VER": version})
+                )
+            elif not sfo.exists():
+                sfo.write_bytes(images.psf({"TITLE_ID": paquet_lu.titre, "CATEGORY": "GD"}))
+            (jeu / paquet_lu.dossier / "USRDIR" / f"{source.name}.edat").write_bytes(b"NPD")
+        elif self.journal is SANS_JOURNAL:
+            return self.sortie
+        else:
+            texte = self.journal
+        (travail / "home/.cache/rpcs3").mkdir(parents=True, exist_ok=True)
+        (travail / "home/.cache/rpcs3/RPCS3.log").write_text(texte)
+        return self.sortie
+
+    def runs(self) -> list[list[str]]:
+        return [argv for argv in self.appels if argv[:2] == ["docker", "run"]]

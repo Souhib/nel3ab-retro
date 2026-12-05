@@ -9,19 +9,29 @@ Ce que ces essais ne prouvent pas: que RPCS3 installe vraiment un paquet (la
 preuve du labo), ni qu'un jeu lise ce qui est installé (une partie).
 """
 
+import calendar
 import contextlib
 import fcntl
 import hashlib
 import io
 import json
 import os
-import struct
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from moteurs.rpcs3 import adaptateur, contenus, essai
+from moteurs.rpcs3.essai import (
+    ENTETE_DU_JOURNAL,
+    REFUS_DE_VERSION,
+    SANS_JOURNAL,
+    SUCCES,
+    FauxDocker,
+    paquet,
+)
 from moteurs.socle.lancement import DEPOT
 
 images = essai.images
@@ -34,61 +44,6 @@ LBP1_DLC = "EP9000-BCES00141_00-PLITTLEBIG000001"
 #: Le paquet que le propriétaire a reçu avec les autres et qu'aucune salle n'installe:
 #: type de publication 0x0000, content ID d'éditeur EP9000 pour un jeu d'Activision.
 FAUX_CORRECTIF = "EP9000-BLES01717_00-GAMEDATA00000000"
-#: Ce que RPCS3 0.0.44-20683 écrit, au labo du 4 décembre 2026, en tête de journal
-#: et pour un paquet installé (le titre du paquet de LittleBigPlanet tient sur deux lignes).
-ENTETE_DU_JOURNAL = "\ufeffRPCS3 v0.0.44-20683-26c0f450 Alpha | master\nArchitecture: x64\n"
-SUCCES = (
-    "·S 0:00:00.123793 GUI: Successfully installed /paquet/paquet.pkg "
-    "(title_id={titre}, title=LittleBigPlanet™\nDownloadable Content, version=01.00).\n"
-)
-#: Le refus de la mise à jour 1.19 de Black Ops II sans la 1.09, au labo.
-REFUS_DE_VERSION = (
-    "·E 0:00:00.086572 {PKG Installer} PKG: A target app version is required (01.09), "
-    "but no PARAM.SFO was found for BLES01717. (path='/run-data/home/.config/rpcs3/dev_hdd0/"
-    "game/BLES01717/PARAM.SFO', error=Not found)\n"
-    "·E 0:00:00.091540 GUI: Cannot install /paquet/paquet.pkg.\n"
-)
-
-
-def paquet(
-    chemin: Path,
-    cid: str = BO2_DLC,
-    publication: int = 0x8000,
-    plateforme: int = 1,
-    drm: int = 2,
-    type_de_contenu: int = 4,
-    dossier: str | None = None,
-    taille: int | None = None,
-    drapeaux: int = 0x8,
-) -> Path:
-    """Un paquet PS3 dont seul l'en-tête en clair est vrai (PKGHeader, unpkg.h:103-118).
-
-    Les métadonnées suivent à 0xC0: DRM (1), type de contenu (2), et le dossier
-    d'installation (0xA) quand `dossier` est donné, précédé de 8 octets comme
-    dans les paquets de LittleBigPlanet.
-    """
-    meta = (
-        struct.pack(">III", 1, 4, drm)
-        + struct.pack(">III", 2, 4, type_de_contenu)
-        + struct.pack(">III", 3, 4, drapeaux)
-    )
-    nombre = 3
-    if dossier is not None:
-        valeur = bytes(8) + dossier.encode() + bytes(0x20 - len(dossier))
-        meta += struct.pack(">II", 0xA, len(valeur)) + valeur
-        nombre += 1
-    donnees = b"donnees chiffrees du paquet" * 4
-    total = 0xC0 + len(meta) + len(donnees)
-    entete = (
-        b"\x7fPKG"
-        + struct.pack(">HHIII", publication, plateforme, 0xC0, nombre, len(meta))
-        + struct.pack(">I", 3)
-        + struct.pack(">QQQ", total if taille is None else taille, 0xC0 + len(meta), len(donnees))
-        + cid.encode().ljust(0x30, b"\0")
-    )
-    entete = entete.ljust(0xC0, b"\0")
-    chemin.write_bytes(entete + meta + donnees)
-    return chemin
 
 
 def ecrit(chemin: Path, octets: bytes) -> Path:
@@ -116,71 +71,6 @@ def configuration(racine: Path, **changes) -> dict:
         "licences": str(licences(racine, BO2_DLC, LBP1_DLC)),
         **changes,
     }
-
-
-def montages(argv: list[str]) -> dict[str, str]:
-    """Chaque `-v source:cible[:ro]` d'une commande, par cible."""
-    trouves = {}
-    for n, valeur in enumerate(argv):
-        if valeur == "-v":
-            source, cible, *_ro = argv[n + 1].split(":")
-            trouves[cible] = source
-    return trouves
-
-
-#: Un RPCS3 qui n'écrit aucun journal (tué avant, ou exécutable introuvable).
-SANS_JOURNAL = object()
-
-
-class FauxDocker:
-    """`docker` tel que le labo l'a vu: `ps` et `inspect` des conteneurs qui tournent,
-    `run` qui écrit le journal de RPCS3 et le dossier installé dans les montages,
-    puis sort sur 127 (le plantage de RPCS3 au démontage, après --installpkg)."""
-
-    def __init__(self, journal: str | None = None, sortie: int = 127, conteneurs=(), ps: int = 0):
-        self.journal = journal
-        self.sortie = sortie
-        self.conteneurs = list(conteneurs)
-        #: La sortie de `docker ps`: 1 quand dockerd ne répond pas.
-        self.ps = ps
-        self.appels: list[list[str]] = []
-
-    def __call__(self, argv: list[str], delai: float | None = None):
-        self.appels.append(list(argv))
-        sortie, texte = 0, ""
-        if argv[:2] == ["docker", "ps"]:
-            texte = "".join(f"{nom}\n" for nom, _etiquettes, _montages in self.conteneurs)
-            sortie = self.ps
-        elif argv[:2] == ["docker", "inspect"]:
-            texte = "".join(
-                f"{nom}\t{json.dumps(etiquettes)}\t"
-                f"{json.dumps([{'Source': s, 'Destination': '/x'} for s in sources])}\n"
-                for nom, etiquettes, sources in self.conteneurs
-                if nom in argv
-            )
-        elif argv[:2] == ["docker", "run"]:
-            sortie = self.installer(argv)
-        return subprocess.CompletedProcess(argv, sortie, texte, "")
-
-    def installer(self, argv: list[str]) -> int:
-        vus = montages(argv)
-        travail = Path(vus["/run-data"])
-        jeu = Path(vus["/run-data/home/.config/rpcs3/dev_hdd0/game"])
-        paquet_lu = contenus.lire_entete(Path(vus["/paquet/paquet.pkg"]))
-        if self.journal is None:
-            texte = ENTETE_DU_JOURNAL + SUCCES.format(titre=paquet_lu.titre)
-            (jeu / paquet_lu.dossier / "USRDIR").mkdir(parents=True, exist_ok=True)
-            (jeu / paquet_lu.dossier / "PARAM.SFO").write_bytes(b"PSF\x00")
-        elif self.journal is SANS_JOURNAL:
-            return self.sortie
-        else:
-            texte = self.journal
-        (travail / "home/.cache/rpcs3").mkdir(parents=True, exist_ok=True)
-        (travail / "home/.cache/rpcs3/RPCS3.log").write_text(texte)
-        return self.sortie
-
-    def runs(self) -> list[list[str]]:
-        return [argv for argv in self.appels if argv[:2] == ["docker", "run"]]
 
 
 def titre(racine: Path, nom: str = "bles01717") -> Path:
@@ -669,6 +559,234 @@ class OrdreDesMisesAJour(unittest.TestCase):
             self.assertEqual(entrees[-1]["content_id"], BO2_MAJ)
             self.assertIs(entrees[-1]["controle_de_version"], False)
             self.assertIs(entrees[0]["controle_de_version"], True)
+
+
+#: La mise à jour de LittleBigPlanet 2 (32 versions sous ce content ID), un costume qui va
+#: dans le dossier du titre, et un contenu de BCES00850DLC0 (labo maj-lbp, 5 décembre 2026).
+LBP2_MAJ = "EP9000-BCES00850_00-LBP2PATCH0000000"
+LBP2_DANS_LE_TITRE = "EP9000-BCES00850_00-LBP2COSTUME00031"
+LBP2_DLC = "EP9000-BCES00850_00-LBPDLCDSTRCO0001"
+VERSIONS = {"maj-0101.pkg": "01.01", "maj-0133.pkg": "01.33"}
+
+
+def chaine_de_littlebigplanet_2(racine: Path) -> list[Path]:
+    licences(racine, LBP2_DANS_LE_TITRE, LBP2_DLC)
+    maj1 = paquet(racine / "maj-0101.pkg", LBP2_MAJ, drm=3, drapeaux=MISE_A_JOUR)
+    maj2 = paquet(racine / "maj-0133.pkg", LBP2_MAJ, drm=3, drapeaux=MISE_A_JOUR)
+    with maj2.open("r+b") as fichier:
+        fichier.seek(-1, os.SEEK_END)
+        fichier.write(b"!")
+    costume = paquet(racine / "costume.pkg", LBP2_DANS_LE_TITRE)
+    dlc0 = paquet(racine / "dlc0.pkg", LBP2_DLC, dossier="BCES00850DLC0")
+    return [maj1, maj2, costume, dlc0]
+
+
+def empreinte(chemin: Path) -> str:
+    return hashlib.sha256(chemin.read_bytes()).hexdigest()
+
+
+class Historique(unittest.TestCase):
+    """Le reçu garde, dans l'ordre, chaque paquet installé dans le dossier du titre: une
+    salle privée les refait dans son emplacement (ADR D76 amendé, 5 décembre 2026 au soir).
+    Jusque-là il ne gardait qu'une entrée par content ID, la dernière: les 32 mises à jour
+    de LittleBigPlanet 2 n'en laissaient qu'une."""
+
+    def test_le_recu_garde_dans_l_ordre_chaque_paquet_du_dossier_du_titre(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            maj1, maj2, costume, dlc0 = chaine_de_littlebigplanet_2(racine)
+            docker = FauxDocker(versions=VERSIONS)
+            _docker, _lignes, erreur = installer(
+                configuration(racine),
+                titre(racine, "bces00850"),
+                maj1,
+                maj2,
+                costume,
+                dlc0,
+                docker=docker,
+            )
+            self.assertIsNone(erreur)
+            lu = json.loads(
+                (titre(racine, "bces00850") / "partage-rpcs3/contenus.json").read_text()
+            )
+            self.assertEqual(lu["format"], 1)
+            self.assertEqual(
+                [e["content_id"] for e in lu["contenus"]], [LBP2_MAJ, LBP2_DANS_LE_TITRE, LBP2_DLC]
+            )
+            self.assertEqual(
+                [
+                    (
+                        e["ordre"],
+                        e["content_id"],
+                        e["dossier"],
+                        e["paquet"],
+                        e["sha256"],
+                        e["version"],
+                    )
+                    for e in lu["historique"]
+                ],
+                [
+                    (1, LBP2_MAJ, "BCES00850", str(maj1.resolve()), empreinte(maj1), "01.01"),
+                    (2, LBP2_MAJ, "BCES00850", str(maj2.resolve()), empreinte(maj2), "01.33"),
+                    (
+                        3,
+                        LBP2_DANS_LE_TITRE,
+                        "BCES00850",
+                        str(costume.resolve()),
+                        empreinte(costume),
+                        "01.00",
+                    ),
+                ],
+            )
+            premiere = lu["historique"][0]
+            self.assertEqual(
+                (
+                    premiere["drm"],
+                    premiere["type_de_contenu"],
+                    premiere["octets"],
+                    premiere["drapeaux"],
+                    premiere["controle_de_version"],
+                ),
+                (3, 4, maj1.stat().st_size, MISE_A_JOUR, True),
+            )
+            # Chaque entrée nomme son propre journal de RPCS3.
+            partage = titre(racine, "bces00850") / "partage-rpcs3"
+            journaux = [partage / e["journal"] for e in lu["historique"]]
+            self.assertEqual(len(set(journaux)), 3)
+            self.assertTrue(all(j.is_file() for j in journaux))
+            # La salle lit ce reçu tel quel.
+            self.assertEqual(
+                [c.content_id for c in adaptateur.lire_recu(partage, "BCES00850")],
+                [LBP2_MAJ, LBP2_DANS_LE_TITRE, LBP2_DLC],
+            )
+
+    def test_un_recu_d_avant_l_historique_ne_commence_pas_un_historique_qui_en_oublie(self):
+        """Un reçu écrit avant l'historique, avec des paquets au dossier du titre (Black Ops
+        II en production): l'outil ne peut pas savoir lesquels, ni dans quel ordre. Son
+        historique reste nul, et une salle privée garde la salle d'avant. Le jumeau: un reçu
+        d'avant sans rien au dossier du titre (les partages de LittleBigPlanet en production,
+        leurs contenus dans BCES00141DLC0 et BCES00850DLC0) commence un historique complet."""
+        for au_titre in (True, False):
+            with self.subTest(au_titre=au_titre), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                *_maj, costume, _dlc0 = chaine_de_littlebigplanet_2(racine)
+                partage = titre(racine, "bces00850") / "partage-rpcs3"
+                partage.mkdir(parents=True)
+                ancien = {"content_id": LBP2_DLC, "dossier": "BCES00850DLC0", "drm": 2}
+                if au_titre:
+                    ancien = {
+                        "content_id": "EP9000-BCES00850_00-LBP2COSTUME00032",
+                        "dossier": "BCES00850",
+                        "drm": 2,
+                    }
+                (partage / "contenus.json").write_text(
+                    json.dumps({"format": 1, "titre": "BCES00850", "contenus": [ancien]})
+                )
+                (partage / "game" / ancien["dossier"]).mkdir(parents=True)
+                _docker, _lignes, erreur = installer(
+                    configuration(racine), titre(racine, "bces00850"), costume
+                )
+                self.assertIsNone(erreur)
+                lu = json.loads((partage / "contenus.json").read_text())
+                if au_titre:
+                    self.assertIsNone(lu["historique"])
+                    self.assertIsNone(adaptateur.lire_le_recu(partage, "BCES00850").historique)
+                else:
+                    self.assertEqual(
+                        [e["content_id"] for e in lu["historique"]], [LBP2_DANS_LE_TITRE]
+                    )
+                    self.assertEqual(
+                        len(adaptateur.lire_le_recu(partage, "BCES00850").historique), 1
+                    )
+
+    def test_relancer_la_meme_suite_ne_reinstalle_rien(self):
+        """Le reçu n'avait que la dernière mise à jour d'un content ID: relancée, la suite
+        réinstallait la première par-dessus la dernière. L'historique dit qu'elle l'est."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            chaine = chaine_de_littlebigplanet_2(racine)
+            config = configuration(racine)
+            installer(
+                config, titre(racine, "bces00850"), *chaine, docker=FauxDocker(versions=VERSIONS)
+            )
+            docker, lignes, erreur = installer(
+                config, titre(racine, "bces00850"), *chaine, docker=FauxDocker(versions=VERSIONS)
+            )
+            self.assertIsNone(erreur)
+            self.assertEqual(docker.runs(), [])
+            self.assertEqual(
+                [ligne.get("deja_installe") for ligne in lignes],
+                [LBP2_MAJ, LBP2_MAJ, LBP2_DANS_LE_TITRE, LBP2_DLC],
+            )
+
+    def test_deux_paquets_du_meme_content_id_dans_la_meme_seconde_gardent_leur_journal(self):
+        """Labo maj-lbp: `<seconde>-<content ID>.log`, ouvert en écrasement, n'a gardé que
+        27 journaux sur 32 pour LittleBigPlanet 2. L'heure figée ici: deux installations
+        dans la même seconde, deux journaux, chacun celui de sa version."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            maj1, maj2, *_reste = chaine_de_littlebigplanet_2(racine)
+            figee = time.gmtime(calendar.timegm((2026, 12, 5, 18, 0, 0)))
+            with patch("time.gmtime", lambda *_secondes: figee):
+                _docker, _lignes, erreur = installer(
+                    configuration(racine),
+                    titre(racine, "bces00850"),
+                    maj1,
+                    maj2,
+                    docker=FauxDocker(versions=VERSIONS),
+                )
+            self.assertIsNone(erreur)
+            dossier = titre(racine, "bces00850") / "partage-rpcs3/journaux-contenus"
+            textes = sorted(j.read_text() for j in dossier.iterdir())
+            self.assertEqual(len(textes), 2)
+            self.assertIn("version=01.01", textes[0])
+            self.assertIn("version=01.33", textes[1])
+
+
+class PretsDUneSalleTuee(unittest.TestCase):
+    """Une salle qui écrivait le partage est morte pendant sa partie: le dossier d'une
+    personne est encore prêté au dev_hdd0/game du partage, que le conteneur de l'outil monte
+    en écriture. L'outil prend le verrou, et rend d'abord ce dossier à l'emplacement que le
+    registre nomme (ADR D73, troisième amendement)."""
+
+    def test_l_outil_rend_d_abord_les_dossiers_pretes_a_leur_emplacement(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            *_maj, costume, _dlc0 = chaine_de_littlebigplanet_2(racine)
+            dossier = titre(racine, "bces00850")
+            partage = dossier / "partage-rpcs3"
+            prete = partage / "game/BCES00850_USER1"
+            (prete / "USRDIR").mkdir(parents=True)
+            (prete / "USRDIR/littlefart3").write_bytes(b"profil de la personne")
+            anonyme = partage / "game/BCES00850_USER2"
+            (anonyme / "USRDIR").mkdir(parents=True)
+            (partage / "prets.json").write_text(
+                json.dumps(
+                    {"format": 1, "emplacement": "joueur-ami", "dossiers": ["BCES00850_USER1"]}
+                )
+            )
+            (dossier / "joueur-ami").mkdir()
+            docker = FauxDocker()
+            original = docker.installer
+            pendant = []
+
+            def espion(argv):
+                pendant.append(prete.exists())
+                return original(argv)
+
+            docker.installer = espion
+            _docker, lignes, erreur = installer(
+                configuration(racine), dossier, costume, docker=docker
+            )
+            self.assertIsNone(erreur)
+            self.assertEqual(pendant, [False])
+            rendu = dossier / "joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1"
+            self.assertEqual((rendu / "USRDIR/littlefart3").read_bytes(), b"profil de la personne")
+            self.assertFalse((partage / "prets.json").exists())
+            self.assertEqual(lignes[0]["prets_rendus_rpcs3"], ["BCES00850_USER1"])
+            # Un dossier qu'aucun registre ne nomme n'est pas à l'outil: la salle qui écrira
+            # le partage le mettra de côté.
+            self.assertTrue(anonyme.is_dir())
 
 
 class Principal(unittest.TestCase):

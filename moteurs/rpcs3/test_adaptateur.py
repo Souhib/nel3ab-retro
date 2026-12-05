@@ -4104,6 +4104,135 @@ class RevueDeLaDispositionC(unittest.TestCase):
                 self.assertFalse(titre_de(contexte).exists())
 
 
+class BornesDeLaDispositionC(unittest.TestCase):
+    """Chaque borne et chaque branche de la disposition C que rien ne faisait échouer (revue du
+    5 décembre 2026, la nuit, point 4): un mutant de chacune passait tous les essais. Chaque
+    essai a son témoin à la borne, ou sans le changement, qui donne la disposition C."""
+
+    def test_dl_ne_se_seme_que_jusqu_a_sa_borne(self):
+        """Un dl du partage de SEME_MAX octets (256 Mio, creux ici comme au labo) se sème, creux
+        lui aussi; un octet de plus, il ne se sème pas, et le jeu crée le sien."""
+        borne = 256 << 20
+        for de_plus in (0, 1):
+            with self.subTest(de_plus=de_plus), tempfile.TemporaryDirectory() as temporaire:
+                contexte = lbp_c(Path(temporaire), LBP3)
+                dl = partage(contexte) / "game/BCES01663/USRDIR/output/dl"
+                dl.unlink()
+                with dl.open("wb") as fichier:
+                    fichier.truncate(borne + de_plus)
+                _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+                self.assertIsNone(erreur)
+                self.assertEqual(modes(journal), ["lecture-c"])
+                (ligne,) = disposition_du_journal(journal)
+                seme = titre_de(contexte) / "USRDIR/output/dl"
+                if de_plus:
+                    self.assertEqual(ligne["semes"], [])
+                    self.assertFalse(seme.exists())
+                    continue
+                self.assertEqual(ligne["semes"], ["dl"])
+                self.assertEqual(seme.stat().st_size, borne)
+                self.assertTrue(creux(seme))
+
+    def test_un_eboot_du_partage_au_dela_de_sa_borne_donne_la_copie_privee(self):
+        """Un EBOOT.BIN de EBOOT_MAX octets (64 Mio) se copie; un octet de plus, la disposition C
+        n'est pas prise, et la raison le dit."""
+        borne = 64 << 20
+        for de_plus in (0, 1):
+            with self.subTest(de_plus=de_plus), tempfile.TemporaryDirectory() as temporaire:
+                contexte = lbp_c(Path(temporaire), LBP3)
+                eboot = partage(contexte) / "game/BCES01663/USRDIR/EBOOT.BIN"
+                with eboot.open("r+b") as fichier:
+                    fichier.truncate(borne + de_plus)
+                _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+                self.assertIsNone(erreur)
+                copie = titre_de(contexte) / "USRDIR/EBOOT.BIN"
+                if not de_plus:
+                    self.assertEqual(modes(journal), ["lecture-c"])
+                    self.assertEqual(empreinte(copie), empreinte(eboot))
+                    continue
+                self.assertEqual(modes(journal), ["prive"])
+                self.assertEqual(
+                    journal[0]["raison"],
+                    f"{SANS_C}USRDIR/EBOOT.BIN du partage est plus grand que {borne} octets",
+                )
+                self.assertFalse(copie.exists())
+
+    def test_les_niveaux_de_l_emplacement_ont_leur_borne(self):
+        """Dans l'emplacement, un niveau de la disposition C tient au plus le double de celui du
+        partage: 128 entrées au premier niveau, 256 dans USRDIR, chacune un lien de la forme C
+        (ici vers une entrée que le partage n'a plus). À la borne, la disposition se refait et
+        ces liens partent; une de plus, le dossier est mêlé et la salle refuse sans rien
+        changer."""
+        cas = {"": (128, "129 entrées"), "USRDIR": (256, "USRDIR: 257 entrées")}
+        for niveau, (borne, dit) in cas.items():
+            for de_plus in (0, 1):
+                with (
+                    self.subTest(niveau or "titre", de_plus=de_plus),
+                    tempfile.TemporaryDirectory() as temporaire,
+                ):
+                    contexte = lbp_c(Path(temporaire), LBP3)
+                    dossier = disposition_d_hier(contexte) / niveau
+                    vise = f"{LECTURE}/BCES01663/{niveau}".rstrip("/")
+                    for rang in range(borne + de_plus - len(os.listdir(dossier))):
+                        (dossier / f"extra_{rang:04}").symlink_to(f"{vise}/extra_{rang:04}")
+                    self.assertEqual(len(os.listdir(dossier)), borne + de_plus)
+                    avant = arbre(titre_de(contexte))
+                    docker = essai.FauxDocker()
+                    _plan, journal, erreur = en_prive(contexte, docker)
+                    self.assertEqual(docker.appels, [])
+                    if not de_plus:
+                        self.assertIsNone(erreur)
+                        self.assertEqual(modes(journal), ["lecture-c"])
+                        self.assertFalse(any(n.startswith("extra_") for n in os.listdir(dossier)))
+                        continue
+                    self.assertIsInstance(erreur, ValueError)
+                    self.assertIn(
+                        f"mixes the C layout with what it never makes ({dit}", str(erreur)
+                    )
+                    self.assertEqual(arbre(titre_de(contexte)), avant)
+
+    def test_ce_que_le_jeu_ecrit_a_la_place_d_un_lien_du_output_reste_a_lui(self):
+        """Le jeu réécrit brg_patch.map dans son output privé, par-dessus le lien de la
+        disposition: au départ suivant, son fichier reste tel quel et la ligne du journal le
+        nomme (`output_gardes`); brg_patch.map.csv, toujours un lien, est relié de nouveau."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = lbp_c(Path(temporaire), LBP3)
+            _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertEqual(modes(journal), ["lecture-c"])
+            output = titre_de(contexte) / "USRDIR/output"
+            (output / "brg_patch.map").unlink()
+            (output / "brg_patch.map").write_bytes(b"carte que le jeu a reecrite")
+            _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertIsNone(erreur)
+            self.assertEqual(modes(journal), ["lecture-c"])
+            (ligne,) = disposition_du_journal(journal)
+            self.assertEqual(
+                (ligne["output_gardes"], ligne["output_relies"]),
+                (["brg_patch.map"], ["brg_patch.map.csv"]),
+            )
+            self.assertFalse((output / "brg_patch.map").is_symlink())
+            self.assertEqual(
+                (output / "brg_patch.map").read_bytes(), b"carte que le jeu a reecrite"
+            )
+
+    def test_une_copie_d_eboot_coupee_par_une_salle_tuee_est_retiree(self):
+        """Une salle tuée pendant la copie d'EBOOT.BIN laisse son nom provisoire
+        (.EBOOT.BIN.c-partiel) à côté d'une copie entière: le dossier reste dans la disposition
+        C, le départ suivant retire le fichier provisoire et garde la copie, identique."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = lbp_c(Path(temporaire), LBP3)
+            _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertEqual(modes(journal), ["lecture-c"])
+            usr = titre_de(contexte) / "USRDIR"
+            (usr / ".EBOOT.BIN.c-partiel").write_bytes(b"SCE\x00 coupe")
+            _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertIsNone(erreur)
+            self.assertEqual(modes(journal), ["lecture-c"])
+            (ligne,) = disposition_du_journal(journal)
+            self.assertEqual(ligne["eboot"], "identique")
+            self.assertFalse((usr / ".EBOOT.BIN.c-partiel").exists())
+
+
 class C4RefusAvantConteneur(unittest.TestCase):
     """Chaque refus arrive avant toute commande et avant toute copie."""
 

@@ -171,15 +171,20 @@ l'introduction. Ces dossiers vivent maintenant dans l'emplacement, à leur place
   par-dessus le partage (ADR D73, deuxième amendement). L'emplacement et le partage
   doivent être sur un même système de fichiers (`meme_systeme`), sinon la salle
   refuse: ni copie, ni montage à la place;
-- avant de déplacer quoi que ce soit, la salle écrit à la racine du partage, qu'aucun
-  conteneur ne voit, un registre (PRETS) qui nomme l'emplacement et ses dossiers,
-  écrit en entier, synchronisé, renommé d'un coup, sans suivre de lien. Une salle
-  tuée pendant sa partie le laisse: le preneur suivant du verrou (une salle qui
-  écrit, de n'importe quelle personne, ou l'outil des contenus) rend d'abord chaque
-  dossier à l'emplacement que le registre nomme, jamais à un autre. Un dossier que
-  cet emplacement a déjà, un emplacement qui n'existe plus (une « partie neuve » l'a
-  archivé), ou une entrée qui n'est pas un dossier vont de côté, et le journal le
-  dit. Le registre part quand tout est revenu. Une salle qui échoue sans `docker
+- avant de déplacer quoi que ce soit, la salle écrit un jeton daté à la racine de
+  l'emplacement (JETON), puis à la racine du partage, qu'aucun conteneur ne voit, un
+  registre (PRETS) qui nomme l'emplacement, ce jeton et ses dossiers, écrit en
+  entier, synchronisé, renommé d'un coup, sans suivre de lien. Une salle tuée
+  pendant sa partie le laisse: le preneur suivant du verrou (une salle qui écrit,
+  de n'importe quelle personne, ou l'outil des contenus) rend d'abord chaque
+  dossier à l'emplacement que le registre nomme s'il tient encore ce jeton, jamais
+  à un autre. Sinon une « partie neuve » l'a archivé (le worker le renomme dans
+  history/<nom>-<ns> et en recrée un vide du même nom, avant l'adaptateur): les
+  dossiers vont à l'archive qui tient le jeton, avec la partie qu'ils
+  accompagnent, jamais dans la partie neuve (revue du 5 décembre 2026). Un dossier
+  que l'emplacement a déjà, un emplacement ni présent ni archivé, ou une entrée qui
+  n'est pas un dossier vont de côté, et le journal le dit. Le registre part quand
+  tout est revenu, puis le jeton. Une salle qui échoue sans `docker
   stop` confirmé (le moteur peut encore écrire) ne rend rien: le registre attend le
   preneur suivant, comme pour une salle tuée;
 - une personne qui n'a pas encore son dossier le fait créer par le jeu dans le
@@ -371,8 +376,20 @@ MIS_DE_COTE = "mis-de-cote"
 #: déplacement, retiré quand le dernier dossier est revenu (ADR D73, troisième amendement).
 PRETS = "prets.json"
 PRETS_FORMAT = 1
-#: Un registre de huit dossiers pèse moins de 300 octets.
+#: Un registre de huit dossiers pèse moins de 400 octets.
 PRETS_MAX = 4096
+#: Le jeton d'un prêt, à la racine de l'emplacement qui prête, le même que dans le registre:
+#: il dit que l'emplacement de ce nom est encore celui qui a prêté. Une « partie neuve »
+#: renomme l'emplacement en entier dans HISTORIQUE puis en recrée un vide du même nom,
+#: avant l'adaptateur (core/crates/emulator/src/personal.rs, `begin`): le nom seul
+#: rendrait l'ancien profil à la partie neuve (revue du 5 décembre 2026). Un jeton daté à
+#: la nanoseconde (`horodatage`), écrit par l'hôte; le conteneur de l'emplacement peut le
+#: changer, et n'envoie alors que ses propres dossiers de côté.
+JETON = "pret-au-partage"
+FORME_DU_JETON = re.compile(r"[0-9]{8}T[0-9]{6}-[0-9]{1,20}")
+#: Là où le worker range l'ancien emplacement d'une « partie neuve »: `<state>/<titre>/
+#: history/<emplacement>-<nanosecondes>` (personal.rs).
+HISTORIQUE = "history"
 #: Les emplacements dont la salle écrit en ce moment le partage de leur titre. `backup` le
 #: lit; la salle le retire en se fermant (`contexte.tenus`), juste avant de rendre le
 #: verrou. Une salle est un processus: l'ensemble n'a qu'une entrée, sauf dans les
@@ -1031,11 +1048,20 @@ def preter(slot: Path, racine: Path, noms: Sequence[str]) -> None:
                 os.close(racine_fd)
             if pris := [nom for nom in noms if existe(jeu_partage, nom)]:
                 raise RuntimeError(f"{racine / 'game'} already holds {', '.join(pris)}")
+            # Le jeton dans l'emplacement d'abord: un registre sans lui ne rendrait rien à
+            # cet emplacement. Une salle tuée entre les deux ne laisse qu'un jeton.
+            jeton = horodatage()
+            ecrire_en_entier(slot, JETON, jeton + "\n")
             ecrire_en_entier(
                 racine,
                 PRETS,
                 json.dumps(
-                    {"format": PRETS_FORMAT, "emplacement": slot.name, "dossiers": list(noms)}
+                    {
+                        "format": PRETS_FORMAT,
+                        "emplacement": slot.name,
+                        "jeton": jeton,
+                        "dossiers": list(noms),
+                    }
                 )
                 + "\n",
             )
@@ -1057,9 +1083,11 @@ def preter_puis(
 
 
 class Pret(NamedTuple):
-    """Ce qu'un registre dit: l'emplacement, relatif au dossier du titre, et ses dossiers."""
+    """Ce qu'un registre dit: l'emplacement, relatif au dossier du titre, le jeton du prêt
+    (JETON), et ses dossiers."""
 
     emplacement: str
+    jeton: str
     dossiers: tuple[str, ...]
 
 
@@ -1093,6 +1121,9 @@ def lire_les_prets(racine: Path) -> Pret | None:
     nom = brut.get("emplacement")
     if not isinstance(nom, str) or not emplacement_valide(nom):
         raise refus(f"{nom!r} is not a save slot")
+    jeton = brut.get("jeton")
+    if not isinstance(jeton, str) or not FORME_DU_JETON.fullmatch(jeton):
+        raise refus(f"{jeton!r} is not a lending token")
     dossiers = brut.get("dossiers")
     if (
         not isinstance(dossiers, list)
@@ -1101,7 +1132,7 @@ def lire_les_prets(racine: Path) -> Pret | None:
         or len(set(dossiers)) != len(dossiers)
     ):
         raise refus(f"not a list of at most {PERSONNELS_MAX} distinct personal game folders")
-    return Pret(nom, tuple(dossiers))
+    return Pret(nom, jeton, tuple(dossiers))
 
 
 class Retour(NamedTuple):
@@ -1113,21 +1144,74 @@ class Retour(NamedTuple):
     vers: str | None
     #: Pourquoi chaque dossier mis de côté n'est pas rendu.
     raisons: dict[str, str]
+    #: Les dossiers sont allés à l'archive de l'emplacement (une « partie neuve »).
+    a_l_archive: bool = False
 
 
-def ouvrir_le_jeu_de(slot: Path) -> int | None:
-    """dev_hdd0/game de l'emplacement, ses niveaux créés, ou None s'il n'existe plus.
-
-    Un emplacement qui n'existe plus a été archivé en entier par une « partie neuve »:
-    le recréer rendrait l'ancien profil à une partie neuve. Un lien à sa place, ou sur le
-    chemin, est refusé sans être suivi.
-    """
-    sans_lien(slot.parent, slot.name)
+def jeton_de(dossier: int, lieu: Path) -> str | None:
+    """Le jeton du prêt que tient la racine d'un emplacement, ou None: absent, lien, autre
+    chose qu'un petit fichier ordinaire, hors forme. Jamais un refus: le conteneur de cet
+    emplacement l'écrit aussi, et ne doit pas pouvoir bloquer le partage de tous."""
     try:
-        os.close(os.open(slot, DOSSIER))
-    except FileNotFoundError:
+        octets = lire_sans_lien(dossier, JETON, 64, lieu / JETON)
+    except (OSError, ValueError):
         return None
-    return descendre(slot, PARTAGES["game"])
+    texte = octets.decode("ascii", "replace").strip()
+    return texte if FORME_DU_JETON.fullmatch(texte) else None
+
+
+def archive_de(titre: Path, pret: Pret) -> Path | None:
+    """L'archive d'une « partie neuve » qui tient le jeton du prêt, sous HISTORIQUE, ou None."""
+    historique = ouvrir_dossier(titre, HISTORIQUE)
+    if historique is None:
+        return None
+    forme = re.compile(re.escape(pret.emplacement) + r"-[0-9]+")
+    try:
+        for nom in sorted(os.listdir(historique)):
+            if not forme.fullmatch(nom):
+                continue
+            try:
+                fd = os.open(nom, DOSSIER, dir_fd=historique)
+            except OSError as erreur:
+                if erreur.errno in ABSENT:
+                    continue
+                raise
+            try:
+                if jeton_de(fd, titre / HISTORIQUE / nom) == pret.jeton:
+                    return titre / HISTORIQUE / nom
+            finally:
+                os.close(fd)
+    finally:
+        os.close(historique)
+    return None
+
+
+def ou_rendre(titre: Path, pret: Pret) -> tuple[Path | None, bool, str | None]:
+    """Où rendre les dossiers d'un registre: l'emplacement qu'il nomme, s'il tient encore le
+    jeton du prêt; sinon l'archive qui le tient (une « partie neuve », JETON); sinon nulle
+    part, et pourquoi. (racine, à l'archive, raison).
+
+    Jamais un emplacement recréé: il rendrait l'ancien profil à une partie neuve. Un lien à
+    la place de l'emplacement, ou sur son chemin, est refusé sans être suivi.
+    """
+    sans_lien(titre, pret.emplacement)
+    slot = titre / pret.emplacement
+    fd = ouvrir_dossier(slot)
+    if fd is not None:
+        try:
+            if jeton_de(fd, slot) == pret.jeton:
+                return slot, False, None
+        finally:
+            os.close(fd)
+    if (archive := archive_de(titre, pret)) is not None:
+        return archive, True, None
+    if fd is None:
+        return None, False, "l'emplacement n'existe plus"
+    return (
+        None,
+        False,
+        "l'emplacement de ce nom a été refait (une partie neuve), et son archive est introuvable",
+    )
 
 
 def rendre_les_prets(racine: Path) -> Retour | None:
@@ -1149,14 +1233,16 @@ def rendre_les_prets(racine: Path) -> Retour | None:
     sans_lien(racine, "game")
     jeu = ouvrir_dossier(racine, "game")
     rendus, mis, raisons = [], [], {}
-    vers, cote, cible = None, None, None
+    vers, cote, cible, a_l_archive, pourquoi = None, None, None, False, None
     try:
         presents = [] if jeu is None else [nom for nom in pret.dossiers if existe(jeu, nom)]
         if presents:
-            cible = ouvrir_le_jeu_de(racine.parent / pret.emplacement)
+            lieu, a_l_archive, pourquoi = ou_rendre(racine.parent, pret)
+            if lieu is not None:
+                cible = descendre(lieu, PARTAGES["game"])
         for nom in presents:
             if cible is None:
-                raisons[nom] = "l'emplacement n'existe plus"
+                raisons[nom] = pourquoi or "l'emplacement n'existe plus"
             elif not stat.S_ISDIR(os.stat(nom, dir_fd=jeu, follow_symlinks=False).st_mode):
                 raisons[nom] = "ce n'est pas un dossier"
             elif existe(cible, nom):
@@ -1188,7 +1274,22 @@ def rendre_les_prets(racine: Path) -> Retour | None:
         os.fsync(fd)
     finally:
         os.close(fd)
-    return Retour(pret.emplacement, tuple(rendus), tuple(mis), vers, raisons)
+    # Après le registre: une salle tuée entre les deux ne laisse qu'un jeton, sans effet.
+    retirer_le_jeton(racine.parent / pret.emplacement, pret.jeton)
+    return Retour(pret.emplacement, tuple(rendus), tuple(mis), vers, raisons, a_l_archive)
+
+
+def retirer_le_jeton(slot: Path, jeton: str) -> None:
+    """Le jeton du prêt quitte l'emplacement s'il est encore le sien, sans suivre de lien."""
+    fd = ouvrir_dossier(slot)
+    if fd is None:
+        return
+    try:
+        if jeton_de(fd, slot) == jeton:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(JETON, dir_fd=fd)
+    finally:
+        os.close(fd)
 
 
 def dire_les_prets_rendus(retour: Retour | None, slot: Path) -> None:
@@ -1198,7 +1299,8 @@ def dire_les_prets_rendus(retour: Retour | None, slot: Path) -> None:
         return
     ligne = {
         "prets_rendus_rpcs3": list(retour.rendus),
-        "a_cet_emplacement": retour.emplacement == slot.name,
+        "a_cet_emplacement": retour.emplacement == slot.name and not retour.a_l_archive,
+        "a_son_archive": retour.a_l_archive,
         "mis_de_cote": list(retour.mis_de_cote),
         "vers": retour.vers,
         "raisons": retour.raisons,

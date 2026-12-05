@@ -780,12 +780,19 @@ class PretsDUneSalleTuee(unittest.TestCase):
             (prete / "USRDIR/littlefart3").write_bytes(b"profil de la personne")
             anonyme = partage / "game/BCES00850_USER2"
             (anonyme / "USRDIR").mkdir(parents=True)
+            jeton = "20261205T180000-1796493600000000001"
             (partage / "prets.json").write_text(
                 json.dumps(
-                    {"format": 1, "emplacement": "joueur-ami", "dossiers": ["BCES00850_USER1"]}
+                    {
+                        "format": 1,
+                        "emplacement": "joueur-ami",
+                        "jeton": jeton,
+                        "dossiers": ["BCES00850_USER1"],
+                    }
                 )
             )
             (dossier / "joueur-ami").mkdir()
+            (dossier / "joueur-ami/pret-au-partage").write_text(jeton + "\n")
             docker = FauxDocker()
             original = docker.installer
             pendant = []

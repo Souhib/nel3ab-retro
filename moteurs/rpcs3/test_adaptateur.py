@@ -17,6 +17,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -1565,6 +1566,7 @@ class DossiersDUnePersonne(unittest.TestCase):
             self.assertEqual(arbre(sien), attendu)
             self.assertFalse(prete.exists() or prete.is_symlink())
             self.assertFalse((dossier / PRETS).exists(), "le registre part avec le dernier rendu")
+            self.assertFalse((contexte.emplacement / "pret-au-partage").exists(), "son jeton aussi")
             self.assertEqual(arbre(copie / "game/BCES01663_USER1"), attendu)
             self.assertEqual(modes(journal), ["ecriture"])
             self.assertEqual(
@@ -1584,6 +1586,7 @@ class DossiersDUnePersonne(unittest.TestCase):
                     {
                         "prets_rendus_rpcs3": ["BCES01663_USER1"],
                         "a_cet_emplacement": True,
+                        "a_son_archive": False,
                         "mis_de_cote": [],
                         "vers": None,
                         "raisons": {},
@@ -1784,14 +1787,42 @@ class DossiersDUnePersonne(unittest.TestCase):
                     )
 
 
-def registre(dossier: Path, emplacement: str, *dossiers: str) -> Path:
-    """Le registre qu'une salle tuée pendant sa partie laisse à la racine du partage."""
+#: Le jeton d'un prêt d'essai, de la forme de `horodatage` (ADR D73, troisième amendement).
+JETON = "20261205T180000-1796493600000000001"
+
+
+def registre(dossier: Path, emplacement: str, *dossiers: str, avec_emplacement=True) -> Path:
+    """Le registre qu'une salle tuée pendant sa partie laisse à la racine du partage, et le
+    jeton du prêt dans l'emplacement qu'il nomme, créé s'il manque (`avec_emplacement`)."""
     dossier.mkdir(parents=True, exist_ok=True)
+    if avec_emplacement:
+        slot = dossier.parent / emplacement
+        slot.mkdir(parents=True, exist_ok=True)
+        (slot / "pret-au-partage").write_text(JETON + "\n")
     chemin = dossier / PRETS
     chemin.write_text(
-        json.dumps({"format": 1, "emplacement": emplacement, "dossiers": list(dossiers)})
+        json.dumps(
+            {
+                "format": 1,
+                "emplacement": emplacement,
+                "jeton": JETON,
+                "dossiers": list(dossiers),
+            }
+        )
     )
     return chemin
+
+
+def partie_neuve(slot: Path) -> Path:
+    """Ce que le worker fait d'un emplacement pour une « partie neuve », avant l'adaptateur
+    (core/crates/emulator/src/personal.rs, `begin`): renommé en entier dans
+    history/<nom>-<ns>, à côté des emplacements, puis recréé vide. L'archive."""
+    historique = slot.parent / "history"
+    historique.mkdir(exist_ok=True)
+    archive = historique / f"{slot.name}-{time.time_ns()}"
+    slot.rename(archive)
+    slot.mkdir()
+    return archive
 
 
 def voisin(contexte, choix: str):
@@ -1825,20 +1856,27 @@ class PretsAuPartage(unittest.TestCase):
             vus = []
             vrai = os.rename
 
+            jetons = []
+
             def espion(source, cible, *arguments, **options):
                 if "_USER" in str(source):
                     lu = dossier / PRETS
                     vus.append(json.loads(lu.read_text()) if lu.is_file() else None)
+                    marque = contexte.emplacement / "pret-au-partage"
+                    jetons.append(marque.read_text().strip() if marque.is_file() else None)
                 return vrai(source, cible, *arguments, **options)
 
             with patch("os.rename", espion):
                 demarrer(plan)
+            jeton = (contexte.emplacement / "pret-au-partage").read_text().strip()
             attendu = {
                 "format": 1,
                 "emplacement": "joueur-ami",
+                "jeton": jeton,
                 "dossiers": ["BCES01663_USER1", "BCES01663_USER2"],
             }
             self.assertEqual(vus, [attendu, attendu])
+            self.assertEqual(jetons, [jeton, jeton], "le jeton de l'emplacement avant tout")
             self.assertEqual(json.loads((dossier / PRETS).read_text()), attendu)
             self.assertEqual(sorted(p.name for p in (dossier / "game").rglob(PRETS)), [])
             self.assertFalse((dossier / f"{PRETS}.partiel").exists())
@@ -1872,6 +1910,7 @@ class PretsAuPartage(unittest.TestCase):
                     {
                         "prets_rendus_rpcs3": ["BCES00850_USER1"],
                         "a_cet_emplacement": False,
+                        "a_son_archive": False,
                         "mis_de_cote": [],
                         "vers": None,
                         "raisons": {},
@@ -1896,7 +1935,6 @@ class PretsAuPartage(unittest.TestCase):
             anonyme = dossier_de_jeu(dossier / "game/BCES00850_USER2", "USRDIR/bigfart1")
             laisse = arbre(anonyme)
             registre(dossier, "joueur-autre", "BCES00850_USER1")
-            (ami.emplacement.parent / "joueur-autre").mkdir()
             _plan, journal = preparer(ami)
             rendu = ami.emplacement.parent / "joueur-autre" / RPCS3 / "dev_hdd0/game"
             self.assertEqual(arbre(rendu / "BCES00850_USER1"), avant)
@@ -1940,6 +1978,7 @@ class PretsAuPartage(unittest.TestCase):
                         {
                             "prets_rendus_rpcs3": [],
                             "a_cet_emplacement": False,
+                            "a_son_archive": False,
                             "mis_de_cote": ["BCES00850_USER1"],
                             "vers": f"{PARTAGE}/mis-de-cote/{cote.name}",
                             "raisons": {"BCES00850_USER1": "l'emplacement a déjà ce dossier"},
@@ -1977,13 +2016,57 @@ class PretsAuPartage(unittest.TestCase):
             ami = preparation(Path(temporaire), choix="joueur-ami", titre=LBP2)
             dossier = partage(ami)
             dossier_de_jeu(dossier / "game/BCES00850_USER1", "USRDIR/littlefart9")
-            registre(dossier, "joueur-parti", "BCES00850_USER1")
+            registre(dossier, "joueur-parti", "BCES00850_USER1", avec_emplacement=False)
             _plan, journal = preparer(ami)
             self.assertFalse((ami.emplacement.parent / "joueur-parti").exists())
             (cote,) = (dossier / "mis-de-cote").iterdir()
             self.assertEqual(os.listdir(cote), ["BCES00850_USER1"])
             (ligne,) = prets_du_journal(journal)
             self.assertEqual(ligne["raisons"], {"BCES00850_USER1": "l'emplacement n'existe plus"})
+
+    def test_une_partie_neuve_apres_une_salle_tuee_ne_recoit_pas_l_ancien_profil(self):
+        """La salle de joueur-ami meurt après le prêt. La personne choisit « partie neuve »:
+        le worker renomme l'emplacement dans history/<nom>-<ns> et le recrée vide AVANT
+        l'adaptateur (core/crates/emulator/src/personal.rs, `begin`). Le registre nomme
+        encore joueur-ami: l'ancien profil retourne à l'archive, avec la partie qu'il
+        accompagne, jamais dans la partie neuve."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            ami = preparation(Path(temporaire), choix="joueur-ami", titre=LBP2)
+            sien = a_soi(ami)
+            avant = arbre(sien)
+            plan, _journal = preparer(ami)
+            demarrer(plan)
+            ami.tenus.close()
+            archive = partie_neuve(ami.emplacement)
+            neuve = voisin(ami, "joueur-ami")
+            _plan, journal = preparer(neuve)
+            self.assertFalse((jeu_de(neuve) / "BCES00850_USER1").exists())
+            rendu = archive / RPCS3 / "dev_hdd0/game/BCES00850_USER1"
+            self.assertEqual(arbre(rendu), avant)
+            self.assertFalse((partage(ami) / PRETS).exists())
+            self.assertFalse((partage(ami) / "mis-de-cote").exists())
+            (ligne,) = prets_du_journal(journal)
+            self.assertEqual(ligne["prets_rendus_rpcs3"], ["BCES00850_USER1"])
+            self.assertIs(ligne["a_cet_emplacement"], False)
+            self.assertIs(ligne["a_son_archive"], True)
+
+    def test_jumeau_une_partie_neuve_sans_archive_met_le_profil_de_cote(self):
+        """La même partie neuve, mais l'archive n'est plus là (retirée à la main): le dossier
+        va de côté, gardé, jamais dans la partie neuve, et la raison le dit."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            ami = preparation(Path(temporaire), choix="joueur-ami", titre=LBP2)
+            a_soi(ami)
+            plan, _journal = preparer(ami)
+            demarrer(plan)
+            ami.tenus.close()
+            shutil.rmtree(partie_neuve(ami.emplacement))
+            neuve = voisin(ami, "joueur-ami")
+            _plan, journal = preparer(neuve)
+            self.assertFalse((jeu_de(neuve) / "BCES00850_USER1").exists())
+            (cote,) = (partage(ami) / "mis-de-cote").iterdir()
+            self.assertTrue((cote / "BCES00850_USER1/USRDIR/littlefart3").is_file())
+            (ligne,) = prets_du_journal(journal)
+            self.assertIn("partie neuve", ligne["raisons"]["BCES00850_USER1"])
 
     def test_un_dossier_deja_rendu_n_est_pas_cherche(self):
         """La salle est morte entre deux renommages, au prêt ou au rendu: le registre nomme
@@ -2023,10 +2106,12 @@ class PretsAuPartage(unittest.TestCase):
                 else:
                     dossier_de_jeu(dossier / "game/BCES00850_USER1", "USRDIR/littlefart9")
                     if cas == "registre":
-                        vrai = registre(hote, "joueur-autre", "BCES00850_USER1")
+                        vrai = registre(
+                            hote, "joueur-autre", "BCES00850_USER1", avec_emplacement=False
+                        )
                         (dossier / PRETS).symlink_to(vrai)
                     else:
-                        registre(dossier, "joueur-autre", "BCES00850_USER1")
+                        registre(dossier, "joueur-autre", "BCES00850_USER1", avec_emplacement=False)
                         (ami.emplacement.parent / "joueur-autre").symlink_to(hote)
                 avant = arbre(hote)
                 with self.assertRaisesRegex(OSError, "aucun lien"):
@@ -2045,14 +2130,33 @@ class PretsAuPartage(unittest.TestCase):
                 {"format": 1, "emplacement": PARTAGE, "dossiers": ["BCES00850_USER1"]},
             ),
             (
+                "sans jeton",
+                {"format": 1, "emplacement": "joueur-autre", "dossiers": ["BCES00850_USER1"]},
+            ),
+            (
+                "un jeton hors forme",
+                {
+                    "format": 1,
+                    "emplacement": "joueur-autre",
+                    "jeton": "../joueur-ami",
+                    "dossiers": ["BCES00850_USER1"],
+                },
+            ),
+            (
                 "un dossier qui n'est pas d'une personne",
-                {"format": 1, "emplacement": "joueur-autre", "dossiers": ["BCES00850"]},
+                {
+                    "format": 1,
+                    "emplacement": "joueur-autre",
+                    "jeton": JETON,
+                    "dossiers": ["BCES00850"],
+                },
             ),
             (
                 "neuf dossiers",
                 {
                     "format": 1,
                     "emplacement": "joueur-autre",
+                    "jeton": JETON,
                     "dossiers": [f"BCES00850_USER{n}" for n in range(1, 10)],
                 },
             ),

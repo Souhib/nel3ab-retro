@@ -431,6 +431,7 @@ def installer(
             dire(
                 {
                     "prets_rendus_rpcs3": list(retour.rendus),
+                    "a_son_archive": retour.a_l_archive,
                     "mis_de_cote": list(retour.mis_de_cote),
                     "vers": retour.vers,
                     "raisons": retour.raisons,

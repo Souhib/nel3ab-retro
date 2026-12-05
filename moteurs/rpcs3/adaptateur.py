@@ -143,8 +143,12 @@ dossier de dev_hdd0/game où RPCS3 l'a installé, et sa DRM. À chaque départ:
   salle de LittleBigPlanet, qui jouait le disque, a réécrit le profil qu'une
   personne avait joué en 1.30, et RPCS3 est tombé en entrant au pod (r4, r14):
   si la copie échoue, la salle refuse, jamais elle ne retombe sur le disque. Un
-  reçu sans historique complet (Black Ops II en production) garde la salle
-  d'avant, et le journal le dit (`copie_privee_rpcs3`);
+  reçu sans historique complet garde la salle d'avant pour un titre qui n'écrit
+  rien dans dev_hdd0/game (Black Ops II en production), et le journal le dit
+  (`copie_privee_rpcs3`); pour tout autre, la salle privée refuse. Une copie qui
+  ne peut pas dire si un paquet est entier (une installation coupée) est refaite
+  depuis le premier, et un partage en avance sur son historique refuse la copie
+  (revue du 5 décembre 2026);
 - aucune salle ne relie un dossier par joueur que le jeu écrit à chaque partie
   (`DOSSIER_D_UN_JOUEUR`), même nommé par le reçu;
 - une ligne du journal du worker dit les contenus du reçu, si la salle les
@@ -2154,7 +2158,8 @@ RECU_PRIVE = "recu.json"
 #: et 40 s (LittleBigPlanet 3, 41 paquets, dont la 01.01 de 4,7 Go); 300 s pour un seul
 #: paquet, c'est plus de cinq fois le plus long de ces titres entiers.
 DELAI_EN_SALLE_S = 300
-#: La raison d'une salle privée qui joue sans les paquets du dossier du titre.
+#: La raison d'une salle privée qui joue sans les paquets du dossier du titre: un titre de
+#: SANS_INSTALLATION seulement (Black Ops II), les autres refusent.
 SANS_HISTORIQUE = (
     "le reçu n'a pas l'historique complet des paquets installés dans le dossier du titre "
     "(écrit par l'outil depuis le 5 décembre 2026 au soir): la salle privée joue sans eux, "
@@ -2308,13 +2313,22 @@ def copier_en_prive(
     jeu y refait ce qu'il installe lui-même.
 
     None sans paquet au dossier du titre. Un reçu sans historique complet garde la salle
-    d'avant (SANS_HISTORIQUE). Tout échec lève: la salle refuse plutôt que de jouer le
-    disque.
+    d'avant (SANS_HISTORIQUE) pour un titre qui n'écrit rien dans dev_hdd0/game
+    (SANS_INSTALLATION: Black Ops II en production), et refuse la salle pour tout autre:
+    jouer sans ces paquets, c'est jouer la version d'avant (revue du 5 décembre 2026).
+    Tout échec lève: la salle refuse plutôt que de jouer le disque.
     """
     serie, slot = contexte.titre.upper(), contexte.emplacement
     if not recu.au_titre:
         return None
     if recu.historique is None:
+        if serie not in SANS_INSTALLATION:
+            raise ValueError(
+                f"PlayStation 3 receipt of {serie} holds packages in the title folder without "
+                "their complete history (written by moteurs/rpcs3/contenus.py since 2026-12-05 "
+                "evening): a private room would play the version before them, the crash of "
+                "the maj-lbp lab; rebuild the share's title folder with the tool"
+            )
         return Copie((), 0, 0, 0.0, SANS_HISTORIQUE)
     historique = recu.historique
     verifier_la_version_du_partage(slot.parent / PARTAGE, serie, historique)

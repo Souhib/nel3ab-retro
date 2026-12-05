@@ -1334,14 +1334,14 @@ class PriveAvecContenus(unittest.TestCase):
         return contexte, plan, journal
 
     def test_littlebigplanet_2_en_prive_relie_ses_contenus_hors_du_dossier_du_titre(self):
-        """BCES00850DLC0 se relie; BCES00850, que le reçu nomme aussi, reste à
-        l'emplacement (le jeu y installe et y écrit USRDIR/output/dl à chaque départ);
-        BCES00850_USER1 et NPEA00243, que le reçu ne nomme pas, ne se relient pas."""
+        """BCES00850DLC0 se relie; BCES00850, le dossier du titre, reste à l'emplacement
+        (le jeu y installe et y écrit USRDIR/output/dl à chaque départ); BCES00850_USER1 et
+        NPEA00243, que le reçu ne nomme pas, ne se relient pas. Les 9 contenus de
+        LittleBigPlanet 2 en production vont tous dans BCES00850DLC0; un reçu qui a aussi
+        des paquets au dossier du titre passe par la copie privée (CopiePrivee)."""
         with tempfile.TemporaryDirectory() as temporaire:
             contexte, plan, journal = self.preparer_lbp2(
-                Path(temporaire),
-                (LBP2_DLC, "BCES00850DLC0", 2),
-                (LBP2_DANS_LE_TITRE, "BCES00850", 2),
+                Path(temporaire), (LBP2_DLC, "BCES00850DLC0", 2)
             )
             self.assertEqual(modes(journal), ["prive"])
             self.assertEqual(journal[0]["raison"], SANS_MARQUE + RELIES_EN_PRIVE)
@@ -1361,23 +1361,27 @@ class PriveAvecContenus(unittest.TestCase):
                 },
             )
             (ligne,) = contenus_du_journal(journal)
-            self.assertEqual(ligne["dossiers"], ["BCES00850DLC0", "BCES00850"])
-            self.assertEqual((ligne["relies"], ligne["vus"]), (["BCES00850DLC0"], False))
+            self.assertEqual(ligne["dossiers"], ["BCES00850DLC0"])
+            self.assertEqual((ligne["relies"], ligne["vus"]), (["BCES00850DLC0"], True))
 
     def test_jumeau_sans_dossier_hors_du_titre_rien_n_est_monte_ni_relie(self):
-        """Le même partage, un reçu qui ne nomme que le dossier du titre: rien à relier,
-        aucun montage, comme avant."""
+        """Le même partage, un reçu qui ne nomme que le dossier du titre (un costume, avec
+        son historique): rien à relier, aucun montage du partage; le costume vient par la
+        copie privée."""
         with tempfile.TemporaryDirectory() as temporaire:
-            contexte, plan, journal = self.preparer_lbp2(
-                Path(temporaire), (LBP2_DANS_LE_TITRE, "BCES00850", 2)
-            )
+            racine = Path(temporaire)
+            contexte = contexte_lbp2(racine)
+            partage_de_littlebigplanet_2(partage(contexte))
+            outil(contexte, essai.paquet(racine / "costume.pkg", LBP2_DANS_LE_TITRE))
+            plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertIsNone(erreur)
             self.assertEqual(modes(journal), ["prive"])
             self.assertEqual(journal[0]["raison"], SANS_MARQUE)
             self.assertEqual([m for m in montes(plan) if PARTAGE in m], [])
-            jeu = jeu_de(contexte)
-            self.assertEqual(sorted(os.listdir(jeu)) if jeu.exists() else [], [])
+            self.assertEqual(sorted(os.listdir(jeu_de(contexte))), ["BCES00850"])
+            self.assertFalse(any(p.is_symlink() for p in jeu_de(contexte).rglob("*")))
             (ligne,) = contenus_du_journal(journal)
-            self.assertEqual((ligne["relies"], ligne["vus"]), ([], False))
+            self.assertEqual((ligne["relies"], ligne["vus"]), ([], True))
 
     def test_un_dossier_par_joueur_que_le_recu_nommerait_ne_se_relie_pas(self):
         """BCES00850_USER1 est le cache que le jeu écrit pour chaque joueur à chaque partie
@@ -2695,12 +2699,14 @@ class CopiePrivee(unittest.TestCase):
             self.assertEqual(copie_du_journal(journal), [])
             self.assertTrue((jeu_de(contexte) / "BCES00850DLC0/USRDIR").is_symlink())
 
-    def test_un_recu_sans_historique_complet_garde_la_salle_d_avant_et_le_dit(self):
-        """Un reçu de format 1 écrit avant l'historique (Black Ops II en production: ses deux
-        mises à jour et ses quatre contenus au dossier du titre), un tel reçu que l'outil a
-        complété depuis (son historique reste nul: il ne peut pas savoir ce qui manque), ou
-        un historique qui oublie une entrée du dossier du titre: la salle privée joue sans
-        ces paquets, comme avant le 5 décembre 2026 au soir, et le journal le dit."""
+    def test_un_recu_sans_historique_complet_refuse_la_salle_privee_de_littlebigplanet(self):
+        """Un reçu de format 1 écrit avant l'historique, un tel reçu que l'outil a complété
+        depuis (son historique reste nul: il ne peut pas savoir ce qui manque), ou un
+        historique qui oublie une entrée du dossier du titre: la salle privée de
+        LittleBigPlanet 2 jouerait sans ces paquets, la version d'avant, que le labo a vue
+        tomber (r4, r14). Elle refuse, avant toute commande, et le journal le dit. Aucun
+        reçu de LittleBigPlanet en production n'a de paquet au dossier du titre (lu le
+        5 décembre 2026): le premier passage de l'outil y commence un historique vide."""
         for cas in ("sans historique", "complété par l'outil", "historique qui oublie"):
             with self.subTest(recu=cas), tempfile.TemporaryDirectory() as temporaire:
                 racine = Path(temporaire)
@@ -2726,12 +2732,36 @@ class CopiePrivee(unittest.TestCase):
                         lu = json.loads((dossier / "contenus.json").read_text())
                         self.assertIsNone(lu["historique"])
                 docker = essai.FauxDocker()
-                _plan, journal, erreur = en_prive(contexte, docker)
-                self.assertIsNone(erreur)
+                plan, journal, erreur = en_prive(contexte, docker)
+                self.assertIsInstance(erreur, ValueError)
+                self.assertIn("history", str(erreur))
+                self.assertIsNone(plan)
                 self.assertEqual(docker.appels, [])
                 (ligne,) = copie_du_journal(journal)
-                self.assertIsNone(ligne["copie_privee_rpcs3"])
-                self.assertIn("historique", ligne["raison"])
+                self.assertIn("history", ligne["refus"])
+
+    def test_jumeau_black_ops_ii_sans_historique_garde_la_salle_d_avant_et_le_dit(self):
+        """Black Ops II en production: ses deux mises à jour et ses quatre contenus au dossier
+        du titre, dans un reçu d'avant l'historique. Ce titre n'écrit rien dans dev_hdd0/game
+        et se lit d'ordinaire dans le partage; sa salle privée (ici, un emplacement qui a sa
+        propre installation) joue comme avant le 5 décembre 2026 au soir, et le dit."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, choix="joueur-ami", titre=BO2)
+            dossier = partage(contexte)
+            ce_que_rpcs3_cree(dossier)
+            contenu_de_black_ops_ii(dossier)
+            recu(dossier, "BLES01717", (BO2_MAJ, "BLES01717", 3), (BO2_DLC, "BLES01717", 2))
+            dossier_de_jeu(jeu_de(contexte) / "BLES01717", "USRDIR/dlc2/carte.ff")
+            docker = essai.FauxDocker()
+            plan, journal, erreur = en_prive(contexte, docker)
+            self.assertIsNone(erreur)
+            self.assertIsNotNone(plan)
+            self.assertEqual(modes(journal), ["prive"])
+            self.assertEqual(docker.appels, [])
+            (ligne,) = copie_du_journal(journal)
+            self.assertIsNone(ligne["copie_privee_rpcs3"])
+            self.assertIn("historique", ligne["raison"])
 
     def test_un_historique_hors_forme_refuse_la_salle_avant_toute_commande(self):
         """L'historique vient de l'outil de l'hôte, comme le reste du reçu: une entrée hors

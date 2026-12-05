@@ -162,13 +162,31 @@ class Docker:
             (monte(argv, "/run-data") / "display.json").write_text(
                 '{"WAYLAND_DISPLAY": "wayland-1"}'
             )
-        elif argv[:2] == ["docker", "ps"]:
+        elif argv[:2] == ["docker", "ps"] and "--filter" in argv:
             # Comme le vrai: seuls les conteneurs dont l'étiquette vaut le filtre.
             filtre = argv[argv.index("--filter") + 1]
             sortie = "".join(
                 f"{nom}\n"
-                for nom, salle in self.consigne["orphelins"]
+                for nom, salle in self.conteneurs()
                 if filtre == f"label=nel3ab.room-root={salle}"
+            )
+        elif argv[:2] == ["docker", "ps"]:
+            # Sans filtre: chaque conteneur qui tourne, ceux des autres salles compris.
+            sortie = "".join(f"{nom}\n" for nom, _salle in self.conteneurs())
+        elif argv[:3] == ["docker", "inspect", "--format"]:
+            # Le nom, les étiquettes et les montages de chaque conteneur demandé: un
+            # écrivain monte le dev_hdd0/game d'un partage en écriture.
+            montages = {nom: source for nom, _salle, source in self.consigne["ecrivains"]}
+            sortie = "".join(
+                f"/{nom}\t{json.dumps({'nel3ab.room-root': salle})}\t"
+                + json.dumps(
+                    [{"Source": montages[nom], "Destination": "/x", "RW": True}]
+                    if nom in montages
+                    else []
+                )
+                + "\n"
+                for nom, salle in self.conteneurs()
+                if nom in argv[4:]
             )
         elif argv[:4] == ["docker", "inspect", "-f", "{{.State.Running}}"]:
             self.inspections += 1
@@ -193,6 +211,14 @@ class Docker:
                 flux.write(f"journal de {argv[-1]}\n")
         texte = arguments.get("text") or arguments.get("universal_newlines")
         return subprocess.CompletedProcess(argv, code, sortie if texte else sortie.encode(), "")
+
+    def conteneurs(self) -> list[tuple[str, str]]:
+        """(nom, salle de son étiquette) de chaque conteneur que Docker connaît au départ:
+        les orphelins d'une salle, puis les moteurs qui écrivent un partage."""
+        return [
+            *((nom, salle) for nom, salle in self.consigne["orphelins"]),
+            *((nom, salle) for nom, salle, _source in self.consigne["ecrivains"]),
+        ]
 
     def popen(self, args, **arguments):
         argv = [str(valeur) for valeur in args]

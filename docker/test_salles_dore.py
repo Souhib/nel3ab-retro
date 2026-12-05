@@ -471,6 +471,22 @@ MUTANTS = (
         ),
     ),
     Mutant(
+        # Le moteur d'une salle tuée lirait et écrirait le profil prêté par la suivante.
+        "ps3: le moteur d'une salle tuée jamais arrêté",
+        "moteurs/rpcs3/adaptateur.py",
+        "            arreter_les_orphelins(racine)\n",
+        "            pass\n",
+        "ps3-prets-d-une-salle-tuee",
+        "docker/ps3-room.py",
+        lambda releve: (
+            not any(
+                c["argv"][:2] == ["docker", "stop"]
+                and "nel3ab-switch-room-switch-tuee" in c["argv"]
+                for c in releve["commandes"]
+            )
+        ),
+    ),
+    Mutant(
         # La deuxième salle de LittleBigPlanet jouerait le disque (labo maj-lbp, r4, r14).
         "ps3: la copie privée jamais faite",
         "moteurs/rpcs3/adaptateur.py",

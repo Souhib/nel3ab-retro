@@ -429,8 +429,10 @@ def ps3_contenus_bo2_lecture(racine: Path) -> dict:
 def ps3_contenus_prive(racine: Path) -> dict:
     """LittleBigPlanet 2 pendant la partie d'une autre salle: sans marque connue, il se
     joue en privé, son installation dans l'emplacement. Il relie BCES00850DLC0, que le
-    reçu nomme; ni BCES00850, que le reçu nomme aussi mais où le jeu s'installe, ni
-    BCES00850_USER1, son cache par joueur, que le reçu ne nomme pas."""
+    reçu nomme (les 9 contenus du partage de production y vont); ni BCES00850, où le jeu
+    s'installe, ni BCES00850_USER1, son cache par joueur, que le reçu ne nomme pas. Un
+    paquet au dossier du titre passe par la copie privée (`ps3-copie-privee`): sans son
+    historique, la salle refuserait (revue du 5 décembre 2026)."""
     config = ps3(racine, rom=disque_ps3("BCES00850"))
     partage = racine / "state" / LBP2 / "partage-rpcs3"
     ecrire(partage / "game/BCES00850/PARAM.SFO", b"PSF\x00 de l'installation")
@@ -438,22 +440,18 @@ def ps3_contenus_prive(racine: Path) -> dict:
     ecrire(partage / "game/BCES00850_USER1/USRDIR/bigfart1", b"cache du joueur")
     ecrire(partage / "game/BCES00850DLC0/PARAM.SFO", b"PSF\x00 du contenu")
     ecrire(partage / "game/BCES00850DLC0/USRDIR/costume.edat", b"NPD")
-    recu_des_contenus(
-        partage,
-        "BCES00850",
-        (LBP2_DLC, "BCES00850DLC0", 2),
-        (LBP2_DANS_LE_TITRE, "BCES00850", 2),
-    )
+    recu_des_contenus(partage, "BCES00850", (LBP2_DLC, "BCES00850DLC0", 2))
     ecrire(racine / VERROU_LBP2, b"")
     return config
 
 
 def ps3_personnels(racine: Path) -> dict:
     """LittleBigPlanet 2, la salle qui écrit le partage (5 décembre 2026): la personne a
-    déjà son dossier BCES00850_USER1, monté par-dessus le partage. Le partage, copié du
-    labo, tient le dossier BCES00850_USER1 de quelqu'un d'autre, mis de côté, et le point
-    de montage vide BCES00850_USER2 d'une partie d'avant, retiré. L'installation du jeu et
-    NPEA00243, que RPCS3 installe depuis le disque, restent au partage."""
+    déjà son dossier BCES00850_USER1, prêté au partage le temps de la partie puis rendu
+    (ADR D73, troisième amendement). Le partage, copié du labo, tient le dossier
+    BCES00850_USER1 de quelqu'un d'autre, mis de côté, et le point de montage vide
+    BCES00850_USER2 d'une partie d'avant, retiré. L'installation du jeu et NPEA00243, que
+    RPCS3 installe depuis le disque, restent au partage."""
     config = ps3(racine, rom=disque_ps3("BCES00850"))
     partage = racine / "state" / LBP2 / "partage-rpcs3"
     ecrire(partage / "game/BCES00850/PARAM.SFO", b"PSF\x00 de l'installation")
@@ -468,24 +466,38 @@ def ps3_personnels(racine: Path) -> dict:
     return config
 
 
+#: Le jeton du prêt de la salle tuée, dans son registre et à la racine de son emplacement.
+JETON_DU_PRET = "20261121T230000-1795302000000000000"
+
+
 def ps3_prets_d_une_salle_tuee(racine: Path) -> dict:
     """LittleBigPlanet 2, la salle de joueur-ami prend le verrou après une salle tuée
-    pendant sa partie (ADR D73, troisième amendement): le dossier de joueur-autre est
-    encore prêté au partage, et le registre le nomme. Il retourne à l'emplacement de
-    joueur-autre, ni à celui de la salle ni de côté; puis la salle prête le sien, le
-    temps de sa partie, et le rend après l'arrêt."""
+    pendant sa partie (ADR D73, troisième amendement), la salle 2: son moteur tourne encore
+    sous dockerd, le dev_hdd0/game du partage monté en écriture, et il est arrêté sous le
+    verrou de la salle 2 avant tout rendu. Le dossier de joueur-autre est encore prêté au
+    partage, le registre le nomme, et l'emplacement tient son jeton. Il retourne à
+    l'emplacement de joueur-autre, avec BCES00850_USER2 que sa partie a créé, ni à celui
+    de la salle ni de côté; puis la salle prête le sien, le temps de sa partie, et le rend
+    après l'arrêt."""
     config = ps3(racine, rom=disque_ps3("BCES00850"))
     partage = racine / "state" / LBP2 / "partage-rpcs3"
     ecrire(partage / "game/BCES00850/PARAM.SFO", b"PSF\x00 de l'installation")
     ecrire(partage / "game/BCES00850_USER1/PARAM.SFO", b"PSF\x00 de l'autre personne")
     ecrire(partage / "game/BCES00850_USER1/USRDIR/littlefart5", b"profil de l'autre personne")
+    ecrire(partage / "game/BCES00850_USER2/USRDIR/bigfart1", b"cree pendant la partie")
     ecrire(
         partage / "prets.json",
         json.dumps(
-            {"format": 1, "emplacement": "joueur-autre", "dossiers": ["BCES00850_USER1"]}
+            {
+                "format": 1,
+                "emplacement": "joueur-autre",
+                "jeton": JETON_DU_PRET,
+                "dossiers": ["BCES00850_USER1"],
+            }
         ).encode(),
     )
-    (racine / "state" / LBP2 / "joueur-autre").mkdir()
+    ecrire(racine / "state" / LBP2 / "joueur-autre/pret-au-partage", f"{JETON_DU_PRET}\n".encode())
+    (racine / "salles/2").mkdir(parents=True)
     sien = racine / "state" / LBP2 / "joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1"
     ecrire(sien / "PARAM.SFO", b"PSF\x00 de la personne")
     ecrire(sien / "USRDIR/littlefart3", b"profil de la personne")
@@ -526,7 +538,11 @@ def ps3_copie_privee(racine: Path) -> dict:
     ecrire(licences / f"{LBP2_DANS_LE_TITRE}.rap", bytes(range(16, 32)))
     config = ps3(racine, rom=disque_ps3("BCES00850"), licences=str(licences))
     partage = racine / "state" / LBP2 / "partage-rpcs3"
-    ecrire(partage / "game/BCES00850/PARAM.SFO", b"PSF\x00 de la mise a jour")
+    # La version de la dernière mise à jour de l'historique: sinon la salle refuse.
+    ecrire(
+        partage / "game/BCES00850/PARAM.SFO",
+        images.psf({"TITLE_ID": "BCES00850", "CATEGORY": "GD", "APP_VER": "01.33"}),
+    )
     ecrire(partage / "game/BCES00850/USRDIR/data.farc", b"installation du jeu")
     ecrire(partage / "game/BCES00850DLC0/PARAM.SFO", b"PSF\x00 du contenu")
     ecrire(partage / "game/BCES00850DLC0/USRDIR/costume.edat", b"NPD")
@@ -875,6 +891,13 @@ SCENARIOS_PS3 = [
         titre=LBP2,
         emplacement="joueur-ami",
         preparer=ps3_prets_d_une_salle_tuee,
+        ecrivains=(
+            (
+                "nel3ab-switch-room-switch-tuee",
+                "salles/2",
+                f"state/{LBP2}/partage-rpcs3/game",
+            ),
+        ),
     ),
     replace(
         P3,

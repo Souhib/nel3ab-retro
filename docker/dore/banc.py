@@ -92,6 +92,10 @@ class Scenario:
     #: Conteneurs que Docker connaît déjà au départ : (nom, salle de leur
     #: étiquette `nel3ab.room-root`, relative à la racine jetable).
     orphelins: tuple[tuple[str, str], ...] = ()
+    #: Moteurs que Docker fait tourner au départ avec un dossier de la racine jetable
+    #: monté en écriture: (nom, salle de leur étiquette, dossier monté), relatifs à la
+    #: racine. Le moteur d'une salle PS3 tuée et son dev_hdd0/game du partage.
+    ecrivains: tuple[tuple[str, str, str], ...] = ()
     environnement: Mapping[str, str] = field(default_factory=dict)
     #: False pour un script que le worker ne lance pas (la sonde de latence).
     par_le_worker: bool = True
@@ -166,6 +170,10 @@ def lancer(
                     "echec_moteur": scenario.echec_moteur,
                     "orphelins": [
                         [nom, str((racine / salle).resolve())] for nom, salle in scenario.orphelins
+                    ],
+                    "ecrivains": [
+                        [nom, str((racine / salle).resolve()), str((racine / source).resolve())]
+                        for nom, salle, source in scenario.ecrivains
                     ],
                     "identite": identite,
                 }

@@ -1910,34 +1910,63 @@ class PretsAuPartage(unittest.TestCase):
             self.assertEqual(personnels["mis_de_cote"], ["BCES00850_USER2"])
 
     def test_un_dossier_que_l_emplacement_a_deja_est_mis_de_cote_et_les_deux_restent(self):
-        """L'emplacement nommé a déjà un dossier de ce nom: rien n'est remplacé. Le
-        dossier du partage va de côté, gardé, et le journal dit pourquoi."""
-        with tempfile.TemporaryDirectory() as temporaire:
-            ami = preparation(Path(temporaire), choix="joueur-ami", titre=LBP2)
-            dossier = partage(ami)
-            prete = dossier_de_jeu(dossier / "game/BCES00850_USER1", "USRDIR/littlefart9")
-            du_partage = arbre(prete)
-            registre(dossier, "joueur-autre", "BCES00850_USER1")
-            autre = voisin(ami, "joueur-autre")
-            deja = a_soi(autre)
-            avant = arbre(deja)
-            _plan, journal = preparer(ami)
-            self.assertEqual(arbre(deja), avant)
-            (cote,) = (dossier / "mis-de-cote").iterdir()
-            self.assertEqual(arbre(cote / "BCES00850_USER1"), du_partage)
-            self.assertFalse((dossier / PRETS).exists())
-            self.assertEqual(
-                prets_du_journal(journal),
-                [
-                    {
-                        "prets_rendus_rpcs3": [],
-                        "a_cet_emplacement": False,
-                        "mis_de_cote": ["BCES00850_USER1"],
-                        "vers": f"{PARTAGE}/mis-de-cote/{cote.name}",
-                        "raisons": {"BCES00850_USER1": "l'emplacement a déjà ce dossier"},
-                    }
-                ],
-            )
+        """L'emplacement nommé a déjà un dossier de ce nom, rempli ou vide: rien n'est
+        remplacé (un renommage remplacerait un dossier vide sans rien dire). Le dossier du
+        partage va de côté, gardé, et le journal dit pourquoi."""
+        for rempli in (True, False):
+            with self.subTest(rempli=rempli), tempfile.TemporaryDirectory() as temporaire:
+                ami = preparation(Path(temporaire), choix="joueur-ami", titre=LBP2)
+                dossier = partage(ami)
+                prete = dossier_de_jeu(dossier / "game/BCES00850_USER1", "USRDIR/littlefart9")
+                du_partage = arbre(prete)
+                registre(dossier, "joueur-autre", "BCES00850_USER1")
+                autre = voisin(ami, "joueur-autre")
+                if rempli:
+                    deja = a_soi(autre)
+                else:
+                    deja = jeu_de(autre) / "BCES00850_USER1"
+                    deja.mkdir(parents=True)
+                avant = arbre(deja)
+                _plan, journal = preparer(ami)
+                self.assertTrue(deja.is_dir())
+                self.assertEqual(arbre(deja), avant)
+                (cote,) = (dossier / "mis-de-cote").iterdir()
+                self.assertEqual(arbre(cote / "BCES00850_USER1"), du_partage)
+                self.assertFalse((dossier / PRETS).exists())
+                self.assertEqual(
+                    prets_du_journal(journal),
+                    [
+                        {
+                            "prets_rendus_rpcs3": [],
+                            "a_cet_emplacement": False,
+                            "mis_de_cote": ["BCES00850_USER1"],
+                            "vers": f"{PARTAGE}/mis-de-cote/{cote.name}",
+                            "raisons": {"BCES00850_USER1": "l'emplacement a déjà ce dossier"},
+                        }
+                    ],
+                )
+
+    def test_au_pret_un_nom_pris_ou_un_registre_deja_la_refuse_sans_rien_deplacer(self):
+        """Sous le verrou, la préparation a vidé le partage des dossiers de personne et
+        retiré le registre d'une salle tuée: un nom repris ou un registre revenu avant le
+        départ du moteur veut dire que quelque chose d'autre écrit le partage. Le prêt
+        refuse, sans remplacer un dossier vide ni écrire par-dessus un registre."""
+        for cas in ("nom pris", "registre"):
+            with self.subTest(cas=cas), tempfile.TemporaryDirectory() as temporaire:
+                contexte = preparation(Path(temporaire), choix="joueur-ami", titre=LBP2)
+                sien = a_soi(contexte)
+                avant = arbre(sien)
+                plan, _journal = preparer(contexte)
+                dossier = partage(contexte)
+                if cas == "nom pris":
+                    (dossier / "game/BCES00850_USER1").mkdir()
+                else:
+                    registre(dossier, "joueur-autre", "BCES00850_USER2")
+                pris = arbre(dossier)
+                with self.assertRaises(RuntimeError):
+                    demarrer(plan)
+                self.assertEqual(arbre(sien), avant)
+                self.assertEqual(arbre(dossier), pris)
 
     def test_un_emplacement_qui_n_existe_plus_ne_renait_pas(self):
         """Une « partie neuve » a archivé l'emplacement, renommé en entier: le registre le
@@ -2360,6 +2389,36 @@ class CopiePrivee(unittest.TestCase):
                 (ligne,) = copie_du_journal(journal)
                 self.assertIsNone(ligne["copie_privee_rpcs3"])
                 self.assertIn("historique", ligne["raison"])
+
+    def test_un_historique_hors_forme_refuse_la_salle_avant_toute_commande(self):
+        """L'historique vient de l'outil de l'hôte, comme le reste du reçu: une entrée hors
+        de son rang, d'un autre dossier que celui du titre, d'un autre jeu, un chemin que
+        Docker ne monterait pas tel quel, une empreinte qui n'en est pas une: la salle
+        refuse, avant toute commande. Le jumeau, l'historique tel que l'outil l'écrit, est
+        l'essai d'avant."""
+        for nom, cle, valeur in (
+            ("hors de son rang", "ordre", 2),
+            ("un autre dossier", "dossier", "BCES00850DLC0"),
+            ("un autre jeu", "content_id", "EP0002-BLES01717_00-CODBLACKOPS2DLC2"),
+            ("un chemin relatif", "paquet", "maj-0101.pkg"),
+            ("un deux-points dans le chemin", "paquet", "/roms/a:b.pkg"),
+            ("une empreinte qui n'en est pas une", "sha256", "0" * 63),
+            ("une version hors forme", "version", "01.33 ; rm"),
+            ("un drapeau qui n'est pas un nombre", "drapeaux", "16"),
+        ):
+            with self.subTest(historique=nom), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                contexte = contexte_lbp2(racine)
+                outil(contexte, *chaine_de_littlebigplanet_2(racine))
+                chemin = partage(contexte) / "contenus.json"
+                lu = json.loads(chemin.read_text())
+                lu["historique"][0][cle] = valeur
+                chemin.write_text(json.dumps(lu))
+                docker = essai.FauxDocker(versions=VERSIONS)
+                _plan, _journal, erreur = en_prive(contexte, docker)
+                self.assertIsInstance(erreur, ValueError)
+                self.assertIn("history entry 1", str(erreur))
+                self.assertEqual(docker.appels, [])
 
     def test_une_installation_ratee_refuse_la_salle_sans_jouer_le_disque(self):
         """RPCS3 refuse un paquet: la salle refuse, le dit au journal, et ne retombe jamais

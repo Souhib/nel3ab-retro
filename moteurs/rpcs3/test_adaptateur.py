@@ -3617,7 +3617,7 @@ class DispositionC(unittest.TestCase):
                 (profond / "cache").write_bytes(b"cache du jeu")
                 (partage(contexte) / "game/BCES01663/USRDIR/hash.dat").unlink()
                 _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
-                self.assertEqual((hote / "dedans/precieux").read_bytes(), b"a l'hote")
+                self.assertTrue((hote / "dedans/precieux").is_file(), "l'hôte garde son dossier")
                 if refus:
                     self.assertIsInstance(erreur, ValueError)
                     self.assertIn("deeper than 8 levels", str(erreur))

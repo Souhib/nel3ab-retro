@@ -3597,6 +3597,39 @@ class DispositionC(unittest.TestCase):
             self.assertEqual(docker.appels, [])
             self.assertEqual(arbre(hier), avant)
 
+    def test_defaire_le_output_prive_ne_suit_aucun_lien_et_borne_sa_profondeur(self):
+        """Le output privé est écrit par le conteneur de l'emplacement: un lien vers un dossier
+        de l'hôte s'y retire comme un lien, et ce dossier reste entier (D36). Des dossiers du
+        jeu sur huit niveaux partent; un de plus, et la salle refuse au lieu de descendre sans
+        fin. Le partage perd sa marque à chaque fois, pour que la salle défasse."""
+        for niveaux, refus in ((8, False), (9, True)):
+            with self.subTest(niveaux=niveaux), tempfile.TemporaryDirectory() as temporaire:
+                contexte = lbp_c(Path(temporaire), LBP3)
+                _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+                self.assertEqual(modes(journal), ["lecture-c"])
+                hote = Path(temporaire) / "hote"
+                (hote / "dedans").mkdir(parents=True)
+                (hote / "dedans/precieux").write_bytes(b"a l'hote")
+                output = titre_de(contexte) / "USRDIR/output"
+                (output / "ailleurs").symlink_to(hote)
+                profond = output.joinpath(*[f"n{rang}" for rang in range(niveaux)])
+                profond.mkdir(parents=True)
+                (profond / "cache").write_bytes(b"cache du jeu")
+                (partage(contexte) / "game/BCES01663/USRDIR/hash.dat").unlink()
+                _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+                self.assertEqual((hote / "dedans/precieux").read_bytes(), b"a l'hote")
+                if refus:
+                    self.assertIsInstance(erreur, ValueError)
+                    self.assertIn("deeper than 8 levels", str(erreur))
+                    continue
+                self.assertIsNone(erreur)
+                self.assertEqual(modes(journal), ["prive"])
+                self.assertFalse(titre_de(contexte).exists())
+                (ligne,) = disposition_du_journal(journal)
+                self.assertEqual(
+                    ligne["output"], ["ailleurs", "brg_patch.map", "brg_patch.map.csv", "dl", "n0"]
+                )
+
     def test_un_dossier_qui_mele_la_disposition_c_et_autre_chose_refuse_la_salle(self):
         """Des liens de la disposition C et ce qu'elle ne fait jamais: un vrai dossier dans
         USRDIR (une installation par-dessus), un fichier au premier niveau, un lien vers

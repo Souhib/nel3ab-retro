@@ -2052,6 +2052,35 @@ def disposer_c(slot: Path, partage: Path, titre: str, lu: TitreC) -> dict:
     }
 
 
+#: Les niveaux de sous-dossiers que `vider` descend au plus dans le output privé: le jeu n'y a
+#: créé que dad_cache, vide, dans les salles du labo lbp-lecteur (5 décembre 2026).
+VIDER_PROFONDEUR = 8
+
+
+def vider(dossier: int, profondeur: int) -> None:
+    """Chaque entrée du dossier ouvert en `dossier` retirée, sous-dossiers compris, sans suivre
+    aucun lien: chaque niveau s'ouvre depuis le précédent avec O_NOFOLLOW, et un lien se
+    retire comme un fichier. Pas `shutil.rmtree(dir_fd=)`: il refuse de marcher dès que
+    `os.stat` est remplacé avant son import (« dir_fd unavailable on this platform »), ce
+    que fait le banc doré, et rien ne doit dépendre de cet état. Au-delà de `profondeur`
+    niveaux, un refus."""
+    for nom in os.listdir(dossier):
+        if nature(dossier, nom) != "un dossier":
+            os.unlink(nom, dir_fd=dossier)
+            continue
+        if profondeur <= 0:
+            raise ValueError(
+                f"PlayStation 3 private output folder holds folders deeper than "
+                f"{VIDER_PROFONDEUR} levels ({nom}): remove it by hand"
+            )
+        sous = os.open(nom, DOSSIER, dir_fd=dossier)
+        try:
+            vider(sous, profondeur - 1)
+        finally:
+            os.close(sous)
+        os.rmdir(nom, dir_fd=dossier)
+
+
 def defaire_c(jeu: int, titre: str) -> dict:
     """Le dossier `titre` du dev_hdd0/game ouvert en `jeu`, dans la disposition C, retiré: ses
     liens, la copie d'EBOOT.BIN, le PARAM.SFO que RPCS3 y a réécrit (une copie de celui du
@@ -2062,8 +2091,8 @@ def defaire_c(jeu: int, titre: str) -> dict:
     journal.
 
     L'ordre garde un dossier reconnaissable si la salle meurt au milieu: les copies d'abord,
-    puis le output, puis les liens de USRDIR, puis ceux du premier niveau. `shutil.rmtree`
-    ne suit aucun lien sous Linux (`avoids_symlink_attacks`), depuis le descripteur de USRDIR.
+    puis le output, puis les liens de USRDIR, puis ceux du premier niveau. Le output se vide
+    par `vider`, de descripteur en descripteur, sans suivre aucun lien.
     """
     fd = os.open(titre, DOSSIER, dir_fd=jeu)
     base = f"{LECTURE}/{titre}"
@@ -2078,9 +2107,10 @@ def defaire_c(jeu: int, titre: str) -> dict:
                 if (sien := sous_dossier(usr, PRIVE_C)) is not None:
                     try:
                         output = sorted(os.listdir(sien))
+                        vider(sien, VIDER_PROFONDEUR)
                     finally:
                         os.close(sien)
-                    shutil.rmtree(PRIVE_C, dir_fd=usr)
+                    os.rmdir(PRIVE_C, dir_fd=usr)
                 liens += retirer_liens_c(usr, f"{base}/USRDIR", lambda _nom, _etat: False)
             finally:
                 os.close(usr)

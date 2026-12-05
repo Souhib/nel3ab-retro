@@ -581,6 +581,126 @@ def ps3_copie_privee(racine: Path) -> dict:
     return config
 
 
+def lbp2_a_jour(partage: Path, version: str = "01.33") -> Path:
+    """Le dossier du titre du partage de LittleBigPlanet 2 qu'un écrivain a laissé, à jour et
+    fusionné, réduit du partage du labo lbp-lecteur (etats/c, 5 décembre 2026): la marque de
+    la disposition C (ADR D77), USRDIR/hash.dat que seul le jeu écrit, et cumulative.txt
+    égal à l'APP_VER sans aucun patch_*.farc."""
+    jeu = partage / "game/BCES00850"
+    ecrire(
+        jeu / "PARAM.SFO",
+        images.psf({"TITLE_ID": "BCES00850", "CATEGORY": "HG", "APP_VER": version}),
+    )
+    ecrire(jeu / "ICON0.PNG", b"icone")
+    ecrire(jeu / "TROPDIR/NPWR01224_00/TROPHY.TRP", b"trophees")
+    ecrire(jeu / "USRDIR/EBOOT.BIN", b"SCE\x00 de la mise a jour")
+    ecrire(jeu / "USRDIR/hash.dat", bytes(range(20)))
+    ecrire(jeu / "USRDIR/data.farc", b"installation du jeu")
+    ecrire(jeu / "USRDIR/finalfantasy.edat", b"NPD")
+    ecrire(jeu / "USRDIR/gamedata/audio/musique.fsb", b"son")
+    ecrire(jeu / "USRDIR/output/brg_patch.map", b"carte de la mise a jour")
+    ecrire(jeu / "USRDIR/output/dl", bytes(4096) + b"telechargement")
+    ecrire(jeu / "USRDIR/patches/cumulative_0133.farc", b"fusion")
+    ecrire(jeu / "USRDIR/patches/cumulative.txt", b"0133")
+    return jeu
+
+
+def lbp2_dlc0_et_sien(racine: Path, partage: Path) -> None:
+    """Le contenu de BCES00850DLC0 que le reçu nomme, et le dossier de la personne de
+    joueur-ami, BCES00850_USER1, dans son emplacement."""
+    ecrire(partage / "game/BCES00850DLC0/PARAM.SFO", b"PSF\x00 du contenu")
+    ecrire(partage / "game/BCES00850DLC0/USRDIR/costume.edat", b"NPD")
+    sien = racine / "state" / LBP2 / "joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1"
+    ecrire(sien / "PARAM.SFO", b"PSF\x00 de la personne")
+    ecrire(sien / "USRDIR/littlefart3", b"profil de la personne")
+
+
+def ps3_lecture_c(racine: Path) -> dict:
+    """LittleBigPlanet 2 pendant la partie d'une autre salle, le partage à jour et marqué
+    (décision du propriétaire du 5 décembre 2026, la nuit; ADR D77): la salle lit dans la
+    disposition C. Le dossier du titre de l'emplacement relie chaque entrée du partage sauf
+    USRDIR; USRDIR relie les siennes sauf output, privé, et EBOOT.BIN, copié; output relie
+    brg_patch.map et reçoit dl. Rien n'est installé ni écrit au partage; BCES00850DLC0 se
+    relie et sa licence vient; le dossier de la personne reste dans son emplacement."""
+    licences = racine / "licences"
+    ecrire(licences / f"{LBP2_DLC}.rap", bytes(range(16)))
+    config = ps3(racine, rom=disque_ps3("BCES00850"), licences=str(licences))
+    partage = racine / "state" / LBP2 / "partage-rpcs3"
+    lbp2_a_jour(partage)
+    lbp2_dlc0_et_sien(racine, partage)
+    recu_des_contenus(partage, "BCES00850", (LBP2_DLC, "BCES00850DLC0", 2))
+    ecrire(racine / VERROU_LBP2, b"")
+    return config
+
+
+def ps3_c_vers_prive(racine: Path) -> dict:
+    """La disposition C d'hier, puis le propriétaire installe une mise à jour que personne
+    n'a encore fusionnée (patch_0134.farc dans USRDIR/patches): le partage perd sa marque.
+    La salle défait la disposition (liens, copie d'EBOOT.BIN, le PARAM.SFO de RPCS3, son
+    output privé), le dit au journal, puis installe sa copie privée dans un dossier sans
+    lien mort (ADR D77, ordre du propriétaire: B après avoir défait C)."""
+    licences = racine / "licences"
+    ecrire(licences / f"{LBP2_DLC}.rap", bytes(range(16)))
+    ecrire(licences / f"{LBP2_DANS_LE_TITRE}.rap", bytes(range(16, 32)))
+    config = ps3(racine, rom=disque_ps3("BCES00850"), licences=str(licences))
+    partage = racine / "state" / LBP2 / "partage-rpcs3"
+    jeu = lbp2_a_jour(partage, version="01.34")
+    ecrire(jeu / "USRDIR/patches/patch_0134.farc", b"mise a jour pas encore fusionnee")
+    lbp2_dlc0_et_sien(racine, partage)
+    # Ce que la salle C d'hier a laissé dans l'emplacement (labo lbp-lecteur, emplacement n2).
+    ici = racine / "state" / LBP2 / "joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850"
+    ecrire(ici / "PARAM.SFO", b"PSF\x00 que RPCS3 a reecrit")
+    ecrire(ici / "USRDIR/EBOOT.BIN", b"SCE\x00 de la mise a jour")
+    ecrire(ici / "USRDIR/output/dl", b"ecrit par le jeu")
+    ecrire(ici / "USRDIR/output/dad_cache/cache", b"cache du jeu")
+    for nom in ("ICON0.PNG", "TROPDIR"):
+        (ici / nom).symlink_to(f"/partage-rpcs3/game/BCES00850/{nom}")
+    for nom in ("data.farc", "finalfantasy.edat", "gamedata", "hash.dat", "patches"):
+        (ici / "USRDIR" / nom).symlink_to(f"/partage-rpcs3/game/BCES00850/USRDIR/{nom}")
+    (ici / "USRDIR/output/brg_patch.map").symlink_to(
+        "/partage-rpcs3/game/BCES00850/USRDIR/output/brg_patch.map"
+    )
+    maj1 = paquet_ps3(racine / "paquets/maj-0133.pkg", LBP2_MAJ)
+    costume = paquet_ps3(racine / "paquets/costume.pkg", LBP2_DANS_LE_TITRE)
+    maj2 = paquet_ps3(racine / "paquets/maj-0134.pkg", LBP2_MAJ)
+    # Les 32 mises à jour de LittleBigPlanet 2 portent le même content ID, pas les mêmes octets.
+    octets = (racine / "paquets/maj-0134.pkg").read_bytes() + b" 01.34"
+    ecrire(racine / "paquets/maj-0134.pkg", octets)
+    maj2 = {**maj2, "sha256": hashlib.sha256(octets).hexdigest(), "octets": len(octets)}
+    historique = [
+        {**maj1, "ordre": 1, "version": "01.33", "drm": 3, "drapeaux": MISE_A_JOUR},
+        {**costume, "ordre": 2, "version": "01.00", "drm": 2, "drapeaux": 8},
+        {**maj2, "ordre": 3, "version": "01.34", "drm": 3, "drapeaux": MISE_A_JOUR},
+    ]
+    ecrire(
+        partage / "contenus.json",
+        json.dumps(
+            {
+                "format": 1,
+                "titre": "BCES00850",
+                "contenus": [
+                    {"content_id": LBP2_DLC, "dossier": "BCES00850DLC0", "drm": 2},
+                    {
+                        "content_id": LBP2_DANS_LE_TITRE,
+                        "dossier": "BCES00850",
+                        "drm": 2,
+                        "sha256": costume["sha256"],
+                    },
+                    {
+                        "content_id": LBP2_MAJ,
+                        "dossier": "BCES00850",
+                        "drm": 3,
+                        "sha256": maj2["sha256"],
+                    },
+                ],
+                "historique": historique,
+            }
+        ).encode(),
+    )
+    ecrire(racine / VERROU_LBP2, b"")
+    return config
+
+
 # --- PlayStation 4 (shadPS4) ----------------------------------------------------------
 
 
@@ -905,6 +1025,24 @@ SCENARIOS_PS3 = [
         titre=LBP2,
         emplacement="joueur-ami",
         preparer=ps3_copie_privee,
+        tenus=(VERROU_LBP2,),
+    ),
+    # La deuxième salle de LittleBigPlanet 2 lit le partage marqué dans la disposition C;
+    # sans la marque, elle défait celle d'hier et installe sa copie privée (ADR D77).
+    replace(
+        P3,
+        nom="ps3-lecture-c",
+        titre=LBP2,
+        emplacement="joueur-ami",
+        preparer=ps3_lecture_c,
+        tenus=(VERROU_LBP2,),
+    ),
+    replace(
+        P3,
+        nom="ps3-c-vers-prive",
+        titre=LBP2,
+        emplacement="joueur-ami",
+        preparer=ps3_c_vers_prive,
         tenus=(VERROU_LBP2,),
     ),
     *communs(P3),

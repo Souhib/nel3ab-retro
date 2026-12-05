@@ -512,6 +512,50 @@ MUTANTS = (
         ),
     ),
     Mutant(
+        # La deuxième salle de LittleBigPlanet jouerait sa copie privée sur un partage marqué:
+        # une copie de 0,56 à 8 Go par personne (labo lbp-lecteur, ADR D77).
+        "ps3: la disposition C jamais prise",
+        "moteurs/rpcs3/adaptateur.py",
+        "    if titre in LECTEUR_C:\n",
+        "    if False:\n",
+        "ps3-lecture-c",
+        "docker/ps3-room.py",
+        lambda releve: (
+            not any(
+                "/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850/ICON0.PNG -> " in ligne
+                for ligne in releve["arbre"]
+            )
+        ),
+    ),
+    Mutant(
+        # RPCS3 résout le lien de l'exécutable et joue le disque: LittleBigPlanet 3 refait
+        # sa fusion dans patches, en lecture seule, et meurt (salles c4 et c5).
+        "ps3: EBOOT.BIN relié au lieu d'être copié",
+        "moteurs/rpcs3/adaptateur.py",
+        "        eboot = copier_l_eboot(usr, lu.eboot,"
+        ' slot.joinpath(*PARTAGES["game"], titre, "USRDIR"))\n',
+        '        os.symlink(f"{base}/USRDIR/{EBOOT}", EBOOT, dir_fd=usr)\n        eboot = "lien"\n',
+        "ps3-lecture-c",
+        "docker/ps3-room.py",
+        lambda releve: any(
+            "/game/BCES00850/USRDIR/EBOOT.BIN -> " in ligne for ligne in releve["arbre"]
+        ),
+    ),
+    Mutant(
+        # La copie privée s'installerait dans un dossier plein de liens morts (le trou que
+        # le labo lbp-lecteur a nommé).
+        "ps3: la disposition C d'hier jamais défaite",
+        "moteurs/rpcs3/adaptateur.py",
+        '            if nom in LECTEUR_C and forme_dans(parent, nom).etat == "c":\n',
+        "            if False:\n",
+        "ps3-c-vers-prive",
+        "docker/ps3-room.py",
+        lambda releve: any(
+            "/joueur-ami/" in ligne and " -> /partage-rpcs3/game/BCES00850/" in ligne
+            for ligne in releve["arbre"]
+        ),
+    ),
+    Mutant(
         "ps2: contrôle du BIOS retiré",
         "moteurs/pcsx2/adaptateur.py",
         "    fichier_bios = bios(config)\n",

@@ -30,6 +30,15 @@
 # Leurs sauvegardes restent copiées: dev_hdd0/home pour la PS3, les cartes
 # mémoire pour la PS2, xdg/shadPS4/home pour la PS4.
 #
+# Depuis le 5 décembre 2026, dev_hdd0/game d'un emplacement PS3 n'est plus exclu
+# en entier: ce qu'il contient l'est, sauf les dossiers qu'un jeu écrit pour une
+# personne, `<titre>_USER*` (BCES00850_USER1 pour LittleBigPlanet 2), qui portent
+# sa progression (moteurs/rpcs3, DOSSIER_D_UN_JOUEUR). restic annule l'exclusion
+# d'un chemin par un motif en « ! » placé après, mais jamais celle d'un dossier
+# parent: c'est pourquoi le motif vise `game/*` et pas `game`. Ceux qui restent ou
+# sont mis de côté dans le partage ne sont à personne, et `**/partage-rpcs3` les
+# exclut.
+#
 # Les tubes nommés (`*.fifo`) sont enregistrés comme des tubes, sans être lus:
 # un lecteur qui en ouvre un reste bloqué tant que personne n'écrit dedans.
 #
@@ -112,7 +121,8 @@ restic --retry-lock 30m backup --one-file-system --tag nel3ab --host lgf \
     --exclude "$HOME/.local/state/nel3ab/switch/*/mesa" \
     --exclude "$HOME/.local/state/nel3ab/switch2/*/cache" \
     --exclude "$HOME/.local/state/nel3ab/salles/*/Cache" \
-    --exclude '**/home/.config/rpcs3/dev_hdd0/game' \
+    --exclude '**/home/.config/rpcs3/dev_hdd0/game/*' \
+    --exclude '!**/home/.config/rpcs3/dev_hdd0/game/[A-Z][A-Z][A-Z][A-Z][0-9][0-9][0-9][0-9][0-9]_USER*' \
     --exclude '**/home/.config/rpcs3/dev_flash' \
     --exclude '**/home/.config/rpcs3/dev_flash.copie' \
     --exclude '**/partage-rpcs3' \

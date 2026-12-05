@@ -53,10 +53,11 @@ l'installation que le jeu fait au premier lancement (dev_hdd0/game, 4,7 Go pour
 Naruto, environ 20 s de copie après une question à l'écran), la compilation de
 RPCS3 (home/.cache/rpcs3/cache) et le cache de Mesa. L'emplacement d'une
 personne ne garde que ses sauvegardes, ses réglages et ce que RPCS3 écrit pour
-lui seul (dev_flash2 et son registre, dev_hdd1, le reste de dev_hdd0). Rien
-n'est compilé à l'avance: la première vraie partie fait ce travail, comme le
-`Cache/` de Dolphin d'une salle (ADR D60). Ce n'est pas le préchauffage refusé
-le 28 novembre.
+lui seul (dev_flash2 et son registre, dev_hdd1, le reste de dev_hdd0, et les
+dossiers que le jeu écrit pour elle dans dev_hdd0/game, voir LES DOSSIERS D'UNE
+PERSONNE). Rien n'est compilé à l'avance: la première vraie partie fait ce
+travail, comme le `Cache/` de Dolphin d'une salle (ADR D60). Ce n'est pas le
+préchauffage refusé le 28 novembre.
 
 Ce que coûte la compilation, mesuré au labo le 3 décembre 2026 avec Naruto, à
 la fin de l'initialisation PPU. Un partage vide: 276 modules, les 97 du
@@ -129,6 +130,59 @@ dossier de dev_hdd0/game où RPCS3 l'a installé, et sa DRM. À chaque départ:
   voit tous, quels dossiers du reçu elle relie, combien de licences sont venues
   et quel contenu payant n'a pas la sienne (`contenus_rpcs3`). Sans reçu ni
   licence, aucune ligne.
+
+LES DOSSIERS D'UNE PERSONNE (5 décembre 2026, règle du propriétaire: la
+progression de chacun est à lui). LittleBigPlanet écrit le profil d'une personne
+dans dev_hdd0/game, pas dans dev_hdd0/home: <titre>_USER1 (`DOSSIER_D_UN_JOUEUR`).
+Au labo reglages-ps3, la salle qui écrivait l'a donc créé dans le partage, et le
+deuxième démarrage de LittleBigPlanet 3, avec un emplacement neuf, a sauté
+l'introduction. Ces dossiers vivent maintenant dans l'emplacement, à leur place
+(`home/.config/rpcs3/dev_hdd0/game/<dossier>`), dans les trois modes:
+
+- une salle qui lit ou joue en privé a le dev_hdd0/game de son emplacement: le
+  jeu y crée et y écrit le sien, et aucune ne relie celui du partage;
+- la salle qui écrit monte tout dev_hdd0/game du partage, puis chaque dossier de
+  la personne PAR-DESSUS, de son emplacement à sa place
+  (`-v <emplacement>/.../game/BCES00850_USER1:/run-data/.../game/BCES00850_USER1`).
+  Le jeu le trouve (cellGameDataCheck lit son PARAM.SFO) et y écrit sans rien
+  créer: RPCS3 réécrit son PARAM.SFO par un fichier temporaire du même dossier
+  (cellGame.cpp:1054-1059 de la 26c0f450), et LittleBigPlanet n'y fait que créer,
+  écrire et effacer ses fichiers (aucun sys_fs_rename sous dev_hdd0/game dans les
+  46 journaux du labo). Le point de montage, vide, est créé par l'hôte dans le
+  partage, comme ceux de PARTAGES. Le plan donne ce montage après celui du
+  partage, et Docker trie aussi ses montages pour qu'un chemin ne cache pas un
+  montage plus profond (sortMounts de moby). Aucune vraie salle ne l'a encore
+  monté: c'est la preuve qui manque;
+- une personne qui n'a pas encore son dossier le fait créer par le jeu dans le
+  partage: RPCS3 l'écrit dans _GDATA_<n> puis le renomme (cellGame.cpp:1310 et
+  1042), et un renommage ne traverse pas un montage (EXDEV), ni ne remplace un
+  nom pris (renameat2 avec RENAME_NOREPLACE, File.cpp:1668): aucun montage ne peut
+  l'attendre à sa place. Après l'arrêt du conteneur, `backup` le range dans
+  l'emplacement par un seul renommage (`rendre`), avant de copier. Si la salle
+  meurt avant, il reste au partage, et la salle suivante le met de côté;
+- au départ, la salle qui écrit sort de dev_hdd0/game tout dossier de personne
+  qu'elle y trouve et qui n'est pas un point de montage vide (une copie du labo,
+  un dossier que la salle d'avant n'a pas rendu): il va à la racine du partage,
+  qu'aucun conteneur ne voit, sous `mis-de-cote/<heure>/`, par un renommage qui
+  ne le suit pas. Personne ne le reçoit. Un point de montage vide d'une partie
+  d'avant est repris si l'emplacement a ce dossier, retiré sinon, parce que
+  RPCS3 ne créerait pas le dossier d'une personne par-dessus;
+- un `_GDATA_<n>` qu'une partie tuée a laissé est effacé par RPCS3 lui-même au
+  démarrage suivant (Emulator::Init, System.cpp:800-813), dans le partage;
+- un lien à la place d'un dossier de la personne refuse la partie (D36): Docker
+  suivrait sur l'hôte un lien donné comme source d'un montage. Au-delà de
+  PERSONNELS_MAX dossiers, la salle refuse aussi.
+
+Une ligne du journal du worker dit ce que la salle qui écrit a monté, mis de côté
+(et où) ou retiré (`personnels_rpcs3`), une autre ce que `backup` a rendu à
+l'emplacement ou laissé au partage (`personnels_rendus_rpcs3`). Sans dossier de
+personne, aucune ligne: Naruto et Black Ops II n'en écrivent pas.
+
+NPEA00243, que LittleBigPlanet 2 laisse aussi dans dev_hdd0/game, n'est pas à une
+personne: RPCS3 l'installe au premier démarrage depuis PS3_EXTRA/D000/DATA000.PKG
+du disque (EP9000-NPEA00243_00-GLBPPACKAGE00001, journal x2 du labo), puis pose
+BCES00850_v<version> dans son dossier des verrous (U+FF04 puis « locks ») pour ne
+pas recommencer (System.cpp:2356-2460). Il reste au partage.
 """
 
 from __future__ import annotations
@@ -173,8 +227,9 @@ TOOLS = DEPOT / "spikes" / "playstation"
 #: Le dossier de RPCS3 dans l'emplacement: runtime.sh pose HOME=/run-data/home
 #: et XDG_CONFIG_HOME=$HOME/.config, où RPCS3 range sa configuration.
 RPCS3 = ("home", ".config", "rpcs3")
-#: Les sauvegardes des joueurs, et elles seules. dev_hdd0/game (les 4,7 Go que
-#: Naruto installe au premier lancement) se refait depuis le disque.
+#: Les sauvegardes des joueurs. dev_hdd0/game (les 4,7 Go que Naruto installe au
+#: premier lancement) se refait depuis le disque, sauf les dossiers d'une personne
+#: (DOSSIER_D_UN_JOUEUR), que `backup` copie aussi.
 SAUVEGARDES = (*RPCS3, "dev_hdd0", "home")
 #: La première ligne de dev_flash/vsh/etc/version.txt du firmware 4.93, celui
 #: que RPCS3 annonce « Firmware version: 4.93 » au labo.
@@ -253,13 +308,30 @@ INSTALLE = {"BLES01951": ("USRDIR", "installlog.log")}
 #: cellGame.cpp:954 et 1054-1059): la salle lectrice le remplace dans son propre
 #: dossier, comme celui de Naruto.
 SANS_INSTALLATION = frozenset({"BLES01717", "BLES01437"})
-#: Un dossier que le jeu écrit pour chaque joueur, à chaque partie: LittleBigPlanet
+#: Un dossier que le jeu écrit pour une personne, à chaque partie: LittleBigPlanet
 #: crée <titre>_USER1 (BCES00141_USER1 pour la GOTY, BCES00850_USER1,
 #: BCES01663_USER1) par cellGameCreateGameData, puis y écrit et y efface ses caches
 #: (bigfart1, littlefart*, createfart_*) à chaque démarrage (journaux du labo
-#: reglages-ps3, 4 et 5 décembre 2026). Relié en lecture seule, il ne s'écrirait
-#: plus: aucune salle ne le relie, même si un reçu le nommait.
+#: reglages-ps3, 4 et 5 décembre 2026). Il porte la progression de la personne: avec
+#: un emplacement neuf, le deuxième démarrage de LittleBigPlanet 3 a sauté
+#: l'introduction parce que celui du premier était dans le partage. Il vit dans
+#: l'emplacement (voir LES DOSSIERS D'UNE PERSONNE). Aucune salle ne le relie, même
+#: si un reçu le nommait.
 DOSSIER_D_UN_JOUEUR = re.compile(r"[A-Z]{4}[0-9]{5}_USER[A-Z0-9_]*")
+#: Les dossiers d'une personne qu'une salle monte, au plus. Les 35 journaux de RPCS3 des
+#: trois LittleBigPlanet au labo reglages-ps3 n'en nomment qu'un par jeu (USER1, relus
+#: le 5 décembre 2026); huit laissent de la marge et bornent les montages qu'un
+#: conteneur ferait demander à l'hôte en créant des dossiers dans l'emplacement.
+PERSONNELS_MAX = 8
+#: Là où la salle qui écrit range un dossier de personne trouvé dans le partage, à sa
+#: racine, qu'aucun conteneur ne voit: `mis-de-cote/<heure>/<dossier>`.
+MIS_DE_COTE = "mis-de-cote"
+#: Les emplacements dont la salle écrit en ce moment le partage de leur titre, et les
+#: points de montage qu'elle y a créés pour leurs dossiers. `backup` le lit après la
+#: partie; la salle le retire en se fermant (`contexte.tenus`), juste avant de rendre
+#: le verrou. Une salle est un processus: le dictionnaire n'a qu'une entrée, sauf dans
+#: les essais, qui ouvrent plusieurs salles.
+ECRIVAINS: dict[Path, frozenset[str]] = {}
 #: Les raisons que le journal du worker donne pour une salle qui lit sans marque, pour
 #: un titre sans marque connue, et ce qu'ajoute une salle privée qui relie le reçu.
 LU_SANS_MARQUE = (
@@ -728,6 +800,173 @@ def defaire_dans(parent: int, nom_du_dossier: str) -> None:
     os.rmdir(nom_du_dossier, dir_fd=parent)
 
 
+class Personnels(NamedTuple):
+    """Ce que la salle qui écrit le partage fait des dossiers d'une personne."""
+
+    #: Les dossiers de l'emplacement, montés chacun à sa place dans dev_hdd0/game.
+    montes: tuple[str, ...]
+    #: Les dossiers de personne trouvés dans le partage, sortis de dev_hdd0/game, et
+    #: où ils sont, relatif au dossier du titre.
+    mis_de_cote: tuple[str, ...] = ()
+    vers: str | None = None
+    #: Les points de montage vides qu'une partie d'avant a laissés, retirés.
+    points_retires: tuple[str, ...] = ()
+
+
+def noms_de_personne(dossier: int) -> list[str]:
+    return sorted(nom for nom in os.listdir(dossier) if DOSSIER_D_UN_JOUEUR.fullmatch(nom))
+
+
+def a_la_personne(slot: Path, stricte: bool) -> list[str]:
+    """Les dossiers d'une personne de l'emplacement: de vrais dossiers, jamais un lien.
+
+    `stricte`, pour un montage: Docker suivrait sur l'hôte un lien donné comme source,
+    il refuse la partie sous le message de D36, comme ce qui n'est pas un dossier ou un
+    nombre au-delà de PERSONNELS_MAX. Sinon, pour une copie, un lien est laissé de côté.
+    """
+    sans_lien(slot, *PARTAGES["game"])
+    jeu = ouvrir_dossier(slot, *PARTAGES["game"])
+    if jeu is None:
+        return []
+    try:
+        siens = []
+        for nom in noms_de_personne(jeu):
+            mode = os.stat(nom, dir_fd=jeu, follow_symlinks=False).st_mode
+            if stat.S_ISDIR(mode):
+                siens.append(nom)
+            elif stricte:
+                lieu = slot.joinpath(*PARTAGES["game"], nom)
+                if stat.S_ISLNK(mode):
+                    raise OSError(errno.ELOOP, REFUS, str(lieu))
+                raise ValueError(f"PlayStation 3 save folder {lieu} is not a folder")
+    finally:
+        os.close(jeu)
+    if stricte and len(siens) > PERSONNELS_MAX:
+        raise ValueError(
+            f"PlayStation 3 slot {slot} holds {len(siens)} personal game folders, "
+            f"more than the {PERSONNELS_MAX} a room mounts"
+        )
+    return siens
+
+
+def vide(dossier: int, nom: str) -> bool:
+    """`nom` est un vrai dossier vide de `dossier`, ouvert sans suivre de lien."""
+    try:
+        fd = os.open(nom, DOSSIER, dir_fd=dossier)
+    except OSError as erreur:
+        if erreur.errno in ABSENT:
+            return False
+        raise
+    try:
+        return not os.listdir(fd)
+    finally:
+        os.close(fd)
+
+
+def horodatage() -> str:
+    """Un nom de dossier unique et daté, comme celui d'une copie de `backup`."""
+    return f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime())}-{time.time_ns()}"
+
+
+def monter_les_personnels(slot: Path, racine: Path) -> tuple[Personnels, list[str]]:
+    """Les dossiers de la personne montés par-dessus le partage, qui n'en garde aucun autre.
+
+    Dans le partage, un dossier de personne vide est un point de montage qu'une partie
+    d'avant a laissé: repris si l'emplacement a le sien, retiré sinon (RPCS3 ne crée
+    pas un dossier par-dessus un nom pris). Tout autre (rempli, lien, fichier) est le
+    profil de quelqu'un d'autre: sorti de dev_hdd0/game vers MIS_DE_COTE par un seul
+    renommage, sans le suivre, et donné à personne. Le contrôle de l'emplacement vient
+    d'abord: un refus laisse le partage tel quel.
+    """
+    siens = a_la_personne(slot, stricte=True)
+    jeu = ouvrir_dossier(racine, "game")
+    if jeu is None:
+        raise OSError(errno.ENOENT, "le dossier game du partage a disparu", str(racine / "game"))
+    mis, retires, vers, cote = [], [], None, None
+    try:
+        for nom in noms_de_personne(jeu):
+            if vide(jeu, nom):
+                if nom not in siens:
+                    os.rmdir(nom, dir_fd=jeu)
+                    retires.append(nom)
+                continue
+            if cote is None:
+                heure = horodatage()
+                cote = descendre(racine, (MIS_DE_COTE, heure))
+                vers = f"{PARTAGE}/{MIS_DE_COTE}/{heure}"
+            os.rename(nom, nom, src_dir_fd=jeu, dst_dir_fd=cote)
+            mis.append(nom)
+        for nom in siens:
+            # Le point de montage, créé par l'hôte comme ceux de PARTAGES.
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(nom, dir_fd=jeu)
+    finally:
+        os.close(jeu)
+        if cote is not None:
+            os.close(cote)
+    montages = []
+    for nom in siens:
+        chemin = (*PARTAGES["game"], nom)
+        montages += ["-v", f"{slot.joinpath(*chemin)}:{dans_le_conteneur(chemin)}"]
+    return Personnels(tuple(siens), tuple(mis), vers, tuple(retires)), montages
+
+
+def rendre(slot: Path, points: Collection[str]) -> None:
+    """Après la partie de la salle qui écrit, chaque dossier de personne que le jeu a
+    créé dans le partage rejoint l'emplacement, par un seul renommage.
+
+    `points`: les points de montage de la salle, vides après l'arrêt; ils restent, la
+    salle suivante les reprend ou les retire. Un dossier que l'emplacement a déjà, ou
+    qui n'en est pas un, reste aussi: la salle suivante le met de côté. Appelée par
+    `backup`, que le socle n'appelle qu'avant le conteneur ou après son `docker stop`.
+    """
+    racine = slot.parent / PARTAGE
+    jeu = ouvrir_dossier(racine, "game")
+    if jeu is None:
+        return
+    rendus, laisses = [], []
+    try:
+        noms = [nom for nom in noms_de_personne(jeu) if nom not in points]
+        if not noms:
+            return
+        cible = descendre(slot, PARTAGES["game"])
+        try:
+            for nom in noms:
+                mode = os.stat(nom, dir_fd=jeu, follow_symlinks=False).st_mode
+                try:
+                    os.stat(nom, dir_fd=cible, follow_symlinks=False)
+                except FileNotFoundError:
+                    if stat.S_ISDIR(mode):
+                        os.rename(nom, nom, src_dir_fd=jeu, dst_dir_fd=cible)
+                        rendus.append(nom)
+                        continue
+                laisses.append(nom)
+        finally:
+            os.close(cible)
+    finally:
+        os.close(jeu)
+    sys.stderr.write(
+        json.dumps({"personnels_rendus_rpcs3": rendus, "laisses_au_partage": laisses}) + "\n"
+    )
+    sys.stderr.flush()
+
+
+def dire_les_personnels(personnels: Personnels | None) -> None:
+    """Une ligne pour le journal du worker, si la salle monte, sort ou retire un dossier."""
+    if personnels is None or not any(
+        (personnels.montes, personnels.mis_de_cote, personnels.points_retires)
+    ):
+        return
+    ligne = {
+        "personnels_rpcs3": list(personnels.montes),
+        "mis_de_cote": list(personnels.mis_de_cote),
+        "vers": personnels.vers,
+        "points_retires": list(personnels.points_retires),
+    }
+    sys.stderr.write(json.dumps(ligne, ensure_ascii=False) + "\n")
+    sys.stderr.flush()
+
+
 class Partage(NamedTuple):
     """Ce que la salle fait du partage de son titre, et pourquoi."""
 
@@ -737,6 +976,9 @@ class Partage(NamedTuple):
     #: Les dossiers du reçu que la salle relie, un lien par entrée. La salle qui
     #: écrit n'en relie aucun: elle monte tout dev_hdd0/game du partage.
     relies: tuple[str, ...] = ()
+    #: Ce que la salle qui écrit fait des dossiers d'une personne; None pour les autres,
+    #: dont le dev_hdd0/game est celui de l'emplacement.
+    personnels: Personnels | None = None
 
 
 def partager(contexte: Contexte, dossiers: Sequence[str] = ()) -> Partage:
@@ -758,8 +1000,16 @@ def partager(contexte: Contexte, dossiers: Sequence[str] = ()) -> Partage:
             # journal dans home/.cache/rpcs3.
             creer_sans_lien(slot, *chemin)
             montages += ["-v", f"{racine / nom}:{dans_le_conteneur(chemin)}"]
+        # Après ceux du partage: chaque dossier de la personne se monte DANS le
+        # dev_hdd0/game qu'il monte (voir LES DOSSIERS D'UNE PERSONNE).
+        personnels, siens = monter_les_personnels(slot, racine)
+        ECRIVAINS[slot] = frozenset(personnels.montes)
+        contexte.tenus.callback(ECRIVAINS.pop, slot, None)
         return Partage(
-            "ecriture", "cette salle est la seule à écrire le partage du titre", montages
+            "ecriture",
+            "cette salle est la seule à écrire le partage du titre",
+            montages + siens,
+            personnels=personnels,
         )
     lecture_seule = ["-v", f"{racine / 'game'}:{LECTURE}:ro"]
     lisibles = [d for d in dict.fromkeys(dossiers) if not DOSSIER_D_UN_JOUEUR.fullmatch(d)]
@@ -1064,6 +1314,7 @@ def preparer(contexte: Contexte) -> EngineLaunch:
         + "\n"
     )
     sys.stderr.flush()
+    dire_les_personnels(partage.personnels)
     dire_les_contenus(contenus, partage, licences)
     command = [
         "bash",
@@ -1090,20 +1341,33 @@ def preparer(contexte: Contexte) -> EngineLaunch:
 
 
 def backup(slot: Path) -> Path | None:
-    """Copie dev_hdd0/home (les sauvegardes des joueurs) avant et après la partie.
+    """Copie dev_hdd0/home (les sauvegardes des joueurs) et les dossiers d'une personne
+    de dev_hdd0/game, avant et après la partie.
 
     Les sauvegardes de Naruto vont dans savedata/BLES01764-NARUTO_STORM3-, le
     titre de la famille et pas celui du disque (BLES01951): tout dev_hdd0/home
-    est donc copié, sans filtre par titre.
+    est donc copié, sans filtre par titre. De dev_hdd0/game, seuls les dossiers
+    d'une personne (DOSSIER_D_UN_JOUEUR, sous `game/` dans la copie): le reste
+    est l'installation du jeu ou un contenu, qui se refont.
+
+    Le socle l'appelle avant le conteneur et après son `docker stop`, jamais pendant.
+    Si la salle écrit le partage, les dossiers que la partie y a créés rejoignent
+    d'abord l'emplacement (`rendre`): la copie d'après les tient.
     """
+    if (points := ECRIVAINS.get(slot)) is not None:
+        rendre(slot, points)
     source = sans_lien(slot, *SAUVEGARDES)
-    if not source.exists():
+    siens = a_la_personne(slot, stricte=False)
+    if not source.exists() and not siens:
         return None
     copies = dossier_sans_lien(slot, "backups")
-    target = copies / f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime())}-{time.time_ns()}"
+    target = copies / horodatage()
     target.mkdir()
     # Un lien de la partie est copié comme un lien: jamais lu, jamais suivi.
-    shutil.copytree(source, target / "home", symlinks=True)
+    if source.exists():
+        shutil.copytree(source, target / "home", symlinks=True)
+    for nom in siens:
+        shutil.copytree(slot.joinpath(*PARTAGES["game"], nom), target / "game" / nom, symlinks=True)
     return target
 
 

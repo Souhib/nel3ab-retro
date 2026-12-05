@@ -85,6 +85,28 @@ head -c 10000 /dev/urandom > "$partage/game/BLES01951/USRDIR/data.cpk"
 head -c 10000 /dev/urandom > "$partage/cache/BLES01951/ppu.obj.gz"
 head -c 10000 /dev/urandom > "$partage/mesa_shader_cache/ab/cd"
 : > "$partage/ecrivain.lock"
+# Ce que LittleBigPlanet 2 écrit pour une personne (5 décembre 2026): son dossier
+# BCES00850_USER1 de dev_hdd0/game est copié, dans l'emplacement et dans l'archive
+# d'une partie neuve (`history`). Les jumeaux, dans le même dev_hdd0/game:
+# l'installation du jeu, le paquet que RPCS3 installe depuis le disque (NPEA00243) et
+# un contenu, qui se refont; et les dossiers de personne restés dans le partage ou mis
+# de côté par la salle, qui ne sont à personne.
+lbp2="$etat_dir/ps3/bces00850"
+for jeu in "$lbp2/joueur-a/home/.config/rpcs3/dev_hdd0/game" \
+           "$lbp2/history/joueur-a-1796428800000000000/home/.config/rpcs3/dev_hdd0/game"; do
+    mkdir -p "$jeu/BCES00850_USER1/USRDIR" "$jeu/BCES00850/USRDIR" "$jeu/NPEA00243/USRDIR" \
+        "$jeu/BCES00850DLC0/USRDIR"
+    head -c 300 /dev/urandom > "$jeu/BCES00850_USER1/PARAM.SFO"
+    head -c 5000 /dev/urandom > "$jeu/BCES00850_USER1/USRDIR/littlefart3"
+    head -c 10000 /dev/urandom > "$jeu/BCES00850/USRDIR/data.farc"
+    head -c 10000 /dev/urandom > "$jeu/NPEA00243/USRDIR/voiceover.fsb"
+    head -c 10000 /dev/urandom > "$jeu/BCES00850DLC0/USRDIR/costume.edat"
+done
+mkdir -p "$lbp2/partage-rpcs3/game/BCES00850_USER1/USRDIR" \
+    "$lbp2/partage-rpcs3/mis-de-cote/20261205T000000-1796428800000000000/BCES00850_USER1/USRDIR"
+head -c 5000 /dev/urandom > "$lbp2/partage-rpcs3/game/BCES00850_USER1/USRDIR/bigfart1"
+head -c 5000 /dev/urandom \
+    > "$lbp2/partage-rpcs3/mis-de-cote/20261205T000000-1796428800000000000/BCES00850_USER1/USRDIR/bigfart1"
 # Un tube que personne n'écrit: le lire bloquerait la copie pour toujours.
 mkfifo "$etat_dir/salles/1/rumble.fifo"
 
@@ -124,6 +146,9 @@ for f in .local/state/nel3ab/personal-saves/jeu-a/carte.gci \
          .local/state/nel3ab/ps3/bles01951/neuve/home/.config/rpcs3/dev_hdd0/home/00000001/savedata/BLES01764-NARUTO_STORM3-/STORM3.S \
          .local/state/nel3ab/ps2/sles_549.45/neuve/pcsx2/PCSX2/memcards/Mcd001.ps2 \
          .local/state/nel3ab/ps4/cusa20499/neuve/xdg/shadPS4/home/1000/savedata/CUSA20499/memory.dat \
+         .local/state/nel3ab/ps3/bces00850/joueur-a/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1/PARAM.SFO \
+         .local/state/nel3ab/ps3/bces00850/joueur-a/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1/USRDIR/littlefart3 \
+         .local/state/nel3ab/ps3/bces00850/history/joueur-a-1796428800000000000/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1/USRDIR/littlefart3 \
          .local/share/nel3ab/switch/template/system/prod.keys.absent; do
     vrai "restauré à l'identique: $f" cmp -s "$HOME/$f" "$r/$f"
 done
@@ -142,7 +167,13 @@ for f in .local/state/nel3ab/salles/1/.cache/mesa_shader_cache/x \
          .local/state/nel3ab/ps4/cusa20499/neuve/xdg/shadPS4/cache/x \
          .local/state/nel3ab/ps3/bles01951/partage-rpcs3/game/BLES01951/USRDIR/data.cpk \
          .local/state/nel3ab/ps3/bles01951/partage-rpcs3/cache/BLES01951/ppu.obj.gz \
-         .local/state/nel3ab/ps3/bles01951/partage-rpcs3/ecrivain.lock; do
+         .local/state/nel3ab/ps3/bles01951/partage-rpcs3/ecrivain.lock \
+         .local/state/nel3ab/ps3/bces00850/joueur-a/home/.config/rpcs3/dev_hdd0/game/BCES00850/USRDIR/data.farc \
+         .local/state/nel3ab/ps3/bces00850/joueur-a/home/.config/rpcs3/dev_hdd0/game/NPEA00243/USRDIR/voiceover.fsb \
+         .local/state/nel3ab/ps3/bces00850/joueur-a/home/.config/rpcs3/dev_hdd0/game/BCES00850DLC0/USRDIR/costume.edat \
+         .local/state/nel3ab/ps3/bces00850/history/joueur-a-1796428800000000000/home/.config/rpcs3/dev_hdd0/game/BCES00850/USRDIR/data.farc \
+         .local/state/nel3ab/ps3/bces00850/partage-rpcs3/game/BCES00850_USER1/USRDIR/bigfart1 \
+         .local/state/nel3ab/ps3/bces00850/partage-rpcs3/mis-de-cote/20261205T000000-1796428800000000000/BCES00850_USER1/USRDIR/bigfart1; do
     vrai "exclu: $f" [ ! -e "$r/$f" ]
 done
 vrai "le tube est restauré comme un tube" [ -p "$r/.local/state/nel3ab/salles/1/rumble.fifo" ]

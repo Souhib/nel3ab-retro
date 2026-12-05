@@ -1160,7 +1160,8 @@ def contenu_de_black_ops_ii(partage: Path) -> Path:
 def partage_de_littlebigplanet_2(partage: Path) -> None:
     """Le partage de LittleBigPlanet 2 après une partie (labo reglages-ps3) et l'outil:
     l'installation du jeu dans BCES00850, son cache par joueur BCES00850_USER1, le
-    dossier NPEA00243 qu'il écrit aussi, et un contenu de l'outil dans BCES00850DLC0."""
+    dossier NPEA00243 que RPCS3 installe depuis PS3_EXTRA du disque, et un contenu de
+    l'outil dans BCES00850DLC0."""
     ce_que_rpcs3_cree(partage)
     dossier_de_jeu(partage / "game/BCES00850", "USRDIR/data.farc", "USRDIR/output/dl")
     dossier_de_jeu(partage / "game/BCES00850_USER1", "USRDIR/bigfart1")
@@ -1477,6 +1478,247 @@ class PriveAvecContenus(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(jeu)) if jeu.exists() else [], [])
 
 
+def personnels_du_journal(journal: list[dict]) -> list[dict]:
+    return [ligne for ligne in journal if "personnels_rpcs3" in ligne]
+
+
+def sauvegarder(slot: Path) -> tuple[Path | None, list[dict]]:
+    """`backup` comme le socle l'appelle, et les lignes qu'il écrit pour le journal du worker."""
+    sortie = io.StringIO()
+    with contextlib.redirect_stderr(sortie):
+        copie = adaptateur.backup(slot)
+    return copie, [json.loads(ligne) for ligne in sortie.getvalue().splitlines()]
+
+
+def a_soi(contexte, nom: str = "BCES00850_USER1") -> Path:
+    """Le dossier qu'une personne a déjà dans son emplacement, comme LittleBigPlanet 2
+    l'écrit (labo reglages-ps3): PARAM.SFO, ICON0.PNG et ses caches dans USRDIR."""
+    return dossier_de_jeu(jeu_de(contexte) / nom, "ICON0.PNG", "USRDIR/littlefart3")
+
+
+class DossiersDUnePersonne(unittest.TestCase):
+    """Ce que LittleBigPlanet écrit pour une personne, <titre>_USER1 dans dev_hdd0/game, vit
+    dans son emplacement, jamais dans le partage du titre (5 décembre 2026).
+
+    Au labo reglages-ps3 (4 et 5 décembre), l'écrivain a créé BCES00141_USER1 (la GOTY),
+    BCES00850_USER1 et BCES01663_USER1 dans le partage; avec un emplacement neuf, le
+    deuxième démarrage de LittleBigPlanet 3 a sauté l'introduction."""
+
+    def test_l_ecrivain_monte_le_dossier_de_la_personne_par_dessus_le_partage(self):
+        """Le dossier de l'emplacement est monté à sa place dans dev_hdd0/game, après le
+        partage; son point de montage, vide, est créé par l'hôte. Le jumeau: NPEA00243,
+        que RPCS3 installe depuis PS3_EXTRA du disque, n'est à personne, et le même
+        dossier dans l'emplacement n'est pas monté."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = preparation(Path(temporaire), choix="joueur-ami", titre=LBP2)
+            sien = a_soi(contexte)
+            dossier_de_jeu(jeu_de(contexte) / "NPEA00243", "USRDIR/.keep")
+            avant = arbre(sien)
+            plan, journal = preparer(contexte)
+            dossier = partage(contexte)
+            self.assertEqual(
+                [m for m in montes(plan) if m.split(":")[1].startswith(JEU)],
+                [f"{dossier}/game:{JEU}", f"{sien}:{JEU}/BCES00850_USER1"],
+            )
+            point = dossier / "game/BCES00850_USER1"
+            self.assertTrue(point.is_dir() and not point.is_symlink())
+            self.assertEqual(os.listdir(point), [])
+            self.assertEqual(arbre(sien), avant)
+            self.assertEqual(modes(journal), ["ecriture"])
+            self.assertEqual(
+                personnels_du_journal(journal),
+                [
+                    {
+                        "personnels_rpcs3": ["BCES00850_USER1"],
+                        "mis_de_cote": [],
+                        "vers": None,
+                        "points_retires": [],
+                    }
+                ],
+            )
+            # La copie d'avant la partie, et celle d'après l'arrêt: le point de montage
+            # reste au partage, vide, et le dossier de la personne n'y est pas compté.
+            copie, rendus = sauvegarder(contexte.emplacement)
+            self.assertEqual(rendus, [])
+            self.assertEqual(os.listdir(point), [])
+            self.assertEqual(arbre(copie / "game/BCES00850_USER1"), avant)
+
+    def test_la_goty_monte_le_dossier_qu_elle_ecrit_sous_le_titre_de_l_edition_standard(self):
+        """LittleBigPlanet GOTY (BCES00611) écrit BCES00141_USER1 (journal x1 du labo)."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = preparation(Path(temporaire), choix="joueur-ami", titre=LBP1)
+            sien = a_soi(contexte, "BCES00141_USER1")
+            plan, _journal = preparer(contexte)
+            self.assertIn(f"{sien}:{JEU}/BCES00141_USER1", montes(plan))
+
+    def test_un_dossier_de_personne_trouve_dans_le_partage_est_mis_de_cote(self):
+        """Une copie du labo laisse BCES00850_USER1 dans le partage: le profil de
+        quelqu'un d'autre. L'écrivain le sort de dev_hdd0/game, ne le donne à personne et
+        le dit au journal. Avec ou sans dossier à soi dans l'emplacement."""
+        for a_le_sien in (False, True):
+            with self.subTest(a_le_sien=a_le_sien), tempfile.TemporaryDirectory() as temporaire:
+                contexte = preparation(Path(temporaire), choix="joueur-ami", titre=LBP2)
+                dossier = partage(contexte)
+                partage_de_littlebigplanet_2(dossier)
+                laisse = arbre(dossier / "game/BCES00850_USER1")
+                sien = a_soi(contexte) if a_le_sien else None
+                avant = arbre(sien) if sien else {}
+                plan, journal = preparer(contexte)
+                point = dossier / "game/BCES00850_USER1"
+                self.assertFalse(
+                    (point / "USRDIR/bigfart1").exists(),
+                    "le cache d'une autre personne reste dans dev_hdd0/game",
+                )
+                (cote,) = (dossier / "mis-de-cote").iterdir()
+                self.assertEqual(arbre(cote / "BCES00850_USER1"), laisse)
+                (ligne,) = personnels_du_journal(journal)
+                self.assertEqual(ligne["mis_de_cote"], ["BCES00850_USER1"])
+                self.assertEqual(ligne["vers"], f"{PARTAGE}/mis-de-cote/{cote.name}")
+                if sien:
+                    self.assertEqual(os.listdir(point), [])
+                    self.assertIn(f"{sien}:{JEU}/BCES00850_USER1", montes(plan))
+                    self.assertEqual(arbre(sien), avant)
+                    self.assertEqual(ligne["personnels_rpcs3"], ["BCES00850_USER1"])
+                else:
+                    self.assertFalse(point.exists())
+                    self.assertFalse((jeu_de(contexte) / "BCES00850_USER1").exists())
+                    self.assertEqual(ligne["personnels_rpcs3"], [])
+                # Le reste du partage ne bouge pas.
+                for nom in ("BCES00850", "NPEA00243", "BCES00850DLC0", "TEST12345"):
+                    self.assertTrue((dossier / "game" / nom / "PARAM.SFO").is_file(), nom)
+
+    def test_un_point_de_montage_vide_d_une_partie_d_avant_est_retire_ou_repris(self):
+        """Après la partie, le point de montage reste, vide, dans le partage. Gardé, il
+        ferait échouer la création du dossier d'une personne qui n'en a pas: RPCS3 renomme
+        _GDATA_<n> vers ce nom sans remplacer (cellGame.cpp:1042, renameat2 avec
+        RENAME_NOREPLACE, File.cpp:1668 de la 26c0f450). Il est retiré et dit au journal;
+        repris tel quel, sans un mot, si l'emplacement a le sien."""
+        for a_le_sien in (False, True):
+            with self.subTest(a_le_sien=a_le_sien), tempfile.TemporaryDirectory() as temporaire:
+                contexte = preparation(Path(temporaire), choix="joueur-ami", titre=LBP2)
+                point = partage(contexte) / "game/BCES00850_USER1"
+                point.mkdir(parents=True)
+                sien = a_soi(contexte) if a_le_sien else None
+                plan, journal = preparer(contexte)
+                self.assertEqual(point.is_dir(), a_le_sien)
+                if sien:
+                    self.assertIn(f"{sien}:{JEU}/BCES00850_USER1", montes(plan))
+                    self.assertEqual(os.listdir(point), [])
+                (ligne,) = personnels_du_journal(journal)
+                self.assertEqual(ligne["points_retires"], [] if sien else ["BCES00850_USER1"])
+                self.assertEqual(ligne["mis_de_cote"], [])
+                self.assertFalse((partage(contexte) / "mis-de-cote").exists())
+
+    def test_apres_la_partie_le_dossier_cree_dans_le_partage_rejoint_l_emplacement(self):
+        """La première partie d'une personne: RPCS3 crée BCES00850_USER1 dans dev_hdd0/game,
+        donc dans le partage (_GDATA_<n> renommé, cellGame.cpp:1310 et 1042). Après l'arrêt
+        du conteneur, `backup` le range dans l'emplacement avant de copier, et la copie le
+        tient. La partie suivante le monte."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, choix="joueur-ami", titre=LBP2)
+            preparer(contexte)
+            dossier = partage(contexte)
+            cree = dossier_de_jeu(dossier / "game/BCES00850_USER1", "ICON0.PNG", "USRDIR/bigfart1")
+            ecrit = arbre(cree)
+            copie, journal = sauvegarder(contexte.emplacement)
+            sien = jeu_de(contexte) / "BCES00850_USER1"
+            self.assertEqual(arbre(sien) if sien.exists() else {}, ecrit)
+            self.assertFalse((dossier / "game/BCES00850_USER1").exists())
+            self.assertEqual(arbre(copie / "game/BCES00850_USER1"), ecrit)
+            self.assertEqual(
+                journal,
+                [{"personnels_rendus_rpcs3": ["BCES00850_USER1"], "laisses_au_partage": []}],
+            )
+            contexte.tenus.close()
+            suivante = replace(contexte, tenus=contextlib.ExitStack())
+            TENUS.callback(suivante.tenus.close)
+            plan, _journal = preparer(suivante)
+            self.assertIn(f"{sien}:{JEU}/BCES00850_USER1", montes(plan))
+
+    def test_jumeau_une_salle_privee_ne_prend_rien_au_partage(self):
+        """Pendant la première partie d'une autre personne, son dossier neuf est dans le
+        partage. Une salle privée du même titre ne le relie pas, et ni sa préparation ni sa
+        copie n'y touchent."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = preparation(Path(temporaire), choix="joueur-ami", titre=LBP2)
+            dossier = partage(contexte)
+            partage_de_littlebigplanet_2(dossier)
+            with autre_salle(dossier):
+                avant = arbre(dossier)
+                _plan, journal = preparer(contexte)
+                _copie, rendus = sauvegarder(contexte.emplacement)
+                self.assertEqual(arbre(dossier), avant)
+            self.assertEqual(modes(journal), ["prive"])
+            self.assertEqual(personnels_du_journal(journal), [])
+            self.assertEqual(rendus, [])
+            self.assertFalse((jeu_de(contexte) / "BCES00850_USER1").exists())
+
+    def test_jumeau_la_salle_fermee_sa_copie_ne_prend_plus_rien_au_partage(self):
+        """La salle qui écrivait a rendu le partage: le dossier qu'une autre personne y crée
+        ensuite n'est pas à elle."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = preparation(Path(temporaire), choix="joueur-ami", titre=LBP2)
+            preparer(contexte)
+            contexte.tenus.close()
+            dossier = partage(contexte)
+            dossier_de_jeu(dossier / "game/BCES00850_USER1", "USRDIR/bigfart1")
+            avant = arbre(dossier)
+            _copie, rendus = sauvegarder(contexte.emplacement)
+            self.assertEqual(arbre(dossier), avant)
+            self.assertEqual(rendus, [])
+            self.assertFalse((jeu_de(contexte) / "BCES00850_USER1").exists())
+
+    def test_jumeau_un_titre_sans_dossier_de_personne_ne_change_pas(self):
+        """Naruto: les trois montages du partage, rien de plus, et aucune ligne."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = preparation(Path(temporaire))
+            dossier_de_jeu(jeu_de(contexte) / "BLES01951", "USRDIR/data.cpk")
+            plan, journal = preparer(contexte)
+            dossier = partage(contexte)
+            self.assertEqual(
+                [m for m in montes(plan) if PARTAGE in m or m.split(":")[1].startswith(JEU)],
+                [
+                    f"{dossier}/game:{JEU}",
+                    f"{dossier}/cache:{CACHE}",
+                    f"{dossier}/mesa_shader_cache:{MESA}",
+                ],
+            )
+            self.assertEqual(personnels_du_journal(journal), [])
+            self.assertEqual(os.listdir(dossier / "game"), [])
+
+    def test_un_lien_a_la_place_d_un_dossier_de_la_personne_est_refuse(self):
+        """Docker suivrait sur l'hôte un lien donné comme source d'un montage (ADR D36)."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, choix="joueur-ami", titre=LBP2)
+            ailleurs = racine / "ailleurs"
+            ailleurs.mkdir()
+            jeu_de(contexte).mkdir(parents=True)
+            (jeu_de(contexte) / "BCES00850_USER1").symlink_to(ailleurs)
+            with self.assertRaisesRegex(OSError, "aucun lien"):
+                preparer(contexte)
+            self.assertEqual(list(ailleurs.iterdir()), [])
+
+    def test_au_dela_de_huit_dossiers_de_personne_la_salle_refuse(self):
+        """Un conteneur ne fait pas créer à l'hôte un nombre de montages sans borne. Le
+        jumeau: huit se montent."""
+        for nombre, refuse in ((8, False), (9, True)):
+            with self.subTest(nombre=nombre), tempfile.TemporaryDirectory() as temporaire:
+                contexte = preparation(Path(temporaire), choix="joueur-ami", titre=LBP2)
+                for n in range(1, nombre + 1):
+                    a_soi(contexte, f"BCES00850_USER{n}")
+                if refuse:
+                    with self.assertRaisesRegex(ValueError, "more than the 8"):
+                        preparer(contexte)
+                else:
+                    plan, _journal = preparer(contexte)
+                    self.assertEqual(
+                        len([m for m in montes(plan) if m.split(":")[1].startswith(f"{JEU}/")]),
+                        8,
+                    )
+
+
 class C4RefusAvantConteneur(unittest.TestCase):
     """Chaque refus arrive avant toute commande et avant toute copie."""
 
@@ -1576,6 +1818,37 @@ class C6Copie(unittest.TestCase):
                 ["home/00000001/savedata/BLES01764-NARUTO_STORM3-/STORM3.S"],
             )
 
+    def test_la_copie_prend_aussi_les_dossiers_de_la_personne_et_rien_d_autre_de_game(self):
+        """BCES00850_USER1 est à la personne; l'installation BCES00850, NPEA00243 (installé
+        depuis le disque) et un contenu relié ne le sont pas. Un lien au nom d'un dossier de
+        personne n'est ni suivi ni copié."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            slot = racine / "joueur-ami"
+            hdd = slot / RPCS3 / "dev_hdd0"
+            dossier_de_jeu(hdd / "game/BCES00850_USER1", "USRDIR/littlefart3")
+            dossier_de_jeu(hdd / "game/BCES00850", "USRDIR/data.farc")
+            dossier_de_jeu(hdd / "game/NPEA00243", "USRDIR/.keep")
+            (hdd / "game/BCES00850DLC0").mkdir()
+            (hdd / "game/BCES00850DLC0/USRDIR").symlink_to("/partage-rpcs3/game/BCES00850DLC0")
+            ailleurs = racine / "ailleurs"
+            dossier_de_jeu(ailleurs, "secret")
+            (hdd / "game/BCES00141_USER1").symlink_to(ailleurs)
+            sans_partie = adaptateur.backup(slot)
+            self.assertIsNotNone(sans_partie, "sans dev_hdd0/home, le dossier est copié quand même")
+            partie = hdd / "home/00000001/savedata/BCES00850-AUTOSAVE/GAME.DAT"
+            partie.parent.mkdir(parents=True)
+            partie.write_bytes(b"partie")
+            copie = adaptateur.backup(slot)
+            self.assertEqual(
+                sorted(p.relative_to(copie).as_posix() for p in copie.rglob("*") if p.is_file()),
+                [
+                    "game/BCES00850_USER1/PARAM.SFO",
+                    "game/BCES00850_USER1/USRDIR/littlefart3",
+                    "home/00000001/savedata/BCES00850-AUTOSAVE/GAME.DAT",
+                ],
+            )
+
 
 class C7Affichage(unittest.TestCase):
     def test_wayland_ne_demande_pas_xwayland_et_x11_une_seule_fois(self):
@@ -1623,6 +1896,36 @@ class Principal(unittest.TestCase):
                 [str(racine / "Naruto.iso"), NARUTO, "neuve", str(racine / "runtime")],
                 {VARIABLE: str(racine / "config.json")},
             )
+
+    def test_le_dossier_cree_pendant_la_partie_rejoint_l_emplacement_avant_la_copie_d_apres(self):
+        """La salle entière, `serve` remplacé par une partie qui fait ce que RPCS3 fait la
+        première fois (BCES00850_USER1 dans le dev_hdd0/game monté, donc le partage), puis
+        ce que `stop_engine` fait après `docker stop`: la copie de l'emplacement."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            config = essai.reglages_essai(racine, FICHE)
+            (racine / "lbp2.iso").write_bytes(essai.disque("BCES00850"))
+            (racine / "config.json").write_text(json.dumps(config))
+            dossier = racine / "state" / LBP2 / PARTAGE
+            copies = []
+
+            def serve(_config, _rom, slot, _pads, _plan, snapshot):
+                dossier_de_jeu(dossier / "game/BCES00850_USER1", "USRDIR/bigfart1")
+                copies.append(snapshot(slot))
+
+            with patch.object(salle, "serve", serve), contextlib.redirect_stderr(io.StringIO()):
+                salle.principal(
+                    "ps3",
+                    [str(racine / "lbp2.iso"), LBP2, "joueur-ami", str(racine / "runtime")],
+                    {VARIABLE: str(racine / "config.json")},
+                )
+            slot = racine / "state" / LBP2 / "joueur-ami"
+            sien = slot / RPCS3 / "dev_hdd0/game/BCES00850_USER1"
+            self.assertTrue((sien / "USRDIR/bigfart1").is_file(), "le dossier reste au partage")
+            self.assertFalse((dossier / "game/BCES00850_USER1").exists())
+            (copie,) = copies
+            self.assertTrue((copie / "game/BCES00850_USER1/USRDIR/bigfart1").is_file())
+            self.assertNotIn(slot, adaptateur.ECRIVAINS, "la salle fermée n'écrit plus")
 
     def test_le_partage_est_tenu_pendant_serve_et_rendu_apres(self):
         with tempfile.TemporaryDirectory() as temporaire:

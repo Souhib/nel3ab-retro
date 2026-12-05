@@ -76,11 +76,13 @@ après l'arrêt de ses conteneurs. Elle monte les trois dossiers en écriture, a
 chemins d'aujourd'hui. Une salle qui arrive pendant sa partie:
 
 - lit l'installation si elle est achevée (`INSTALLE`): le dossier du titre est à
-  elle, fait de liens vers `/partage-rpcs3/game/<titre>`, où ce seul dossier du
-  partage est monté en lecture seule (chaque dossier lu a son montage, jamais
-  tout dev_hdd0/game: la salle qui écrit y prête le dossier d'une personne, voir
-  LES DOSSIERS D'UNE PERSONNE; LUS_MAX au plus). Pas tout dev_hdd0/game de
-  l'emplacement en lecture seule: RPCS3 réécrit le PARAM.SFO du titre à
+  elle, fait de liens vers `/partage-rpcs3/game/<titre>`, où tout dev_hdd0/game du
+  partage est monté en lecture seule, jamais un de ses dossiers seul: Docker
+  suivrait un lien que le conteneur qui écrit y poserait (D36, revue du 5 décembre
+  2026). Le dossier qu'une personne y prête le temps de sa partie y est, mais
+  aucune salle qui lit ne le relie (voir LES DOSSIERS D'UNE PERSONNE). LUS_MAX
+  dossiers reliés au plus. Pas tout dev_hdd0/game de l'emplacement en lecture
+  seule: RPCS3 réécrit le PARAM.SFO du titre à
   chaque démarrage (cellGameContentPermit), et sa source fait d'un échec une
   erreur fatale (`ensure(temp.commit())`, 26c0f450). Ses caches restent ceux de
   son emplacement: RPCS3 ouvre son cache SPU en écriture et s'en passe s'il ne
@@ -294,13 +296,13 @@ PARTAGES = {
     "cache": ("home", ".cache", "rpcs3", "cache"),
     "mesa_shader_cache": ("home", ".cache", "mesa_shader_cache"),
 }
-#: Là où une salle lectrice voit les dossiers du partage qu'elle relie: chacun monté seul,
-#: en lecture seule, à `/partage-rpcs3/game/<dossier>` (ADR D73, troisième amendement).
+#: Là où une salle lectrice voit le dev_hdd0/game du partage, en lecture seule, et où mènent
+#: les liens des dossiers qu'elle relie (`montages_de_lecture`).
 LECTURE = "/partage-rpcs3/game"
-#: Les dossiers du partage qu'une salle qui lit, ou qui joue en privé, monte au plus: un
-#: montage par dossier lu. Les reçus du 5 décembre 2026 en font lire deux au plus par titre
-#: (Naruto et un contenu, ou BCES00850 et BCES00850DLC0); seize laissent de la marge et
-#: bornent les montages qu'un reçu ferait demander à Docker.
+#: Les dossiers du partage qu'une salle qui lit, ou qui joue en privé, relie au plus. Les
+#: reçus du 5 décembre 2026 en font lire deux au plus par titre (Naruto et un contenu, ou
+#: BCES00850 et BCES00850DLC0); seize laissent de la marge et bornent les liens qu'un reçu
+#: fait écrire à l'hôte (ENTREES_MAX par dossier).
 LUS_MAX = 16
 #: Ce qu'un jeu écrit en DERNIER quand son installation est finie, par titre du
 #: disque, relatif à dev_hdd0/game/<titre>. Naruto (BLES01951), labo j2: le jeu
@@ -698,7 +700,7 @@ def examiner(
         return Examen(
             {},
             f"le reçu fait lire {len(dossiers)} dossiers du partage, plus que les "
-            f"{LUS_MAX} qu'une salle monte",
+            f"{LUS_MAX} qu'une salle relie",
         )
     entrees: dict[str, list[str]] = {}
     for dossier in dossiers:
@@ -1278,16 +1280,21 @@ class Partage(NamedTuple):
 
 
 def montages_de_lecture(racine: Path, dossiers: Collection[str]) -> list[str]:
-    """Chaque dossier relié, et lui seul, monté en lecture seule à sa place sous LECTURE.
+    """Le dev_hdd0/game du partage en entier, en lecture seule, sous LECTURE, s'il y a un
+    dossier à relier; rien sinon.
 
-    Pas tout dev_hdd0/game du partage: la salle qui écrit y prête le dossier d'une personne
-    le temps de sa partie, et une autre personne ne doit pas le voir. Chaque dossier a été
-    ouvert sans suivre de lien par `examiner` juste avant (D36).
+    Jamais un dossier de game seul: son nom est une entrée que le conteneur de la salle qui
+    écrit peut remplacer par un lien entre l'examen et le `docker run`, et Docker suit un
+    lien à la source d'un montage (Docker 29.3, revue du 5 décembre 2026; runc refuse aussi
+    un /proc/<pid>/fd/<n> comme source). `game` lui-même est un point de montage dans ce
+    conteneur, que rien ne peut remplacer, et le partage n'est monté par aucun (D36). Un
+    lien d'un dossier relié se résout dans le conteneur de la salle qui lit.
+
+    Un dossier qu'une personne prête au partage le temps de sa partie est donc dans ce
+    montage, mais aucune salle qui lit ne le relie (DOSSIER_D_UN_JOUEUR): son jeu ne voit
+    que dev_hdd0, où il n'est pas.
     """
-    montages = []
-    for dossier in dossiers:
-        montages += ["-v", f"{racine / 'game' / dossier}:{LECTURE}/{dossier}:ro"]
-    return montages
+    return ["-v", f"{racine / 'game'}:{LECTURE}:ro"] if dossiers else []
 
 
 def partager(contexte: Contexte, dossiers: Sequence[str] = ()) -> Partage:

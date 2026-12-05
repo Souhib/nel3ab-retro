@@ -481,15 +481,17 @@ MUTANTS = (
         lambda releve: not any("--installpkg" in c["argv"] for c in releve["commandes"]),
     ),
     Mutant(
-        # Une salle qui lit verrait le dossier qu'une autre personne prête au partage.
-        "ps3: tout game du partage monté en lecture",
+        # Docker suivrait un lien que le conteneur qui écrit poserait à la place du dossier
+        # lu entre l'examen et le `docker run` (ADR D36, revue du 5 décembre 2026).
+        "ps3: un dossier du partage monté seul en lecture",
         "moteurs/rpcs3/adaptateur.py",
-        '        montages += ["-v", f"{racine / \'game\' / dossier}:{LECTURE}/{dossier}:ro"]\n',
-        '        montages = ["-v", f"{racine / \'game\'}:{LECTURE}:ro"]\n',
+        '    return ["-v", f"{racine / \'game\'}:{LECTURE}:ro"] if dossiers else []\n',
+        "    return [v for d in dossiers for v in"
+        ' ("-v", f"{racine / \'game\' / d}:{LECTURE}/{d}:ro")]\n',
         "ps3-contenus-bo2-lecture",
         "docker/ps3-room.py",
         lambda releve: (
-            "@TMP@/state/bles01717/partage-rpcs3/game:/partage-rpcs3/game:ro"
+            "@TMP@/state/bles01717/partage-rpcs3/game/BLES01717:/partage-rpcs3/game/BLES01717:ro"
             in docker_run(releve, assistant=False)
         ),
     ),

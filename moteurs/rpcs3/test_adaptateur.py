@@ -121,9 +121,10 @@ def partage(contexte) -> Path:
 
 
 def lus(dossier: Path, *noms: str) -> list[str]:
-    """Les montages d'une salle qui lit ces dossiers du partage: chacun seul, en lecture
-    seule, à sa place sous /partage-rpcs3/game (ADR D73, troisième amendement)."""
-    return [f"{dossier}/game/{nom}:{LECTURE}/{nom}:ro" for nom in noms]
+    """Les montages d'une salle qui relie ces dossiers du partage: tout son dev_hdd0/game,
+    en lecture seule, sous /partage-rpcs3/game, jamais un dossier seul (ADR D36 et D73,
+    troisième amendement après la revue du 5 décembre 2026). Aucun sans dossier relié."""
+    return [f"{dossier}/game:{LECTURE}:ro"] if noms else []
 
 
 def tenu_ailleurs(verrou: Path) -> bool:
@@ -2099,9 +2100,10 @@ class PretsAuPartage(unittest.TestCase):
 
 
 class LectureParDossier(unittest.TestCase):
-    """Une salle qui lit, ou qui joue en privé, ne monte du partage que les dossiers du reçu
-    qu'elle relie, chacun seul (ADR D73, troisième amendement): le dossier qu'une personne
-    prête au partage le temps de sa partie n'est à personne d'autre."""
+    """Une salle qui lit, ou qui joue en privé, ne relie du partage que les dossiers du reçu,
+    jamais celui qu'une personne y prête le temps de sa partie, et monte tout son
+    dev_hdd0/game en lecture seule, jamais un dossier seul que Docker suivrait (ADR D73,
+    troisième amendement, revu le 5 décembre 2026)."""
 
     def test_un_dossier_prete_reste_invisible_aux_salles_qui_lisent_ou_jouent_en_prive(self):
         for titre, prete, lus_attendus in (
@@ -2126,11 +2128,48 @@ class LectureParDossier(unittest.TestCase):
                     avant = arbre(dossier)
                     plan, _journal = preparer(contexte)
                     apres = arbre(dossier)
-                sources = [m.split(":")[0] for m in montes(plan) if PARTAGE in m]
-                self.assertEqual(sources, [f"{dossier}/game/{nom}" for nom in lus_attendus])
-                self.assertNotIn(f"{dossier}/game", sources)
-                self.assertFalse(any(prete in source for source in sources), sources)
+                self.assertEqual(
+                    [m for m in montes(plan) if PARTAGE in m], lus(dossier, *lus_attendus)
+                )
+                jeu = jeu_de(contexte)
+                self.assertEqual(sorted(os.listdir(jeu)), lus_attendus)
+                self.assertFalse((jeu / prete).exists(), "le dossier prêté n'est pas relié")
+                cibles = [os.readlink(chemin) for chemin in jeu.rglob("*") if chemin.is_symlink()]
+                self.assertTrue(cibles)
+                self.assertFalse(any(f"/{prete}" in cible for cible in cibles), cibles)
                 self.assertEqual(apres, avant, "ni le dossier prêté ni le registre ne bougent")
+
+    def test_un_lien_pose_par_l_ecrivain_apres_l_examen_ne_mene_docker_nulle_part(self):
+        """Docker suit un lien à la source d'un montage (Docker 29.3, revue du 5 décembre
+        2026), et le conteneur de la salle qui écrit peut remplacer un dossier de son
+        dev_hdd0/game par un lien entre l'examen de la salle qui lit et son `docker run`.
+        Aucune source de montage n'est donc un nom que ce conteneur écrit: après l'échange,
+        chaque source mène encore au partage, jamais au dossier de l'hôte visé (ADR D36)."""
+        for titre, lu in ((BO2, "BLES01717"), (LBP2, "BCES00850DLC0")):
+            with self.subTest(titre=titre), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                contexte = preparation(racine, choix="joueur-autre", titre=titre)
+                dossier = partage(contexte)
+                if titre == BO2:
+                    ce_que_rpcs3_cree(dossier)
+                    contenu_de_black_ops_ii(dossier)
+                    recu(dossier, "BLES01717", (BO2_DLC, "BLES01717", 2))
+                else:
+                    partage_de_littlebigplanet_2(dossier)
+                    recu(dossier, "BCES00850", (LBP2_DLC, "BCES00850DLC0", 2))
+                hote = racine / "hote"
+                hote.mkdir()
+                (hote / "secret").write_text("à l'hôte")
+                with autre_salle(dossier):
+                    plan, _journal = preparer(contexte)
+                    # Le conteneur qui écrit le partage échange le dossier lu contre un lien.
+                    (dossier / "game" / lu).rename(dossier / "game" / f"{lu}-parti")
+                    (dossier / "game" / lu).symlink_to(hote)
+                sources = [m.split(":")[0] for m in montes(plan) if PARTAGE in m]
+                self.assertTrue(sources)
+                for source in sources:
+                    vise = Path(os.path.realpath(source))
+                    self.assertFalse(vise.is_relative_to(hote), f"{source} mène à {vise}")
 
     def test_au_dela_de_16_dossiers_lus_rien_n_est_relie_ni_monte(self):
         """Chaque dossier lu est un montage: un reçu n'en fait pas faire sans borne. Naruto

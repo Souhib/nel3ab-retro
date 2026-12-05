@@ -279,7 +279,7 @@
  "sortie": 0,
  "flux": {
   "stdout": "",
-  "stderr": "{\"partage_rpcs3\": \"lecture\", \"raison\": \"une autre salle écrit le partage: son installation achevée est lue\"}\n{\"contenus_rpcs3\": [\"EP0700-BLES01951_00-NARUTOSTORM3DLC1\"], \"dossiers\": [\"BLES01951DLC0\"], \"vus\": true, \"licences\": 0, \"sans_licence\": []}\n"
+  "stderr": "{\"partage_rpcs3\": \"lecture\", \"raison\": \"une autre salle écrit le partage: son installation achevée est lue\"}\n{\"contenus_rpcs3\": [\"EP0700-BLES01951_00-NARUTOSTORM3DLC1\"], \"dossiers\": [\"BLES01951DLC0\"], \"vus\": true, \"relies\": [\"BLES01951DLC0\"], \"licences\": 0, \"sans_licence\": []}\n"
  },
  "arbre": [
   "f 644 a0e6edca9daaed4c config.json",

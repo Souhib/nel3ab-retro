@@ -283,7 +283,7 @@
  "sortie": 0,
  "flux": {
   "stdout": "",
-  "stderr": "{\"partage_rpcs3\": \"ecriture\", \"raison\": \"cette salle est la seule à écrire le partage du titre\"}\n{\"contenus_rpcs3\": [\"EP0002-BLES01717_00-CODBLOPS2PATCH09\", \"EP0002-BLES01717_00-CODBLACKOPS2DLC2\"], \"dossiers\": [\"BLES01717\"], \"vus\": true, \"licences\": 1, \"sans_licence\": []}\n"
+  "stderr": "{\"partage_rpcs3\": \"ecriture\", \"raison\": \"cette salle est la seule à écrire le partage du titre\"}\n{\"contenus_rpcs3\": [\"EP0002-BLES01717_00-CODBLOPS2PATCH09\", \"EP0002-BLES01717_00-CODBLACKOPS2DLC2\"], \"dossiers\": [\"BLES01717\"], \"vus\": true, \"relies\": [], \"licences\": 1, \"sans_licence\": []}\n"
  },
  "arbre": [
   "f 644 68338d352a6e10ee config.json",

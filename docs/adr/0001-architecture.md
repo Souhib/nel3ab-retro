@@ -6687,7 +6687,10 @@ under `dev_hdd0/game`: those were disc versions. The update adds the path. The o
   that is not a folder. A malformed record refuses the room, as does a link
   in place of the record, of the named slot or of the share's `game`, never
   followed. A folder already back in the slot (a room killed between two
-  renames) is skipped.
+  renames) is skipped. The give-back does not take the named slot's lock: a
+  room of that slot cannot be writing (the lock is ours), and a private or
+  reading room of it that races the give-back meets the rename's rule, its
+  own folder kept and the share's set aside.
 - **No give-back without a confirmed stop.** A room whose `serve` fails
   before `docker stop` gives nothing back: the engine may still write
   (the second amendment rejected a closing callback for that reason). The
@@ -7518,7 +7521,10 @@ owner, 2026-12-05: « Sa propre copie à jour ».
   of one content ID installed in the same second wrote the same name (the lab
   kept 53 of its 62 update logs); the second now gets `-2`. A chain run again no
   longer reinstalls the first update over the last: a package whose content
-  ID and sha256 are in the history is skipped.
+  ID and sha256 are in the history is skipped. The tool records RPCS3's
+  announced version only in the form a room accepts (« 01.33 »), and an
+  empty one otherwise, so an unexpected line cannot make every room of the
+  title refuse its receipt (found in review, red first).
 
 **Start deadlines, read in the code.** The worker sets none for an external
 room: `core/crates/emulator/src/external.rs` spawns the adapter and the

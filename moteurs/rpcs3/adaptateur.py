@@ -2173,19 +2173,32 @@ class Copie(NamedTuple):
     secondes: float
     #: Pourquoi la copie n'est pas faite; None quand elle est à jour.
     raison: str | None = None
+    #: Pourquoi la copie a été refaite depuis le premier paquet; None sinon.
+    reprise: str | None = None
 
 
-def lire_recu_prive(slot: Path, titre: str) -> list[tuple[str, str]]:
-    """(content ID, empreinte) de chaque paquet que la copie de l'emplacement tient déjà,
-    dans l'ordre; [] sans reçu privé. Hors forme: un refus qui dit quoi retirer."""
+class RecuPrive(NamedTuple):
+    """Ce que le reçu privé dit de la copie de l'emplacement."""
+
+    #: (content ID, empreinte) de chaque paquet qu'elle tient, dans l'ordre.
+    faits: list[tuple[str, str]]
+    #: Le rang du paquet dont le conteneur est parti sans que son installation soit
+    #: inscrite: la copie peut en tenir une partie. None sinon.
+    en_cours: int | None = None
+
+
+def lire_recu_prive(slot: Path, titre: str) -> RecuPrive:
+    """Ce que la copie de l'emplacement tient déjà, dans l'ordre, et le rang d'un paquet
+    dont l'installation n'a pas été inscrite; vide sans reçu privé. Hors forme: un refus
+    qui dit quoi retirer."""
     fd = ouvrir_dossier(slot, *COPIE_PRIVEE)
     if fd is None:
-        return []
+        return RecuPrive([])
     lieu = slot.joinpath(*COPIE_PRIVEE, RECU_PRIVE)
     try:
         octets = lire_sans_lien(fd, RECU_PRIVE, RECU_MAX, lieu)
     except FileNotFoundError:
-        return []
+        return RecuPrive([])
     finally:
         os.close(fd)
     try:
@@ -2193,6 +2206,7 @@ def lire_recu_prive(slot: Path, titre: str) -> list[tuple[str, str]]:
     except ValueError:
         brut = None
     faits = brut.get("installes") if isinstance(brut, dict) else None
+    en_cours = brut.get("en_cours") if isinstance(brut, dict) else None
     if (
         not isinstance(brut, dict)
         or brut.get("format") != 1
@@ -2205,19 +2219,27 @@ def lire_recu_prive(slot: Path, titre: str) -> list[tuple[str, str]]:
             and isinstance(fait.get("sha256"), str)
             for rang, fait in enumerate(faits, start=1)
         )
+        or not (en_cours is None or (type(en_cours) is int and en_cours == len(faits) + 1))
     ):
         raise ValueError(
             f"PlayStation 3 private copy record {lieu} is not one of {titre}: remove it and "
             f"{slot.joinpath(*PARTAGES['game'], titre)}, the next start reinstalls them"
         )
-    return [(fait["content_id"], fait["sha256"]) for fait in faits]
+    return RecuPrive([(fait["content_id"], fait["sha256"]) for fait in faits], en_cours)
 
 
-def ecrire_recu_prive(slot: Path, titre: str, faits: list[dict]) -> None:
+def ecrire_recu_prive(
+    slot: Path, titre: str, faits: list[dict], en_cours: int | None = None
+) -> None:
+    """Le reçu privé, en entier: `en_cours`, le rang du paquet dont le conteneur va partir,
+    écrit AVANT lui et retiré par le reçu qui inscrit son installation."""
     ecrire_en_entier(
         dossier_sans_lien(slot, *COPIE_PRIVEE),
         RECU_PRIVE,
-        json.dumps({"format": 1, "titre": titre, "installes": faits}, indent=1) + "\n",
+        json.dumps(
+            {"format": 1, "titre": titre, "installes": faits, "en_cours": en_cours}, indent=1
+        )
+        + "\n",
     )
 
 
@@ -2248,9 +2270,14 @@ def copier_en_prive(
     dev_hdd0/game de l'emplacement: la deuxième salle d'un titre joue la même version que
     la première, jamais le disque (labo maj-lbp, r4 et r14: le disque réécrit un profil de
     la 1.30 et RPCS3 tombe). Seulement ce qui manque: le reçu privé dit ce que la copie
-    tient, dans l'ordre de l'historique, empreinte par empreinte. Une mise à jour faite
-    mais pas inscrite (salle tuée entre les deux) se reconnaît à l'APP_VER de la copie, et
-    s'inscrit sans conteneur: RPCS3 refuserait de la refaire, elle vise la version d'avant.
+    tient, dans l'ordre de l'historique, empreinte par empreinte. Il marque aussi, avant
+    chaque conteneur, le rang du paquet en cours (`en_cours`), que le reçu suivant efface:
+    un conteneur arrêté au milieu (sa borne, une salle tuée) laisse la marque, et la copie
+    peut tenir une partie du paquet. Rien ne dit laquelle: l'APP_VER de la copie, que RPCS3
+    écrit peut-être d'abord, ne prouve pas le reste (revue du 5 décembre 2026). Le départ
+    suivant refait donc la copie depuis le premier paquet, après avoir retiré le dossier
+    du titre de l'emplacement: tout s'y refait depuis les paquets du propriétaire, et le
+    jeu y refait ce qu'il installe lui-même.
 
     None sans paquet au dossier du titre. Un reçu sans historique complet garde la salle
     d'avant (SANS_HISTORIQUE). Tout échec lève: la salle refuse plutôt que de jouer le
@@ -2264,16 +2291,16 @@ def copier_en_prive(
     historique = recu.historique
     debut = time.monotonic()
     sans_lien(slot, *PARTAGES["game"], serie)
-    faits = lire_recu_prive(slot, serie)
+    faits, en_cours = lire_recu_prive(slot, serie)
     copie = ouvrir_dossier(slot, *PARTAGES["game"], serie)
     if copie is None:
         # Le dossier du titre est parti (retiré à la main): le reçu privé ne dit plus rien,
         # et il le dit tout de suite. Gardé jusqu'au premier paquet réussi, il ferait croire
         # la copie complète au départ suivant si celui-ci échouait après que RPCS3 a recréé
         # le dossier (revue du 5 décembre 2026).
-        if faits:
+        if faits or en_cours is not None:
             ecrire_recu_prive(slot, serie, [])
-        faits = []
+        faits, en_cours = [], None
     else:
         os.close(copie)
     for rang, (fait, installe) in enumerate(zip(faits, historique, strict=False), start=1):
@@ -2289,6 +2316,13 @@ def copier_en_prive(
             f"the share's history {len(historique)}: remove {slot.joinpath(*COPIE_PRIVEE)} and "
             f"{slot.joinpath(*PARTAGES['game'], serie)}, the next start reinstalls them"
         )
+    reprise = None
+    if en_cours is not None:
+        reprise = (
+            f"l'installation du paquet de rang {en_cours} a été coupée: la copie est refaite "
+            "depuis le premier"
+        )
+        faits = []
     manquants = historique[len(faits) :]
     for installe in manquants:
         verifier_le_paquet(installe, serie)
@@ -2306,36 +2340,33 @@ def copier_en_prive(
         # Un conteneur de cet emplacement laissé par une salle tuée: celle-ci tient le
         # verrou de l'emplacement, il n'est à personne d'autre (ADR D55).
         lancer(["docker", "rm", "--force", nom])
+        if reprise is not None:
+            # Plus rien n'écrit la copie: elle part en entier, sans suivre de lien.
+            titre = sans_lien(slot, *PARTAGES["game"], serie)
+            if titre.is_dir():
+                shutil.rmtree(titre)
+            ecrire_recu_prive(slot, serie, [])
         for installe in manquants:
             paquet = installe.paquet
-            if (
-                paquet.drapeaux & PATCH
-                and version_du_dossier(slot, *PARTAGES["game"], serie) == installe.version
-            ):
-                entree = {"version": installe.version, "trouve_installe": True}
-            else:
-                entree, _texte = installer_un_paquet(
-                    contexte.config,
-                    executable,
-                    racine,
-                    (slot, PARTAGES["game"]),
-                    paquet,
-                    lancer,
-                    nom,
-                    etiquettes,
-                    DELAI_EN_SALLE_S,
-                )
-                installes.append(paquet.content_id)
+            ecrire_recu_prive(slot, serie, inscrits, en_cours=installe.ordre)
+            entree, _texte = installer_un_paquet(
+                contexte.config,
+                executable,
+                racine,
+                (slot, PARTAGES["game"]),
+                paquet,
+                lancer,
+                nom,
+                etiquettes,
+                DELAI_EN_SALLE_S,
+            )
+            installes.append(paquet.content_id)
             inscrits.append(
                 {
                     "ordre": installe.ordre,
                     "content_id": paquet.content_id,
                     "sha256": installe.sha256,
-                    **{
-                        champ: entree[champ]
-                        for champ in ("version", "installe_le", "journal", "trouve_installe")
-                        if champ in entree
-                    },
+                    **{champ: entree[champ] for champ in ("version", "installe_le", "journal")},
                 }
             )
             ecrire_recu_prive(slot, serie, inscrits)
@@ -2344,6 +2375,7 @@ def copier_en_prive(
         len(historique) - len(installes),
         len(historique),
         round(time.monotonic() - debut, 1),
+        reprise=reprise,
     )
 
 
@@ -2362,6 +2394,7 @@ def dire_la_copie(copie: Copie | None, refus: Exception | None = None) -> None:
             "paquets": copie.paquets,
             "secondes": copie.secondes,
             "raison": None,
+            "reprise": copie.reprise,
         }
     sys.stderr.write(json.dumps(ligne, ensure_ascii=False) + "\n")
     sys.stderr.flush()

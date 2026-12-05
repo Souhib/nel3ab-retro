@@ -2783,7 +2783,9 @@ class CopiePrivee(unittest.TestCase):
             self.assertEqual(
                 docker.appels[-1], ["docker", "rm", "--force", run[run.index("--name") + 1]]
             )
-            self.assertFalse((contexte.emplacement / COPIE / "recu.json").exists())
+            # Rien n'est inscrit; la marque du paquet en cours reste pour le départ suivant.
+            lu = recu_prive(contexte)
+            self.assertEqual((lu["installes"], lu["en_cours"]), ([], 1))
 
     def test_un_conteneur_trop_long_est_arrete_et_la_salle_refuse(self):
         with tempfile.TemporaryDirectory() as temporaire:
@@ -2842,10 +2844,11 @@ class CopiePrivee(unittest.TestCase):
             self.assertIn("BCES00850", str(erreur))
             self.assertEqual(docker.appels, [])
 
-    def test_une_mise_a_jour_faite_mais_pas_inscrite_n_est_pas_refaite(self):
-        """La salle est tuée après qu'une mise à jour s'est installée, avant de l'inscrire.
-        RPCS3 refuserait de la réinstaller (elle vise la version d'avant): l'APP_VER de la
-        copie le dit, elle est inscrite sans conteneur, et la suite s'installe."""
+    def test_une_salle_tuee_entre_une_installation_et_son_inscription_refait_la_copie(self):
+        """La salle est tuée après que RPCS3 a installé la mise à jour de rang 2, avant que
+        le reçu privé l'inscrive: il garde la marque `en_cours` de ce rang. Rien ne dit si le
+        paquet est entier: la copie part, et le départ suivant la refait depuis le premier
+        paquet. Le journal le dit."""
         with tempfile.TemporaryDirectory() as temporaire:
             racine = Path(temporaire)
             contexte = contexte_lbp2(racine)
@@ -2854,18 +2857,40 @@ class CopiePrivee(unittest.TestCase):
             en_prive(contexte, essai.FauxDocker(versions=VERSIONS))
             chemin = contexte.emplacement / COPIE / "recu.json"
             lu = json.loads(chemin.read_text())
-            lu["installes"] = lu["installes"][:1]
+            lu["installes"], lu["en_cours"] = lu["installes"][:1], 2
             chemin.write_text(json.dumps(lu))
+            laisse = jeu_de(contexte) / "BCES00850/USRDIR/a-moitie.edat"
+            laisse.write_bytes(b"NPD coupe")
             docker = essai.FauxDocker(versions=VERSIONS)
             _plan, journal, erreur = en_prive(contexte, docker)
             self.assertIsNone(erreur)
             self.assertEqual(
                 [essai.montages(run)["/paquet/paquet.pkg"] for run in docker.runs()],
-                [str(costume.resolve())],
+                [str(maj1.resolve()), str(maj2.resolve()), str(costume.resolve())],
             )
-            self.assertEqual(len(recu_prive(contexte)["installes"]), 3)
+            self.assertFalse(laisse.exists(), "la copie d'avant est partie")
+            lu = recu_prive(contexte)
+            self.assertEqual((len(lu["installes"]), lu["en_cours"]), (3, None))
             (ligne,) = copie_du_journal(journal)
-            self.assertEqual(ligne["deja_la"], 2)
+            self.assertEqual(ligne["deja_la"], 0)
+            self.assertIn("rang 2", ligne["reprise"])
+
+    def test_jumeau_une_copie_sans_marque_ne_se_refait_pas(self):
+        """Le même reçu sans marque: la copie est à jour, rien ne part, rien ne s'installe."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = contexte_lbp2(racine)
+            outil(contexte, *chaine_de_littlebigplanet_2(racine))
+            en_prive(contexte, essai.FauxDocker(versions=VERSIONS))
+            reste = jeu_de(contexte) / "BCES00850/USRDIR/du-jeu.dat"
+            reste.write_bytes(b"ce que le jeu installe")
+            docker = essai.FauxDocker(versions=VERSIONS)
+            _plan, journal, erreur = en_prive(contexte, docker)
+            self.assertIsNone(erreur)
+            self.assertEqual(docker.appels, [])
+            self.assertTrue(reste.is_file())
+            (ligne,) = copie_du_journal(journal)
+            self.assertIsNone(ligne["reprise"])
 
     def test_un_dossier_du_titre_retire_remet_le_recu_prive_a_zero_avant_d_installer(self):
         """Le dossier du titre de l'emplacement est retiré à la main, et sa réinstallation
@@ -2902,6 +2927,78 @@ class CopiePrivee(unittest.TestCase):
             self.assertEqual(ligne["deja_la"], 0)
             titre = jeu_de(contexte) / "BCES00850"
             self.assertEqual(disque.psf((titre / "PARAM.SFO").read_bytes())["APP_VER"], "01.33")
+
+    def test_une_mise_a_jour_de_version_vide_s_installe_quand_meme(self):
+        """L'outil écrit une version vide quand RPCS3 en annonce une que la salle refuserait
+        (« 01.01 beta »). Après un contenu du dossier du titre (installé avant, sur décision
+        du propriétaire: --sans-controle-de-version), le PARAM.SFO de la copie n'a pas
+        d'APP_VER non plus: "" égale "", et la mise à jour ne doit pas passer pour faite."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = contexte_lbp2(racine)
+            costume = essai.paquet(racine / "costume.pkg", LBP2_DANS_LE_TITRE)
+            maj = essai.paquet(racine / "maj-0101.pkg", LBP2_MAJ, drm=3, drapeaux=MISE_A_JOUR)
+            versions = {"maj-0101.pkg": "01.01 beta"}
+            with contextlib.redirect_stdout(io.StringIO()):
+                fini = contenus.installer(
+                    contexte.config,
+                    contexte.emplacement.parent,
+                    [costume, maj],
+                    executer=essai.FauxDocker(versions=versions),
+                    sans_controle_de_version=True,
+                )
+            self.assertEqual(fini, 0)
+            lu = json.loads((partage(contexte) / "contenus.json").read_text())
+            self.assertEqual([e["version"] for e in lu["historique"]], ["01.00", ""])
+            docker = essai.FauxDocker(versions=versions)
+            _plan, _journal, erreur = en_prive(contexte, docker)
+            self.assertIsNone(erreur)
+            self.assertEqual(
+                [essai.montages(run)["/paquet/paquet.pkg"] for run in docker.runs()],
+                [str(costume.resolve()), str(maj.resolve())],
+            )
+
+    def test_une_installation_coupee_ne_passe_pas_pour_faite(self):
+        """Le conteneur d'une mise à jour est arrêté au milieu (sa borne de 300 s, ou le
+        `docker rm --force` de l'orphelin au départ suivant), après que RPCS3 a écrit son
+        PARAM.SFO et avant le reste. L'APP_VER de la copie égale alors celle de la mise à
+        jour: ce n'est pas la preuve qu'elle est complète. Le départ suivant refait la
+        copie, et elle tient tout ce que la mise à jour apporte."""
+
+        class CoupeeApresLeParamSfo(essai.FauxDocker):
+            def installer(self, argv):
+                vus = essai.montages(argv)
+                if Path(vus["/paquet/paquet.pkg"]).name != "maj-0133.pkg":
+                    return super().installer(argv)
+                titre = Path(vus[JEU]) / "BCES00850"
+                (titre / "PARAM.SFO").write_bytes(
+                    essai.images.psf(
+                        {"TITLE_ID": "BCES00850", "CATEGORY": "GD", "APP_VER": "01.33"}
+                    )
+                )
+                raise subprocess.TimeoutExpired(argv, 300)
+
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = contexte_lbp2(racine)
+            maj1, maj2, costume, dlc0 = chaine_de_littlebigplanet_2(racine)
+            outil(contexte, maj1, maj2, costume, dlc0)
+            _plan, _journal, erreur = en_prive(contexte, CoupeeApresLeParamSfo(versions=VERSIONS))
+            self.assertIsInstance(erreur, RuntimeError)
+            docker = essai.FauxDocker(versions=VERSIONS)
+            _plan, journal, erreur = en_prive(contexte, docker)
+            self.assertIsNone(erreur)
+            titre = jeu_de(contexte) / "BCES00850"
+            self.assertTrue((titre / "USRDIR/maj-0133.pkg.edat").is_file(), "la copie est complète")
+            # Depuis le premier paquet: RPCS3 refuserait de refaire la 1.33 sur une copie
+            # que son PARAM.SFO dit déjà en 1.33 (elle vise la 1.01).
+            self.assertEqual(
+                [essai.montages(run)["/paquet/paquet.pkg"] for run in docker.runs()],
+                [str(maj1.resolve()), str(maj2.resolve()), str(costume.resolve())],
+            )
+            self.assertEqual(len(recu_prive(contexte)["installes"]), 3)
+            (ligne,) = copie_du_journal(journal)
+            self.assertIn("rang 2", ligne["reprise"])
 
     def test_jumeau_la_salle_qui_ecrit_n_installe_rien_dans_son_emplacement(self):
         """La salle qui écrit le partage voit son dev_hdd0/game, mises à jour comprises."""

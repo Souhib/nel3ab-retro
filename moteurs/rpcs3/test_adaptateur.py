@@ -937,6 +937,7 @@ class Contenus(unittest.TestCase):
                         ],
                         "dossiers": ["BLES01717"],
                         "vus": True,
+                        "relies": [],
                         "licences": 1,
                         "sans_licence": ["EP0002-BLES01717_00-CODBLACKOPS2DLC3"],
                     }
@@ -985,6 +986,7 @@ class Contenus(unittest.TestCase):
             (ligne,) = contenus_du_journal(journal)
             self.assertEqual(ligne["vus"], True)
             self.assertEqual(ligne["dossiers"], ["BLES01951DLC0"])
+            self.assertEqual(ligne["relies"], ["BLES01951DLC0"])
 
     def test_une_lecture_d_hier_hors_du_recu_part(self):
         """Un dossier qu'une lecture d'hier a composé pour un contenu que le reçu ne
@@ -1005,8 +1007,10 @@ class Contenus(unittest.TestCase):
 
     def test_en_prive_les_dossiers_lus_hier_partent_et_rien_n_est_vu(self):
         """Une installation inachevée se joue en privé: les liens d'hier vers le
-        partage, titre et contenus, n'ont plus rien au bout et partent. La ligne dit
-        que la salle ne voit pas les contenus du reçu."""
+        partage, titre et contenus, n'ont plus rien au bout et partent. Le partage ne
+        tient pas le dossier BLES01951DLC0 que le reçu nomme: rien ne se relie, et la
+        ligne dit que la salle ne voit pas les contenus du reçu (le jumeau où il le
+        tient: PriveAvecContenus)."""
         with tempfile.TemporaryDirectory() as temporaire:
             racine = Path(temporaire)
             contexte = preparation(racine, choix="joueur-ami")
@@ -1039,7 +1043,11 @@ class Contenus(unittest.TestCase):
             with autre_salle(dossier):
                 plan, journal = preparer(contexte)
             self.assertEqual(modes(journal), ["prive"])
-            self.assertIn("BLES01951DLC0", journal[0]["raison"])
+            # La raison une fois: les autres dossiers du reçu ne se relient pas non plus.
+            self.assertEqual(
+                journal[0]["raison"],
+                "le contenu BLES01951DLC0 que le reçu nomme n'est pas un dossier du partage",
+            )
             self.assertEqual([m for m in montes(plan) if PARTAGE in m], [])
             self.assertFalse(
                 (contexte.emplacement / RPCS3 / "dev_hdd0/game/BLES01951DLC0").exists()
@@ -1098,6 +1106,375 @@ class Contenus(unittest.TestCase):
             (partage(contexte) / "contenus.json").symlink_to(ailleurs)
             with self.assertRaisesRegex(OSError, "aucun lien"):
                 preparer(contexte)
+
+
+#: Les trois LittleBigPlanet de la bibliothèque, qui s'installent au premier lancement
+#: (labo reglages-ps3, 4 décembre 2026) et n'ont pas de marque d'installation connue.
+LBP1 = "bces00611"
+LBP2 = "bces00850"
+LBP3 = "bces01663"
+#: Deux autres contenus de LittleBigPlanet 2, inventés à la forme de Sony: l'un dans le
+#: dossier du titre (31 des 40 paquets du propriétaire y vont), l'autre dans un dossier de
+#: joueur, ce qu'aucun paquet du propriétaire ne fait.
+LBP2_DANS_LE_TITRE = "EP9000-BCES00850_00-LBP2COSTUME00031"
+LBP2_JOUEUR = "EP9000-BCES00850_00-LBP2JOUEUR000001"
+#: La raison qu'une salle lectrice d'un titre qui n'écrit rien donne au journal.
+LECTURE_SANS_MARQUE = (
+    "une autre salle écrit le partage: ce jeu n'écrit rien dans dev_hdd0/game, "
+    "il se lit sans marque d'installation"
+)
+#: Celle d'un titre sans marque connue, joué en privé pendant la partie d'une autre salle.
+SANS_MARQUE = "une autre salle écrit le partage et ce titre n'a pas de marque d'installation connue"
+#: Ce que la raison d'une salle privée ajoute quand elle relie des dossiers du reçu.
+RELIES_EN_PRIVE = "; les dossiers du reçu hors de celui du titre sont lus en lecture seule"
+
+
+def dossier_de_jeu(dossier: Path, *fichiers: str) -> Path:
+    """Un dossier de dev_hdd0/game: son PARAM.SFO, puis chaque fichier nommé."""
+    for nom in ("PARAM.SFO", *fichiers):
+        (dossier / nom).parent.mkdir(parents=True, exist_ok=True)
+        (dossier / nom).write_bytes(f"{dossier.name}/{nom}".encode())
+    return dossier
+
+
+def ce_que_rpcs3_cree(partage: Path) -> None:
+    """Ce que RPCS3 crée dans dev_hdd0/game à chaque démarrage, quel que soit le jeu: le
+    dossier de ses verrous et TEST12345 (partages de Black Ops II et de SSX, 4 décembre).
+    Le nom du premier commence par un dollar pleine chasse (U+FF04), tel quel."""
+    (partage / "game/\uff04locks").mkdir(parents=True)
+    dossier_de_jeu(partage / "game/TEST12345", "USRDIR/.keep")
+
+
+def contenu_de_black_ops_ii(partage: Path) -> Path:
+    """Le dossier BLES01717 tel que l'outil des contenus le laisse (labo contenus-ps3 du
+    4 décembre 2026, contenu DLC2): le jeu lui-même n'y écrit jamais rien."""
+    return dossier_de_jeu(
+        partage / "game/BLES01717",
+        "ICON0.PNG",
+        "PS3LOGO.DAT",
+        "USRDIR/dlc2.edat",
+        "USRDIR/dlc2/carte.ff",
+    )
+
+
+def partage_de_littlebigplanet_2(partage: Path) -> None:
+    """Le partage de LittleBigPlanet 2 après une partie (labo reglages-ps3) et l'outil:
+    l'installation du jeu dans BCES00850, son cache par joueur BCES00850_USER1, le
+    dossier NPEA00243 qu'il écrit aussi, et un contenu de l'outil dans BCES00850DLC0."""
+    ce_que_rpcs3_cree(partage)
+    dossier_de_jeu(partage / "game/BCES00850", "USRDIR/data.farc", "USRDIR/output/dl")
+    dossier_de_jeu(partage / "game/BCES00850_USER1", "USRDIR/bigfart1")
+    dossier_de_jeu(partage / "game/NPEA00243", "USRDIR/.keep")
+    dossier_de_jeu(partage / "game/BCES00850DLC0", "USRDIR/costume.edat")
+
+
+def jeu_de(contexte) -> Path:
+    return contexte.emplacement / RPCS3 / "dev_hdd0/game"
+
+
+def liens(dossier: Path) -> dict[str, str]:
+    return {nom: os.readlink(dossier / nom) for nom in sorted(os.listdir(dossier))}
+
+
+class LectureSansMarque(unittest.TestCase):
+    """Black Ops II et SSX n'écrivent rien dans dev_hdd0/game: une salle qui arrive pendant
+    la partie d'une autre lit leur partage sans marque d'installation (ADR D73 amendé)."""
+
+    def test_black_ops_ii_pendant_une_autre_partie_lit_le_dossier_que_le_recu_nomme(self):
+        """La demande du propriétaire, 5 décembre 2026: la deuxième salle de Black Ops II
+        voit les contenus que l'outil a installés dans BLES01717. Liens entrée par
+        entrée, partage en lecture seule, caches de l'emplacement."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            dossier = licences(racine, BO2_DLC)
+            contexte = preparation(racine, choix="joueur-ami", titre=BO2, licences=str(dossier))
+            partage_bo2 = partage(contexte)
+            ce_que_rpcs3_cree(partage_bo2)
+            jeu = contenu_de_black_ops_ii(partage_bo2)
+            recu(partage_bo2, "BLES01717", (BO2_MAJ, "BLES01717", 3), (BO2_DLC, "BLES01717", 2))
+            with autre_salle(partage_bo2):
+                avant = arbre(partage_bo2)
+                plan, journal = preparer(contexte)
+                apres = arbre(partage_bo2)
+            self.assertEqual(modes(journal), ["lecture"])
+            self.assertEqual(journal[0]["raison"], LECTURE_SANS_MARQUE)
+            self.assertEqual(
+                [m for m in montes(plan) if PARTAGE in m], [f"{partage_bo2}/game:{LECTURE}:ro"]
+            )
+            self.assertFalse(
+                any(m.split(":")[1] in (JEU, CACHE, MESA) for m in montes(plan)), montes(plan)
+            )
+            self.assertEqual(sorted(os.listdir(jeu_de(contexte))), ["BLES01717"])
+            self.assertEqual(
+                liens(jeu_de(contexte) / "BLES01717"),
+                {nom: f"{LECTURE}/BLES01717/{nom}" for nom in sorted(os.listdir(jeu))},
+            )
+            self.assertEqual(apres, avant, "la salle lectrice n'écrit rien dans le partage")
+            (ligne,) = contenus_du_journal(journal)
+            self.assertEqual((ligne["relies"], ligne["vus"]), (["BLES01717"], True))
+            self.assertEqual(exdata(contexte), {f"{BO2_DLC}.rap": bytes(range(16))})
+
+    def test_jumeau_un_dossier_du_titre_que_le_recu_ne_nomme_pas_se_joue_en_prive(self):
+        """Le même dossier BLES01717 dans le partage: nommé par le reçu, il se lit; sans
+        entrée du reçu, quelque chose d'autre que l'outil l'a écrit, et la salle joue en
+        privé comme avant, sans rien monter ni relier, et le dit."""
+        for nomme in (True, False):
+            with self.subTest(nomme=nomme), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                contexte = preparation(racine, choix="joueur-ami", titre=BO2)
+                partage_bo2 = partage(contexte)
+                ce_que_rpcs3_cree(partage_bo2)
+                contenu_de_black_ops_ii(partage_bo2)
+                if nomme:
+                    recu(partage_bo2, "BLES01717", (BO2_DLC, "BLES01717", 2))
+                else:
+                    recu(partage_bo2, "BLES01717")
+                with autre_salle(partage_bo2):
+                    plan, journal = preparer(contexte)
+                titre = jeu_de(contexte) / "BLES01717"
+                if nomme:
+                    self.assertEqual(modes(journal), ["lecture"])
+                    self.assertTrue(titre.is_dir() and liens(titre))
+                    self.assertEqual(len([m for m in montes(plan) if PARTAGE in m]), 1)
+                    continue
+                self.assertEqual(modes(journal), ["prive"])
+                self.assertIn("BLES01717", journal[0]["raison"])
+                self.assertIn("reçu", journal[0]["raison"])
+                self.assertEqual([m for m in montes(plan) if PARTAGE in m], [])
+                self.assertFalse(titre.exists() or titre.is_symlink())
+
+    def test_sans_dossier_du_titre_black_ops_ii_et_ssx_se_lisent_un_titre_inconnu_non(self):
+        """Le partage tel qu'une partie le laisse, sans reçu: Black Ops II et SSX se lisent
+        (rien à relier), un titre absent de la table et sans marque se joue en privé."""
+        for titre, mode in ((BO2, "lecture"), (SSX, "lecture"), ("blus30001", "prive")):
+            with self.subTest(titre=titre), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                contexte = preparation(racine, choix="joueur-ami", titre=titre)
+                partage_du_titre = partage(contexte)
+                ce_que_rpcs3_cree(partage_du_titre)
+                with autre_salle(partage_du_titre):
+                    plan, journal = preparer(contexte)
+                self.assertEqual(modes(journal), [mode])
+                self.assertEqual(
+                    journal[0]["raison"], LECTURE_SANS_MARQUE if mode == "lecture" else SANS_MARQUE
+                )
+                self.assertEqual(
+                    [m for m in montes(plan) if PARTAGE in m],
+                    [f"{partage_du_titre}/game:{LECTURE}:ro"] if mode == "lecture" else [],
+                )
+                jeu = jeu_de(contexte)
+                self.assertEqual(sorted(os.listdir(jeu)) if jeu.exists() else [], [])
+
+    def test_sans_vrai_dossier_game_dans_le_partage_rien_n_est_monte(self):
+        """L'autre salle vient de prendre le verrou et n'a pas encore créé game, ou game
+        est un lien: Docker créerait le premier sous root et suivrait le second sur
+        l'hôte. La salle joue en privé, sans montage. Le jumeau, un vrai dossier game,
+        est l'essai précédent."""
+        for cas in ("absent", "lien"):
+            with self.subTest(game=cas), tempfile.TemporaryDirectory() as temporaire:
+                racine = Path(temporaire)
+                contexte = preparation(racine, choix="joueur-ami", titre=BO2)
+                partage_bo2 = partage(contexte)
+                partage_bo2.mkdir(parents=True)
+                if cas == "lien":
+                    ailleurs = racine / "ailleurs"
+                    ailleurs.mkdir()
+                    (partage_bo2 / "game").symlink_to(ailleurs)
+                with autre_salle(partage_bo2):
+                    plan, journal = preparer(contexte)
+                self.assertEqual(modes(journal), ["prive"])
+                self.assertEqual(
+                    journal[0]["raison"],
+                    "une autre salle écrit le partage, et son dossier game n'est pas un dossier",
+                )
+                self.assertEqual([m for m in montes(plan) if PARTAGE in m], [])
+
+
+class PriveAvecContenus(unittest.TestCase):
+    """Un titre qui s'installe en jeu sans marque connue se joue en privé pendant la
+    partie d'une autre salle, mais les dossiers du reçu hors de celui du titre (et hors
+    des dossiers par joueur) se lisent: un contenu y arrive aussi (ADR D76 amendé)."""
+
+    def preparer_lbp2(self, racine: Path, *contenus: tuple[str, str, int]):
+        contexte = preparation(racine, choix="joueur-ami", titre=LBP2)
+        partage_lbp2 = partage(contexte)
+        partage_de_littlebigplanet_2(partage_lbp2)
+        recu(partage_lbp2, "BCES00850", *contenus)
+        with autre_salle(partage_lbp2):
+            avant = arbre(partage_lbp2)
+            plan, journal = preparer(contexte)
+            self.assertEqual(arbre(partage_lbp2), avant, "rien n'est écrit dans le partage")
+        return contexte, plan, journal
+
+    def test_littlebigplanet_2_en_prive_relie_ses_contenus_hors_du_dossier_du_titre(self):
+        """BCES00850DLC0 se relie; BCES00850, que le reçu nomme aussi, reste à
+        l'emplacement (le jeu y installe et y écrit USRDIR/output/dl à chaque départ);
+        BCES00850_USER1 et NPEA00243, que le reçu ne nomme pas, ne se relient pas."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte, plan, journal = self.preparer_lbp2(
+                Path(temporaire),
+                (LBP2_DLC, "BCES00850DLC0", 2),
+                (LBP2_DANS_LE_TITRE, "BCES00850", 2),
+            )
+            self.assertEqual(modes(journal), ["prive"])
+            self.assertEqual(journal[0]["raison"], SANS_MARQUE + RELIES_EN_PRIVE)
+            dossier = partage(contexte)
+            self.assertEqual(
+                [m for m in montes(plan) if PARTAGE in m], [f"{dossier}/game:{LECTURE}:ro"]
+            )
+            self.assertFalse(
+                any(m.split(":")[1] in (JEU, CACHE, MESA) for m in montes(plan)), montes(plan)
+            )
+            self.assertEqual(sorted(os.listdir(jeu_de(contexte))), ["BCES00850DLC0"])
+            self.assertEqual(
+                liens(jeu_de(contexte) / "BCES00850DLC0"),
+                {
+                    "PARAM.SFO": f"{LECTURE}/BCES00850DLC0/PARAM.SFO",
+                    "USRDIR": f"{LECTURE}/BCES00850DLC0/USRDIR",
+                },
+            )
+            (ligne,) = contenus_du_journal(journal)
+            self.assertEqual(ligne["dossiers"], ["BCES00850DLC0", "BCES00850"])
+            self.assertEqual((ligne["relies"], ligne["vus"]), (["BCES00850DLC0"], False))
+
+    def test_jumeau_sans_dossier_hors_du_titre_rien_n_est_monte_ni_relie(self):
+        """Le même partage, un reçu qui ne nomme que le dossier du titre: rien à relier,
+        aucun montage, comme avant."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte, plan, journal = self.preparer_lbp2(
+                Path(temporaire), (LBP2_DANS_LE_TITRE, "BCES00850", 2)
+            )
+            self.assertEqual(modes(journal), ["prive"])
+            self.assertEqual(journal[0]["raison"], SANS_MARQUE)
+            self.assertEqual([m for m in montes(plan) if PARTAGE in m], [])
+            jeu = jeu_de(contexte)
+            self.assertEqual(sorted(os.listdir(jeu)) if jeu.exists() else [], [])
+            (ligne,) = contenus_du_journal(journal)
+            self.assertEqual((ligne["relies"], ligne["vus"]), ([], False))
+
+    def test_un_dossier_par_joueur_que_le_recu_nommerait_ne_se_relie_pas(self):
+        """BCES00850_USER1 est le cache que le jeu écrit pour chaque joueur à chaque partie
+        (bigfart, littlefart): nommé par un reçu, il ne se relie pas. Le jumeau: le même
+        contenu dans un dossier qui n'est pas celui d'un joueur se relie."""
+        for dossier, relie in (("BCES00850_USER1", False), ("BCES00850DLC0", True)):
+            with self.subTest(dossier=dossier), tempfile.TemporaryDirectory() as temporaire:
+                contexte, _plan, journal = self.preparer_lbp2(
+                    Path(temporaire), (LBP2_JOUEUR, dossier, 2)
+                )
+                self.assertEqual(modes(journal), ["prive"])
+                self.assertEqual((jeu_de(contexte) / dossier).is_dir(), relie)
+                (ligne,) = contenus_du_journal(journal)
+                self.assertEqual(ligne["relies"], [dossier] if relie else [])
+
+    def test_littlebigplanet_goty_voit_en_prive_tous_les_contenus_de_l_edition_standard(self):
+        """Les 49 contenus de LittleBigPlanet vont dans BCES00141DLC0, hors du dossier du
+        disque (BCES00611): la salle privée les voit tous. BCES00141_USER1, le cache par
+        joueur que la GOTY écrit au titre de l'édition standard, ne se relie pas."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, choix="joueur-ami", titre=LBP1)
+            partage_lbp1 = partage(contexte)
+            ce_que_rpcs3_cree(partage_lbp1)
+            dossier_de_jeu(partage_lbp1 / "game/BCES00611", "USRDIR/data.farc")
+            dossier_de_jeu(partage_lbp1 / "game/BCES00141_USER1", "USRDIR/bigfart1")
+            dossier_de_jeu(partage_lbp1 / "game/BCES00141DLC0", "USRDIR/kratos.edat")
+            recu(partage_lbp1, "BCES00611", (LBP1_DLC, "BCES00141DLC0", 2))
+            with autre_salle(partage_lbp1):
+                _plan, journal = preparer(contexte)
+            self.assertEqual(modes(journal), ["prive"])
+            jeu = jeu_de(contexte)
+            self.assertEqual(sorted(os.listdir(jeu)) if jeu.exists() else [], ["BCES00141DLC0"])
+            (ligne,) = contenus_du_journal(journal)
+            self.assertEqual((ligne["relies"], ligne["vus"]), (["BCES00141DLC0"], True))
+
+    def test_l_installation_propre_de_l_emplacement_reste_et_les_contenus_se_relient(self):
+        """L'emplacement a joué en privé hier: son installation de BCES00850 reste telle
+        quelle, et le contenu du reçu s'ajoute à côté."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, choix="joueur-ami", titre=LBP2)
+            propre = dossier_de_jeu(jeu_de(contexte) / "BCES00850", "USRDIR/data.farc")
+            avant = arbre(propre)
+            partage_lbp2 = partage(contexte)
+            partage_de_littlebigplanet_2(partage_lbp2)
+            recu(partage_lbp2, "BCES00850", (LBP2_DLC, "BCES00850DLC0", 2))
+            with autre_salle(partage_lbp2):
+                _plan, journal = preparer(contexte)
+            self.assertEqual(modes(journal), ["prive"])
+            self.assertEqual(arbre(propre), avant)
+            self.assertEqual(sorted(os.listdir(jeu_de(contexte))), ["BCES00850", "BCES00850DLC0"])
+
+    def test_naruto_avec_sa_propre_installation_garde_le_titre_et_relie_le_contenu(self):
+        """L'installation de Naruto est achevée dans le partage, mais l'emplacement a la
+        sienne: la lecture est refusée pour le titre seul, et le contenu du reçu se
+        relie quand même à côté de l'installation propre, qui ne change pas."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, choix="joueur-ami")
+            dossier = partage(contexte)
+            installer(dossier)
+            dossier_de_jeu(dossier / "game/BLES01951DLC0", "USRDIR/costume.edat")
+            recu(dossier, "BLES01951", (NARUTO_DLC, "BLES01951DLC0", 3))
+            propre = installer(contexte.emplacement / RPCS3 / "dev_hdd0")
+            avant = arbre(propre)
+            with autre_salle(dossier):
+                plan, journal = preparer(contexte)
+            self.assertEqual(modes(journal), ["prive"])
+            self.assertEqual(
+                journal[0]["raison"],
+                "l'emplacement a sa propre installation de ce titre" + RELIES_EN_PRIVE,
+            )
+            self.assertEqual(arbre(propre), avant)
+            self.assertEqual(sorted(os.listdir(jeu_de(contexte))), ["BLES01951", "BLES01951DLC0"])
+            self.assertTrue((jeu_de(contexte) / "BLES01951DLC0/USRDIR").is_symlink())
+            self.assertEqual(
+                [m for m in montes(plan) if PARTAGE in m], [f"{dossier}/game:{LECTURE}:ro"]
+            )
+
+    def test_une_installation_inachevee_se_joue_en_prive_avec_les_contenus_du_recu(self):
+        """Naruto pendant une installation dans l'autre salle: son dossier lu hier part
+        (ses liens n'auraient plus rien au bout), le dossier du contenu se relie."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, choix="joueur-ami")
+            dossier = partage(contexte)
+            installer(dossier, achevee=False)
+            dossier_de_jeu(dossier / "game/BLES01951DLC0", "USRDIR/costume.edat")
+            recu(dossier, "BLES01951", (NARUTO_DLC, "BLES01951DLC0", 3))
+            hier = jeu_de(contexte) / "BLES01951"
+            hier.mkdir(parents=True)
+            (hier / "PARAM.SFO").symlink_to(f"{LECTURE}/BLES01951/PARAM.SFO")
+            with autre_salle(dossier):
+                plan, journal = preparer(contexte)
+            self.assertEqual(modes(journal), ["prive"])
+            self.assertTrue(journal[0]["raison"].endswith(RELIES_EN_PRIVE), journal[0])
+            self.assertFalse(hier.exists() or hier.is_symlink())
+            self.assertEqual(sorted(os.listdir(jeu_de(contexte))), ["BLES01951DLC0"])
+            self.assertEqual(
+                [m for m in montes(plan) if PARTAGE in m], [f"{dossier}/game:{LECTURE}:ro"]
+            )
+
+    def test_un_contenu_qui_ne_se_relie_pas_laisse_la_salle_en_prive_sans_montage(self):
+        """BCES00850DLC0 est un lien dans le partage: rien n'est relié ni monté, et la
+        raison dit lequel."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, choix="joueur-ami", titre=LBP2)
+            partage_lbp2 = partage(contexte)
+            partage_de_littlebigplanet_2(partage_lbp2)
+            shutil.rmtree(partage_lbp2 / "game/BCES00850DLC0")
+            ailleurs = racine / "ailleurs"
+            dossier_de_jeu(ailleurs, "USRDIR/costume.edat")
+            (partage_lbp2 / "game/BCES00850DLC0").symlink_to(ailleurs)
+            recu(partage_lbp2, "BCES00850", (LBP2_DLC, "BCES00850DLC0", 2))
+            with autre_salle(partage_lbp2):
+                plan, journal = preparer(contexte)
+            self.assertEqual(modes(journal), ["prive"])
+            self.assertTrue(journal[0]["raison"].startswith(SANS_MARQUE), journal[0])
+            self.assertIn("BCES00850DLC0", journal[0]["raison"])
+            self.assertEqual([m for m in montes(plan) if PARTAGE in m], [])
+            jeu = jeu_de(contexte)
+            self.assertEqual(sorted(os.listdir(jeu)) if jeu.exists() else [], [])
 
 
 class C4RefusAvantConteneur(unittest.TestCase):

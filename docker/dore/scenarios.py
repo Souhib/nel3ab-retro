@@ -48,6 +48,8 @@ NARUTO = "bles01951"
 BO2 = "bles01717"
 #: SSX (Europe), qui garde son entrée dans la base de RPCS3: ses tampons de couleur.
 SSX = "bles01437"
+#: LittleBigPlanet 2 (Europe): il s'installe au premier lancement, sans marque connue.
+LBP2 = "bces00850"
 CUPHEAD = "cusa20499"
 #: 4 Mio, la taille d'une ROM de BIOS de PS2, en fichier creux: rien n'est écrit.
 TAILLE_BIOS = 4 * 1024 * 1024
@@ -351,6 +353,13 @@ BO2_MAJ = "EP0002-BLES01717_00-CODBLOPS2PATCH09"
 BO2_DLC = "EP0002-BLES01717_00-CODBLACKOPS2DLC2"
 BO1_DLC = "EP0002-BLES01031_00-CODBLACKOPSDLC02"
 NARUTO_DLC = "EP0700-BLES01951_00-NARUTOSTORM3DLC1"
+#: Deux contenus de LittleBigPlanet 2: l'un dans BCES00850DLC0 (9 des 40 paquets du
+#: propriétaire), l'autre, inventé, dans le dossier du titre (où vont les 31 autres).
+LBP2_DLC = "EP9000-BCES00850_00-LBPDLCDSTRCO0001"
+LBP2_DANS_LE_TITRE = "EP9000-BCES00850_00-LBP2COSTUME00031"
+#: Les verrous des partages de Black Ops II et de LittleBigPlanet 2, tenus par une autre salle.
+VERROU_BO2 = f"state/{BO2}/partage-rpcs3/ecrivain.lock"
+VERROU_LBP2 = f"state/{LBP2}/partage-rpcs3/ecrivain.lock"
 
 
 def recu_des_contenus(partage: Path, titre: str, *contenus: tuple[str, str, int]) -> None:
@@ -394,6 +403,47 @@ def ps3_contenus_lecture(racine: Path) -> dict:
     ecrire(partage / "game/BLES01951DLC0/USRDIR/costume.edat", b"NPD")
     ecrire(partage / "game/NPEB00001/PARAM.SFO", b"PSF\x00 d'un autre jeu")
     recu_des_contenus(partage, "BLES01951", (NARUTO_DLC, "BLES01951DLC0", 3))
+    return config
+
+
+def ps3_contenus_bo2_lecture(racine: Path) -> dict:
+    """Black Ops II pendant la partie d'une autre salle (demande du propriétaire,
+    5 décembre 2026): le jeu n'écrit rien dans dev_hdd0/game, le dossier BLES01717 du
+    partage vient de l'outil et son reçu le nomme. La salle le lit sans marque, le
+    relie entrée par entrée et reçoit la licence de son contenu."""
+    licences = racine / "licences"
+    ecrire(licences / f"{BO2_DLC}.rap", bytes(range(16)))
+    config = ps3(racine, rom=disque_ps3("BLES01717"), licences=str(licences))
+    partage = racine / "state" / BO2 / "partage-rpcs3"
+    ecrire(partage / "game/TEST12345/USRDIR/.keep", b"")
+    ecrire(partage / "game/BLES01717/PARAM.SFO", b"PSF\x00 de la mise a jour")
+    ecrire(partage / "game/BLES01717/ICON0.PNG", b"icone du contenu")
+    ecrire(partage / "game/BLES01717/USRDIR/EBOOT.BIN", b"SCE\x00 de la mise a jour")
+    ecrire(partage / "game/BLES01717/USRDIR/dlc2.edat", b"NPD")
+    recu_des_contenus(partage, "BLES01717", (BO2_MAJ, "BLES01717", 3), (BO2_DLC, "BLES01717", 2))
+    ecrire(racine / VERROU_BO2, b"")
+    return config
+
+
+def ps3_contenus_prive(racine: Path) -> dict:
+    """LittleBigPlanet 2 pendant la partie d'une autre salle: sans marque connue, il se
+    joue en privé, son installation dans l'emplacement. Il relie BCES00850DLC0, que le
+    reçu nomme; ni BCES00850, que le reçu nomme aussi mais où le jeu s'installe, ni
+    BCES00850_USER1, son cache par joueur, que le reçu ne nomme pas."""
+    config = ps3(racine, rom=disque_ps3("BCES00850"))
+    partage = racine / "state" / LBP2 / "partage-rpcs3"
+    ecrire(partage / "game/BCES00850/PARAM.SFO", b"PSF\x00 de l'installation")
+    ecrire(partage / "game/BCES00850/USRDIR/data.farc", b"installation du jeu")
+    ecrire(partage / "game/BCES00850_USER1/USRDIR/bigfart1", b"cache du joueur")
+    ecrire(partage / "game/BCES00850DLC0/PARAM.SFO", b"PSF\x00 du contenu")
+    ecrire(partage / "game/BCES00850DLC0/USRDIR/costume.edat", b"NPD")
+    recu_des_contenus(
+        partage,
+        "BCES00850",
+        (LBP2_DLC, "BCES00850DLC0", 2),
+        (LBP2_DANS_LE_TITRE, "BCES00850", 2),
+    )
+    ecrire(racine / VERROU_LBP2, b"")
     return config
 
 
@@ -673,6 +723,25 @@ SCENARIOS_PS3 = [
         emplacement="joueur-ami",
         preparer=ps3_contenus_lecture,
         tenus=(VERROU_NARUTO,),
+    ),
+    # La deuxième salle d'un titre qui n'écrit rien lit le dossier que le reçu nomme
+    # (Black Ops II); celle d'un titre sans marque joue en privé et relie les dossiers
+    # du reçu hors de celui du titre (LittleBigPlanet 2). ADR D73 et D76 amendés.
+    replace(
+        P3,
+        nom="ps3-contenus-bo2-lecture",
+        titre=BO2,
+        emplacement="joueur-ami",
+        preparer=ps3_contenus_bo2_lecture,
+        tenus=(VERROU_BO2,),
+    ),
+    replace(
+        P3,
+        nom="ps3-contenus-prive",
+        titre=LBP2,
+        emplacement="joueur-ami",
+        preparer=ps3_contenus_prive,
+        tenus=(VERROU_LBP2,),
     ),
     *communs(P3),
     replace(P3, nom="ps3-refus-titre", titre=SWITCH),

@@ -82,9 +82,17 @@ chemins d'aujourd'hui. Une salle qui arrive pendant sa partie:
   son emplacement: RPCS3 ouvre son cache SPU en écriture et s'en passe s'il ne
   peut pas (« Failed to initialize SPU cache »), ce qui recompilerait pendant
   le jeu à chaque partie;
+- lit de même, sans marque, un titre mesuré pour ne rien écrire dans
+  dev_hdd0/game (`SANS_INSTALLATION`: Black Ops II et SSX, depuis le 5 décembre
+  2026), tant que le dossier du titre dans le partage est absent ou nommé par le
+  reçu des contenus; un dossier du titre que le reçu ne nomme pas a été écrit par
+  autre chose que l'outil, et la salle se joue en privé;
 - se joue en privé, comme avant le partage, si l'installation n'est pas achevée,
   si le titre n'a pas de marque connue, ou si l'emplacement a sa propre
-  installation. Elle le dit au journal du worker (`partage_rpcs3`).
+  installation. Elle relie alors les dossiers du reçu hors de celui du titre
+  (voir LES CONTENUS D'UN TITRE).
+
+Elle dit au journal du worker son mode et sa raison (`partage_rpcs3`).
 
 Limite connue, celle du verrou de l'emplacement: un script tué rend son verrou
 alors que son conteneur, sous dockerd, écrit encore. `room_held` arrête cet
@@ -110,9 +118,17 @@ dossier de dev_hdd0/game où RPCS3 l'a installé, et sa DRM. À chaque départ:
   aussi chaque dossier que le reçu nomme, entrée par entrée comme celui du
   titre: un contenu va dans le dossier que son paquet nomme, pas toujours dans
   celui du disque (les 49 de LittleBigPlanet vont dans BCES00141DLC0);
+- la salle privée relie, de la même façon et avec le même montage en lecture
+  seule, les dossiers du reçu hors de celui du titre (5 décembre 2026, demande
+  du propriétaire: la deuxième salle d'un jeu jouait sans ses contenus). Le
+  dossier du titre reste le sien: le jeu s'y installe et y écrit à chaque
+  départ. Si l'un de ces dossiers ne se relie pas, aucun ne l'est;
+- aucune salle ne relie un dossier par joueur que le jeu écrit à chaque partie
+  (`DOSSIER_D_UN_JOUEUR`), même nommé par le reçu;
 - une ligne du journal du worker dit les contenus du reçu, si la salle les
-  voit, combien de licences sont venues et quel contenu payant n'a pas la
-  sienne (`contenus_rpcs3`). Sans reçu ni licence, aucune ligne.
+  voit tous, quels dossiers du reçu elle relie, combien de licences sont venues
+  et quel contenu payant n'a pas la sienne (`contenus_rpcs3`). Sans reçu ni
+  licence, aucune ligne.
 """
 
 from __future__ import annotations
@@ -200,8 +216,57 @@ LECTURE = "/partage-rpcs3/game"
 #: écrit ses trois .cpk sous un nom provisoire puis les renomme, et crée
 #: USRDIR/installlog.log, vide, en dernier (1:02,68); il le relit à chaque
 #: démarrage (j3 à j7). PARAM.SFO seul ne prouve donc rien. Un titre absent d'ici
-#: se joue en privé pendant qu'une autre salle tient le partage.
+#: et de SANS_INSTALLATION se joue en privé pendant qu'une autre salle tient le
+#: partage.
+#:
+#: Les trois LittleBigPlanet n'y sont pas (5 décembre 2026). Leur installation est
+#: bien atomique: chacun écrit et ferme tous ses fichiers dans _GDATA_<n> (8, 14 et
+#: 630) avant cellGameContentPermit, qui y écrit PARAM.SFO puis le renomme d'un coup
+#: (cellGame.cpp:1008-1048 de la 26c0f450; journaux x1, x2 et x4 du labo
+#: reglages-ps3). Mais le jeu ouvre USRDIR/output/dl (100 Mio) en création et
+#: écriture à CHAQUE démarrage (29 démarrages sur 29 du même labo): dans une salle
+#: lectrice, USRDIR serait un lien vers le partage en lecture seule. Et l'outil des
+#: contenus installe 31 paquets de LittleBigPlanet 2 et 15 de LittleBigPlanet 3 dans
+#: le dossier du titre lui-même, avec un PARAM.SFO de catégorie GD: PARAM.SFO n'y
+#: prouve plus l'installation du jeu. Ils se jouent en privé, avec les dossiers du
+#: reçu hors de celui du titre (`partager`).
 INSTALLE = {"BLES01951": ("USRDIR", "installlog.log")}
+#: Les titres mesurés pour n'écrire RIEN dans dev_hdd0/game: une salle qui arrive
+#: pendant la partie d'une autre lit leur partage sans marque d'installation, et le
+#: dossier du titre qui s'y trouve n'a pu venir que de l'outil des contenus, qui le
+#: nomme dans son reçu (ADR D73 et D76 amendés, 5 décembre 2026).
+#:
+#: - Black Ops II (BLES01717): le dev_hdd0/game du partage de production ne tient
+#:   que TEST12345 et le dossier des verrous de RPCS3, ce qu'il crée pour tout jeu,
+#:   après la soirée du propriétaire du 4 décembre 2026 (01:15 à 02:31 UTC), comme
+#:   les partages etat-A et etat-B du labo bo2 après leurs 17 démarrages du même
+#:   jour. Aucun de leurs journaux de RPCS3, qui tracent sys_fs, n'a d'opération
+#:   sous /dev_hdd0/game/BLES01717 ni de cellGameCreateGameData: le jeu cherche des
+#:   données BLES01717 et BLES01717install (cellGameDataCheck), n'en trouve pas, et
+#:   n'en crée pas.
+#: - SSX (BLES01437): de même dans les partages etat-A, etat-B et etat-test du labo
+#:   reglages-ps3 (4 et 5 décembre 2026) et dans ses six journaux qui tracent sys_fs.
+#:
+#: Une fois un contenu installé dans BLES01717, sa catégorie GD fait réécrire son
+#: PARAM.SFO à RPCS3 à chaque départ (`can_create` de cellGameDataCheck,
+#: cellGame.cpp:954 et 1054-1059): la salle lectrice le remplace dans son propre
+#: dossier, comme celui de Naruto.
+SANS_INSTALLATION = frozenset({"BLES01717", "BLES01437"})
+#: Un dossier que le jeu écrit pour chaque joueur, à chaque partie: LittleBigPlanet
+#: crée <titre>_USER1 (BCES00141_USER1 pour la GOTY, BCES00850_USER1,
+#: BCES01663_USER1) par cellGameCreateGameData, puis y écrit et y efface ses caches
+#: (bigfart1, littlefart*, createfart_*) à chaque démarrage (journaux du labo
+#: reglages-ps3, 4 et 5 décembre 2026). Relié en lecture seule, il ne s'écrirait
+#: plus: aucune salle ne le relie, même si un reçu le nommait.
+DOSSIER_D_UN_JOUEUR = re.compile(r"[A-Z]{4}[0-9]{5}_USER[A-Z0-9_]*")
+#: Les raisons que le journal du worker donne pour une salle qui lit sans marque, pour
+#: un titre sans marque connue, et ce qu'ajoute une salle privée qui relie le reçu.
+LU_SANS_MARQUE = (
+    "une autre salle écrit le partage: ce jeu n'écrit rien dans dev_hdd0/game, "
+    "il se lit sans marque d'installation"
+)
+SANS_MARQUE = "une autre salle écrit le partage et ce titre n'a pas de marque d'installation connue"
+RELIES_EN_PRIVE = "; les dossiers du reçu hors de celui du titre sont lus en lecture seule"
 #: Les entrées du dossier d'un titre qu'une salle lectrice relie, au plus. Un
 #: dossier de jeu PS3 tient son PARAM.SFO, ses images et sons (ICON0.PNG,
 #: ICON1.PAM, PIC0.PNG, PIC1.PNG, SND0.AT3) et quelques dossiers (USRDIR,
@@ -492,39 +557,48 @@ def tenir(partage: Path, tenus: contextlib.ExitStack) -> bool:
     return True
 
 
-def lire_en_partage(
-    slot: Path, partage: Path, titre: str, dossiers: Sequence[str] = ()
-) -> str | None:
-    """Le dossier du titre et ceux des contenus du reçu, un lien par entrée de chacun.
+class Examen(NamedTuple):
+    """Ce qu'une salle relierait du partage, ou pourquoi elle n'en relie rien."""
 
-    Chaque lien vise `/partage-rpcs3/game/<dossier>/<entrée>`, un chemin du
-    conteneur: l'hôte ne le suit jamais, et le conteneur le résout dans son
-    propre montage en lecture seule. RPCS3 remplace le lien de PARAM.SFO par son
-    propre fichier en le réécrivant (renommage par-dessus), dans l'emplacement.
-    `dossiers` vient du reçu (`lire_recu`): un dossier du partage qu'il ne nomme
-    pas n'est jamais relié. Rend None une fois les liens posés, ou la raison de
-    jouer en privé sans rien écrire: une installation propre à l'emplacement (un
-    vrai dossier dans l'un de ces dossiers) n'est ni remplacée ni effacée.
+    #: Les entrées de chaque dossier à relier, lues dans le partage.
+    entrees: dict[str, list[str]]
+    #: La raison de n'en relier aucun, et le dossier qu'elle concerne.
+    refus: str | None = None
+    en_cause: str | None = None
+
+
+def examiner(
+    slot: Path, partage: Path, titre: str, dossiers: Sequence[str], installation: bool = False
+) -> Examen:
+    """Les entrées de chaque dossier à relier, ou la raison de n'en relier aucun, sans rien écrire.
+
+    `installation`: le dossier du titre est relié comme l'installation achevée du
+    jeu (`INSTALLE`), pas comme un dossier du reçu. Une installation propre à
+    l'emplacement (un vrai dossier dans l'un de ces dossiers) n'est ni remplacée ni
+    effacée: elle refuse la lecture.
     """
-    lus = [titre, *(dossier for dossier in dict.fromkeys(dossiers) if dossier != titre)]
     entrees: dict[str, list[str]] = {}
-    for dossier in lus:
+    for dossier in dossiers:
         source = ouvrir_dossier(partage, "game", dossier)
         if source is None:
-            if dossier == titre:
-                return "l'installation a quitté le partage pendant la préparation"
-            return f"le contenu {dossier} que le reçu nomme n'est pas un dossier du partage"
+            if installation and dossier == titre:
+                raison = "l'installation a quitté le partage pendant la préparation"
+            else:
+                raison = f"le contenu {dossier} que le reçu nomme n'est pas un dossier du partage"
+            return Examen({}, raison, dossier)
         try:
             noms = os.listdir(source)
         finally:
             os.close(source)
         if len(noms) > ENTREES_MAX:
-            return (
+            return Examen(
+                {},
                 f"le dossier {dossier} dans le partage tient {len(noms)} entrées, "
-                f"plus que les {ENTREES_MAX} d'un dossier de jeu"
+                f"plus que les {ENTREES_MAX} d'un dossier de jeu",
+                dossier,
             )
         entrees[dossier] = noms
-    for dossier in lus:
+    for dossier in dossiers:
         chemin = (*PARTAGES["game"], dossier)
         sans_lien(slot, *chemin)
         if (propre := ouvrir_dossier(slot, *chemin)) is not None:
@@ -533,23 +607,79 @@ def lire_en_partage(
                     stat.S_ISDIR(os.stat(nom, dir_fd=propre, follow_symlinks=False).st_mode)
                     for nom in os.listdir(propre)
                 ):
-                    return "l'emplacement a sa propre installation de " + (
-                        "ce titre" if dossier == titre else dossier
+                    return Examen(
+                        {},
+                        "l'emplacement a sa propre installation de "
+                        + ("ce titre" if dossier == titre else dossier),
+                        dossier,
                     )
             finally:
                 os.close(propre)
-    # Une lecture d'hier peut avoir relié un contenu que le reçu ne nomme plus.
+    return Examen(entrees)
+
+
+def relier(slot: Path, entrees: dict[str, list[str]]) -> None:
+    """Chaque dossier examiné, un lien par entrée, après avoir défait les lectures d'hier.
+
+    Chaque lien vise `/partage-rpcs3/game/<dossier>/<entrée>`, un chemin du
+    conteneur: l'hôte ne le suit jamais, et le conteneur le résout dans son propre
+    montage en lecture seule. RPCS3 remplace le lien de PARAM.SFO par son propre
+    fichier en le réécrivant (renommage par-dessus), dans l'emplacement.
+    """
+    # Une lecture d'hier peut avoir relié un dossier qui ne se relie plus.
     defaire_les_lectures(slot)
-    for dossier in lus:
+    for dossier, noms in entrees.items():
         fd = descendre(slot, (*PARTAGES["game"], dossier))
         try:
-            for nom in entrees[dossier]:
+            for nom in noms:
                 with contextlib.suppress(FileNotFoundError):
                     os.unlink(nom, dir_fd=fd)
                 os.symlink(f"{LECTURE}/{dossier}/{nom}", nom, dir_fd=fd)
         finally:
             os.close(fd)
-    return None
+
+
+def present(partage: Path, titre: str) -> bool | None:
+    """Le partage tient une entrée `game/<titre>`, quelle qu'elle soit, lien compris.
+
+    None si `game` n'est pas un vrai dossier: absent (l'autre salle vient de prendre
+    le verrou et ne l'a pas encore créé), ou un lien. Docker créerait le premier sous
+    root, et suivrait le second sur l'hôte.
+    """
+    fd = ouvrir_dossier(partage, "game")
+    if fd is None:
+        return None
+    try:
+        os.stat(titre, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    finally:
+        os.close(fd)
+    return True
+
+
+def raison_du_prive(partage: Path, titre: str, dossiers: Collection[str]) -> str | None:
+    """None si le titre se lit pendant la partie d'une autre salle, sinon pourquoi non.
+
+    `dossiers`: ceux du reçu. Un titre de SANS_INSTALLATION n'écrit rien dans son
+    dossier: celui du partage ne peut venir que de l'outil, qui le nomme dans son
+    reçu. S'il n'y est pas nommé, autre chose l'a écrit, et rien ne dit qu'il est
+    complet.
+    """
+    if titre in INSTALLE:
+        if installe(partage, titre):
+            return None
+        return "une autre salle écrit le partage et l'installation n'y est pas achevée"
+    if titre not in SANS_INSTALLATION:
+        return SANS_MARQUE
+    if (dossier := present(partage, titre)) is None:
+        return "une autre salle écrit le partage, et son dossier game n'est pas un dossier"
+    if titre in dossiers or not dossier:
+        return None
+    return (
+        f"une autre salle écrit le partage, et son dossier {titre} n'est pas dans le reçu: "
+        "ce jeu n'y écrit rien (mesuré le 4 décembre 2026), autre chose l'a écrit"
+    )
 
 
 def defaire_les_lectures(slot: Path) -> None:
@@ -603,12 +733,18 @@ class Partage(NamedTuple):
     mode: str
     raison: str
     montages: list[str]
+    #: Les dossiers du reçu que la salle relie, un lien par entrée. La salle qui
+    #: écrit n'en relie aucun: elle monte tout dev_hdd0/game du partage.
+    relies: tuple[str, ...] = ()
 
 
 def partager(contexte: Contexte, dossiers: Sequence[str] = ()) -> Partage:
-    """Écrire le partage, le lire, ou jouer en privé: le verrou et l'installation décident.
+    """Écrire le partage, le lire, ou jouer en privé: le verrou et le titre décident.
 
-    `dossiers`: ceux des contenus du reçu, qu'une salle qui lit relie aussi.
+    `dossiers`: ceux des contenus du reçu. Une salle qui lit relie le dossier du
+    titre et ceux du reçu; une salle privée relie ceux du reçu hors du dossier du
+    titre, que le jeu installe lui-même dans l'emplacement. Aucune ne relie un
+    dossier par joueur (`DOSSIER_D_UN_JOUEUR`).
     """
     slot, titre = contexte.emplacement, contexte.titre.upper()
     racine = creer_sans_lien(slot.parent, PARTAGE)
@@ -624,21 +760,37 @@ def partager(contexte: Contexte, dossiers: Sequence[str] = ()) -> Partage:
         return Partage(
             "ecriture", "cette salle est la seule à écrire le partage du titre", montages
         )
-    if not installe(racine, titre):
+    lecture_seule = ["-v", f"{racine / 'game'}:{LECTURE}:ro"]
+    lisibles = [d for d in dict.fromkeys(dossiers) if not DOSSIER_D_UN_JOUEUR.fullmatch(d)]
+    raison = raison_du_prive(racine, titre, lisibles)
+    if raison is None:
+        lus = list(dict.fromkeys([titre, *lisibles])) if titre in INSTALLE else lisibles
+        examen = examiner(slot, racine, titre, lus, installation=titre in INSTALLE)
+        if examen.refus is None:
+            relier(slot, examen.entrees)
+            texte = (
+                "une autre salle écrit le partage: son installation achevée est lue"
+                if titre in INSTALLE
+                else LU_SANS_MARQUE
+            )
+            return Partage("lecture", texte, lecture_seule, tuple(lisibles))
+        if examen.en_cause != titre:
+            # Un dossier du reçu que le partage ne tient pas comme il le dit: rien
+            # n'est relié, pas même les autres.
+            defaire_les_lectures(slot)
+            return Partage("prive", examen.refus, [])
+        raison = examen.refus
+    # En privé, le dossier du titre est celui de l'emplacement: le jeu s'y installe.
+    autres = [d for d in lisibles if d != titre]
+    if not autres:
         defaire_les_lectures(slot)
-        return Partage(
-            "prive",
-            "une autre salle écrit le partage et l'installation n'y est pas achevée",
-            [],
-        )
-    if (refus := lire_en_partage(slot, racine, titre, dossiers)) is not None:
+        return Partage("prive", raison, [])
+    examen = examiner(slot, racine, titre, autres)
+    if examen.refus is not None:
         defaire_les_lectures(slot)
-        return Partage("prive", refus, [])
-    return Partage(
-        "lecture",
-        "une autre salle écrit le partage: son installation achevée est lue",
-        ["-v", f"{racine / 'game'}:{LECTURE}:ro"],
-    )
+        return Partage("prive", f"{raison}; aucun dossier du reçu n'est relié: {examen.refus}", [])
+    relier(slot, examen.entrees)
+    return Partage("prive", raison + RELIES_EN_PRIVE, lecture_seule, tuple(autres))
 
 
 def ecrire(slot: Path, chemin: tuple[str, ...], texte: str) -> None:
@@ -848,10 +1000,14 @@ def dire_les_contenus(contenus: list[Contenu], partage: Partage, licences: dict)
     """Une ligne pour le journal du worker, s'il y a un reçu ou une licence."""
     if not contenus and not licences:
         return
+    dossiers = list(dict.fromkeys(contenu.dossier for contenu in contenus))
     ligne = {
         "contenus_rpcs3": [contenu.content_id for contenu in contenus],
-        "dossiers": list(dict.fromkeys(contenu.dossier for contenu in contenus)),
-        "vus": partage.mode != "prive",
+        "dossiers": dossiers,
+        # Chaque dossier du reçu est vu: la salle qui écrit monte tout dev_hdd0/game,
+        # les autres ne voient que ce qu'elles relient.
+        "vus": partage.mode == "ecriture" or set(dossiers) <= set(partage.relies),
+        "relies": list(partage.relies),
         "licences": len(licences),
         "sans_licence": [
             contenu.content_id

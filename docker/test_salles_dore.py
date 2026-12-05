@@ -413,6 +413,29 @@ MUTANTS = (
         ),
     ),
     Mutant(
+        # La deuxième salle de Black Ops II jouerait sans ses contenus: la demande du
+        # propriétaire du 5 décembre 2026.
+        "ps3: un titre qui n'écrit rien se joue en privé pendant une autre partie",
+        "moteurs/rpcs3/adaptateur.py",
+        'SANS_INSTALLATION = frozenset({"BLES01717", "BLES01437"})\n',
+        "SANS_INSTALLATION = frozenset()\n",
+        "ps3-contenus-bo2-lecture",
+        "docker/ps3-room.py",
+        lambda releve: not any("/game/BLES01717/USRDIR -> " in ligne for ligne in releve["arbre"]),
+    ),
+    Mutant(
+        # La deuxième salle de LittleBigPlanet 2 ne verrait aucun contenu.
+        "ps3: en privé, les dossiers du reçu jamais reliés",
+        "moteurs/rpcs3/adaptateur.py",
+        "    autres = [d for d in lisibles if d != titre]\n",
+        "    autres = []\n",
+        "ps3-contenus-prive",
+        "docker/ps3-room.py",
+        lambda releve: (
+            not any("/game/BCES00850DLC0/PARAM.SFO -> " in ligne for ligne in releve["arbre"])
+        ),
+    ),
+    Mutant(
         "ps2: contrôle du BIOS retiré",
         "moteurs/pcsx2/adaptateur.py",
         "    fichier_bios = bios(config)\n",

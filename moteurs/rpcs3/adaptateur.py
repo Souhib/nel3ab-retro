@@ -1263,7 +1263,7 @@ def rendre_les_prets(racine: Path) -> Retour | None:
     try:
         presents = [] if jeu is None else [nom for nom in pret.dossiers if existe(jeu, nom)]
         # Le partage ne tenait aucun dossier de personne au prêt (`preparer_les_personnels`,
-        # sous le même verrou): tout autre que la partie y a créé est à cette partie.
+        # sous le même verrou): tout autre dossier de personne, la partie l'y a créé.
         presents += [] if jeu is None else [n for n in noms_de_personne(jeu) if n not in presents]
         if presents:
             lieu, a_l_archive, pourquoi = ou_rendre(racine.parent, pret)

@@ -9,6 +9,7 @@ partie réelle reste l'essai du propriétaire.
 """
 
 import contextlib
+import errno
 import fcntl
 import hashlib
 import io
@@ -3865,6 +3866,40 @@ class DispositionC(unittest.TestCase):
             self.assertEqual(modes(journal), ["lecture-c"])
             self.assertFalse((jeu_de(contexte) / "BCES01663_USER1").exists())
             self.assertFalse((titre_de(contexte) / "USRDIR/EBOOT.BIN").is_symlink())
+
+
+class RevueDeLaDispositionC(unittest.TestCase):
+    """Ce que la revue de la disposition C a trouvé (5 décembre 2026, la nuit), un essai par
+    défaut, rouge avant sa correction."""
+
+    def test_un_ecrit_court_du_dl_seme_est_complete(self):
+        """`os.pwrite` peut écrire moins que demandé (un disque presque plein): le dl semé tient
+        quand même chaque octet du partage, jamais des zéros à la place de ses données. Une
+        écriture qui n'avance plus refuse la salle au lieu de tourner sans fin."""
+        vrai = os.pwrite
+
+        def un_octet(fd, octets, position):
+            # Les données du dl d'essai sont au début de leur bloc: un écrit de la moitié
+            # les prendrait toutes.
+            return vrai(fd, bytes(octets)[:1], position)
+
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = lbp_c(Path(temporaire), LBP3)
+            with patch("os.pwrite", un_octet):
+                _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertIsNone(erreur)
+            self.assertEqual(modes(journal), ["lecture-c"])
+            seme = titre_de(contexte) / "USRDIR/output/dl"
+            source = partage(contexte) / "game/BCES01663/USRDIR/output/dl"
+            self.assertEqual(seme.read_bytes(), source.read_bytes())
+            self.assertTrue(creux(seme))
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = lbp_c(Path(temporaire), LBP3)
+            with patch("os.pwrite", lambda _fd, _octets, _position: 0):
+                _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertIsInstance(erreur, OSError)
+            self.assertEqual(erreur.errno, errno.ENOSPC)
+            self.assertFalse((titre_de(contexte) / "USRDIR/output/dl").exists())
 
 
 class C4RefusAvantConteneur(unittest.TestCase):

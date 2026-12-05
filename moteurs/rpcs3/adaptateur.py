@@ -1982,9 +1982,21 @@ def copier_creux(source: int, cible: int, taille: int) -> None:
             if not octets:
                 return
             if octets != zeros[: len(octets)]:
-                os.pwrite(cible, octets, debut)
+                ecrire_a(cible, octets, debut)
             debut += len(octets)
         position = fin
+
+
+def ecrire_a(cible: int, octets: bytes, position: int) -> None:
+    """`octets` en entier à `position` de `cible`. `os.pwrite` peut en écrire moins (un disque
+    presque plein): la suite repart d'où il s'est arrêté, sans laisser de zéros à la place des
+    données (revue du 5 décembre 2026). Un écrit qui n'avance plus est un disque plein."""
+    vue = memoryview(octets)
+    while vue:
+        ecrit = os.pwrite(cible, vue, position)
+        if ecrit <= 0:
+            raise OSError(errno.ENOSPC, "rien n'a pu s'écrire", f"position {position}")
+        vue, position = vue[ecrit:], position + ecrit
 
 
 def disposer_c(slot: Path, partage: Path, titre: str, lu: TitreC) -> dict:

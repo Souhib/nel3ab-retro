@@ -6,6 +6,36 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 5 décembre, plus tard : le dossier que LittleBigPlanet écrit pour une
+personne vit dans son emplacement, et les réglages par jeu de LittleBigPlanet
+et SSX sont mesurés, sur `chantier/ps3-contenus`, pas en service.** (Carnet :
+« 5 décembre 2026 : le profil d'une personne restait dans le partage de
+LittleBigPlanet ». ADR D73, deuxième amendement ; D75 et D76, amendements du
+5 décembre. Mode d'emploi : [le partage d'un
+titre](playstation.md#playstation-3-le-partage-dun-titre).)
+
+- **Livré sur la branche** (4226760, doré 74801be). La salle qui écrit le
+  partage monte par-dessus lui les dossiers `<titre>_USER*` de l'emplacement,
+  range dans l'emplacement, après l'arrêt du conteneur, celui qu'une première
+  partie a créé au partage, et sort du partage, vers
+  `partage-rpcs3/mis-de-cote/<heure>/`, tout dossier de personne qu'elle y
+  trouve. La copie de l'emplacement et celle du NAS gardent ces dossiers ;
+  la « partie neuve » les archive avec l'emplacement. Deux lignes au journal
+  du worker : `personnels_rpcs3`, `personnels_rendus_rpcs3`.
+- **Les preuves.** Sur 491be93 : 12 échecs des nouveaux essais de
+  l'adaptateur et 3 de `abri-test`, les jumeaux verts ; neuf défauts
+  réintroduits dans l'adaptateur et un dans la copie chiffrée, chacun rouge
+  sur son essai ; le scénario doré `ps3-personnels`, aucun autre doré changé.
+  Au labo `reglages-ps3` : aucune différence d'image avec les réglages par
+  jeu ; LittleBigPlanet 2 et 3 plus réguliers avec (29,90 contre 27,98
+  images/s ; 29,96 contre 29,54), LittleBigPlanet et SSX égaux ; ils restent
+  appliqués.
+- **Ce qui n'est pas prouvé.** Aucune salle n'a tourné : que Docker monte le
+  dossier de la personne dans le montage du partage et que le jeu y écrive.
+  Le salon mesure encore une sauvegarde PS3 sans ces dossiers.
+- **Ce qui attend.** La même fusion que ci-dessous, puis une partie de
+  LittleBigPlanet à deux personnes l'une après l'autre.
+
 **Au 5 décembre : la deuxième salle de Black Ops II voit ses contenus, sur
 `chantier/ps3-contenus`, pas en service.** (Carnet : « 5 décembre 2026 : la
 deuxième salle de Black Ops II voit ses contenus ». ADR D73 et D76,

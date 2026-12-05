@@ -6503,6 +6503,137 @@ slot: the next lab run. That Black Ops II never writes there in another mode
 evening were read. SSX: only the lab's races. If a later version writes
 into its folder, a reader's write through a link would be refused there.
 
+#### D73 second amendment, 2026-12-05: a person's game folders live in their slot, never in the share
+
+The owner's rule: each person's progress is theirs, through their slot, their
+saves, « tout débloqué » and « partie neuve ». The `reglages-ps3` lab of
+2026-12-04 and 05 (`~/nel3ab-labo/playstation/essais/reglages-ps3/rapport.md`)
+broke it on the side. LittleBigPlanet keeps a person's profile and caches in
+`dev_hdd0/game/<title>_USER1`, not in `dev_hdd0/home`, and the writer mounts
+all of the share's `dev_hdd0/game`. So the folder was created in the share,
+and the next person received it: with a brand-new slot, LittleBigPlanet 3's
+second start skipped its introduction. No LittleBigPlanet share exists in
+production yet (only `bles01717` and `bles01951`).
+
+**Read, not run** (a GPU lab was measuring on the machine). In the 35
+RPCS3 logs of the three LittleBigPlanet games in that lab:
+
+- the first starts (x1, x2, x4) show `cellGameDataCheck` (type 3) finding no
+  `BCES00141_USER1` (GOTY), `BCES00850_USER1` or `BCES01663_USER1`, then
+  `cellGameCreateGameData`, which writes `_GDATA_<n>` in `dev_hdd0/game`, and
+  `cellGameContentPermit`, which renames it to the final name
+  (cellGame.cpp:1310 and 1042 of 26c0f450);
+- every later start finds it, rewrites its PARAM.SFO through a temporary
+  file of the same folder (cellGame.cpp:1054-1059), then creates, writes and
+  deletes `bigfart1`, `littlefart*` and `createfart_*` in its `USRDIR`. No
+  log has a `sys_fs_rename` under `dev_hdd0/game`; each names `USER1` only;
+- LittleBigPlanet 2 also leaves `NPEA00243` there. That is not a person's:
+  RPCS3 installs it at the first start from the disc's
+  `PS3_EXTRA/D000/DATA000.PKG` (EP9000-NPEA00243_00-GLBPPACKAGE00001, log x2)
+  and records `BCES00850_v<version>` in its lock folder so as not to do it
+  again (System.cpp:2356-2460). It stays in the share.
+- A reader or a private room already got its own folder: its
+  `dev_hdd0/game` is the slot's, and no room links a `_USER` folder (D76's
+  amendment). LittleBigPlanet has no reader mode; its private rooms write the
+  folder into the slot.
+
+**Decision** (4226760, golden file in 74801be).
+
+- A person's folders (`DOSSIER_D_UN_JOUEUR`, `[A-Z]{4}[0-9]{5}_USER…`) live
+  in the slot at their own place, `home/.config/rpcs3/dev_hdd0/game/<name>`,
+  in all three modes.
+- The writer mounts each of the slot's folders over the share, at its place
+  in the container, after the share's `game` mount. The host creates its
+  empty mountpoint in the share, as for the other share mounts. The game
+  finds the folder and writes into it without creating anything: the
+  PARAM.SFO rewrite and LittleBigPlanet's own writes all stay inside it.
+- A person without the folder yet has the game create it in the share: the
+  rename from `_GDATA_<n>` cannot cross a mount (EXDEV) or replace a taken
+  name (`renameat2` with RENAME_NOREPLACE, File.cpp:1668), so no mount can
+  wait for it. After the container's stop, the adapter's `backup` moves it
+  into the slot in one `renameat`, then copies. The socle calls `backup`
+  only before the container and after `docker stop`. The adapter knows it is
+  the writer through `ECRIVAINS`, filled when the lock is taken and emptied
+  by the room's `ExitStack` just before the lock is released.
+- At its start, the writer takes out of the share's `dev_hdd0/game` every
+  person's folder that is not an empty mountpoint (a lab copy, a folder a
+  killed room did not give back), into `partage-rpcs3/mis-de-cote/<time>/`,
+  at the share's root, which no container sees. It goes to nobody. An empty
+  mountpoint of an earlier game is reused when the slot has that folder and
+  removed otherwise, since RPCS3 would not create the folder over a taken
+  name. A `_GDATA_<n>` left by a killed game is erased by RPCS3 itself at the
+  next start (Emulator::Init, System.cpp:800-813).
+- A link in place of one of the slot's folders refuses the room (D36):
+  Docker follows a link given as a mount source on the host. More than 8
+  folders refuse it too: the 35 logs show one per game, and a container must
+  not make the host create unbounded mounts.
+- `backup` copies `dev_hdd0/home` and the person's folders, under `home/`
+  and `game/<name>/`, and nothing else of `dev_hdd0/game`. A « partie
+  neuve » archives the whole slot, these folders included. The NAS copy
+  excludes `dev_hdd0/game/*` and then re-includes
+  `!…/game/[A-Z][A-Z][A-Z][A-Z][0-9][0-9][0-9][0-9][0-9]_USER*`. restic never
+  re-includes below an excluded parent, which is why the pattern is
+  `game/*` and not `game` (checked by a mutant). `**/partage-rpcs3` stays
+  excluded, set-aside folders included.
+- Two journal lines, only when there is something to say:
+  `personnels_rpcs3` (folders mounted, set aside and where, empty mountpoints
+  removed) and `personnels_rendus_rpcs3` (folders `backup` moved into the
+  slot, or left in the share for the next writer to set aside). Naruto and
+  Black Ops II write none, and none of their golden files changed.
+- « Tout débloqué » needs nothing more: its slot is a slot. No LittleBigPlanet
+  unlocked save exists; one would carry its `_USER1` folder inside the slot.
+
+**Weighed and rejected.**
+
+- *Mounting the slot's `dev_hdd0/game` and nesting the share's folders in
+  it*: the title's own install goes through the same `_GDATA_` rename, which
+  would then cross a mount.
+- *A mount waiting at the folder's name before it exists*: an empty folder
+  without PARAM.SFO is « not found » for `cellGameDataCheck`, and the rename
+  onto it fails (RENAME_NOREPLACE). A link in its place fails the same way,
+  and would sit in a folder every writer sees.
+- *Moving the new folder back from a closing callback of the room*: it runs
+  even when `docker stop` failed, while the engine may still write;
+  `backup` runs only after a confirmed stop.
+- *Removing the empty mountpoints after the game*: the socle calls
+  `backup` before and after the game with the same argument, so it cannot
+  tell the two apart, and removing a mountpoint before `docker run` would
+  let Docker create it as root. The next writer removes or reuses them.
+- *Giving a folder found in the share to the room's person*: nothing says
+  whose it is.
+
+**Proof.** On 491be93, the new adapter tests gave 12 failures, all
+behavioural: no mount over the share (LittleBigPlanet 2, and GOTY's
+`BCES00141_USER1`), another person's cache left in `dev_hdd0/game`, an
+empty mountpoint kept, the first game's folder left in the share, nothing
+copied without `dev_hdd0/home`, no refusal of a link or of nine folders, and
+the whole room through `principal` with a fake `serve`. `abri-test` gave 3
+failures (the slot's and the history's `_USER1` files not restored). The
+twins stayed green on 491be93: a private room and a closed writer touch
+nothing in the share; Naruto mounts and writes exactly as before. Nine
+adapter mutants, each red on its named test: the registry never emptied,
+`backup` without the move, the move ignoring the mountpoints, the move for
+any room, an empty mountpoint never reused, nothing set aside, a link
+accepted, the copy without the folders, no bound. One NAS mutant: `game`
+excluded whole with the same re-include, red on the same 3 lines. Golden
+`ps3-personnels` (LittleBigPlanet 2 writer: the slot's folder mounted,
+another person's set aside, an empty mountpoint removed); every other golden
+file unchanged.
+
+**Not proven.** No room ran: that Docker mounts the slot's folder inside
+the share's mount as the plan asks (moby's `sortMounts` orders mounts so a
+shorter path never hides a deeper one; not run here), and that
+LittleBigPlanet then reads and writes its profile there. That no other game
+of the library keeps a person's data in `dev_hdd0/game` under another name.
+That `USRDIR/output/dl` (100 MiB, rewritten at every start in the title
+folder) and `output/dad_cache` hold nothing of a person: not opened.
+LittleBigPlanet 3 also looks for `BCES00850_USER1` and `BCES00141_USER1` to
+import the earlier games' profiles; each title has its own slots, so it
+finds none, before as after. A room killed between the game and `backup`
+leaves a first-time profile in the share, which the next writer sets aside:
+that person starts again. The lobby still measures a PS3 save as
+`dev_hdd0/home` alone (`control/nel3ab_control/sauvegardes.py`, `PARTIE`).
+
 ### D74: The black box reads the kernel's GPU hangs, names their room and captures them under their own pause; RPCS3's applied shader mode is watched; the worker names its room script, 2026-12-03
 
 The owner, 2026-12-03, with the three PlayStation rooms in service: « Tu as
@@ -6895,7 +7026,51 @@ and the check of an absent exclusion removed, each red on its named test.
 
 **Not proven.** That Black Ops II hangs less without the entry: 2 of 8
 against 0 of 9 does not establish a cause. The color buffers' cost on
-LittleBigPlanet and SSX: still not run in a room.
+LittleBigPlanet and SSX: still not run in a room (measured in the lab on
+2026-12-05: amendment below).
+
+#### D75 amendment, 2026-12-05: the color buffers measured on LittleBigPlanet and SSX, and kept
+
+The lab `reglages-ps3` (2026-12-04, 18:08 to 19:17 UTC, then 2026-12-05,
+00:38 to 02:23 UTC; `~/nel3ab-labo/playstation/essais/reglages-ps3/rapport.md`)
+compared arm A, `main` 2e71ec4 without the game's file, and arm B, the
+adapter of `chantier/ps3-bo2` e023acc that writes it. RPCS3 said « Applying
+custom config » with the right serial in every B run and in no A run; its
+whole applied configuration differed only by Write Color Buffers (and Read
+Color Buffers for LittleBigPlanet 3). Each phase: the game's route with its
+photographs, then 120 s without input on the last scene, read frame by frame
+by MangoHud and the compositor; phases alternated A, B, A, B after a warm-up
+per arm, under a watchdog. Excluded phases are named in the report (another
+agent's `just check` on the machine, a failed route).
+
+- **Picture**: no visible difference in any scene reached, in any game
+  (pairs of photographs compared side by side and by a pixel distance, A/B
+  within the same-arm spread).
+- **LittleBigPlanet (BCES00611)**: equal, 29.97 frames a second in both
+  arms, one frame over 40 ms per 2 minutes; RPCS3 used 0.13 more cores in B.
+- **LittleBigPlanet 2 (BCES00850)**: B smoother. At the introduction's
+  circuit board, 29.90 against 27.98 frames a second, 98 against 265 frames
+  over 40 ms; further on, 29.97 against 29.73, 37 against 131. B won every
+  pair, including against a B phase measured five hours earlier.
+- **LittleBigPlanet 3 (BCES01663)**: B smoother, 29.96 against 29.54 frames
+  a second, 63 against 123 frames over 40 ms, worst frame 58 ms against 66
+  and 88 ms.
+- **SSX (BLES01437)**: equal, 29.97 frames a second, 0 or 1 frame over 40 ms
+  in both arms.
+- **Hangs**: no « Hang detected » in any of the 46 RPCS3 logs of the lab, no
+  forced stop. B takes 0.1 to 2.5 s longer to stop, never forced.
+
+**Decision.** Apply to all four, which the branch already does: their
+entries stay in the base, and nothing changes in the code. Write Color
+Buffers costs nothing visible here and LittleBigPlanet 2 and 3 run more
+evenly with it.
+
+**Not proven.** The scenes where RPCS3's notes place the defects these
+settings fix (the volumetric light of LittleBigPlanet 2 and 3's levels,
+issue #11317; SSX's slopes) were not reached. Why B is smoother in
+LittleBigPlanet 2 and 3 is not established. Two phases per arm and per scene.
+A side finding of the same lab, a person's folder written into the share,
+is D73's second amendment.
 
 ### D76: A PS3 title's update and downloadable contents are installed once into its share by an operator tool, and each slot receives the owner's licences of that title, 2026-12-04
 
@@ -7123,3 +7298,18 @@ golden changed.
 read-only mount, or never writes into `BCES00141DLC0` or `BCES00850DLC0`:
 no game was booted with a content. That the GOTY reads the standard
 edition's contents at all (D76).
+
+#### D76 second amendment, 2026-12-05: a person's folder, never linked, is now mounted from the slot
+
+The rule above, « no room links a per-player folder », covered the reader
+and the private room, whose `dev_hdd0/game` is the slot's. The writer still
+mounted the share's whole `dev_hdd0/game`, so the folder LittleBigPlanet
+writes for a person landed in the share. Since D73's second amendment of
+the same day, the writer mounts the slot's own folder over the share, the
+first game's folder joins the slot after the stop, and a person's folder
+found in the share is set aside for nobody. A receipt that names such a
+folder still has it ignored. None of the folders the owner's packages name
+(read from their headers, list above) is a `_USER` folder.
+
+The backups of a slot now copy these folders with `dev_hdd0/home`, as they
+already copied the licences of `exdata`.

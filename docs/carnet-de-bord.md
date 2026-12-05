@@ -38256,6 +38256,90 @@ ce qu'un jeu écrit vraiment, dans son journal et dans le partage, a permis
 de lever la prudence là où elle ne protégeait rien, et de la garder là où
 elle protège encore.
 
+### 5 décembre 2026 : le profil d'une personne restait dans le partage de LittleBigPlanet
+
+**Ce que le labo a trouvé en passant.** Le labo des réglages par jeu
+(LittleBigPlanet 1, 2, 3 et SSX, 4 et 5 décembre) cherchait autre chose. Il
+a vu que LittleBigPlanet 3, lancé avec un emplacement tout neuf, sautait son
+introduction au deuxième démarrage. Le jeu se souvenait de la personne
+d'avant.
+
+**Pourquoi.** Un jeu PS3 range d'habitude ses parties dans `dev_hdd0/home`,
+le dossier des sauvegardes de l'emplacement. LittleBigPlanet garde aussi un
+profil et des caches dans un dossier à part, `BCES00850_USER1` pour
+LittleBigPlanet 2, rangé dans `dev_hdd0/game`, à côté de l'installation du
+jeu. Or, depuis le 2 décembre, la salle qui écrit le partage d'un titre y
+voit tout `dev_hdd0/game` du partage, pour que l'installation se fasse une
+seule fois. Le profil de la première personne s'est donc écrit dans le
+partage, et la suivante l'a reçu. La règle du propriétaire est simple : la
+progression de chacun est à lui. Aucun partage de LittleBigPlanet n'existe
+encore en service : le défaut n'a touché personne.
+
+**Ce qu'on a lu, sans rien lancer.** Un autre labo mesurait la carte
+graphique : tout s'est fait en lisant les 35 journaux de RPCS3 des trois
+LittleBigPlanet et le code source de RPCS3. La première fois, le jeu demande
+si son dossier `_USER1` existe, apprend que non, et le fait créer. RPCS3 le
+crée sous un nom provisoire, `_GDATA_` suivi d'un nombre, puis le renomme
+d'un coup. Les fois suivantes, le jeu le trouve et y crée, écrit et efface
+ses fichiers, sans jamais rien renommer. Un autre dossier, `NPEA00243`,
+apparaît aussi pour LittleBigPlanet 2 ; il n'est à personne : RPCS3
+l'installe une fois depuis un paquet rangé sur le disque. Il reste dans le
+partage.
+
+**Ce qui change.** Le dossier d'une personne vit dans son emplacement, à sa
+place. Dans une salle privée, rien à faire : son `dev_hdd0/game` est déjà
+celui de l'emplacement. Dans la salle qui écrit le partage, l'adaptateur
+monte le dossier de l'emplacement PAR-DESSUS le partage, au même endroit :
+le jeu le voit où il l'attend, et ce qu'il y écrit va dans l'emplacement.
+
+La première partie d'une personne posait un problème. Le jeu crée son
+dossier sous le nom provisoire, dans le partage, puis le renomme. Un
+renommage ne traverse pas un montage, et RPCS3 refuse de renommer vers un
+nom déjà pris : aucun montage ne pouvait attendre le dossier à l'avance. On
+le laisse donc se créer dans le partage, et la salle le range dans
+l'emplacement juste après l'arrêt du conteneur, avant la copie de fin de
+partie. Elle le fait là et pas ailleurs, parce que c'est le seul moment où
+l'on sait que le moteur ne peut plus écrire.
+
+Au départ, la salle qui écrit sort du partage tout dossier de personne
+qu'elle y trouve, par exemple dans une copie du labo, et le range à part,
+`partage-rpcs3/mis-de-cote/<heure>/`, où aucun conteneur ne regarde. Personne
+ne le reçoit, et le journal du worker dit ce qui a été mis de côté.
+
+Ces dossiers suivent maintenant les sauvegardes partout : la copie de
+l'emplacement avant et après la partie, la « partie neuve » qui range
+l'emplacement entier dans son historique, et la copie chiffrée sur le NAS.
+Celle-ci excluait tout `dev_hdd0/game` ; elle exclut maintenant son contenu,
+sauf les dossiers `_USER`.
+
+**Un piège de restic.** Le motif le plus simple aurait été faux : exclure
+le dossier `dev_hdd0/game` entier, puis réinclure les dossiers `_USER` par un
+motif en « ! ». restic ne réinclut jamais rien sous un dossier déjà exclu,
+comme git. Essayé comme défaut réintroduit, il laisse manquer les trois
+fichiers attendus à la restauration. Il faut exclure `game/*`, le contenu,
+pour pouvoir en réinclure une partie.
+
+**Les preuves.** Les nouveaux essais lancés sur l'adaptateur d'avant :
+12 échecs, chacun sur un comportement (rien de monté, le cache d'un autre
+laissé, le dossier de la première partie resté au partage…), et 3 dans le
+test de la copie chiffrée. Les jumeaux restaient verts : une salle privée, ou
+une salle déjà fermée, ne touche à rien du partage ; Naruto se lance comme
+avant. Neuf défauts réintroduits un par un dans l'adaptateur, chacun rouge
+sur son essai. Un scénario figé de plus au banc, et aucun autre fichier figé
+ne change.
+
+**Ce qui n'est pas prouvé.** Aucune salle n'a tourné : que Docker monte bien
+le dossier de la personne à l'intérieur du montage du partage, et que le jeu
+y lise et y écrive son profil. Qu'aucun autre jeu de la bibliothèque ne garde
+les données d'une personne dans `dev_hdd0/game` sous un autre nom. Une salle
+tuée entre la fin du jeu et sa copie laisse un profil neuf au partage : la
+salle suivante le met de côté, et la personne recommence. Le salon mesure
+toujours une sauvegarde PS3 sans ces dossiers.
+
+**La leçon.** Un dossier partagé pour gagner du temps doit être relu avec la
+question « qu'est-ce que le jeu y écrit pour UNE personne ? ». Le nom du
+dossier (`game`, l'installation) ne le disait pas ; le journal du jeu, si.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -40916,3 +41000,16 @@ du jeu (« Applying continuous config »).
 
 **SPURS** : le gestionnaire de tâches que les jeux PS3 font tourner sur les
 SPU. Un réglage de RPCS3 peut limiter le nombre de ses fils.
+
+**Dossier d'une personne (PS3)** : un dossier que le jeu écrit pour une
+personne dans `dev_hdd0/game`, à côté de son installation, comme le
+`BCES00850_USER1` de LittleBigPlanet 2. Il vit dans l'emplacement de la
+personne, jamais dans le partage du titre (ADR D73, deuxième amendement).
+
+**Montage par-dessus** : un montage Docker posé à l'intérieur d'un autre.
+Le conteneur voit, à cet endroit précis, le dossier du second montage au
+lieu de ce que le premier y montrait.
+
+**EXDEV** : l'erreur que Linux rend quand on renomme un fichier d'un montage
+vers un autre. Un renommage ne copie aucun octet ; il ne marche qu'à
+l'intérieur d'un même montage.

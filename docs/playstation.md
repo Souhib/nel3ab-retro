@@ -229,8 +229,22 @@ Ce que reçoivent les disques de la bibliothèque, le 4 décembre 2026 :
 | Naruto Storm 3 Full Burst (BLES01951), Guitar Hero III (BLES00134) | aucun fichier | rien |
 
 Les tampons de couleur corrigent des images fausses (éléments manquants,
-éclairage faux) et peuvent coûter de la vitesse : à regarder à la première
-partie de LittleBigPlanet ou de SSX.
+éclairage faux) et peuvent coûter de la vitesse. Le labo `reglages-ps3` les a
+mesurés les 4 et 5 décembre 2026 (ADR D75, amendement du 5 décembre ; rapport
+dans `~/nel3ab-labo/playstation/essais/reglages-ps3/rapport.md`), en phases
+alternées avec et sans le fichier du jeu :
+
+| Disque | Différence visible | Fluidité sans / avec le fichier |
+|---|---|---|
+| LittleBigPlanet (BCES00611) | aucune | égale : 29,97 images/s des deux côtés |
+| LittleBigPlanet 2 (BCES00850) | aucune | 27,98 / 29,90 images/s à l'introduction, 265 / 98 images à plus de 40 ms ; plus loin 29,73 / 29,97 |
+| LittleBigPlanet 3 (BCES01663) | aucune | 29,54 / 29,96 images/s, 123 / 63 images à plus de 40 ms |
+| SSX (BLES01437) | aucune | égale : 29,97 images/s |
+
+Aucun blocage dans les 46 journaux de RPCS3 du labo. Les quatre gardent donc
+leurs réglages. Pas vu : les scènes où RPCS3 place les défauts que ces
+réglages corrigent (la lumière des niveaux de LittleBigPlanet 2 et 3, les
+pentes de SSX), ni pourquoi LittleBigPlanet 2 et 3 sont plus réguliers avec.
 
 **Black Ops II est exclu** (ADR D75, amendement du 4 décembre 2026 au soir).
 Son entrée (SPU Block Size Safe, ZCULL approximatif) a été essayée au labo le
@@ -339,7 +353,8 @@ qui arrive pendant la partie d'une autre :
 | LittleBigPlanet 1, 2 et 3 ; Naruto, installation pas finie | `prive` | les dossiers du reçu hors de celui du titre (`BCES00141DLC0`, `BCES00850DLC0`) ; le dossier du titre reste celui de l'emplacement, où le jeu s'installe |
 
 Aucune salle ne relie un dossier par joueur, comme `BCES00850_USER1`, que
-LittleBigPlanet écrit à chaque partie. Conséquence pour LittleBigPlanet 2 et
+LittleBigPlanet écrit à chaque partie : il vit dans l'emplacement de la
+personne (voir « Les dossiers d'une personne », plus bas). Conséquence pour LittleBigPlanet 2 et
 3 : les contenus que l'outil installe dans le dossier du titre (31 des 40 de
 LittleBigPlanet 2, les 15 de LittleBigPlanet 3) ne sont vus que par la salle
 qui écrit le partage. Chaque départ écrit au journal du worker une ligne
@@ -562,6 +577,39 @@ titre lui-même. Ce qui le prouverait : un essai au labo d'une salle
 lectrice de LittleBigPlanet, avec le journal de RPCS3 pour l'ouverture de
 `USRDIR/output/dl` et le jeu jusqu'à un niveau avec un costume de contenu.
 
+**Les dossiers d'une personne** (depuis le 5 décembre 2026, ADR D73,
+deuxième amendement). LittleBigPlanet garde le profil d'une personne dans
+`dev_hdd0/game/<titre>_USER1` (`BCES00141_USER1` pour la GOTY,
+`BCES00850_USER1`, `BCES01663_USER1`), pas avec ses sauvegardes. Au labo,
+la salle qui écrivait le partage l'y a créé, et la personne suivante
+l'aurait reçu. Ce dossier vit maintenant dans l'emplacement, à sa place,
+`home/.config/rpcs3/dev_hdd0/game/<titre>_USER1` :
+
+- une salle privée, ou qui lit, a le `dev_hdd0/game` de son emplacement : le
+  jeu y écrit directement ;
+- la salle qui écrit le partage monte le dossier de l'emplacement par-dessus
+  le partage, à sa place ; le point de montage vide reste dans le partage ;
+- la première fois, le jeu le crée dans le partage (RPCS3 l'écrit dans un
+  dossier provisoire puis le renomme, ce qu'aucun montage ne peut attendre) ;
+  après l'arrêt du conteneur, la copie de l'emplacement le range d'abord
+  dans l'emplacement ;
+- au départ, la salle qui écrit sort du partage tout dossier de personne qui
+  n'est pas un point de montage vide, vers `partage-rpcs3/mis-de-cote/<heure>/`,
+  et ne le donne à personne. Un point de montage vide d'avant est repris si
+  l'emplacement a ce dossier, retiré sinon.
+
+Le journal du worker le dit, seulement quand il y a quelque chose :
+`{"personnels_rpcs3": [...], "mis_de_cote": [...], "vers": …,
+"points_retires": [...]}` au départ, `{"personnels_rendus_rpcs3": [...],
+"laisses_au_partage": [...]}` après la partie. Un lien à la place d'un de ces
+dossiers dans l'emplacement refuse la partie, comme plus de huit dossiers.
+`NPEA00243`, que LittleBigPlanet 2 laisse aussi dans `dev_hdd0/game`, n'est à
+personne : RPCS3 l'installe une fois depuis le disque. Il reste au partage.
+
+Pour retrouver un profil mis de côté : `ls <state>/<titre>/partage-rpcs3/mis-de-cote/`.
+Le rendre à quelqu'un est une décision du propriétaire : salle fermée, le
+déplacer dans `home/.config/rpcs3/dev_hdd0/game/` de son emplacement.
+
 Ce que coûte un premier lancement, mesuré au labo le 3 décembre 2026 avec
 Naruto, à la fin de l'initialisation PPU de RPCS3 :
 
@@ -590,8 +638,8 @@ montages, ni lus ni effacés. Les effacer revient au propriétaire. Le premier
 écrivain installe une fois de plus, dans le partage.
 
 **Ce qu'une « partie neuve » range.** Elle renomme l'emplacement de la
-personne dans son historique, que rien ne vide. Le partage, à côté, n'y va
-jamais. Un emplacement neuf pesait 17 Mo au labo après une partie ; un
+personne dans son historique, que rien ne vide, avec ses dossiers
+`<titre>_USER*`. Le partage, à côté, n'y va jamais. Un emplacement neuf pesait 17 Mo au labo après une partie ; un
 emplacement d'avant y emporterait sa copie cachée du firmware et son
 installation, environ 4,9 Go.
 
@@ -609,12 +657,14 @@ installation, environ 4,9 Go.
 | `emulator.log`, `lifecycle.json`, `exit.json`, `plantages/`, `backups/` | comme pour les autres salles du socle |
 
 Les sauvegardes des joueurs : `pcsx2/PCSX2/memcards` (PS2),
-`home/.config/rpcs3/dev_hdd0/home` (PS3), `xdg/shadPS4/home` (PS4). Une partie
+`home/.config/rpcs3/dev_hdd0/home` et les dossiers `<titre>_USER*` de
+`home/.config/rpcs3/dev_hdd0/game` (PS3), `xdg/shadPS4/home` (PS4). Une partie
 PS3 se range sous le nom que le jeu choisit, pas sous le titre du disque :
-`BLES01764-NARUTO_STORM3-` pour le disque `BLES01951`. La copie sur le NAS
+`BLES01764-NARUTO_STORM3-` pour le disque `BLES01951`. Les copies `backups/`
+d'un emplacement PS3 tiennent `home/` et `game/<titre>_USER*/`. La copie sur le NAS
 garde les sauvegardes et laisse de côté ce que les salles refont : le
-partage PS3 (`**/partage-rpcs3`), l'installation et le firmware d'un
-emplacement d'avant, les caches.
+partage PS3 (`**/partage-rpcs3`, dossiers mis de côté compris), le reste de
+`dev_hdd0/game` et le firmware d'un emplacement, les caches.
 
 ## La boîte noire
 

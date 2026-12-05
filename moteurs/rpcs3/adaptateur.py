@@ -102,7 +102,11 @@ Elle dit au journal du worker son mode et sa raison (`partage_rpcs3`).
 
 Limite connue, celle du verrou de l'emplacement: un script tué rend son verrou
 alors que son conteneur, sous dockerd, écrit encore. `room_held` arrête cet
-orphelin au prochain départ de la MÊME salle, pas d'une autre.
+orphelin au prochain départ de la MÊME salle. Depuis le 5 décembre 2026 au soir,
+une salle qui écrit le partage après une partie qui n'a pas fini (son registre
+est encore là) arrête d'abord, sous le verrou de sa salle, tout moteur qui monte
+dev_hdd0/game du partage en écriture, de n'importe quelle salle
+(`arreter_les_orphelins`).
 
 LES CONTENUS D'UN TITRE (ADR D76, 4 décembre 2026). Une mise à jour ou un
 contenu additionnel s'installe une fois, dans le dev_hdd0/game du partage, par
@@ -184,9 +188,14 @@ l'introduction. Ces dossiers vivent maintenant dans l'emplacement, à leur place
   accompagnent, jamais dans la partie neuve (revue du 5 décembre 2026). Un dossier
   que l'emplacement a déjà, un emplacement ni présent ni archivé, ou une entrée qui
   n'est pas un dossier vont de côté, et le journal le dit. Le registre part quand
-  tout est revenu, puis le jeton. Une salle qui échoue sans `docker
-  stop` confirmé (le moteur peut encore écrire) ne rend rien: le registre attend le
-  preneur suivant, comme pour une salle tuée;
+  tout est revenu, puis le jeton. Avant ce rendu, aucun moteur ne doit plus écrire
+  le partage: celui de la salle tuée tourne peut-être encore sous dockerd, et lui
+  reprendre le dossier qu'il écrit, puis lui prêter celui d'une autre personne, lui
+  ferait lire et écrire ce profil-là. Il est arrêté comme son prochain départ
+  l'arrêterait, sous le verrou de sa salle; si un script tient ce verrou, ou si le
+  conteneur n'est d'aucune salle, la salle refuse (`arreter_les_orphelins`). Une
+  salle qui échoue sans `docker stop` confirmé (le moteur peut encore écrire) ne
+  rend rien: le registre attend le preneur suivant, comme pour une salle tuée;
 - une personne qui n'a pas encore son dossier le fait créer par le jeu dans le
   partage: RPCS3 l'écrit dans _GDATA_<n> puis le renomme (cellGame.cpp:1310 et
   1042). Toute partie de la salle qui écrit a donc son jeton et son registre, même
@@ -251,11 +260,13 @@ from moteurs.socle.emplacement import valide as emplacement_valide
 from moteurs.socle.lancement import (
     DEPOT,
     ROOM_LABEL,
+    ROOM_LOCK,
     EngineLaunch,
     captures_s,
     engine_environment,
     jeu_dans_le_conteneur,
     mangohud,
+    stop_orphans,
 )
 from moteurs.socle.salle import Contexte
 
@@ -1346,6 +1357,92 @@ def dire_les_personnels(personnels: Personnels | None) -> None:
     sys.stderr.flush()
 
 
+class Ecrivain(NamedTuple):
+    """Un conteneur qui tourne avec le dev_hdd0/game du partage monté en écriture."""
+
+    nom: str
+    #: La salle de son étiquette (`nel3ab.room-root`), None s'il n'en porte pas.
+    salle: str | None
+
+
+def ecrivains_du_partage(racine: Path) -> list[Ecrivain]:
+    """Les conteneurs qui tournent avec le dev_hdd0/game du partage monté en écriture.
+
+    Le moteur d'une salle qui écrit, ou celui d'une salle tuée, que dockerd garde après la
+    mort de son script (ADR D55). Une salle qui lit le monte en lecture seule: elle n'en est
+    pas. `executer` est lu à chaque appel: les essais le remplacent.
+    """
+    liste = executer(["docker", "ps", "--format", "{{.Names}}"])
+    if liste.returncode != 0:
+        # Sans réponse de dockerd, la liste est vide: ce n'est pas « aucun conteneur ».
+        raise RuntimeError(
+            f"docker ps failed ({liste.returncode}): {liste.stderr.strip()}; no engine can be "
+            f"proven to have stopped writing {racine / 'game'}"
+        )
+    noms = liste.stdout.split()
+    if not noms:
+        return []
+    # Un conteneur arrêté entre les deux n'est pas dans la réponse, et n'écrit plus.
+    inspectes = executer(
+        [
+            "docker",
+            "inspect",
+            "--format",
+            "{{.Name}}\t{{json .Config.Labels}}\t{{json .Mounts}}",
+            *noms,
+        ]
+    ).stdout
+    jeu = racine / "game"
+    trouves = []
+    for ligne in inspectes.splitlines():
+        if not ligne.strip():
+            continue
+        nom, etiquettes, montes = ligne.split("\t")
+        if any(
+            m.get("RW") is True and Path(m.get("Source") or "/") == jeu
+            for m in json.loads(montes) or []
+        ):
+            trouves.append(
+                Ecrivain(nom.lstrip("/"), (json.loads(etiquettes) or {}).get(ROOM_LABEL))
+            )
+    return trouves
+
+
+def arreter_les_orphelins(racine: Path) -> None:
+    """Aucun moteur n'écrit plus le partage avant que le registre d'une salle tuée soit rendu
+    ou qu'un dossier soit prêté, ou un refus.
+
+    Un registre veut dire qu'une partie n'a pas fini proprement: son script est mort, et son
+    moteur peut tourner encore sous dockerd, dev_hdd0/game du partage monté en écriture.
+    Lui reprendre le dossier qu'il écrit, puis prêter à sa place celui d'une autre personne,
+    lui ferait lire et écrire ce profil-là (revue du 5 décembre 2026). Un tel conteneur
+    porte l'étiquette de sa salle: sous le verrou de cette salle (ROOM_LOCK), libre, aucun
+    script ne la tient, et tout conteneur à son étiquette est un orphelin, arrêté comme son
+    prochain départ l'arrêterait (`stop_orphans`, ADR D55). Si un script la tient, il est
+    entre son verrou et cet arrêt: la salle refuse, et le départ suivant passe. Un
+    conteneur sans étiquette de salle refuse aussi: il s'arrête à la main.
+
+    Sans registre, rien n'est demandé à Docker: une partie qui a fini a rendu le sien
+    après le `docker stop` confirmé de son moteur.
+    """
+    for ecrivain in ecrivains_du_partage(racine):
+        salle = Path(ecrivain.salle) if ecrivain.salle else None
+        if salle is None or not salle.is_absolute():
+            raise RuntimeError(
+                f"container {ecrivain.nom} writes {racine / 'game'} and belongs to no room: "
+                "stop it by hand before a room writes this share"
+            )
+        with ouvrir_sans_lien(salle, ROOM_LOCK) as verrou:
+            try:
+                fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise RuntimeError(
+                    f"container {ecrivain.nom} of room {salle} still writes {racine / 'game'}, "
+                    "and that room's adapter is starting: it stops its orphans, start again"
+                ) from None
+            stop_orphans(salle)
+
+
 class Partage(NamedTuple):
     """Ce que la salle fait du partage de son titre, et pourquoi."""
 
@@ -1391,8 +1488,10 @@ def partager(contexte: Contexte, dossiers: Sequence[str] = ()) -> Partage:
     slot, titre = contexte.emplacement, contexte.titre.upper()
     racine = creer_sans_lien(slot.parent, PARTAGE)
     if tenir(racine, contexte.tenus):
-        # Avant tout: ce qu'une salle tuée pendant sa partie a laissé prêté au partage
-        # retourne à l'emplacement que son registre nomme.
+        # Avant tout: le moteur d'une salle tuée pendant sa partie ne doit plus écrire le
+        # partage, puis ce qu'elle y a laissé retourne là où son registre le dit.
+        if lire_les_prets(racine) is not None:
+            arreter_les_orphelins(racine)
         retour = rendre_les_prets(racine)
         montages = []
         for nom, chemin in PARTAGES.items():

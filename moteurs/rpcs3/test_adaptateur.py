@@ -80,6 +80,18 @@ VARIABLE_JEU = "NEL3AB_RPCS3_REGLAGES_DU_JEU"
 TENUS = contextlib.ExitStack()
 
 
+#: Le docker que la salle qui écrit interroge quand elle trouve le registre d'une salle
+#: tuée (`adaptateur.ecrivains_du_partage`): aucun conteneur, sauf dans les essais qui en
+#: posent. Jamais le vrai: la CI n'en a pas, et un essai ne lit pas ceux de la machine.
+SANS_CONTENEUR = essai.Dockerd()
+
+
+def setUpModule():
+    remplace = patch.object(adaptateur, "executer", SANS_CONTENEUR)
+    remplace.start()
+    TENUS.callback(remplace.stop)
+
+
 def tearDownModule():
     TENUS.close()
 
@@ -2252,6 +2264,142 @@ class PretsAuPartage(unittest.TestCase):
                 self.assertEqual(sien.is_dir(), autre_systeme)
                 self.assertEqual(prete.is_dir(), not autre_systeme)
                 self.assertEqual((partage(contexte) / PRETS).exists(), not autre_systeme)
+
+
+#: Le nom que `serve` donne au moteur d'une salle et à ses manettes (moteurs/socle/salle.py).
+ORPHELIN = "nel3ab-switch-room-switch-orphelin"
+ETIQUETTE_DE_SALLE = "nel3ab.room-root"
+
+
+class EcrivainOrphelin(unittest.TestCase):
+    """Le script d'une salle qui écrit est tué (un arrêt du worker qui passe ses 90 s, ADR
+    D55): le verrou du partage est rendu, mais son moteur tourne encore sous dockerd, avec
+    dev_hdd0/game du partage monté en écriture. La salle suivante qui prend le verrou ne
+    doit ni lui reprendre le dossier qu'il écrit, ni lui prêter celui d'une autre personne
+    (revue du 5 décembre 2026)."""
+
+    def salle_tuee(self, racine: Path, salle: str = "salles/2"):
+        """joueur-ami a joué LittleBigPlanet 3 dans `salle`, tuée: son dossier est prêté, le
+        registre le nomme, son moteur et ses manettes tournent encore. joueur-autre arrive."""
+        ami = preparation(racine, choix="joueur-ami", titre=LBP3)
+        a_soi(ami, "BCES01663_USER1")
+        plan, _journal = preparer(ami)
+        demarrer(plan)
+        ami.tenus.close()
+        racine_de_salle = racine / salle
+        racine_de_salle.mkdir(parents=True, exist_ok=True)
+        dockerd = essai.Dockerd()
+        dockerd.ajouter(
+            ORPHELIN,
+            {ETIQUETTE_DE_SALLE: str(racine_de_salle)},
+            [(str(ami.emplacement), "/run-data", True), (str(partage(ami) / "game"), JEU, True)],
+        )
+        dockerd.ajouter(f"{ORPHELIN}-pads", {ETIQUETTE_DE_SALLE: str(racine_de_salle)}, [])
+        autre = voisin(ami, "joueur-autre")
+        sien = a_soi(autre, "BCES01663_USER1")
+        sien.joinpath("USRDIR/littlefart3").write_bytes(b"profil de l'autre personne")
+        return ami, autre, dockerd, racine_de_salle
+
+    def test_le_moteur_d_une_salle_tuee_s_arrete_avant_tout_rendu_et_tout_pret(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            ami, autre, dockerd, _salle = self.salle_tuee(racine)
+            dossier = partage(ami)
+            avant_autre = arbre(jeu_de(autre) / "BCES01663_USER1")
+            vus = []
+            dockerd.a_l_arret = lambda nom: vus.append(
+                (nom, (dossier / "game/BCES01663_USER1").is_dir(), (dossier / PRETS).is_file())
+            )
+            with patch.object(adaptateur, "executer", dockerd), patch("subprocess.run", dockerd):
+                plan, journal = preparer(autre)
+                demarrer(plan)
+            self.assertEqual(dockerd.conteneurs, {}, "le moteur et ses manettes, arrêtés")
+            self.assertEqual(
+                vus[0], (ORPHELIN, True, True), "rien n'a bougé sous un moteur qui écrit"
+            )
+            self.assertTrue((jeu_de(ami) / "BCES01663_USER1/USRDIR/littlefart3").is_file())
+            self.assertEqual(arbre(dossier / "game/BCES01663_USER1"), avant_autre)
+            self.assertIn({"orphelins_arretes": [ORPHELIN, f"{ORPHELIN}-pads"]}, journal)
+
+    def test_un_orphelin_dont_la_salle_a_un_adaptateur_vivant_refuse_sans_rien_deplacer(self):
+        """La salle de l'orphelin a un adaptateur vivant, qui l'arrêtera lui-même à son départ
+        (`room_held`): son verrou est pris. Rien ne bouge, et la salle refuse ce départ."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            ami, autre, dockerd, salle_2 = self.salle_tuee(racine)
+            avant = arbre(partage(ami))
+            avant_autre = arbre(jeu_de(autre))
+            with (
+                open(salle_2 / "salle-externe.lock", "a") as verrou,
+                patch.object(adaptateur, "executer", dockerd),
+                patch("subprocess.run", dockerd),
+            ):
+                fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with self.assertRaisesRegex(RuntimeError, ORPHELIN):
+                    preparer(autre)
+            self.assertIn(ORPHELIN, dockerd.conteneurs)
+            self.assertEqual(arbre(partage(ami)), avant)
+            self.assertEqual(arbre(jeu_de(autre)), avant_autre)
+
+    def test_un_conteneur_qui_ecrit_le_partage_sans_etre_d_une_salle_refuse(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            ami, autre, dockerd, _salle = self.salle_tuee(racine)
+            dockerd.conteneurs.clear()
+            dockerd.ajouter("a-la-main", {}, [(str(partage(ami) / "game"), "/game", True)])
+            avant = arbre(partage(ami))
+            with (
+                patch.object(adaptateur, "executer", dockerd),
+                patch("subprocess.run", dockerd),
+                self.assertRaisesRegex(RuntimeError, "a-la-main"),
+            ):
+                preparer(autre)
+            self.assertIn("a-la-main", dockerd.conteneurs)
+            self.assertEqual(arbre(partage(ami)), avant)
+
+    def test_jumeau_une_salle_qui_lit_et_un_autre_conteneur_ne_sont_pas_arretes(self):
+        """Une salle qui lit monte le même dossier en lecture seule; un autre conteneur de la
+        machine ne le monte pas: aucun n'écrit le partage, aucun n'est arrêté."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            ami, autre, dockerd, salle_2 = self.salle_tuee(racine)
+            dockerd.conteneurs.clear()
+            dockerd.ajouter(
+                "lectrice",
+                {ETIQUETTE_DE_SALLE: str(salle_2)},
+                [(str(partage(ami) / "game"), LECTURE, False)],
+            )
+            dockerd.ajouter("jellyfin", {}, [("/srv/medias", "/media", False)])
+            with patch.object(adaptateur, "executer", dockerd), patch("subprocess.run", dockerd):
+                plan, _journal = preparer(autre)
+                demarrer(plan)
+            self.assertEqual(sorted(dockerd.conteneurs), ["jellyfin", "lectrice"])
+            self.assertTrue((jeu_de(ami) / "BCES01663_USER1/USRDIR/littlefart3").is_file())
+
+    def test_sans_reponse_de_docker_aucun_moteur_n_est_prouve_arrete(self):
+        """dockerd ne répond pas: une liste vide ne prouve pas qu'aucun moteur n'écrit. La
+        salle refuse, sans rien déplacer."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            ami, autre, _dockerd, _salle = self.salle_tuee(racine)
+            avant = arbre(partage(ami))
+            with (
+                patch.object(adaptateur, "executer", essai.FauxDocker(ps=1)),
+                self.assertRaisesRegex(RuntimeError, "docker ps"),
+            ):
+                preparer(autre)
+            self.assertEqual(arbre(partage(ami)), avant)
+
+    def test_jumeau_sans_registre_aucune_commande_docker(self):
+        """Une partie qui a fini proprement ne laisse aucun registre: la salle suivante ne
+        demande rien à Docker avant ses conteneurs."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = preparation(Path(temporaire), choix="joueur-ami", titre=LBP3)
+            a_soi(contexte, "BCES01663_USER1")
+            dockerd = essai.Dockerd()
+            with patch.object(adaptateur, "executer", dockerd), patch("subprocess.run", dockerd):
+                demarrer(preparer(contexte)[0])
+            self.assertEqual(dockerd.appels, [])
 
 
 class LectureParDossier(unittest.TestCase):

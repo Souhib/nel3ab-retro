@@ -352,6 +352,7 @@
   "d 755 state/bles01951/partage-rpcs3/game/BLES01951DLC0/USRDIR/",
   "f 644 a284ef1fafd3d823 state/bles01951/partage-rpcs3/game/BLES01951DLC0/USRDIR/costume.edat",
   "d 755 state/bles01951/partage-rpcs3/game/NPEB00001/",
-  "f 644 b467ba9a4ac801e2 state/bles01951/partage-rpcs3/game/NPEB00001/PARAM.SFO"
+  "f 644 b467ba9a4ac801e2 state/bles01951/partage-rpcs3/game/NPEB00001/PARAM.SFO",
+  "f 644 e3b0c44298fc1c14 state/bles01951/partage-rpcs3/lecteurs.lock"
  ]
 }

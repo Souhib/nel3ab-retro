@@ -512,6 +512,7 @@
   "d 755 state/bces00850/partage-rpcs3/game/BCES00850DLC0/",
   "f 644 563cd22e5fad02b1 state/bces00850/partage-rpcs3/game/BCES00850DLC0/PARAM.SFO",
   "d 755 state/bces00850/partage-rpcs3/game/BCES00850DLC0/USRDIR/",
-  "f 644 a284ef1fafd3d823 state/bces00850/partage-rpcs3/game/BCES00850DLC0/USRDIR/costume.edat"
+  "f 644 a284ef1fafd3d823 state/bces00850/partage-rpcs3/game/BCES00850DLC0/USRDIR/costume.edat",
+  "f 644 e3b0c44298fc1c14 state/bces00850/partage-rpcs3/lecteurs.lock"
  ]
 }

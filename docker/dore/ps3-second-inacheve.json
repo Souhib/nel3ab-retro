@@ -333,6 +333,7 @@
   "d 755 state/bles01951/partage-rpcs3/game/BLES01951/USRDIR/",
   "d 755 state/bles01951/partage-rpcs3/game/BLES01951/USRDIR/data/",
   "d 755 state/bles01951/partage-rpcs3/game/BLES01951/USRDIR/data/sim/",
-  "f 644 755388774f712e1e state/bles01951/partage-rpcs3/game/BLES01951/USRDIR/data/sim/data.cpk"
+  "f 644 755388774f712e1e state/bles01951/partage-rpcs3/game/BLES01951/USRDIR/data/sim/data.cpk",
+  "f 644 e3b0c44298fc1c14 state/bles01951/partage-rpcs3/lecteurs.lock"
  ]
 }

@@ -358,6 +358,7 @@
   "f 644 a284ef1fafd3d823 state/bles01717/partage-rpcs3/game/BLES01717/USRDIR/dlc2.edat",
   "d 755 state/bles01717/partage-rpcs3/game/TEST12345/",
   "d 755 state/bles01717/partage-rpcs3/game/TEST12345/USRDIR/",
-  "f 644 e3b0c44298fc1c14 state/bles01717/partage-rpcs3/game/TEST12345/USRDIR/.keep"
+  "f 644 e3b0c44298fc1c14 state/bles01717/partage-rpcs3/game/TEST12345/USRDIR/.keep",
+  "f 644 e3b0c44298fc1c14 state/bles01717/partage-rpcs3/lecteurs.lock"
  ]
 }

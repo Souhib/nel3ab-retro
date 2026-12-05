@@ -94,10 +94,19 @@ def toutes_les_paires() -> list[tuple[str, str]]:
 
 
 def docker_run(releve: dict, assistant: bool) -> list[str]:
-    """La commande `docker run` du moteur, ou celle de l'assistant des manettes."""
+    """La commande `docker run` du moteur, ou celle de l'assistant des manettes.
+
+    Jamais celle d'une installation de paquet (`--installpkg`): depuis le 5 décembre 2026
+    au soir, la salle PS3 privée refait dans son emplacement les paquets du dossier du
+    titre avant son moteur (ADR D76 amendé), et ce conteneur passe le premier.
+    """
     for commande in releve["commandes"]:
         argv = commande["argv"]
-        if argv[:2] == ["docker", "run"] and ("/probe/pads.py" in argv) == assistant:
+        if (
+            argv[:2] == ["docker", "run"]
+            and "--installpkg" not in argv
+            and ("/probe/pads.py" in argv) == assistant
+        ):
             return argv
     raise AssertionError("aucun docker run de ce genre dans le relevé")
 

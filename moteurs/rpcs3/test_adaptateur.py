@@ -3901,6 +3901,34 @@ class RevueDeLaDispositionC(unittest.TestCase):
             self.assertEqual(erreur.errno, errno.ENOSPC)
             self.assertFalse((titre_de(contexte) / "USRDIR/output/dl").exists())
 
+    def test_la_ligne_defaite_ne_nomme_que_les_fichiers_retires(self):
+        """La disposition d'une salle morte avant RPCS3 et avant la copie d'EBOOT.BIN: son
+        PARAM.SFO est encore un lien (compté parmi les liens), et EBOOT.BIN manque. Défaite
+        quand le partage perd sa marque, sa ligne ne nomme aucun fichier. Le témoin, la
+        disposition d'hier entière: le PARAM.SFO de RPCS3 et la copie d'EBOOT.BIN."""
+        for cas, fichiers in (
+            ("morte avant RPCS3", []),
+            ("entière", ["PARAM.SFO", "USRDIR/EBOOT.BIN"]),
+        ):
+            with self.subTest(cas), tempfile.TemporaryDirectory() as temporaire:
+                contexte = lbp_c(Path(temporaire), LBP3)
+                hier = disposition_d_hier(contexte)
+                if not fichiers:
+                    (hier / "PARAM.SFO").unlink()
+                    (hier / "PARAM.SFO").symlink_to(f"{LECTURE}/BCES01663/PARAM.SFO")
+                    (hier / "USRDIR/EBOOT.BIN").unlink()
+                liens_d_hier = len(les_liens(hier)) + len(les_liens(hier / "USRDIR"))
+                (partage(contexte) / "game/BCES01663/USRDIR/hash.dat").unlink()
+                _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+                self.assertIsNone(erreur)
+                self.assertEqual(modes(journal), ["prive"])
+                (ligne,) = disposition_du_journal(journal)
+                self.assertEqual(
+                    (ligne["disposition_c_rpcs3"], ligne["liens"], ligne["fichiers"]),
+                    ("defaite", liens_d_hier, fichiers),
+                )
+                self.assertFalse(hier.exists())
+
 
 class C4RefusAvantConteneur(unittest.TestCase):
     """Chaque refus arrive avant toute commande et avant toute copie."""

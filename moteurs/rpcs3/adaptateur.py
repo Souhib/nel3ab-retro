@@ -1870,18 +1870,22 @@ def forme_c(slot: Path, titre: str) -> FormeC:
         os.close(jeu)
 
 
-def retirer_liens_c(dossier: int, base: str, aussi: Callable[[str, str], bool]) -> int:
+def retirer_liens_c(
+    dossier: int, base: str, aussi: Callable[[str, str], bool]
+) -> tuple[int, list[str]]:
     """Dans `dossier`: chaque lien de la disposition C (vers `base/<nom>`), et chaque entrée
-    que `aussi(nom, nature)` désigne, retirés sans rien suivre. Rend le nombre de liens."""
-    liens = 0
-    for nom in os.listdir(dossier):
+    que `aussi(nom, nature)` désigne, retirés sans rien suivre. Rend le nombre de liens, et
+    le nom de chaque autre entrée retirée, une fois retirée."""
+    liens, autres = 0, []
+    for nom in sorted(os.listdir(dossier)):
         etat = nature(dossier, nom)
         if etat == "un lien" and lien_c(dossier, nom, base):
             os.unlink(nom, dir_fd=dossier)
             liens += 1
         elif aussi(nom, etat):
             os.unlink(nom, dir_fd=dossier)
-    return liens
+            autres.append(nom)
+    return liens, autres
 
 
 def ecrire_entier(dossier: int, nom: str, octets: bytes) -> None:
@@ -2108,7 +2112,7 @@ def defaire_c(jeu: int, titre: str) -> dict:
     """
     fd = os.open(titre, DOSSIER, dir_fd=jeu)
     base = f"{LECTURE}/{titre}"
-    liens, output = 0, []
+    liens, output, fichiers = 0, [], []
     try:
         usr = sous_dossier(fd, "USRDIR")
         if usr is not None:
@@ -2116,6 +2120,7 @@ def defaire_c(jeu: int, titre: str) -> dict:
                 for nom in (EBOOT, PROVISOIRE_C.format(EBOOT)):
                     if nature(usr, nom) == "un fichier":
                         os.unlink(nom, dir_fd=usr)
+                        fichiers.append(f"USRDIR/{nom}")
                 if (sien := sous_dossier(usr, PRIVE_C)) is not None:
                     try:
                         output = sorted(os.listdir(sien))
@@ -2123,11 +2128,11 @@ def defaire_c(jeu: int, titre: str) -> dict:
                     finally:
                         os.close(sien)
                     os.rmdir(PRIVE_C, dir_fd=usr)
-                liens += retirer_liens_c(usr, f"{base}/USRDIR", lambda _nom, _etat: False)
+                liens += retirer_liens_c(usr, f"{base}/USRDIR", lambda _nom, _etat: False)[0]
             finally:
                 os.close(usr)
             os.rmdir("USRDIR", dir_fd=fd)
-        liens += retirer_liens_c(
+        haut, retires = retirer_liens_c(
             fd,
             base,
             lambda nom, etat: (
@@ -2135,6 +2140,8 @@ def defaire_c(jeu: int, titre: str) -> dict:
                 and (nom == "PARAM.SFO" or PROVISOIRE_DE_RPCS3.fullmatch(nom) is not None)
             ),
         )
+        liens += haut
+        fichiers += retires
     finally:
         os.close(fd)
     os.rmdir(titre, dir_fd=jeu)
@@ -2142,7 +2149,9 @@ def defaire_c(jeu: int, titre: str) -> dict:
         "disposition_c_rpcs3": "defaite",
         "titre": titre,
         "liens": liens,
-        "fichiers": ["PARAM.SFO", f"USRDIR/{EBOOT}"],
+        # Chaque fichier une fois retiré: ce qui a été fait, pas ce qui était demandé (revue
+        # du 5 décembre 2026).
+        "fichiers": sorted(fichiers),
         "output": output[:16],
         "output_entrees": len(output),
     }

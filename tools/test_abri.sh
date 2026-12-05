@@ -104,6 +104,14 @@ for jeu in "$lbp2/joueur-a/home/.config/rpcs3/dev_hdd0/game" \
 done
 mkdir -p "$lbp2/partage-rpcs3/game/BCES00850_USER1/USRDIR" \
     "$lbp2/partage-rpcs3/mis-de-cote/20261205T000000-1796428800000000000/BCES00850_USER1/USRDIR"
+# La copie privée d'une salle (5 décembre 2026 au soir): son reçu et les journaux de
+# RPCS3 sous home/.cache de l'emplacement, et le registre des dossiers prêtés au
+# partage. Tout se refait depuis les paquets du propriétaire: rien ne part au NAS.
+mkdir -p "$lbp2/joueur-a/home/.cache/contenus-prives/journaux-contenus"
+echo '{"format": 1}' > "$lbp2/joueur-a/home/.cache/contenus-prives/recu.json"
+head -c 5000 /dev/urandom \
+    > "$lbp2/joueur-a/home/.cache/contenus-prives/journaux-contenus/2026-12-05T18-00-00Z-x.log"
+echo '{"format": 1}' > "$lbp2/partage-rpcs3/prets.json"
 head -c 5000 /dev/urandom > "$lbp2/partage-rpcs3/game/BCES00850_USER1/USRDIR/bigfart1"
 head -c 5000 /dev/urandom \
     > "$lbp2/partage-rpcs3/mis-de-cote/20261205T000000-1796428800000000000/BCES00850_USER1/USRDIR/bigfart1"
@@ -173,6 +181,9 @@ for f in .local/state/nel3ab/salles/1/.cache/mesa_shader_cache/x \
          .local/state/nel3ab/ps3/bces00850/joueur-a/home/.config/rpcs3/dev_hdd0/game/BCES00850DLC0/USRDIR/costume.edat \
          .local/state/nel3ab/ps3/bces00850/history/joueur-a-1796428800000000000/home/.config/rpcs3/dev_hdd0/game/BCES00850/USRDIR/data.farc \
          .local/state/nel3ab/ps3/bces00850/partage-rpcs3/game/BCES00850_USER1/USRDIR/bigfart1 \
+         .local/state/nel3ab/ps3/bces00850/partage-rpcs3/prets.json \
+         .local/state/nel3ab/ps3/bces00850/joueur-a/home/.cache/contenus-prives/recu.json \
+         .local/state/nel3ab/ps3/bces00850/joueur-a/home/.cache/contenus-prives/journaux-contenus/2026-12-05T18-00-00Z-x.log \
          .local/state/nel3ab/ps3/bces00850/partage-rpcs3/mis-de-cote/20261205T000000-1796428800000000000/BCES00850_USER1/USRDIR/bigfart1; do
     vrai "exclu: $f" [ ! -e "$r/$f" ]
 done

@@ -445,6 +445,55 @@ MUTANTS = (
         ),
     ),
     Mutant(
+        # LittleBigPlanet 3 à jour s'arrêterait à 2:02 de chaque retour: le dossier de la
+        # personne resterait dans l'emplacement, hors du montage du partage (labo maj-lbp).
+        "ps3: le dossier de la personne jamais prêté au partage",
+        "moteurs/rpcs3/adaptateur.py",
+        "    if partage.personnels is not None and partage.personnels.prets:\n",
+        "    if False:\n",
+        "ps3-personnels",
+        "docker/ps3-room.py",
+        lambda releve: "prets_rendus_rpcs3" not in releve["flux"]["stderr"],
+    ),
+    Mutant(
+        # Le profil d'une personne prêté par une salle tuée irait de côté, à personne.
+        "ps3: le registre d'une salle tuée ignoré",
+        "moteurs/rpcs3/adaptateur.py",
+        "        retour = rendre_les_prets(racine)\n",
+        "        retour = None\n",
+        "ps3-prets-d-une-salle-tuee",
+        "docker/ps3-room.py",
+        lambda releve: (
+            not any(
+                "/joueur-autre/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1/" in ligne
+                for ligne in releve["arbre"]
+            )
+        ),
+    ),
+    Mutant(
+        # La deuxième salle de LittleBigPlanet jouerait le disque (labo maj-lbp, r4, r14).
+        "ps3: la copie privée jamais faite",
+        "moteurs/rpcs3/adaptateur.py",
+        '    if partage.mode == "prive":\n',
+        "    if False:\n",
+        "ps3-copie-privee",
+        "docker/ps3-room.py",
+        lambda releve: not any("--installpkg" in c["argv"] for c in releve["commandes"]),
+    ),
+    Mutant(
+        # Une salle qui lit verrait le dossier qu'une autre personne prête au partage.
+        "ps3: tout game du partage monté en lecture",
+        "moteurs/rpcs3/adaptateur.py",
+        '        montages += ["-v", f"{racine / \'game\' / dossier}:{LECTURE}/{dossier}:ro"]\n',
+        '        montages = ["-v", f"{racine / \'game\'}:{LECTURE}:ro"]\n',
+        "ps3-contenus-bo2-lecture",
+        "docker/ps3-room.py",
+        lambda releve: (
+            "@TMP@/state/bles01717/partage-rpcs3/game:/partage-rpcs3/game:ro"
+            in docker_run(releve, assistant=False)
+        ),
+    ),
+    Mutant(
         "ps2: contrôle du BIOS retiré",
         "moteurs/pcsx2/adaptateur.py",
         "    fichier_bios = bios(config)\n",

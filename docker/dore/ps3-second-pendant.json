@@ -108,7 +108,7 @@
     "-v",
     "@TMP@/firmware/dev_flash:/run-data/home/.config/rpcs3/dev_flash:ro",
     "-v",
-    "@TMP@/state/bles01951/partage-rpcs3/game/BLES01951:/partage-rpcs3/game/BLES01951:ro",
+    "@TMP@/state/bles01951/partage-rpcs3/game:/partage-rpcs3/game:ro",
     "--device",
     "/dev/input/event0",
     "--device",

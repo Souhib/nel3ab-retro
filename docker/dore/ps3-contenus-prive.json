@@ -110,7 +110,7 @@
     "-v",
     "@TMP@/firmware/dev_flash:/run-data/home/.config/rpcs3/dev_flash:ro",
     "-v",
-    "@TMP@/state/bces00850/partage-rpcs3/game/BCES00850DLC0:/partage-rpcs3/game/BCES00850DLC0:ro",
+    "@TMP@/state/bces00850/partage-rpcs3/game:/partage-rpcs3/game:ro",
     "--device",
     "/dev/input/event0",
     "--device",
@@ -281,7 +281,7 @@
  "sortie": 0,
  "flux": {
   "stdout": "",
-  "stderr": "{\"partage_rpcs3\": \"prive\", \"raison\": \"une autre salle écrit le partage et ce titre n'a pas de marque d'installation connue; les dossiers du reçu hors de celui du titre sont lus en lecture seule\"}\n{\"copie_privee_rpcs3\": null, \"raison\": \"le reçu n'a pas l'historique complet des paquets installés dans le dossier du titre (écrit par l'outil depuis le 5 décembre 2026 au soir): la salle privée joue sans eux, comme avant\"}\n{\"contenus_rpcs3\": [\"EP9000-BCES00850_00-LBPDLCDSTRCO0001\", \"EP9000-BCES00850_00-LBP2COSTUME00031\"], \"dossiers\": [\"BCES00850DLC0\", \"BCES00850\"], \"vus\": false, \"relies\": [\"BCES00850DLC0\"], \"licences\": 0, \"sans_licence\": [\"EP9000-BCES00850_00-LBPDLCDSTRCO0001\", \"EP9000-BCES00850_00-LBP2COSTUME00031\"]}\n"
+  "stderr": "{\"partage_rpcs3\": \"prive\", \"raison\": \"une autre salle écrit le partage et ce titre n'a pas de marque d'installation connue; les dossiers du reçu hors de celui du titre sont lus en lecture seule\"}\n{\"contenus_rpcs3\": [\"EP9000-BCES00850_00-LBPDLCDSTRCO0001\"], \"dossiers\": [\"BCES00850DLC0\"], \"vus\": true, \"relies\": [\"BCES00850DLC0\"], \"licences\": 0, \"sans_licence\": [\"EP9000-BCES00850_00-LBPDLCDSTRCO0001\"]}\n"
  },
  "arbre": [
   "f 644 a0e6edca9daaed4c config.json",
@@ -333,7 +333,7 @@
   "f 644 5f7cf50f9e572f30 state/bces00850/joueur-ami/pads.log",
   "f 644 e3b0c44298fc1c14 state/bces00850/joueur-ami/running.lock",
   "d 755 state/bces00850/partage-rpcs3/",
-  "f 644 a05d89eb3ad5c1a7 state/bces00850/partage-rpcs3/contenus.json",
+  "f 644 b5b09d2afb77312e state/bces00850/partage-rpcs3/contenus.json",
   "f 644 e3b0c44298fc1c14 state/bces00850/partage-rpcs3/ecrivain.lock",
   "d 755 state/bces00850/partage-rpcs3/game/",
   "d 755 state/bces00850/partage-rpcs3/game/BCES00850/",

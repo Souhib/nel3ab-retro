@@ -285,7 +285,7 @@
  "sortie": 0,
  "flux": {
   "stdout": "",
-  "stderr": "{\"partage_rpcs3\": \"ecriture\", \"raison\": \"cette salle est la seule à écrire le partage du titre\"}\n{\"personnels_rpcs3\": [\"BCES00850_USER1\"], \"mis_de_cote\": [\"BCES00850_USER1\"], \"vers\": \"partage-rpcs3/mis-de-cote/20261122T000000-1795305600000000001\", \"points_retires\": [\"BCES00850_USER2\"]}\n{\"prets_rendus_rpcs3\": [\"BCES00850_USER1\"], \"a_cet_emplacement\": true, \"mis_de_cote\": [], \"vers\": null, \"raisons\": {}}\n"
+  "stderr": "{\"partage_rpcs3\": \"ecriture\", \"raison\": \"cette salle est la seule à écrire le partage du titre\"}\n{\"personnels_rpcs3\": [\"BCES00850_USER1\"], \"mis_de_cote\": [\"BCES00850_USER1\"], \"vers\": \"partage-rpcs3/mis-de-cote/20261122T000000-1795305600000000001\", \"points_retires\": [\"BCES00850_USER2\"]}\n{\"prets_rendus_rpcs3\": [\"BCES00850_USER1\"], \"crees\": [], \"a_cet_emplacement\": true, \"a_son_archive\": false, \"mis_de_cote\": [], \"vers\": null, \"raisons\": {}}\n"
  },
  "arbre": [
   "f 644 a0e6edca9daaed4c config.json",
@@ -321,12 +321,12 @@
   "f 644 2087cef0185c89e9 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000002/game/BCES00850_USER1/PARAM.SFO",
   "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000002/game/BCES00850_USER1/USRDIR/",
   "f 644 2dae801ecb014d73 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000002/game/BCES00850_USER1/USRDIR/littlefart3",
-  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000003/",
-  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000003/game/",
-  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000003/game/BCES00850_USER1/",
-  "f 644 2087cef0185c89e9 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000003/game/BCES00850_USER1/PARAM.SFO",
-  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000003/game/BCES00850_USER1/USRDIR/",
-  "f 644 2dae801ecb014d73 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000003/game/BCES00850_USER1/USRDIR/littlefart3",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000004/",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000004/game/",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000004/game/BCES00850_USER1/",
+  "f 644 2087cef0185c89e9 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000004/game/BCES00850_USER1/PARAM.SFO",
+  "d 755 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000004/game/BCES00850_USER1/USRDIR/",
+  "f 644 2dae801ecb014d73 state/bces00850/joueur-ami/backups/20261122T000000-1795305600000000004/game/BCES00850_USER1/USRDIR/littlefart3",
   "f 644 9e0d33c0a8aff950 state/bces00850/joueur-ami/display.json",
   "f 644 8eb5c78a634595b0 state/bces00850/joueur-ami/emulator.log",
   "f 644 4bc69646f1644ff9 state/bces00850/joueur-ami/exit.json",

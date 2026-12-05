@@ -223,11 +223,13 @@
   "d 755 state/bles01951/neuve/home/.config/rpcs3/input_configs/global/",
   "f 644 da9fd5711b721afe state/bles01951/neuve/home/.config/rpcs3/input_configs/global/salle.yml",
   "f 644 5f7cf50f9e572f30 state/bles01951/neuve/pads.log",
+  "f 644 7df25ff0ba0c0b1a state/bles01951/neuve/pret-au-partage",
   "f 644 e3b0c44298fc1c14 state/bles01951/neuve/running.lock",
   "d 755 state/bles01951/partage-rpcs3/",
   "d 755 state/bles01951/partage-rpcs3/cache/",
   "f 644 e3b0c44298fc1c14 state/bles01951/partage-rpcs3/ecrivain.lock",
   "d 755 state/bles01951/partage-rpcs3/game/",
-  "d 755 state/bles01951/partage-rpcs3/mesa_shader_cache/"
+  "d 755 state/bles01951/partage-rpcs3/mesa_shader_cache/",
+  "f 644 29c78313431e9f1b state/bles01951/partage-rpcs3/prets.json"
  ]
 }

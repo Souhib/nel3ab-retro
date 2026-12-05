@@ -2260,6 +2260,34 @@ def verifier_le_paquet(installe: Installe, titre: str) -> None:
         )
 
 
+def verifier_la_version_du_partage(
+    partage: Path, titre: str, historique: tuple[Installe, ...]
+) -> None:
+    """Le dossier du titre du partage est à la version de la dernière mise à jour de son
+    historique, ou un refus, avant tout conteneur.
+
+    L'outil inscrit un paquet après que RPCS3 l'a installé: coupé entre les deux (Ctrl-C),
+    il laisse le partage en avance sur son historique. Les salles qui écrivent joueraient
+    alors une version que la copie privée n'aurait pas, et son journal la dirait à jour
+    (revue du 5 décembre 2026). Les partages du labo maj-lbp gardaient l'APP_VER de leur
+    dernière mise à jour après les parties de leurs salles (01.30, 01.33, 01.26, lus le
+    5 décembre 2026). Sans mise à jour à version connue dans l'historique, ou sans
+    PARAM.SFO au partage, rien à comparer.
+    """
+    majs = [installe for installe in historique if installe.paquet.drapeaux & PATCH]
+    if not majs or not majs[-1].version:
+        return
+    lue = version_du_dossier(partage, "game", titre)
+    if lue is not None and lue != majs[-1].version:
+        raise ValueError(
+            f"PlayStation 3 share of {titre} is at version {lue or 'unknown'}, and its "
+            f"receipt's history ends at update {majs[-1].version}: a run of "
+            "moteurs/rpcs3/contenus.py may have stopped between an install and its receipt. "
+            "A private copy would play another version than the room that writes the share: "
+            "rebuild the share's title folder with the tool (docs/playstation.md)"
+        )
+
+
 def copier_en_prive(
     contexte: Contexte, recu: Recu, lancer: Callable[..., subprocess.CompletedProcess] = executer
 ) -> Copie | None:
@@ -2289,6 +2317,7 @@ def copier_en_prive(
     if recu.historique is None:
         return Copie((), 0, 0, 0.0, SANS_HISTORIQUE)
     historique = recu.historique
+    verifier_la_version_du_partage(slot.parent / PARTAGE, serie, historique)
     debut = time.monotonic()
     sans_lien(slot, *PARTAGES["game"], serie)
     faits, en_cours = lire_recu_prive(slot, serie)

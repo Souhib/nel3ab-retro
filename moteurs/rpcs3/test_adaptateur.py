@@ -3000,6 +3000,47 @@ class CopiePrivee(unittest.TestCase):
             (ligne,) = copie_du_journal(journal)
             self.assertIn("rang 2", ligne["reprise"])
 
+    def test_un_partage_en_avance_sur_son_historique_refuse_la_copie_privee(self):
+        """L'outil est coupé (Ctrl-C) après que RPCS3 a installé la 1.34 dans le partage,
+        avant que le reçu l'inscrive. Les salles qui écrivent jouent la 1.34; l'historique
+        s'arrête à la 1.33. Une copie privée en 1.33 jouerait la version d'avant, le mélange
+        qui a fait tomber RPCS3 au labo (r4, r14), et son journal la dirait à jour. La salle
+        privée refuse, avant tout conteneur, et dit les deux versions."""
+
+        class CoupeApresLInstallation(essai.FauxDocker):
+            def installer(self, argv):
+                super().installer(argv)
+                raise KeyboardInterrupt
+
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = contexte_lbp2(racine)
+            outil(contexte, *chaine_de_littlebigplanet_2(racine))
+            maj3 = essai.paquet(racine / "maj-0134.pkg", LBP2_MAJ, drm=3, drapeaux=MISE_A_JOUR)
+            with maj3.open("r+b") as fichier:
+                fichier.seek(-2, os.SEEK_END)
+                fichier.write(b"!!")
+            with (
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                contenus.installer(
+                    contexte.config,
+                    contexte.emplacement.parent,
+                    [maj3],
+                    executer=CoupeApresLInstallation(versions=VERSIONS),
+                )
+            titre = partage(contexte) / "game/BCES00850"
+            self.assertEqual(disque.psf((titre / "PARAM.SFO").read_bytes())["APP_VER"], "01.34")
+            docker = essai.FauxDocker(versions=VERSIONS)
+            _plan, journal, erreur = en_prive(contexte, docker)
+            self.assertIsInstance(erreur, ValueError)
+            self.assertIn("01.34", str(erreur))
+            self.assertIn("01.33", str(erreur))
+            self.assertEqual(docker.appels, [])
+            (ligne,) = copie_du_journal(journal)
+            self.assertIn("01.34", ligne["refus"])
+
     def test_jumeau_la_salle_qui_ecrit_n_installe_rien_dans_son_emplacement(self):
         """La salle qui écrit le partage voit son dev_hdd0/game, mises à jour comprises."""
         with tempfile.TemporaryDirectory() as temporaire:

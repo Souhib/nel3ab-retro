@@ -1154,6 +1154,16 @@ LECTURE_SANS_MARQUE = (
 SANS_MARQUE = "une autre salle écrit le partage et ce titre n'a pas de marque d'installation connue"
 #: Ce que la raison d'une salle privée ajoute quand elle relie des dossiers du reçu.
 RELIES_EN_PRIVE = "; les dossiers du reçu hors de celui du titre sont lus en lecture seule"
+#: La raison d'une salle d'un LittleBigPlanet qui lit le partage dans la disposition C, et le
+#: début de celle qui ne la prend pas (ADR D77, 5 décembre 2026, la nuit).
+LU_EN_C = (
+    "une autre salle écrit le partage: son installation à jour est lue dans la "
+    "disposition C, USRDIR/output privé et USRDIR/EBOOT.BIN copié"
+)
+SANS_C = "une autre salle écrit le partage et la disposition C n'est pas prise: "
+#: Pourquoi un partage où l'outil seul a installé, ou que le jeu n'a pas fini d'installer,
+#: ne donne pas la disposition C.
+PAS_DE_HASH = "pas de USRDIR/hash.dat: l'installation du jeu n'est pas dans le partage"
 
 
 def dossier_de_jeu(dossier: Path, *fichiers: str) -> Path:
@@ -1344,7 +1354,7 @@ class PriveAvecContenus(unittest.TestCase):
                 Path(temporaire), (LBP2_DLC, "BCES00850DLC0", 2)
             )
             self.assertEqual(modes(journal), ["prive"])
-            self.assertEqual(journal[0]["raison"], SANS_MARQUE + RELIES_EN_PRIVE)
+            self.assertEqual(journal[0]["raison"], SANS_C + PAS_DE_HASH + RELIES_EN_PRIVE)
             dossier = partage(contexte)
             self.assertEqual(
                 [m for m in montes(plan) if PARTAGE in m], lus(dossier, "BCES00850DLC0")
@@ -1376,7 +1386,7 @@ class PriveAvecContenus(unittest.TestCase):
             plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
             self.assertIsNone(erreur)
             self.assertEqual(modes(journal), ["prive"])
-            self.assertEqual(journal[0]["raison"], SANS_MARQUE)
+            self.assertEqual(journal[0]["raison"], SANS_C + PAS_DE_HASH)
             self.assertEqual([m for m in montes(plan) if PARTAGE in m], [])
             self.assertEqual(sorted(os.listdir(jeu_de(contexte))), ["BCES00850"])
             self.assertFalse(any(p.is_symlink() for p in jeu_de(contexte).rglob("*")))
@@ -1501,7 +1511,7 @@ class PriveAvecContenus(unittest.TestCase):
             with autre_salle(partage_lbp2):
                 plan, journal = preparer(contexte)
             self.assertEqual(modes(journal), ["prive"])
-            self.assertTrue(journal[0]["raison"].startswith(SANS_MARQUE), journal[0])
+            self.assertTrue(journal[0]["raison"].startswith(SANS_C + PAS_DE_HASH), journal[0])
             self.assertIn("BCES00850DLC0", journal[0]["raison"])
             self.assertEqual([m for m in montes(plan) if PARTAGE in m], [])
             jeu = jeu_de(contexte)
@@ -3126,6 +3136,702 @@ class CopiePrivee(unittest.TestCase):
                 arretes = lancement.stop_orphans(contexte.pads.parent)
             self.assertEqual(arretes, [nom])
             self.assertEqual(dockerd.conteneurs, {})
+
+
+# --- La disposition C (ADR D77, 5 décembre 2026, la nuit) -----------------------------------
+
+#: Le dossier d'une personne que chaque LittleBigPlanet écrit (la GOTY au titre de l'édition
+#: standard), le contenu que son reçu nomme hors du dossier du titre, et ce dossier.
+PERSONNEL = {LBP1: "BCES00141_USER1", LBP2: "BCES00850_USER1", LBP3: "BCES01663_USER1"}
+HORS_DU_TITRE = {LBP1: (LBP1_DLC, "BCES00141DLC0"), LBP2: (LBP2_DLC, "BCES00850DLC0")}
+#: Le dossier du titre des trois partages du labo lbp-lecteur après leurs salles (etats/c, lus
+#: le 5 décembre 2026), réduit: les mêmes niveaux et les mêmes sortes d'entrées, moins de
+#: contenus. Par titre: l'APP_VER; les fichiers et les dossiers du premier niveau; les
+#: fichiers de USRDIR hors EBOOT.BIN et hash.dat; USRDIR/output hors dl (« / » pour un
+#: dossier); USRDIR/patches hors cumulative.txt, None quand le titre n'en a pas.
+A_JOUR = {
+    LBP1: (
+        "01.30",
+        ("ICON0.PNG", "ICON0_00.PNG", "PS3LOGO.DAT"),
+        (),
+        ("data.farc", "data.sdat", "patch7.farc", "patch8.farc", "patch.sdat"),
+        ("brg_patch.map",),
+        None,
+    ),
+    LBP2: (
+        "01.33",
+        ("ICON0.PNG", "ICON0_00.PNG", "PS3LOGO.DAT"),
+        ("CROSSDIR", "TROPDIR"),
+        ("data.farc", "data.sdat", "finalfantasy.edat", "muppetspack1.edat"),
+        ("brg_patch.map", "dad_cache/"),
+        ("cumulative_0133.farc", "patch.edat"),
+    ),
+    LBP3: (
+        "01.26",
+        ("ICON0.PNG", "ICON0_00.PNG", "PIC1.PNG", "PS3LOGO.DAT"),
+        ("TROPDIR",),
+        ("data_001.farc", "data.sdat", "hub_sumo.edat", "mythical_pack.edat"),
+        ("brg_patch.map", "brg_patch.map.csv", "dad_cache/", "playfartbuild_12_349_6B144575"),
+        ("cumulative_0126.farc", "patch_0101.farc.csv", "patch.sdat", "patch.sdat.csv"),
+    ),
+}
+#: USRDIR/output/dl: 100 Mio creux dans les partages du labo, dont 80 Kio de données pour
+#: LittleBigPlanet 3. Ici 4 Mio, et des données à 1 Mio.
+DL_OCTETS = 4 << 20
+DL_DONNEES = b"telechargement" * 128
+
+
+def partage_a_jour(partage: Path, titre: str, modele: str | None = None) -> Path:
+    """Le dossier du titre du partage après la première partie d'un écrivain, à jour: le jeu y
+    a installé ses données, écrit USRDIR/hash.dat, et LittleBigPlanet 2 et 3 ont fusionné
+    leurs mises à jour (cumulative.txt). `modele`: le titre dont il prend la forme."""
+    version, premier, dossiers, fichiers, output, patches = A_JOUR[modele or titre]
+    titre = titre.upper()
+    jeu = partage / "game" / titre
+    usr = jeu / "USRDIR"
+    (usr / "gamedata/audio").mkdir(parents=True)
+    (jeu / "PARAM.SFO").write_bytes(
+        essai.images.psf({"TITLE_ID": titre, "CATEGORY": "HG", "APP_VER": version})
+    )
+    for nom in premier:
+        (jeu / nom).write_bytes(f"{titre}/{nom}".encode())
+    for nom in dossiers:
+        dossier_de_jeu(jeu / nom)
+    (usr / "EBOOT.BIN").write_bytes(b"SCE\x00" + f"EBOOT de {titre} {version}".encode() * 32)
+    (usr / "hash.dat").write_bytes(bytes(range(20)))
+    (usr / "gamedata/audio/musique.fsb").write_bytes(b"son")
+    for nom in fichiers:
+        (usr / nom).write_bytes(f"{titre}/USRDIR/{nom}".encode())
+    (usr / "output").mkdir()
+    for nom in output:
+        if nom.endswith("/"):
+            (usr / "output" / nom).mkdir()
+        else:
+            (usr / "output" / nom).write_bytes(f"{titre}/output/{nom}".encode())
+    with (usr / "output/dl").open("wb") as dl:
+        dl.truncate(DL_OCTETS)
+        dl.seek(1 << 20)
+        dl.write(DL_DONNEES)
+    if patches is not None:
+        (usr / "patches").mkdir()
+        for nom in patches:
+            (usr / "patches" / nom).write_bytes(f"{titre}/patches/{nom}".encode())
+        (usr / "patches/cumulative.txt").write_bytes(version.replace(".", "").encode())
+    return jeu
+
+
+def lbp_c(racine: Path, titre: str = LBP3, choix: str = "joueur-ami"):
+    """Une deuxième salle d'un LittleBigPlanet à jour: le partage tel que l'écrivain l'a
+    laissé, ce que RPCS3 y crée pour tout jeu, le contenu hors du dossier du titre que le reçu
+    nomme et sa licence (LittleBigPlanet 3 n'en a pas), et le dossier de la personne."""
+    contenu = HORS_DU_TITRE.get(titre)
+    dossier = licences(racine, *([contenu[0]] if contenu else []))
+    contexte = preparation(racine, choix=choix, titre=titre, licences=str(dossier))
+    ce_que_rpcs3_cree(partage(contexte))
+    partage_a_jour(partage(contexte), titre)
+    # Le verrou de l'écrivain qui a joué, que `autre_salle` tient ensuite.
+    (partage(contexte) / "ecrivain.lock").touch()
+    if contenu:
+        dossier_de_jeu(partage(contexte) / "game" / contenu[1], "USRDIR/costume.edat")
+        recu(partage(contexte), titre.upper(), (*contenu, 2))
+    a_soi(contexte, PERSONNEL[titre])
+    return contexte
+
+
+def titre_de(contexte) -> Path:
+    return jeu_de(contexte) / contexte.titre.upper()
+
+
+def les_liens(dossier: Path) -> dict[str, str]:
+    """Les liens de `dossier`, et leur cible."""
+    return {
+        nom: os.readlink(dossier / nom)
+        for nom in sorted(os.listdir(dossier))
+        if (dossier / nom).is_symlink()
+    }
+
+
+def disposition_du_journal(journal: list[dict]) -> list[dict]:
+    return [ligne for ligne in journal if "disposition_c_rpcs3" in ligne]
+
+
+def creux(chemin: Path) -> bool:
+    """Le fichier tient moins de blocs sur le disque que sa taille: il a des trous."""
+    etat = chemin.stat()
+    return etat.st_blocks * 512 < etat.st_size
+
+
+def disposition_d_hier(contexte, eboot_lie: bool = False, output_lie: bool = False) -> Path:
+    """Le dossier du titre qu'une salle C a laissé dans l'emplacement, fait à la main comme
+    le labo lbp-lecteur l'a lu (emplacement n2 de LittleBigPlanet 2 après c17): un lien par
+    entrée du partage hors USRDIR; dans USRDIR, un lien par entrée hors output et EBOOT.BIN,
+    copié; le PARAM.SFO que RPCS3 a réécrit par-dessus son lien; dans output, le lien de
+    chaque brg_patch.*, et dl et dad_cache, écrits par le jeu. `eboot_lie`: EBOOT.BIN relié,
+    comme le premier prototype (salles c2, c4); `output_lie`: output relié (salle c12)."""
+    titre = contexte.titre.upper()
+    source = partage(contexte) / "game" / titre
+    dossier = jeu_de(contexte) / titre
+    (dossier / "USRDIR").mkdir(parents=True)
+    for nom in sorted(os.listdir(source)):
+        if nom == "PARAM.SFO":
+            (dossier / nom).write_bytes(b"\x00PSF que RPCS3 a reecrit")
+        elif nom != "USRDIR":
+            (dossier / nom).symlink_to(f"{LECTURE}/{titre}/{nom}")
+    for nom in sorted(os.listdir(source / "USRDIR")):
+        if (nom == "EBOOT.BIN" and not eboot_lie) or (nom == "output" and not output_lie):
+            continue
+        (dossier / "USRDIR" / nom).symlink_to(f"{LECTURE}/{titre}/USRDIR/{nom}")
+    if not eboot_lie:
+        shutil.copyfile(source / "USRDIR/EBOOT.BIN", dossier / "USRDIR/EBOOT.BIN")
+    if not output_lie:
+        output = dossier / "USRDIR/output"
+        (output / "dad_cache").mkdir(parents=True)
+        for nom in sorted(os.listdir(source / "USRDIR/output")):
+            if nom.startswith("brg_patch."):
+                (output / nom).symlink_to(f"{LECTURE}/{titre}/USRDIR/output/{nom}")
+        (output / "dl").write_bytes(b"ecrit par le jeu")
+        (output / "dad_cache/cache").write_bytes(b"cache du jeu")
+    return dossier
+
+
+class DispositionC(unittest.TestCase):
+    """La deuxième salle d'un LittleBigPlanet à jour lit le partage dans la disposition C (ADR
+    D77, décision du propriétaire du 5 décembre 2026, la nuit): le dossier du titre de
+    l'emplacement est un vrai dossier de liens vers le partage en lecture seule, sauf USRDIR,
+    un vrai dossier de liens, où output est privé et EBOOT.BIN copié. Prouvé au labo
+    lbp-lecteur sur un prototype (dix salles sans ligne fatale); un emplacement qui a sa
+    propre installation la garde, et un partage sans la marque donne la copie privée."""
+
+    def test_la_deuxieme_salle_d_un_littlebigplanet_a_jour_lit_le_partage_dans_la_disposition_c(
+        self,
+    ):
+        """Chaque entrée du dossier du titre du partage a son lien, sauf USRDIR, un vrai
+        dossier; dans USRDIR, chaque entrée a son lien, sauf output, privé, et EBOOT.BIN,
+        copié. output relie les brg_patch.* du partage et reçoit dl, creux. Tout dev_hdd0/game
+        du partage est monté en lecture seule, rien n'y est écrit, rien n'est installé, et le
+        dossier de la personne ne change pas. Les contenus hors du dossier du titre se
+        relient comme avant, et chaque contenu est vu."""
+        for titre in (LBP1, LBP2, LBP3):
+            with self.subTest(titre=titre), tempfile.TemporaryDirectory() as temporaire:
+                contexte = lbp_c(Path(temporaire), titre)
+                dossier, nom_du_titre = partage(contexte), titre.upper()
+                source = dossier / "game" / nom_du_titre
+                avant = arbre(dossier)
+                sien = arbre(jeu_de(contexte) / PERSONNEL[titre])
+                docker = essai.FauxDocker()
+                plan, journal, erreur = en_prive(contexte, docker)
+                self.assertIsNone(erreur)
+                self.assertEqual(modes(journal), ["lecture-c"])
+                self.assertEqual(journal[0]["raison"], LU_EN_C)
+                self.assertEqual(docker.appels, [])
+                self.assertEqual(arbre(dossier), avant, "rien n'est écrit au partage")
+                self.assertEqual([m for m in montes(plan) if PARTAGE in m], lus(dossier, titre))
+                self.assertFalse(
+                    any(m.split(":")[1] in (JEU, CACHE, MESA) for m in montes(plan)), montes(plan)
+                )
+                ici = titre_de(contexte)
+                self.assertEqual(sorted(os.listdir(ici)), sorted(os.listdir(source)))
+                self.assertEqual(
+                    les_liens(ici),
+                    {
+                        n: f"{LECTURE}/{nom_du_titre}/{n}"
+                        for n in os.listdir(source)
+                        if n != "USRDIR"
+                    },
+                )
+                usr = ici / "USRDIR"
+                self.assertTrue(usr.is_dir() and not usr.is_symlink())
+                self.assertEqual(sorted(os.listdir(usr)), sorted(os.listdir(source / "USRDIR")))
+                self.assertEqual(
+                    les_liens(usr),
+                    {
+                        n: f"{LECTURE}/{nom_du_titre}/USRDIR/{n}"
+                        for n in os.listdir(source / "USRDIR")
+                        if n not in ("output", "EBOOT.BIN")
+                    },
+                )
+                self.assertFalse((usr / "EBOOT.BIN").is_symlink())
+                self.assertEqual(
+                    (usr / "EBOOT.BIN").read_bytes(), (source / "USRDIR/EBOOT.BIN").read_bytes()
+                )
+                output = usr / "output"
+                self.assertTrue(output.is_dir() and not output.is_symlink())
+                brg = sorted(n for n in os.listdir(source / "USRDIR/output") if "brg_patch." in n)
+                self.assertTrue(brg)
+                self.assertEqual(
+                    les_liens(output),
+                    {n: f"{LECTURE}/{nom_du_titre}/USRDIR/output/{n}" for n in brg},
+                )
+                self.assertEqual(sorted(os.listdir(output)), sorted([*brg, "dl"]))
+                self.assertEqual(
+                    (output / "dl").read_bytes(), (source / "USRDIR/output/dl").read_bytes()
+                )
+                self.assertTrue(creux(output / "dl"))
+                self.assertEqual(arbre(jeu_de(contexte) / PERSONNEL[titre]), sien)
+                (ligne,) = disposition_du_journal(journal)
+                self.assertEqual(
+                    (ligne["disposition_c_rpcs3"], ligne["eboot"], ligne["semes"]),
+                    ("faite", "copie", ["dl"]),
+                )
+                if titre in HORS_DU_TITRE:
+                    cid, hors = HORS_DU_TITRE[titre]
+                    self.assertTrue((jeu_de(contexte) / hors / "USRDIR").is_symlink())
+                    (contenu,) = contenus_du_journal(journal)
+                    self.assertEqual(
+                        (contenu["relies"], contenu["vus"], contenu["licences"]),
+                        ([nom_du_titre, hors], True, 1),
+                    )
+                    self.assertEqual(sorted(exdata(contexte)), [f"{cid}.rap"])
+
+    def test_la_disposition_c_se_refait_a_chaque_depart_et_garde_le_output_prive(self):
+        """Pendant la partie, RPCS3 réécrit le PARAM.SFO par-dessus son lien (et laisse son
+        fichier provisoire s'il meurt pendant), le jeu écrit dl, dad_cache et un
+        playfartbuild_*. Puis le partage change: un contenu part, un autre arrive, une mise à
+        jour change EBOOT.BIN. Au départ suivant, le lien du contenu parti n'est plus là,
+        celui du nouveau oui, le PARAM.SFO redevient un lien, EBOOT.BIN est recopié, et le
+        output privé garde ce que le jeu y a écrit. Un départ de plus sans changement ne
+        réécrit pas EBOOT.BIN."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = lbp_c(Path(temporaire), LBP3)
+            _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertIsNone(erreur)
+            self.assertEqual(modes(journal), ["lecture-c"])
+            ici, source = titre_de(contexte), partage(contexte) / "game/BCES01663"
+            usr, output = ici / "USRDIR", ici / "USRDIR/output"
+            (ici / "PARAM.SFO").unlink()
+            (ici / "PARAM.SFO").write_bytes(b"\x00PSF que RPCS3 a reecrit")
+            provisoire = ici / "\uff04PARAM.SFO.4Fq2Zx.tmp"
+            provisoire.write_bytes(b"\x00PSF coupe")
+            (output / "dl").write_bytes(b"ecrit par le jeu")
+            (output / "dad_cache").mkdir()
+            (output / "dad_cache/cache").write_bytes(b"cache du jeu")
+            (output / "playfartbuild_12_349_6B145831").write_bytes(b"profil en cours")
+            (source / "USRDIR/hub_sumo.edat").unlink()
+            (source / "USRDIR/journeyhome_pack.edat").write_bytes(b"NPD")
+            (source / "USRDIR/EBOOT.BIN").write_bytes(b"SCE\x00 de la mise a jour suivante")
+            _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertIsNone(erreur)
+            self.assertEqual(modes(journal), ["lecture-c"])
+            self.assertNotIn("hub_sumo.edat", os.listdir(usr))
+            self.assertEqual(
+                les_liens(usr).get("journeyhome_pack.edat"),
+                f"{LECTURE}/BCES01663/USRDIR/journeyhome_pack.edat",
+            )
+            self.assertEqual(les_liens(ici).get("PARAM.SFO"), f"{LECTURE}/BCES01663/PARAM.SFO")
+            self.assertFalse(provisoire.exists())
+            self.assertEqual(
+                (usr / "EBOOT.BIN").read_bytes(), b"SCE\x00 de la mise a jour suivante"
+            )
+            self.assertEqual((output / "dl").read_bytes(), b"ecrit par le jeu")
+            self.assertEqual((output / "dad_cache/cache").read_bytes(), b"cache du jeu")
+            self.assertEqual(
+                (output / "playfartbuild_12_349_6B145831").read_bytes(), b"profil en cours"
+            )
+            (ligne,) = disposition_du_journal(journal)
+            self.assertEqual((ligne["eboot"], ligne["semes"]), ("copie", []))
+            noeud = (usr / "EBOOT.BIN").stat().st_ino
+            _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertIsNone(erreur)
+            (ligne,) = disposition_du_journal(journal)
+            self.assertEqual(ligne["eboot"], "identique")
+            self.assertEqual((usr / "EBOOT.BIN").stat().st_ino, noeud)
+
+    def test_sans_la_marque_du_partage_la_disposition_c_n_est_pas_prise(self):
+        """La marque: USRDIR/hash.dat, un fichier ordinaire que seul le jeu écrit à la fin de
+        son installation; et, avec USRDIR/patches, aucun patch_*.farc et cumulative.txt égal
+        à l'APP_VER sans le point. Chaque jumeau défait une part de la marque dans le partage
+        de LittleBigPlanet 3, que la salle lit ensuite: elle joue sa copie privée, sans aucun
+        lien, et la raison dit ce qui manque. « intacte » est le témoin: le même partage sans
+        changement donne la disposition C."""
+
+        def lien_vers_ailleurs(usr: Path) -> None:
+            ailleurs = usr.parents[4] / "ailleurs.dat"
+            ailleurs.write_bytes(bytes(20))
+            (usr / "hash.dat").unlink()
+            (usr / "hash.dat").symlink_to(ailleurs)
+
+        def outil_seul(usr: Path) -> None:
+            # Ce que l'outil des contenus laisse sans le jeu (labo maj-lbp, état p): ni
+            # données du jeu, ni hash.dat, ni fusion; un patch_*.farc par mise à jour.
+            for nom in ("hash.dat", "data_001.farc", "data.sdat", "patches/cumulative.txt"):
+                (usr / nom).unlink()
+            shutil.rmtree(usr / "gamedata")
+            (usr / "patches/patch_0126.farc").write_bytes(b"maj")
+
+        cas = {
+            "intacte": (lambda _usr: None, None),
+            "sans hash.dat": (lambda usr: (usr / "hash.dat").unlink(), PAS_DE_HASH),
+            "hash.dat un lien": (
+                lien_vers_ailleurs,
+                "USRDIR/hash.dat est un lien, pas un fichier ordinaire",
+            ),
+            "patch_0127.farc": (
+                lambda usr: (usr / "patches/patch_0127.farc").write_bytes(b"maj"),
+                "mises à jour pas encore fusionnées par le jeu: patch_0127.farc",
+            ),
+            "cumulative.txt 0100": (
+                lambda usr: (usr / "patches/cumulative.txt").write_bytes(b"0100"),
+                "USRDIR/patches/cumulative.txt dit '0100' et le PARAM.SFO 01.26: la fusion "
+                "n'est pas celle de cette version",
+            ),
+            "sans cumulative.txt": (
+                lambda usr: (usr / "patches/cumulative.txt").unlink(),
+                "pas de USRDIR/patches/cumulative.txt: les mises à jour ne sont pas fusionnées",
+            ),
+            "outil seul": (outil_seul, PAS_DE_HASH),
+        }
+        for nom, (changer, raison) in cas.items():
+            with self.subTest(nom), tempfile.TemporaryDirectory() as temporaire:
+                contexte = lbp_c(Path(temporaire), LBP3)
+                changer(partage(contexte) / "game/BCES01663/USRDIR")
+                docker = essai.FauxDocker()
+                _plan, journal, erreur = en_prive(contexte, docker)
+                self.assertIsNone(erreur)
+                self.assertEqual(docker.appels, [])
+                if raison is None:
+                    self.assertEqual(modes(journal), ["lecture-c"])
+                    self.assertTrue((titre_de(contexte) / "ICON0.PNG").is_symlink())
+                    continue
+                self.assertEqual(modes(journal), ["prive"])
+                self.assertEqual(journal[0]["raison"], SANS_C + raison)
+                self.assertFalse(titre_de(contexte).exists())
+                self.assertEqual(disposition_du_journal(journal), [])
+
+    def test_un_emplacement_qui_a_sa_propre_installation_ne_prend_jamais_la_disposition_c(self):
+        """La règle du propriétaire: l'installation d'une personne n'est ni retirée ni
+        déplacée. Celle que la copie privée ou le disque ont faite dans l'emplacement reste
+        telle quelle, même faite de fichiers que la disposition C a aussi (un PARAM.SFO, un
+        EBOOT.BIN), et la salle joue sa copie privée. Le témoin: un emplacement neuf, avec le
+        même partage, prend la disposition C."""
+        cas = {
+            "installée par le jeu": (
+                "USRDIR/EBOOT.BIN",
+                "USRDIR/data.farc",
+                "USRDIR/gamedata/audio/musique.fsb",
+                "USRDIR/output/dl",
+            ),
+            "des fichiers seuls": ("USRDIR/EBOOT.BIN",),
+            "aucune": None,
+        }
+        for nom, fichiers in cas.items():
+            with self.subTest(nom), tempfile.TemporaryDirectory() as temporaire:
+                contexte = lbp_c(Path(temporaire), LBP2)
+                propre = (
+                    dossier_de_jeu(titre_de(contexte), *fichiers) if fichiers is not None else None
+                )
+                avant = arbre(propre) if propre is not None else None
+                _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+                self.assertIsNone(erreur)
+                if propre is None:
+                    self.assertEqual(modes(journal), ["lecture-c"])
+                    continue
+                self.assertEqual(modes(journal), ["prive"])
+                self.assertEqual(
+                    journal[0]["raison"],
+                    SANS_C + "l'emplacement a sa propre installation de ce titre, gardée et mise à "
+                    "jour par la copie privée" + RELIES_EN_PRIVE,
+                )
+                self.assertEqual(arbre(propre), avant)
+                self.assertEqual(disposition_du_journal(journal), [])
+
+    def test_quand_la_marque_tombe_la_disposition_c_d_hier_est_defaite_avant_la_copie_privee(self):
+        """Le propriétaire installe une mise à jour, que personne n'a encore fusionnée: le
+        partage perd sa marque. La salle C d'hier laisse son dossier: la salle défait ce
+        qu'elle y avait fait (liens, copie d'EBOOT.BIN, le PARAM.SFO de RPCS3, le output
+        privé), dit au journal ce qui part, puis installe sa copie privée dans un dossier sans
+        aucun lien mort (le trou nommé par le labo lbp-lecteur). Au départ suivant, la marque
+        revenue, l'emplacement a sa propre installation: il la garde."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = contexte_lbp2(racine)
+            maj1, maj2, costume, dlc0 = chaine_de_littlebigplanet_2(racine)
+            outil(contexte, maj1, maj2, costume, dlc0)
+            source = partage(contexte) / "game/BCES00850"
+            # L'écrivain a joué: l'installation du jeu, la fusion de la 01.33.
+            completer = partage_a_jour(racine / "modele", "bces00850")
+            for chemin in sorted(completer.rglob("*")):
+                cible = source / chemin.relative_to(completer)
+                if chemin.is_dir():
+                    cible.mkdir(exist_ok=True)
+                elif chemin.name != "PARAM.SFO" and not cible.exists():
+                    shutil.copyfile(chemin, cible)
+            hier = disposition_d_hier(contexte)
+            sien = arbre(a_soi(contexte))
+            maj3 = essai.paquet(racine / "maj-0134.pkg", LBP2_MAJ, drm=3, drapeaux=MISE_A_JOUR)
+            with maj3.open("r+b") as fichier:
+                fichier.seek(-2, os.SEEK_END)
+                fichier.write(b"!!")
+            outil(contexte, maj3)
+            (source / "USRDIR/patches/patch_0134.farc").write_bytes(b"maj")
+            docker = essai.FauxDocker(versions=VERSIONS)
+            _plan, journal, erreur = en_prive(contexte, docker)
+            self.assertIsNone(erreur)
+            self.assertEqual(modes(journal), ["prive"])
+            self.assertEqual(
+                journal[0]["raison"],
+                SANS_C
+                + "mises à jour pas encore fusionnées par le jeu: patch_0134.farc"
+                + RELIES_EN_PRIVE,
+            )
+            (ligne,) = disposition_du_journal(journal)
+            self.assertEqual(
+                (ligne["disposition_c_rpcs3"], ligne["titre"], ligne["output"]),
+                ("defaite", "BCES00850", ["brg_patch.map", "dad_cache", "dl"]),
+            )
+            self.assertEqual(len(docker.runs()), 4)
+            self.assertFalse(any(p.is_symlink() for p in hier.rglob("*")), list(hier.rglob("*")))
+            self.assertFalse((hier / "USRDIR/output").exists())
+            self.assertFalse((hier / "USRDIR/EBOOT.BIN").exists())
+            self.assertEqual(disque.psf((hier / "PARAM.SFO").read_bytes())["APP_VER"], "01.34")
+            self.assertEqual(arbre(jeu_de(contexte) / "BCES00850_USER1"), sien)
+            # L'écrivain fusionne la 01.34: la marque revient, l'installation de
+            # l'emplacement reste.
+            (source / "USRDIR/patches/patch_0134.farc").unlink()
+            (source / "USRDIR/patches/cumulative.txt").write_bytes(b"0134")
+            avant = arbre(hier)
+            docker = essai.FauxDocker(versions=VERSIONS)
+            _plan, journal, erreur = en_prive(contexte, docker)
+            self.assertIsNone(erreur)
+            self.assertEqual(modes(journal), ["prive"])
+            self.assertIn("sa propre installation", journal[0]["raison"])
+            self.assertEqual(docker.appels, [])
+            self.assertEqual(arbre(hier), avant)
+
+    def test_un_dossier_qui_mele_la_disposition_c_et_autre_chose_refuse_la_salle(self):
+        """Des liens de la disposition C et ce qu'elle ne fait jamais: un vrai dossier dans
+        USRDIR (une installation par-dessus), un fichier au premier niveau, un lien vers
+        ailleurs. Ni la disposition C ni la copie privée ne le remplacent: la salle refuse,
+        avant toute commande, le dit au journal et ne change rien, avec ou sans la marque.
+        Les témoins: le fichier provisoire que RPCS3 laisse s'il meurt en réécrivant le
+        PARAM.SFO, et rien de plus, donnent la disposition C."""
+        cas = {
+            "un vrai dossier dans USRDIR": ("USRDIR/installation/musique.fsb", True),
+            "un fichier au premier niveau": ("notes.bin", True),
+            "un lien vers ailleurs": ("lien", True),
+            "le fichier provisoire de RPCS3": ("\uff04PARAM.SFO.4Fq2Zx.tmp", False),
+            "rien de plus": (None, False),
+        }
+        for nom, (ajout, refus) in cas.items():
+            for marque in (True, False):
+                with (
+                    self.subTest(nom, marque=marque),
+                    tempfile.TemporaryDirectory() as temporaire,
+                ):
+                    contexte = lbp_c(Path(temporaire), LBP2)
+                    hier = disposition_d_hier(contexte)
+                    if ajout == "lien":
+                        (hier / "PIC1.PNG").symlink_to("/run-data/ailleurs/PIC1.PNG")
+                    elif ajout is not None:
+                        (hier / ajout).parent.mkdir(parents=True, exist_ok=True)
+                        (hier / ajout).write_bytes(b"autre chose")
+                    if not marque:
+                        (partage(contexte) / "game/BCES00850/USRDIR/hash.dat").unlink()
+                    avant = arbre(hier)
+                    docker = essai.FauxDocker()
+                    _plan, journal, erreur = en_prive(contexte, docker)
+                    self.assertEqual(docker.appels, [])
+                    if not refus:
+                        self.assertIsNone(erreur)
+                        self.assertEqual(modes(journal), ["lecture-c" if marque else "prive"])
+                        continue
+                    self.assertIsInstance(erreur, ValueError)
+                    self.assertIn("mixes the C layout", str(erreur))
+                    self.assertEqual(modes(journal), [])
+                    (ligne,) = disposition_du_journal(journal)
+                    self.assertEqual(
+                        (ligne["disposition_c_rpcs3"], ligne["refus"]), (None, str(erreur))
+                    )
+                    self.assertEqual(arbre(hier), avant)
+
+    def test_un_titre_hors_de_la_table_c_ne_change_pas(self):
+        """LittleBigPlanet en édition standard (BCES00141) n'est pas dans la bibliothèque et
+        aucun labo ne l'a joué dans la disposition C: avec le même partage à jour et marqué,
+        sa salle joue en privé comme avant, et un dossier de la forme C dans son emplacement
+        n'est ni refait ni défait."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = preparation(racine, choix="joueur-ami", titre="bces00141")
+            partage_a_jour(partage(contexte), "bces00141", modele=LBP1)
+            hier = disposition_d_hier(contexte)
+            avant = arbre(hier)
+            docker = essai.FauxDocker()
+            _plan, journal, erreur = en_prive(contexte, docker)
+            self.assertIsNone(erreur)
+            self.assertEqual(modes(journal), ["prive"])
+            self.assertEqual(journal[0]["raison"], SANS_MARQUE)
+            self.assertEqual(disposition_du_journal(journal), [])
+            self.assertEqual(arbre(hier), avant)
+
+    def test_la_salle_qui_ecrit_laisse_la_disposition_c_de_l_emplacement_telle_quelle(self):
+        """La salle qui écrit monte le dev_hdd0/game du partage par-dessus celui de
+        l'emplacement: la disposition C d'hier y reste, cachée, pour la prochaine lecture."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = lbp_c(Path(temporaire), LBP2)
+            hier = disposition_d_hier(contexte)
+            avant = arbre(hier)
+            plan, journal = preparer(contexte)
+            self.assertEqual(modes(journal), ["ecriture"])
+            self.assertEqual(disposition_du_journal(journal), [])
+            self.assertEqual(arbre(hier), avant)
+            self.assertIn(f"{partage(contexte)}/game:{JEU}", montes(plan))
+
+    def test_au_dela_de_leurs_bornes_les_niveaux_du_partage_ne_donnent_pas_la_disposition_c(
+        self,
+    ):
+        """Chaque niveau que la disposition C lit dans le partage a sa borne, mesurée sur les
+        partages du labo: 64 entrées pour le dossier du titre (7 au labo), 128 pour USRDIR
+        (38), 64 pour USRDIR/output (6), 128 pour USRDIR/patches (30). À la borne, la
+        disposition C; une de plus, la copie privée, et la raison le dit."""
+        cas = {
+            "": (64, "", "le dossier BCES01663 du partage tient 65 entrées, plus que les 64 lues"),
+            "USRDIR": (
+                128,
+                ".edat",
+                "USRDIR du partage tient 129 entrées, plus que les 128 lues",
+            ),
+            "USRDIR/output": (
+                64,
+                "",
+                "USRDIR/output du partage tient 65 entrées, plus que les 64 lues",
+            ),
+            "USRDIR/patches": (
+                128,
+                ".farc.csv",
+                "USRDIR/patches tient 129 entrées, plus que les 128 lues",
+            ),
+        }
+        for niveau, (borne, suffixe, raison) in cas.items():
+            for de_plus in (0, 1):
+                with (
+                    self.subTest(niveau or "titre", de_plus=de_plus),
+                    tempfile.TemporaryDirectory() as temporaire,
+                ):
+                    contexte = lbp_c(Path(temporaire), LBP3)
+                    dossier = partage(contexte) / "game/BCES01663" / niveau
+                    for rang in range(borne + de_plus - len(os.listdir(dossier))):
+                        (dossier / f"extra_{rang:04}{suffixe or '.bin'}").write_bytes(b"")
+                    self.assertEqual(len(os.listdir(dossier)), borne + de_plus)
+                    _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+                    self.assertIsNone(erreur)
+                    if not de_plus:
+                        self.assertEqual(modes(journal), ["lecture-c"])
+                        continue
+                    self.assertEqual(modes(journal), ["prive"])
+                    self.assertEqual(journal[0]["raison"], SANS_C + raison)
+                    self.assertFalse(titre_de(contexte).exists())
+
+    def test_eboot_est_toujours_une_copie_et_output_toujours_un_vrai_dossier(self):
+        """RPCS3 résout le chemin de l'exécutable: relié, EBOOT.BIN fait jouer le disque
+        (salles c4, c5); output relié en lecture seule tue la partie (c12). Un emplacement
+        que le premier prototype a laissé ainsi est refait: une copie, un vrai dossier. Les
+        jumeaux du partage: sans EBOOT.BIN, EBOOT.BIN relié ailleurs, ou output relié,
+        la disposition C n'est pas prise."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = lbp_c(Path(temporaire), LBP3)
+            hier = disposition_d_hier(contexte, eboot_lie=True, output_lie=True)
+            self.assertTrue((hier / "USRDIR/EBOOT.BIN").is_symlink())
+            _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertIsNone(erreur)
+            self.assertEqual(modes(journal), ["lecture-c"])
+            eboot, output = hier / "USRDIR/EBOOT.BIN", hier / "USRDIR/output"
+            self.assertFalse(eboot.is_symlink())
+            self.assertEqual(
+                eboot.read_bytes(),
+                (partage(contexte) / "game/BCES01663/USRDIR/EBOOT.BIN").read_bytes(),
+            )
+            self.assertTrue(output.is_dir() and not output.is_symlink())
+            self.assertTrue((output / "dl").is_file())
+
+        def lier(chemin: Path) -> None:
+            ailleurs = chemin.parents[5] / f"ailleurs-{chemin.name}"
+            chemin.rename(ailleurs)
+            chemin.symlink_to(ailleurs)
+
+        cas = {
+            "sans EBOOT.BIN": (
+                lambda usr: (usr / "EBOOT.BIN").unlink(),
+                "USRDIR/EBOOT.BIN du partage est absent",
+            ),
+            "EBOOT.BIN relié": (
+                lambda usr: lier(usr / "EBOOT.BIN"),
+                "USRDIR/EBOOT.BIN du partage est un lien",
+            ),
+            "output relié": (
+                lambda usr: lier(usr / "output"),
+                "USRDIR/output du partage est un lien, pas un dossier",
+            ),
+        }
+        for nom, (changer, raison) in cas.items():
+            with self.subTest(nom), tempfile.TemporaryDirectory() as temporaire:
+                contexte = lbp_c(Path(temporaire), LBP3)
+                changer(partage(contexte) / "game/BCES01663/USRDIR")
+                _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+                self.assertIsNone(erreur)
+                self.assertEqual(modes(journal), ["prive"])
+                self.assertEqual(journal[0]["raison"], SANS_C + raison)
+                self.assertFalse(titre_de(contexte).exists())
+
+    def test_dl_se_seme_seulement_depuis_un_fichier_ordinaire_du_partage(self):
+        """Le output privé reçoit dl du partage s'il ne l'a pas, creux; un dl du partage relié
+        ailleurs, ou absent, ne se sème pas: le jeu crée le sien (salle c2)."""
+        for cas in ("relié", "absent"):
+            with self.subTest(cas), tempfile.TemporaryDirectory() as temporaire:
+                contexte = lbp_c(Path(temporaire), LBP3)
+                dl = partage(contexte) / "game/BCES01663/USRDIR/output/dl"
+                if cas == "relié":
+                    ailleurs = Path(temporaire) / "ailleurs-dl"
+                    dl.rename(ailleurs)
+                    dl.symlink_to(ailleurs)
+                else:
+                    dl.unlink()
+                _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+                self.assertIsNone(erreur)
+                self.assertEqual(modes(journal), ["lecture-c"])
+                (ligne,) = disposition_du_journal(journal)
+                self.assertEqual(ligne["semes"], [])
+                self.assertFalse((titre_de(contexte) / "USRDIR/output/dl").exists())
+
+    def test_dl_seme_reste_creux_meme_quand_le_partage_l_a_ecrit_plein(self):
+        """Un dl de zéros écrits pour de vrai dans le partage (sans trou) se sème creux: seuls
+        ses blocs non nuls arrivent sur le disque de l'emplacement. Le jumeau de
+        `test_la_deuxieme_salle_…`, dont le dl du partage a déjà ses trous."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = lbp_c(Path(temporaire), LBP3)
+            dl = partage(contexte) / "game/BCES01663/USRDIR/output/dl"
+            dl.write_bytes(bytes(1 << 20) + DL_DONNEES + bytes(DL_OCTETS - (1 << 20)))
+            self.assertFalse(creux(dl))
+            _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertIsNone(erreur)
+            self.assertEqual(modes(journal), ["lecture-c"])
+            seme = titre_de(contexte) / "USRDIR/output/dl"
+            self.assertEqual(seme.read_bytes(), dl.read_bytes())
+            self.assertTrue(creux(seme))
+
+    def test_la_copie_et_la_partie_neuve_d_un_emplacement_dans_la_disposition_c(self):
+        """`backup` copie dev_hdd0/home et le dossier de la personne, rien du dossier du
+        titre: ni liens, ni la copie d'EBOOT.BIN, ni dl. Une « partie neuve » (le worker
+        renomme l'emplacement en entier dans history/) garde la disposition telle quelle dans
+        l'archive; la salle suivante refait la sienne dans l'emplacement neuf."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            contexte = lbp_c(Path(temporaire), LBP3)
+            _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertIsNone(erreur)
+            self.assertEqual(modes(journal), ["lecture-c"])
+            copie, _lignes = sauvegarder(contexte.emplacement)
+            self.assertIsNotNone(copie)
+            self.assertEqual(sorted(os.listdir(copie / "game")), ["BCES01663_USER1"])
+            self.assertFalse(any(p.is_symlink() for p in copie.rglob("*")))
+            self.assertFalse(any(p.name in ("EBOOT.BIN", "dl") for p in copie.rglob("*")))
+            dans_l_archive = arbre(titre_de(contexte))
+            archive = partie_neuve(contexte.emplacement)
+            self.assertEqual(
+                arbre(archive.joinpath(*RPCS3.parts, "dev_hdd0/game/BCES01663")), dans_l_archive
+            )
+            _plan, journal, erreur = en_prive(contexte, essai.FauxDocker())
+            self.assertIsNone(erreur)
+            self.assertEqual(modes(journal), ["lecture-c"])
+            self.assertFalse((jeu_de(contexte) / "BCES01663_USER1").exists())
+            self.assertFalse((titre_de(contexte) / "USRDIR/EBOOT.BIN").is_symlink())
 
 
 class C4RefusAvantConteneur(unittest.TestCase):

@@ -93,12 +93,54 @@ chemins d'aujourd'hui. Une salle qui arrive pendant sa partie:
   2026), tant que le dossier du titre dans le partage est absent ou nommé par le
   reçu des contenus; un dossier du titre que le reçu ne nomme pas a été écrit par
   autre chose que l'outil, et la salle se joue en privé;
+- lit, pour les trois LittleBigPlanet (`LECTEUR_C`), le partage dans la
+  disposition C (voir LA DISPOSITION C), si l'emplacement n'a pas sa propre
+  installation du titre et que le partage tient la marque de l'installation du
+  jeu, à jour et fusionnée;
 - se joue en privé, comme avant le partage, si l'installation n'est pas achevée,
   si le titre n'a pas de marque connue, ou si l'emplacement a sa propre
   installation. Elle relie alors les dossiers du reçu hors de celui du titre
   (voir LES CONTENUS D'UN TITRE).
 
 Elle dit au journal du worker son mode et sa raison (`partage_rpcs3`).
+
+LA DISPOSITION C (ADR D77, décision du propriétaire du 5 décembre 2026, la nuit:
+« Fait le C directement tant qu'on y est »). LittleBigPlanet n'est ni Naruto, ni
+Black Ops II, ni SSX: le profil d'une personne vit dans dev_hdd0/game
+(<titre>_USER1), et le jeu réécrit USRDIR/output/dl à chaque départ. Le dossier du
+titre ne peut donc pas être fait de liens vers le partage en lecture seule. Pour la
+deuxième salle d'un LittleBigPlanet pendant qu'une autre écrit le partage, l'ordre
+du propriétaire:
+
+1. un emplacement qui a déjà sa propre installation du titre (la copie privée, ou
+   le disque d'une partie d'avant: aucun lien de la disposition C) la garde et
+   joue sa copie privée, que celle-ci met à jour. Rien ne la retire ni ne la
+   déplace;
+2. sinon, si le partage tient la marque (`marque_c`: USRDIR/hash.dat, que seul le
+   jeu écrit, et des mises à jour fusionnées) et que les dossiers du reçu se
+   relient: la disposition C;
+3. sinon (le jeu n'a pas encore installé ses données au partage, ou une mise à
+   jour de l'outil attend la partie d'un écrivain): la copie privée, après avoir
+   défait la disposition C d'hier (`defaire_les_lectures`).
+
+La disposition C, refaite à chaque départ (`disposer_c`): le dossier du titre de
+l'emplacement est un vrai dossier, un lien par entrée du dossier du titre du
+partage, sauf USRDIR; USRDIR est un vrai dossier, un lien par entrée, sauf
+USRDIR/output, un vrai dossier privé, et USRDIR/EBOOT.BIN, une copie; output relie
+les brg_patch.* du partage et reçoit dl, copié creux, s'il ne l'a pas. Le
+PARAM.SFO que RPCS3 réécrit dans l'emplacement redevient un lien à chaque départ.
+Le jeu écrit dans output et dans <titre>_USER1, les deux dans l'emplacement: le
+renommage de LittleBigPlanet 3 à 2:02 reste dans un seul montage. Les caches sont
+ceux de l'emplacement, comme pour toute salle qui lit; les licences, celles du
+titre et du reçu, comme toujours. Un dossier qui mêle la disposition C et ce
+qu'elle ne fait jamais refuse la salle (`essayer_c`). La ligne
+`disposition_c_rpcs3` du journal dit ce qui est fait, défait ou refusé.
+
+Prouvé au labo lbp-lecteur (5 décembre 2026) sur un prototype, pas sur ce code:
+dix salles sans ligne fatale, les trois titres, à côté d'un écrivain ou seules.
+Le coût d'un emplacement neuf: 151 Mo (LittleBigPlanet), 1,30 Go dont 1,12 Go de
+NPEA00243 que RPCS3 installe depuis le disque (LittleBigPlanet 2), 159 Mo
+(LittleBigPlanet 3), contre 0,56, 5,3 et 8 Go pour la copie privée.
 
 Limite connue, celle du verrou de l'emplacement: un script tué rend son verrou
 alors que son conteneur, sous dockerd, écrit encore. `room_held` arrête cet
@@ -344,8 +386,10 @@ LUS_MAX = 16
 #: 5 décembre 2026): dans une salle lectrice, USRDIR serait un lien vers le partage
 #: en lecture seule. Et l'outil des contenus installe 31 paquets de LittleBigPlanet 2
 #: et 15 de LittleBigPlanet 3 dans le dossier du titre lui-même, avec un PARAM.SFO
-#: de catégorie GD: PARAM.SFO n'y prouve plus l'installation du jeu. Ils se jouent
-#: en privé, avec les dossiers du reçu hors de celui du titre (`partager`).
+#: de catégorie GD: PARAM.SFO n'y prouve plus l'installation du jeu. Depuis le
+#: 5 décembre 2026 la nuit, ils ont leur propre marque et leur propre lecture, la
+#: disposition C (`marque_c`, LECTEUR_C, ADR D77); sans elle, ils se jouent en privé,
+#: avec les dossiers du reçu hors de celui du titre (`partager`).
 INSTALLE = {"BLES01951": ("USRDIR", "installlog.log")}
 #: Les titres mesurés pour n'écrire RIEN dans dev_hdd0/game: une salle qui arrive
 #: pendant la partie d'une autre lit leur partage sans marque d'installation, et le
@@ -420,6 +464,13 @@ LU_SANS_MARQUE = (
 )
 SANS_MARQUE = "une autre salle écrit le partage et ce titre n'a pas de marque d'installation connue"
 RELIES_EN_PRIVE = "; les dossiers du reçu hors de celui du titre sont lus en lecture seule"
+#: Les raisons d'une salle d'un titre de LECTEUR_C qui lit dans la disposition C, et de
+#: celle qui ne la prend pas (ADR D77).
+LU_EN_C = (
+    "une autre salle écrit le partage: son installation à jour est lue dans la "
+    "disposition C, USRDIR/output privé et USRDIR/EBOOT.BIN copié"
+)
+SANS_C = "une autre salle écrit le partage et la disposition C n'est pas prise: "
 #: Les entrées du dossier d'un titre qu'une salle lectrice relie, au plus. Un
 #: dossier de jeu PS3 tient son PARAM.SFO, ses images et sons (ICON0.PNG,
 #: ICON1.PAM, PIC0.PNG, PIC1.PNG, SND0.AT3) et quelques dossiers (USRDIR,
@@ -431,6 +482,59 @@ ENTREES_MAX = 64
 DOSSIER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 #: Ce qui veut dire « absent » pour une lecture sans lien: manquant, lien, pas un dossier.
 ABSENT = (errno.ENOENT, errno.ELOOP, errno.ENOTDIR)
+
+#: LA DISPOSITION C (ADR D77, décision du propriétaire du 5 décembre 2026, la nuit: « Fait le
+#: C directement tant qu'on y est »). Les titres dont une salle qui arrive pendant la partie
+#: d'une autre lit le partage dans la disposition C: les trois LittleBigPlanet du
+#: propriétaire, les seuls que le labo lbp-lecteur a joués ainsi (dix salles sans ligne
+#: fatale, 5 décembre 2026). Pour tout autre titre, rien ne change.
+LECTEUR_C = frozenset({"BCES00611", "BCES00850", "BCES01663"})
+#: Le dossier de USRDIR que la disposition C garde privé, dans l'emplacement. Le jeu y ouvre
+#: output/dl en création et écriture à chaque départ, et LittleBigPlanet 3 à jour y écrit
+#: output/playfartbuild_* puis le renomme vers <titre>_USER1, dans le même montage (salles c7
+#: et c13). Relié en lecture seule, la partie meurt à l'ouverture de dl (« unknown error Read
+#: only », salle c12).
+PRIVE_C = "output"
+#: Ce que USRDIR reçoit en COPIE, jamais en lien: RPCS3 résout les liens du chemin de
+#: l'exécutable (resolve_path, System.cpp:1681 et 2667-2692 de la 26c0f450). Relié vers
+#: /partage-rpcs3, le jeu n'est plus dans dev_hdd0/game: RPCS3 prend le disque pour dossier
+#: du jeu, cellGamePatchCheck lit le PARAM.SFO du disque, et LittleBigPlanet 3 se croit en
+#: 01.00 et refait sa fusion dans patches, en lecture seule: arrêt fatal (salles c4 et c5).
+EBOOT = "EBOOT.BIN"
+#: Les EBOOT.BIN des trois partages du labo font 4,2 à 7,0 Mo (5 décembre 2026).
+EBOOT_MAX = 64 << 20
+#: Ce que les paquets de mise à jour posent dans USRDIR/output, relié dans le output privé:
+#: brg_patch.map, et brg_patch.map.csv pour LittleBigPlanet 3 (partages du labo).
+RELIES_DANS_OUTPUT = re.compile(r"brg_patch\.[A-Za-z0-9_.]{1,32}")
+#: Ce que le output privé reçoit du partage quand il ne l'a pas, copié creux: output/dl, que
+#: le jeu ouvre en écriture à chaque départ (100 Mio, des zéros sauf 80 Kio pour
+#: LittleBigPlanet 3, dans les partages du labo). Toutes les salles C du labo l'avaient;
+#: qu'il soit nécessaire n'est pas prouvé (c2, sans lui, a créé le sien).
+SEME = "dl"
+SEME_MAX = 256 << 20
+#: Le nom d'une copie de la disposition C pendant qu'elle s'écrit, renommé par-dessus quand
+#: elle est entière: une salle tuée au milieu ne laisse jamais un EBOOT.BIN coupé.
+PROVISOIRE_C = ".{}.c-partiel"
+#: Le fichier que RPCS3 laisse à côté du PARAM.SFO s'il meurt en le réécrivant
+#: (fs::pending_file: le nom du PARAM.SFO précédé d'un dollar pleine chasse, U+FF04, puis
+#: « .<base57>.tmp »; File.cpp:3062, cellGame.cpp:1057).
+PROVISOIRE_DE_RPCS3 = re.compile(r"\uff04PARAM\.SFO\.[0-9A-Za-z]{1,32}\.tmp")
+#: Les entrées que la disposition C lit dans le partage, au plus, par niveau; au-delà, elle
+#: n'est pas prise. Mesurées dans les partages du labo lbp-lecteur (etats/c, 5 décembre
+#: 2026): le dossier du titre en tient 5 à 7 (ENTREES_MAX), USRDIR 9, 38 et 22 (38 pour
+#: LittleBigPlanet 2 avec les 31 contenus du propriétaire de son dossier du titre),
+#: USRDIR/output 2, 3 et 6, USRDIR/patches 3 et 30 (les 26 .csv des mises à jour fusionnées
+#: de LittleBigPlanet 3). Dans l'emplacement, un niveau de la disposition C en tient autant,
+#: plus ce que RPCS3 et le jeu y écrivent: au-delà du double, la salle refuse.
+USRDIR_MAX = 128
+OUTPUT_MAX = 64
+PATCHES_MAX = 128
+#: Une mise à jour que le jeu n'a pas encore fusionnée: l'outil pose patch_<version>.farc
+#: dans USRDIR/patches, le jeu en fait cumulative_<version>.farc puis l'efface (labo
+#: maj-lbp). patch_0101.farc.csv, que le jeu garde, n'en est pas une.
+A_FUSIONNER = re.compile(r"patch_[^/]*\.farc")
+#: Une APP_VER de PARAM.SFO, « 01.26 »: cumulative.txt en porte les chiffres, « 0126 ».
+APP_VER = re.compile(r"[0-9]{2}\.[0-9]{2}")
 
 #: essais/ps3-jeu/plans/config-async.yml, tel quel.
 CONFIG_YML = "Video:\n  Renderer: Vulkan\n  Shader Mode: Async Recompiler (multi-threaded)\n"
@@ -777,8 +881,10 @@ def examiner(
     return Examen(entrees)
 
 
-def relier(slot: Path, entrees: dict[str, list[str]]) -> None:
-    """Chaque dossier examiné, un lien par entrée, après avoir défait les lectures d'hier.
+def relier(slot: Path, entrees: dict[str, list[str]], garder: Collection[str] = ()) -> list[dict]:
+    """Chaque dossier examiné, un lien par entrée, après avoir défait les lectures d'hier,
+    sauf `garder` (le dossier du titre que la disposition C refait elle-même). Rend ce que
+    `defaire_les_lectures` a retiré d'une disposition C.
 
     Chaque lien vise `/partage-rpcs3/game/<dossier>/<entrée>`, un chemin du
     conteneur: l'hôte ne le suit jamais, et le conteneur le résout dans son propre
@@ -786,7 +892,7 @@ def relier(slot: Path, entrees: dict[str, list[str]]) -> None:
     fichier en le réécrivant (renommage par-dessus), dans l'emplacement.
     """
     # Une lecture d'hier peut avoir relié un dossier qui ne se relie plus.
-    defaire_les_lectures(slot)
+    defaits = defaire_les_lectures(slot, garder)
     for dossier, noms in entrees.items():
         fd = descendre(slot, (*PARTAGES["game"], dossier))
         try:
@@ -796,6 +902,7 @@ def relier(slot: Path, entrees: dict[str, list[str]]) -> None:
                 os.symlink(f"{LECTURE}/{dossier}/{nom}", nom, dir_fd=fd)
         finally:
             os.close(fd)
+    return defaits
 
 
 def present(partage: Path, titre: str) -> bool | None:
@@ -841,23 +948,34 @@ def raison_du_prive(partage: Path, titre: str, dossiers: Collection[str]) -> str
     )
 
 
-def defaire_les_lectures(slot: Path) -> None:
-    """Retire chaque dossier de dev_hdd0/game qu'une lecture d'hier a composé, et eux seuls.
+def defaire_les_lectures(slot: Path, garder: Collection[str] = ()) -> list[dict]:
+    """Retire chaque dossier de dev_hdd0/game qu'une lecture d'hier a composé, et eux seuls,
+    sauf ceux de `garder`. Rend ce qu'il a retiré d'une disposition C, pour le journal.
 
     Sans le montage de `/partage-rpcs3`, ses liens ne mènent nulle part et le jeu
     ne pourrait pas s'installer dans l'emplacement. Un dossier qui contient un
     vrai sous-dossier, ou aucun lien vers le partage, est une installation propre
     à l'emplacement, ou ce que RPCS3 y crée (son dossier des verrous, TEST12345):
-    il reste tel quel.
+    il reste tel quel. Le dossier d'un titre de LECTEUR_C dans la disposition C a de
+    vrais sous-dossiers, USRDIR et USRDIR/output: `forme_dans` le reconnaît et
+    `defaire_c` le retire (labo lbp-lecteur: une salle privée après une salle C aurait
+    trouvé des liens morts).
     """
     parent = ouvrir_dossier(slot, *PARTAGES["game"])
     if parent is None:
-        return
+        return []
+    defaits = []
     try:
         for nom in os.listdir(parent):
-            defaire_dans(parent, nom)
+            if nom in garder:
+                continue
+            if nom in LECTEUR_C and forme_dans(parent, nom).etat == "c":
+                defaits.append(defaire_c(parent, nom))
+            else:
+                defaire_dans(parent, nom)
     finally:
         os.close(parent)
+    return defaits
 
 
 def defaire_dans(parent: int, nom_du_dossier: str) -> None:
@@ -1461,6 +1579,9 @@ class Partage(NamedTuple):
     personnels: Personnels | None = None
     #: Ce que la salle qui écrit a rendu des prêts d'une salle tuée, avant tout.
     retour: Retour | None = None
+    #: La ligne `disposition_c_rpcs3` du journal: la disposition C faite, ou défaite avant
+    #: la copie privée; None pour une salle qui n'a rien fait de tel.
+    disposition: dict | None = None
 
 
 def montages_de_lecture(racine: Path, dossiers: Collection[str]) -> list[str]:
@@ -1479,6 +1600,559 @@ def montages_de_lecture(racine: Path, dossiers: Collection[str]) -> list[str]:
     que dev_hdd0, où il n'est pas.
     """
     return ["-v", f"{racine / 'game'}:{LECTURE}:ro"] if dossiers else []
+
+
+# --- La disposition C (ADR D77, 5 décembre 2026, la nuit) -----------------------------------
+
+
+def nature(dossier: int, nom: str) -> str:
+    """Ce qu'est l'entrée `nom` de `dossier`, sans la suivre: « absente », « un lien »,
+    « un dossier », « un fichier » ou « autre chose »."""
+    try:
+        mode = os.stat(nom, dir_fd=dossier, follow_symlinks=False).st_mode
+    except FileNotFoundError:
+        return "absente"
+    if stat.S_ISLNK(mode):
+        return "un lien"
+    if stat.S_ISDIR(mode):
+        return "un dossier"
+    return "un fichier" if stat.S_ISREG(mode) else "autre chose"
+
+
+def sous_dossier(dossier: int, nom: str) -> int | None:
+    """Le descripteur du vrai dossier `nom` de `dossier`, ou None: absent, lien, autre chose."""
+    try:
+        return os.open(nom, DOSSIER, dir_fd=dossier)
+    except OSError as erreur:
+        if erreur.errno in ABSENT:
+            return None
+        raise
+
+
+def lire_ou_dire(dossier: int, nom: str, plafond: int, lieu: Path) -> bytes | str:
+    """Les octets d'un fichier ordinaire du partage, ou pourquoi ils ne se lisent pas.
+
+    Le conteneur de la salle qui écrit peut poser n'importe quoi dans le dossier du titre:
+    rien de ce qu'il y pose ne refuse une autre salle, qui joue alors sa copie privée, et
+    rien n'est suivi (D36)."""
+    try:
+        return lire_sans_lien(dossier, nom, plafond, lieu)
+    except FileNotFoundError:
+        return "absent"
+    except OSError as erreur:
+        return "un lien" if erreur.errno == errno.ELOOP else "autre chose qu'un fichier"
+    except ValueError:
+        return f"plus grand que {plafond} octets"
+
+
+def marque_c(partage: Path, titre: str) -> str | None:
+    """None si le dossier du titre du partage tient l'installation du jeu, à jour et
+    fusionnée; sinon pourquoi non. Rien n'est écrit ni suivi.
+
+    L'outil des contenus n'écrit jamais USRDIR/hash.dat: le jeu l'écrit après data.sdat, à
+    la fin de son installation (labo maj-lbp, journaux r1, r8 et r9), et il manque à l'état
+    où l'outil seul a installé. LittleBigPlanet 2 et 3 fusionnent ensuite les mises à jour:
+    patches/cumulative_<version>.farc, puis patches/cumulative.txt (« 0133 », « 0126 »),
+    puis ils effacent les patch_*.farc de l'outil. Une mise à jour que l'outil ajoute défait
+    donc la marque jusqu'à la partie d'une salle qui écrit (labo lbp-lecteur, question 7).
+    LittleBigPlanet n'a pas de USRDIR/patches: hash.dat suffit.
+    """
+    lieu = partage / "game" / titre
+    titre_fd = ouvrir_dossier(partage, "game", titre)
+    if titre_fd is None:
+        return f"le partage n'a pas de dossier {titre}"
+    try:
+        sfo = lire_ou_dire(titre_fd, "PARAM.SFO", SFO_MAX, lieu / "PARAM.SFO")
+        if isinstance(sfo, str):
+            return f"le PARAM.SFO du titre est {sfo}"
+        try:
+            version = disque.psf(sfo).get("APP_VER")
+        except disque.DisqueInvalideError:
+            version = None
+        usr = sous_dossier(titre_fd, "USRDIR")
+    finally:
+        os.close(titre_fd)
+    if usr is None:
+        return "le dossier du titre n'a pas de vrai dossier USRDIR"
+    try:
+        if (hash_dat := nature(usr, "hash.dat")) == "absente":
+            return "pas de USRDIR/hash.dat: l'installation du jeu n'est pas dans le partage"
+        if hash_dat != "un fichier":
+            return f"USRDIR/hash.dat est {hash_dat}, pas un fichier ordinaire"
+        if (etat := nature(usr, "patches")) == "absente":
+            return None
+        patches = sous_dossier(usr, "patches")
+    finally:
+        os.close(usr)
+    if patches is None:
+        return f"USRDIR/patches est {etat}, pas un dossier"
+    try:
+        noms = os.listdir(patches)
+        if len(noms) > PATCHES_MAX:
+            return f"USRDIR/patches tient {len(noms)} entrées, plus que les {PATCHES_MAX} lues"
+        if restes := sorted(nom for nom in noms if A_FUSIONNER.fullmatch(nom)):
+            return f"mises à jour pas encore fusionnées par le jeu: {', '.join(restes[:3])}"
+        cumul = lire_ou_dire(patches, "cumulative.txt", 64, lieu / "USRDIR/patches/cumulative.txt")
+    finally:
+        os.close(patches)
+    if cumul == "absent":
+        return "pas de USRDIR/patches/cumulative.txt: les mises à jour ne sont pas fusionnées"
+    if isinstance(cumul, str):
+        return f"USRDIR/patches/cumulative.txt est {cumul}"
+    if not isinstance(version, str) or not APP_VER.fullmatch(version):
+        return f"le PARAM.SFO du titre n'a pas d'APP_VER lisible ({version!r})"
+    lu = cumul.decode("ascii", "replace").strip()
+    if lu != version.replace(".", ""):
+        return (
+            f"USRDIR/patches/cumulative.txt dit {lu!r} et le PARAM.SFO {version}: la fusion "
+            "n'est pas celle de cette version"
+        )
+    return None
+
+
+class TitreC(NamedTuple):
+    """Ce que la disposition C relie et copie du dossier du titre du partage."""
+
+    #: Les entrées du dossier du titre, sauf USRDIR: un lien chacune.
+    haut: tuple[str, ...]
+    #: Les entrées de USRDIR, sauf output et EBOOT.BIN: un lien chacune.
+    usrdir: tuple[str, ...]
+    #: Les brg_patch.* de USRDIR/output: un lien chacun dans le output privé.
+    output: tuple[str, ...]
+    #: USRDIR/EBOOT.BIN, copié.
+    eboot: bytes
+
+
+def lire_le_titre_c(partage: Path, titre: str) -> TitreC | str:
+    """Ce que la disposition C fera du dossier du titre du partage, ou pourquoi elle n'est pas
+    prise: un niveau au-delà de sa borne, pas de vrai USRDIR, un EBOOT.BIN qui n'est pas un
+    fichier ordinaire, un USRDIR/output qui n'est pas un dossier. Rien n'est suivi."""
+    lieu = partage / "game" / titre
+    titre_fd = ouvrir_dossier(partage, "game", titre)
+    if titre_fd is None:
+        return f"le partage n'a pas de dossier {titre}"
+    try:
+        haut = os.listdir(titre_fd)
+        if len(haut) > ENTREES_MAX:
+            return (
+                f"le dossier {titre} du partage tient {len(haut)} entrées, "
+                f"plus que les {ENTREES_MAX} lues"
+            )
+        usr = sous_dossier(titre_fd, "USRDIR")
+    finally:
+        os.close(titre_fd)
+    if usr is None:
+        return "le dossier du titre du partage n'a pas de vrai dossier USRDIR"
+    try:
+        usrdir = os.listdir(usr)
+        if len(usrdir) > USRDIR_MAX:
+            return f"USRDIR du partage tient {len(usrdir)} entrées, plus que les {USRDIR_MAX} lues"
+        eboot = lire_ou_dire(usr, EBOOT, EBOOT_MAX, lieu / "USRDIR" / EBOOT)
+        if isinstance(eboot, str):
+            return f"USRDIR/{EBOOT} du partage est {eboot}"
+        etat = nature(usr, PRIVE_C)
+        out = sous_dossier(usr, PRIVE_C) if etat == "un dossier" else None
+    finally:
+        os.close(usr)
+    output: list[str] = []
+    if etat != "absente" and out is None:
+        return f"USRDIR/{PRIVE_C} du partage est {etat}, pas un dossier"
+    if out is not None:
+        try:
+            noms = os.listdir(out)
+        finally:
+            os.close(out)
+        if len(noms) > OUTPUT_MAX:
+            return (
+                f"USRDIR/{PRIVE_C} du partage tient {len(noms)} entrées, "
+                f"plus que les {OUTPUT_MAX} lues"
+            )
+        output = [nom for nom in noms if RELIES_DANS_OUTPUT.fullmatch(nom)]
+    return TitreC(
+        tuple(sorted(nom for nom in haut if nom != "USRDIR")),
+        tuple(sorted(nom for nom in usrdir if nom not in (PRIVE_C, EBOOT))),
+        tuple(sorted(output)),
+        eboot,
+    )
+
+
+class FormeC(NamedTuple):
+    """Ce qu'est le dossier d'un titre de LECTEUR_C dans l'emplacement."""
+
+    #: « absent » (aucun, ou vide), « c » (la disposition C, et rien d'autre), « propre »
+    #: (une installation de l'emplacement: aucun lien de la disposition C), « melange » (des
+    #: liens de la disposition C et ce qu'elle ne fait jamais).
+    etat: str
+    #: Pour « melange »: les entrées que la disposition C ne fait jamais, relatives au titre.
+    autres: tuple[str, ...] = ()
+
+
+def lien_c(dossier: int, nom: str, base: str) -> bool:
+    """`nom` est un lien de la disposition C: il vise exactement `base/nom`."""
+    return os.readlink(nom, dir_fd=dossier) == f"{base}/{nom}"
+
+
+def forme_dans(jeu: int, titre: str) -> FormeC:
+    """La forme du dossier `titre` du dev_hdd0/game ouvert en `jeu`, sans rien suivre.
+
+    La disposition C ne fait que ceci: au premier niveau, des liens vers
+    `/partage-rpcs3/game/<titre>/<nom>` et un vrai dossier USRDIR; dans USRDIR, des liens
+    vers `.../USRDIR/<nom>`, la copie d'EBOOT.BIN (et son nom provisoire) et un vrai dossier
+    output, à la personne, que rien ne vérifie. RPCS3 y ajoute le PARAM.SFO qu'il réécrit à
+    chaque départ par-dessus le lien, et le fichier provisoire de cette réécriture s'il
+    meurt pendant (PROVISOIRE_DE_RPCS3). Sans aucun lien de la disposition C, le dossier est
+    une installation de l'emplacement (la copie privée, ou le disque d'une partie d'avant):
+    « propre ». Des liens et autre chose: « melange », que personne ne remplace ni ne
+    retire, et la salle refuse (`essayer_c`).
+    """
+    etat = nature(jeu, titre)
+    if etat == "absente":
+        return FormeC("absent")
+    if etat != "un dossier":
+        return FormeC("melange", (f"{titre} est {etat}",))
+    fd = os.open(titre, DOSSIER, dir_fd=jeu)
+    liens, autres = 0, []
+    try:
+        haut = os.listdir(fd)
+        if not haut:
+            return FormeC("absent")
+        if len(haut) > 2 * ENTREES_MAX:
+            return FormeC("melange", (f"{len(haut)} entrées",))
+        usr = False
+        for nom in sorted(haut):
+            etat = nature(fd, nom)
+            if etat == "un lien" and lien_c(fd, nom, f"{LECTURE}/{titre}"):
+                liens += 1
+            elif etat == "un dossier" and nom == "USRDIR":
+                usr = True
+            elif etat == "un fichier" and (
+                nom == "PARAM.SFO" or PROVISOIRE_DE_RPCS3.fullmatch(nom)
+            ):
+                pass
+            else:
+                autres.append(nom)
+        if usr:
+            u = os.open("USRDIR", DOSSIER, dir_fd=fd)
+            try:
+                noms = os.listdir(u)
+                if len(noms) > 2 * USRDIR_MAX:
+                    autres.append(f"USRDIR: {len(noms)} entrées")
+                    noms = []
+                for nom in sorted(noms):
+                    etat = nature(u, nom)
+                    if etat == "un lien" and lien_c(u, nom, f"{LECTURE}/{titre}/USRDIR"):
+                        liens += 1
+                    elif (etat, nom) not in (
+                        ("un dossier", PRIVE_C),
+                        ("un fichier", EBOOT),
+                        ("un fichier", PROVISOIRE_C.format(EBOOT)),
+                    ):
+                        autres.append(f"USRDIR/{nom}")
+            finally:
+                os.close(u)
+    finally:
+        os.close(fd)
+    if not liens:
+        return FormeC("propre")
+    return FormeC("melange", tuple(autres)) if autres else FormeC("c")
+
+
+def forme_c(slot: Path, titre: str) -> FormeC:
+    """`forme_dans` pour le dossier du titre de l'emplacement. Un lien à sa place, ou sur son
+    chemin, est refusé sous le message de D36, comme `examiner` le fait."""
+    sans_lien(slot, *PARTAGES["game"], titre)
+    jeu = ouvrir_dossier(slot, *PARTAGES["game"])
+    if jeu is None:
+        return FormeC("absent")
+    try:
+        return forme_dans(jeu, titre)
+    finally:
+        os.close(jeu)
+
+
+def retirer_liens_c(dossier: int, base: str, aussi: Callable[[str, str], bool]) -> int:
+    """Dans `dossier`: chaque lien de la disposition C (vers `base/<nom>`), et chaque entrée
+    que `aussi(nom, nature)` désigne, retirés sans rien suivre. Rend le nombre de liens."""
+    liens = 0
+    for nom in os.listdir(dossier):
+        etat = nature(dossier, nom)
+        if etat == "un lien" and lien_c(dossier, nom, base):
+            os.unlink(nom, dir_fd=dossier)
+            liens += 1
+        elif aussi(nom, etat):
+            os.unlink(nom, dir_fd=dossier)
+    return liens
+
+
+def ecrire_entier(dossier: int, nom: str, octets: bytes) -> None:
+    """`octets` dans `nom` de `dossier`: écrits sous PROVISOIRE_C, synchronisés, puis renommés
+    par-dessus d'un coup, sans suivre de lien."""
+    provisoire = PROVISOIRE_C.format(nom)
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(provisoire, dir_fd=dossier)
+    fd = os.open(
+        provisoire,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+        0o644,
+        dir_fd=dossier,
+    )
+    try:
+        vue = memoryview(octets)
+        while vue:
+            vue = vue[os.write(fd, vue) :]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.rename(provisoire, nom, src_dir_fd=dossier, dst_dir_fd=dossier)
+
+
+def copier_l_eboot(usr: int, octets: bytes, lieu: Path) -> str:
+    """USRDIR/EBOOT.BIN de l'emplacement égal à celui du partage: « identique » s'il l'était
+    déjà, sinon recopié (« copie »)."""
+    if nature(usr, EBOOT) == "un fichier":
+        with contextlib.suppress(OSError, ValueError):
+            if lire_sans_lien(usr, EBOOT, EBOOT_MAX, lieu) == octets:
+                return "identique"
+    ecrire_entier(usr, EBOOT, octets)
+    return "copie"
+
+
+def semer(partage: Path, titre: str, output: int) -> list[str]:
+    """SEME, s'il manque au output privé, copié creux depuis le output du partage: seuls ses
+    blocs non nuls sont écrits, le reste reste un trou (100 Mio, 0 octet sur le disque pour
+    les dl de zéros). Rien si le partage ne le tient pas comme un fichier ordinaire de
+    SEME_MAX octets au plus: le jeu crée alors le sien."""
+    if nature(output, SEME) != "absente":
+        return []
+    source = ouvrir_dossier(partage, "game", titre, "USRDIR", PRIVE_C)
+    if source is None:
+        return []
+    try:
+        try:
+            lu = os.open(
+                SEME, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=source
+            )
+        except OSError as erreur:
+            if erreur.errno in ABSENT:
+                return []
+            raise
+        try:
+            etat = os.fstat(lu)
+            if not stat.S_ISREG(etat.st_mode) or etat.st_size > SEME_MAX:
+                return []
+            provisoire = PROVISOIRE_C.format(SEME)
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(provisoire, dir_fd=output)
+            ecrit = os.open(
+                provisoire,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                0o644,
+                dir_fd=output,
+            )
+            try:
+                copier_creux(lu, ecrit, etat.st_size)
+                os.ftruncate(ecrit, etat.st_size)
+                os.fsync(ecrit)
+            finally:
+                os.close(ecrit)
+            os.rename(provisoire, SEME, src_dir_fd=output, dst_dir_fd=output)
+            return [SEME]
+        finally:
+            os.close(lu)
+    finally:
+        os.close(source)
+
+
+def copier_creux(source: int, cible: int, taille: int) -> None:
+    """Les blocs non nuls de `source` aux mêmes places dans `cible`: les trous du partage
+    (SEEK_DATA) et ses blocs de zéros restent des trous."""
+    bloc = 1 << 20
+    zeros = bytes(bloc)
+    position = 0
+    while position < taille:
+        try:
+            debut = os.lseek(source, position, os.SEEK_DATA)
+        except OSError as erreur:
+            if erreur.errno == errno.ENXIO:
+                return
+            raise
+        fin = min(os.lseek(source, debut, os.SEEK_HOLE), taille)
+        while debut < fin:
+            octets = os.pread(source, min(bloc, fin - debut), debut)
+            if not octets:
+                return
+            if octets != zeros[: len(octets)]:
+                os.pwrite(cible, octets, debut)
+            debut += len(octets)
+        position = fin
+
+
+def disposer_c(slot: Path, partage: Path, titre: str, lu: TitreC) -> dict:
+    """Le dossier du titre de l'emplacement dans la disposition C, refait à chaque départ.
+
+    Les liens d'hier partent, ceux du partage d'aujourd'hui arrivent: un lien périmé ne
+    reste pas, une entrée nouvelle du partage est vue. Le PARAM.SFO que RPCS3 a réécrit
+    redevient un lien: RPCS3 lit celui du partage au départ, à jour. EBOOT.BIN est recopié
+    s'il diffère de celui du partage. Le output privé reste: seuls ses liens sont refaits,
+    et dl semé s'il manque. Appelée sur un dossier « absent » ou « c » (`forme_c`): tout ce
+    qu'elle retire, elle l'a fait, ou RPCS3 l'a fait par-dessus.
+    """
+    base = f"{LECTURE}/{titre}"
+    haut = descendre(slot, (*PARTAGES["game"], titre))
+    try:
+        retirer_liens_c(
+            haut,
+            base,
+            lambda nom, etat: (
+                etat == "un fichier"
+                and (nom == "PARAM.SFO" or PROVISOIRE_DE_RPCS3.fullmatch(nom) is not None)
+            ),
+        )
+        for nom in lu.haut:
+            os.symlink(f"{base}/{nom}", nom, dir_fd=haut)
+        with contextlib.suppress(FileExistsError):
+            os.mkdir("USRDIR", dir_fd=haut)
+        usr = os.open("USRDIR", DOSSIER, dir_fd=haut)
+    finally:
+        os.close(haut)
+    try:
+        retirer_liens_c(
+            usr,
+            f"{base}/USRDIR",
+            lambda nom, etat: etat == "un fichier" and nom == PROVISOIRE_C.format(EBOOT),
+        )
+        for nom in lu.usrdir:
+            os.symlink(f"{base}/USRDIR/{nom}", nom, dir_fd=usr)
+        eboot = copier_l_eboot(usr, lu.eboot, slot.joinpath(*PARTAGES["game"], titre, "USRDIR"))
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(PRIVE_C, dir_fd=usr)
+        output = os.open(PRIVE_C, DOSSIER, dir_fd=usr)
+    finally:
+        os.close(usr)
+    try:
+        retirer_liens_c(output, f"{base}/USRDIR/{PRIVE_C}", lambda _nom, _etat: False)
+        relies, gardes = [], []
+        for nom in lu.output:
+            if nature(output, nom) != "absente":
+                # Écrit par le jeu dans son output: c'est le sien, il reste.
+                gardes.append(nom)
+                continue
+            os.symlink(f"{base}/USRDIR/{PRIVE_C}/{nom}", nom, dir_fd=output)
+            relies.append(nom)
+        semes = semer(partage, titre, output)
+    finally:
+        os.close(output)
+    return {
+        "disposition_c_rpcs3": "faite",
+        "liens": len(lu.haut) + len(lu.usrdir) + len(relies),
+        "eboot": eboot,
+        "output_relies": relies,
+        "output_gardes": gardes,
+        "semes": semes,
+    }
+
+
+def defaire_c(jeu: int, titre: str) -> dict:
+    """Le dossier `titre` du dev_hdd0/game ouvert en `jeu`, dans la disposition C, retiré: ses
+    liens, la copie d'EBOOT.BIN, le PARAM.SFO que RPCS3 y a réécrit (une copie de celui du
+    partage), et le output privé en entier. Celui-ci ne tient que ce que le jeu refait à
+    chaque départ (dl, dad_cache, et les playfartbuild_* que LittleBigPlanet 3 écrit puis
+    renomme vers <titre>_USER1) et les liens de la disposition: rien d'une personne, dont la
+    progression vit dans <titre>_USER1 et dev_hdd0/home. Rend ce qui est parti, pour le
+    journal.
+
+    L'ordre garde un dossier reconnaissable si la salle meurt au milieu: les copies d'abord,
+    puis le output, puis les liens de USRDIR, puis ceux du premier niveau. `shutil.rmtree`
+    ne suit aucun lien sous Linux (`avoids_symlink_attacks`), depuis le descripteur de USRDIR.
+    """
+    fd = os.open(titre, DOSSIER, dir_fd=jeu)
+    base = f"{LECTURE}/{titre}"
+    liens, output = 0, []
+    try:
+        usr = sous_dossier(fd, "USRDIR")
+        if usr is not None:
+            try:
+                for nom in (EBOOT, PROVISOIRE_C.format(EBOOT)):
+                    if nature(usr, nom) == "un fichier":
+                        os.unlink(nom, dir_fd=usr)
+                if (sien := sous_dossier(usr, PRIVE_C)) is not None:
+                    try:
+                        output = sorted(os.listdir(sien))
+                    finally:
+                        os.close(sien)
+                    shutil.rmtree(PRIVE_C, dir_fd=usr)
+                liens += retirer_liens_c(usr, f"{base}/USRDIR", lambda _nom, _etat: False)
+            finally:
+                os.close(usr)
+            os.rmdir("USRDIR", dir_fd=fd)
+        liens += retirer_liens_c(
+            fd,
+            base,
+            lambda nom, etat: (
+                etat == "un fichier"
+                and (nom == "PARAM.SFO" or PROVISOIRE_DE_RPCS3.fullmatch(nom) is not None)
+            ),
+        )
+    finally:
+        os.close(fd)
+    os.rmdir(titre, dir_fd=jeu)
+    return {
+        "disposition_c_rpcs3": "defaite",
+        "titre": titre,
+        "liens": liens,
+        "fichiers": ["PARAM.SFO", f"USRDIR/{EBOOT}"],
+        "output": output[:16],
+        "output_entrees": len(output),
+    }
+
+
+def essayer_c(contexte: Contexte, racine: Path, titre: str, autres: Sequence[str]) -> Partage | str:
+    """La salle lit le partage dans la disposition C, ou la raison de jouer sa copie privée.
+
+    L'ordre du propriétaire (5 décembre 2026, la nuit): un emplacement qui a sa propre
+    installation du titre la garde, et joue sa copie privée, que celle-ci met à jour; sinon,
+    la disposition C si le partage tient la marque (`marque_c`) et que ses dossiers se
+    relient; sinon la copie privée, après avoir défait une disposition C d'hier
+    (`defaire_les_lectures`). Un dossier qui mêle la disposition C et autre chose refuse la
+    salle: ni l'une ni l'autre ne le remplace, et rien ne dit à qui chaque fichier est.
+    """
+    slot = contexte.emplacement
+    forme = forme_c(slot, titre)
+    if forme.etat == "melange":
+        erreur = ValueError(
+            f"PlayStation 3 slot {slot}: its {titre} folder mixes the C layout with what it "
+            f"never makes ({', '.join(forme.autres[:3])}); neither the C layout nor a private "
+            "copy replaces it. Move that folder aside by hand: a person's progress is not in "
+            f"it ({titre}_USER* and dev_hdd0/home hold it), and the next start rebuilds it"
+        )
+        sys.stderr.write(
+            json.dumps({"disposition_c_rpcs3": None, "refus": str(erreur)}, ensure_ascii=False)
+            + "\n"
+        )
+        sys.stderr.flush()
+        raise erreur
+    if forme.etat == "propre":
+        return (
+            "l'emplacement a sa propre installation de ce titre, gardée et mise à jour par "
+            "la copie privée"
+        )
+    if (sans_marque := marque_c(racine, titre)) is not None:
+        return sans_marque
+    lu = lire_le_titre_c(racine, titre)
+    if isinstance(lu, str):
+        return lu
+    examen = examiner(slot, racine, titre, autres)
+    if examen.refus is not None:
+        return "un dossier du reçu hors de celui du titre ne se relie pas"
+    relier(slot, examen.entrees, garder=(titre,))
+    detail = disposer_c(slot, racine, titre, lu)
+    return Partage(
+        "lecture-c",
+        LU_EN_C,
+        montages_de_lecture(racine, [titre]),
+        (titre, *autres),
+        disposition=detail,
+    )
 
 
 def partager(contexte: Contexte, dossiers: Sequence[str] = ()) -> Partage:
@@ -1536,22 +2210,40 @@ def partager(contexte: Contexte, dossiers: Sequence[str] = ()) -> Partage:
             defaire_les_lectures(slot)
             return Partage("prive", examen.refus, [])
         raison = examen.refus
-    # En privé, le dossier du titre est celui de l'emplacement: le jeu s'y installe.
     autres = [d for d in lisibles if d != titre]
+    if titre in LECTEUR_C:
+        # Avant la copie privée, la disposition C (ADR D77): la décision du propriétaire.
+        c = essayer_c(contexte, racine, titre, autres)
+        if isinstance(c, Partage):
+            return c
+        raison = SANS_C + c
+    # En privé, le dossier du titre est celui de l'emplacement: le jeu s'y installe.
     if not autres:
-        defaire_les_lectures(slot)
-        return Partage("prive", raison, [])
+        defaits = defaire_les_lectures(slot)
+        return Partage("prive", raison, [], disposition=defaite(defaits))
     examen = examiner(slot, racine, titre, autres)
     if examen.refus is not None:
-        defaire_les_lectures(slot)
-        return Partage("prive", f"{raison}; aucun dossier du reçu n'est relié: {examen.refus}", [])
-    relier(slot, examen.entrees)
+        defaits = defaire_les_lectures(slot)
+        return Partage(
+            "prive",
+            f"{raison}; aucun dossier du reçu n'est relié: {examen.refus}",
+            [],
+            disposition=defaite(defaits),
+        )
+    defaits = relier(slot, examen.entrees)
     return Partage(
         "prive",
         raison + RELIES_EN_PRIVE,
         montages_de_lecture(racine, examen.entrees),
         tuple(autres),
+        disposition=defaite(defaits),
     )
+
+
+def defaite(defaits: list[dict]) -> dict | None:
+    """La ligne du journal d'une disposition C défaite avant la copie privée, ou None.
+    Un emplacement ne tient que le dossier de son titre: une au plus."""
+    return defaits[0] if defaits else None
 
 
 def ecrire(slot: Path, chemin: tuple[str, ...], texte: str) -> None:
@@ -2312,7 +3004,9 @@ def copier_en_prive(
     du titre de l'emplacement: tout s'y refait depuis les paquets du propriétaire, et le
     jeu y refait ce qu'il installe lui-même.
 
-    None sans paquet au dossier du titre. Un reçu sans historique complet garde la salle
+    Pour un titre de LECTEUR_C, seulement quand la disposition C n'est pas prise
+    (`essayer_c`, ADR D77). None sans paquet au dossier du titre. Un reçu sans
+    historique complet garde la salle
     d'avant (SANS_HISTORIQUE) pour un titre qui n'écrit rien dans dev_hdd0/game
     (SANS_INSTALLATION: Black Ops II en production), et refuse la salle pour tout autre:
     jouer sans ces paquets, c'est jouer la version d'avant (revue du 5 décembre 2026).
@@ -2492,6 +3186,8 @@ def preparer(contexte: Contexte) -> EngineLaunch | Callable[[], EngineLaunch]:
         json.dumps({"partage_rpcs3": partage.mode, "raison": partage.raison}, ensure_ascii=False)
         + "\n"
     )
+    if partage.disposition is not None:
+        sys.stderr.write(json.dumps(partage.disposition, ensure_ascii=False) + "\n")
     sys.stderr.flush()
     dire_les_prets_rendus(partage.retour, slot)
     dire_les_personnels(partage.personnels)
@@ -2548,7 +3244,8 @@ def backup(slot: Path) -> Path | None:
     titre de la famille et pas celui du disque (BLES01951): tout dev_hdd0/home
     est donc copié, sans filtre par titre. De dev_hdd0/game, seuls les dossiers
     d'une personne (DOSSIER_D_UN_JOUEUR, sous `game/` dans la copie): le reste
-    est l'installation du jeu, une copie privée ou un contenu, qui se refont.
+    est l'installation du jeu, une copie privée, un contenu ou la disposition C
+    (ses liens, sa copie d'EBOOT.BIN, son output), qui se refont.
 
     Le socle l'appelle avant le conteneur et après son `docker stop`, jamais pendant.
     Si la salle écrit le partage, ce qu'elle y a prêté et ce que la partie y a créé

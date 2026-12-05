@@ -25,6 +25,7 @@ ces scénarios et le dit (moteurs-critique, problème « C4 »).
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -467,6 +468,103 @@ def ps3_personnels(racine: Path) -> dict:
     return config
 
 
+def ps3_prets_d_une_salle_tuee(racine: Path) -> dict:
+    """LittleBigPlanet 2, la salle de joueur-ami prend le verrou après une salle tuée
+    pendant sa partie (ADR D73, troisième amendement): le dossier de joueur-autre est
+    encore prêté au partage, et le registre le nomme. Il retourne à l'emplacement de
+    joueur-autre, ni à celui de la salle ni de côté; puis la salle prête le sien, le
+    temps de sa partie, et le rend après l'arrêt."""
+    config = ps3(racine, rom=disque_ps3("BCES00850"))
+    partage = racine / "state" / LBP2 / "partage-rpcs3"
+    ecrire(partage / "game/BCES00850/PARAM.SFO", b"PSF\x00 de l'installation")
+    ecrire(partage / "game/BCES00850_USER1/PARAM.SFO", b"PSF\x00 de l'autre personne")
+    ecrire(partage / "game/BCES00850_USER1/USRDIR/littlefart5", b"profil de l'autre personne")
+    ecrire(
+        partage / "prets.json",
+        json.dumps(
+            {"format": 1, "emplacement": "joueur-autre", "dossiers": ["BCES00850_USER1"]}
+        ).encode(),
+    )
+    (racine / "state" / LBP2 / "joueur-autre").mkdir()
+    sien = racine / "state" / LBP2 / "joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1"
+    ecrire(sien / "PARAM.SFO", b"PSF\x00 de la personne")
+    ecrire(sien / "USRDIR/littlefart3", b"profil de la personne")
+    return config
+
+
+#: La mise à jour de LittleBigPlanet 2 (ses 32 versions portent ce content ID) et les
+#: drapeaux d'une mise à jour (PATCH, 0x10, compris), ceux du labo du 4 décembre 2026.
+LBP2_MAJ = "EP9000-BCES00850_00-LBP2PATCH0000000"
+MISE_A_JOUR = 0x85A
+
+
+def paquet_ps3(chemin: Path, cid: str) -> dict:
+    """Un paquet dont seul le content ID à 0x30 compte ici: la salle n'en lit que la
+    taille et l'empreinte, le faux RPCS3 de l'amorce le titre. Son entrée d'historique."""
+    octets = b"\x7fPKG" + bytes(0x2C) + cid.encode().ljust(0x30, b"\0") + b"donnees" * 8
+    ecrire(chemin, octets)
+    return {
+        "content_id": cid,
+        "dossier": "BCES00850",
+        "paquet": str(chemin),
+        "sha256": hashlib.sha256(octets).hexdigest(),
+        "octets": len(octets),
+        "type_de_contenu": 4,
+        "controle_de_version": True,
+    }
+
+
+def ps3_copie_privee(racine: Path) -> dict:
+    """LittleBigPlanet 2 pendant la partie d'une autre salle, après la décision du
+    propriétaire du 5 décembre 2026 (« Sa propre copie à jour »): le reçu de l'outil
+    garde l'historique de ce qu'il a installé dans BCES00850 (une mise à jour, un
+    costume). La salle privée les refait dans son emplacement, dans le même ordre, par le
+    conteneur de l'outil, puis relie BCES00850DLC0 comme avant; elle reçoit les licences
+    du costume et du contenu."""
+    licences = racine / "licences"
+    ecrire(licences / f"{LBP2_DLC}.rap", bytes(range(16)))
+    ecrire(licences / f"{LBP2_DANS_LE_TITRE}.rap", bytes(range(16, 32)))
+    config = ps3(racine, rom=disque_ps3("BCES00850"), licences=str(licences))
+    partage = racine / "state" / LBP2 / "partage-rpcs3"
+    ecrire(partage / "game/BCES00850/PARAM.SFO", b"PSF\x00 de la mise a jour")
+    ecrire(partage / "game/BCES00850/USRDIR/data.farc", b"installation du jeu")
+    ecrire(partage / "game/BCES00850DLC0/PARAM.SFO", b"PSF\x00 du contenu")
+    ecrire(partage / "game/BCES00850DLC0/USRDIR/costume.edat", b"NPD")
+    maj = paquet_ps3(racine / "paquets/maj-0133.pkg", LBP2_MAJ)
+    costume = paquet_ps3(racine / "paquets/costume.pkg", LBP2_DANS_LE_TITRE)
+    historique = [
+        {**maj, "ordre": 1, "version": "01.33", "drm": 3, "drapeaux": MISE_A_JOUR},
+        {**costume, "ordre": 2, "version": "01.00", "drm": 2, "drapeaux": 8},
+    ]
+    ecrire(
+        partage / "contenus.json",
+        json.dumps(
+            {
+                "format": 1,
+                "titre": "BCES00850",
+                "contenus": [
+                    {"content_id": LBP2_DLC, "dossier": "BCES00850DLC0", "drm": 2},
+                    {
+                        "content_id": LBP2_MAJ,
+                        "dossier": "BCES00850",
+                        "drm": 3,
+                        "sha256": maj["sha256"],
+                    },
+                    {
+                        "content_id": LBP2_DANS_LE_TITRE,
+                        "dossier": "BCES00850",
+                        "drm": 2,
+                        "sha256": costume["sha256"],
+                    },
+                ],
+                "historique": historique,
+            }
+        ).encode(),
+    )
+    ecrire(racine / VERROU_LBP2, b"")
+    return config
+
+
 # --- PlayStation 4 (shadPS4) ----------------------------------------------------------
 
 
@@ -767,6 +865,24 @@ SCENARIOS_PS3 = [
     # salle qui écrit le partage monte le sien, et sort du partage celui d'un autre.
     replace(
         P3, nom="ps3-personnels", titre=LBP2, emplacement="joueur-ami", preparer=ps3_personnels
+    ),
+    # Le dossier prêté au partage par une salle tuée retourne à l'emplacement que son
+    # registre nomme; la deuxième salle de LittleBigPlanet 2 a sa propre copie à jour
+    # (ADR D73 troisième amendement, D76 amendé, 5 décembre 2026 au soir).
+    replace(
+        P3,
+        nom="ps3-prets-d-une-salle-tuee",
+        titre=LBP2,
+        emplacement="joueur-ami",
+        preparer=ps3_prets_d_une_salle_tuee,
+    ),
+    replace(
+        P3,
+        nom="ps3-copie-privee",
+        titre=LBP2,
+        emplacement="joueur-ami",
+        preparer=ps3_copie_privee,
+        tenus=(VERROU_LBP2,),
     ),
     *communs(P3),
     replace(P3, nom="ps3-refus-titre", titre=SWITCH),

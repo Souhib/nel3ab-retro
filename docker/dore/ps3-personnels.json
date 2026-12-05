@@ -115,8 +115,6 @@
     "@TMP@/state/bces00850/partage-rpcs3/cache:/run-data/home/.cache/rpcs3/cache",
     "-v",
     "@TMP@/state/bces00850/partage-rpcs3/mesa_shader_cache:/run-data/home/.cache/mesa_shader_cache",
-    "-v",
-    "@TMP@/state/bces00850/joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1:/run-data/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1",
     "--device",
     "/dev/input/event0",
     "--device",
@@ -287,7 +285,7 @@
  "sortie": 0,
  "flux": {
   "stdout": "",
-  "stderr": "{\"partage_rpcs3\": \"ecriture\", \"raison\": \"cette salle est la seule à écrire le partage du titre\"}\n{\"personnels_rpcs3\": [\"BCES00850_USER1\"], \"mis_de_cote\": [\"BCES00850_USER1\"], \"vers\": \"partage-rpcs3/mis-de-cote/20261122T000000-1795305600000000001\", \"points_retires\": [\"BCES00850_USER2\"]}\n"
+  "stderr": "{\"partage_rpcs3\": \"ecriture\", \"raison\": \"cette salle est la seule à écrire le partage du titre\"}\n{\"personnels_rpcs3\": [\"BCES00850_USER1\"], \"mis_de_cote\": [\"BCES00850_USER1\"], \"vers\": \"partage-rpcs3/mis-de-cote/20261122T000000-1795305600000000001\", \"points_retires\": [\"BCES00850_USER2\"]}\n{\"prets_rendus_rpcs3\": [\"BCES00850_USER1\"], \"a_cet_emplacement\": true, \"mis_de_cote\": [], \"vers\": null, \"raisons\": {}}\n"
  },
  "arbre": [
   "f 644 a0e6edca9daaed4c config.json",
@@ -364,7 +362,6 @@
   "f 644 47013baab227e125 state/bces00850/partage-rpcs3/game/BCES00850/PARAM.SFO",
   "d 755 state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/",
   "f 644 755388774f712e1e state/bces00850/partage-rpcs3/game/BCES00850/USRDIR/data.farc",
-  "d 755 state/bces00850/partage-rpcs3/game/BCES00850_USER1/",
   "d 755 state/bces00850/partage-rpcs3/game/NPEA00243/",
   "f 644 894b45b84b5f8eaf state/bces00850/partage-rpcs3/game/NPEA00243/PARAM.SFO",
   "d 755 state/bces00850/partage-rpcs3/mesa_shader_cache/",

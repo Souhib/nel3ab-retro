@@ -100,6 +100,38 @@ def monte(argv: list[str], interieur: str) -> Path:
     raise AssertionError(f"aucun montage {interieur} dans {argv}")
 
 
+#: Ce que RPCS3 0.0.44-20683 écrit pour un paquet installé (`--headless --installpkg`),
+#: en tête de son journal puis sur la ligne qui décide (moteurs/rpcs3/adaptateur.py).
+INSTALLE_PAR_RPCS3 = (
+    "\ufeffRPCS3 v0.0.44-20683-26c0f450 Alpha | master\n"
+    "·S 0:00:00.123793 GUI: Successfully installed /paquet/paquet.pkg "
+    "(title_id={titre}, title=LittleBigPlanet™ 2, version=01.00).\n"
+)
+
+
+def installer_le_paquet(argv: list[str]) -> int:
+    """`rpcs3 --headless --installpkg`, comme au labo du 4 décembre 2026: le dossier du
+    titre du content ID (en-tête du paquet, octet 0x30) dans le dev_hdd0/game monté, son
+    PARAM.SFO s'il n'y en a pas, le journal dans le dossier de travail, sortie 127. Il
+    n'écrit que là où RPCS3 écrit: les deux montages en écriture du conteneur."""
+    sources = {
+        cible: source
+        for source, cible, *_ro in (
+            argv[position + 1].split(":") for position, valeur in enumerate(argv) if valeur == "-v"
+        )
+    }
+    entete = Path(sources["/paquet/paquet.pkg"]).read_bytes()[0x30:0x54]
+    titre = entete.split(b"\0")[0].decode("ascii")[7:16]
+    jeu = Path(sources["/run-data/home/.config/rpcs3/dev_hdd0/game"]) / titre
+    jeu.mkdir(parents=True, exist_ok=True)
+    if not (jeu / "PARAM.SFO").exists():
+        (jeu / "PARAM.SFO").write_bytes(b"PSF\x00 du paquet")
+    journal = Path(sources["/run-data"]) / "home/.cache/rpcs3/RPCS3.log"
+    journal.parent.mkdir(parents=True, exist_ok=True)
+    journal.write_text(INSTALLE_PAR_RPCS3.format(titre=titre), encoding="utf-8")
+    return 127
+
+
 class Docker:
     """Ce que Docker répondrait, réglé par la consigne du scénario."""
 
@@ -115,7 +147,10 @@ class Docker:
         argv = [str(valeur) for valeur in args]
         self.journal.append({"appel": "run", "options": options(arguments), "argv": argv})
         sortie = ""
-        if argv[:2] == ["docker", "run"] and "/probe/pads.py" in argv:
+        code = 0
+        if argv[:2] == ["docker", "run"] and "--installpkg" in argv:
+            code = installer_le_paquet(argv)
+        elif argv[:2] == ["docker", "run"] and "/probe/pads.py" in argv:
             manettes = self.consigne["manettes"]
             if manettes is not None:
                 appareils = [f"/dev/input/event{n}" for n in range(manettes)]
@@ -157,7 +192,7 @@ class Docker:
             if hasattr(flux, "write"):
                 flux.write(f"journal de {argv[-1]}\n")
         texte = arguments.get("text") or arguments.get("universal_newlines")
-        return subprocess.CompletedProcess(argv, 0, sortie if texte else sortie.encode(), "")
+        return subprocess.CompletedProcess(argv, code, sortie if texte else sortie.encode(), "")
 
     def popen(self, args, **arguments):
         argv = [str(valeur) for valeur in args]

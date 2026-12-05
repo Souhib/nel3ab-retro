@@ -115,6 +115,21 @@ echo '{"format": 1}' > "$lbp2/partage-rpcs3/prets.json"
 head -c 5000 /dev/urandom > "$lbp2/partage-rpcs3/game/BCES00850_USER1/USRDIR/bigfart1"
 head -c 5000 /dev/urandom \
     > "$lbp2/partage-rpcs3/mis-de-cote/20261205T000000-1796428800000000000/BCES00850_USER1/USRDIR/bigfart1"
+# La disposition C d'un LittleBigPlanet (5 décembre 2026 la nuit, ADR D77): le dossier
+# du titre de l'emplacement fait de liens vers le partage, qui ne mènent nulle part hors
+# du conteneur, la copie d'EBOOT.BIN, le PARAM.SFO que RPCS3 a réécrit, le output privé et
+# son dl de 100 Mio, creux. Rien n'en part au NAS, pas même un lien; le dossier de la
+# personne, à côté dans le même dev_hdd0/game, part.
+c="$etat_dir/ps3/bces01663/joueur-c/home/.config/rpcs3/dev_hdd0/game"
+mkdir -p "$c/BCES01663/USRDIR/output/dad_cache" "$c/BCES01663_USER1/USRDIR"
+ln -s /partage-rpcs3/game/BCES01663/ICON0.PNG "$c/BCES01663/ICON0.PNG"
+ln -s /partage-rpcs3/game/BCES01663/USRDIR/hash.dat "$c/BCES01663/USRDIR/hash.dat"
+ln -s /partage-rpcs3/game/BCES01663/USRDIR/output/brg_patch.map \
+    "$c/BCES01663/USRDIR/output/brg_patch.map"
+head -c 300 /dev/urandom > "$c/BCES01663/PARAM.SFO"
+head -c 10000 /dev/urandom > "$c/BCES01663/USRDIR/EBOOT.BIN"
+truncate -s 100M "$c/BCES01663/USRDIR/output/dl"
+head -c 5000 /dev/urandom > "$c/BCES01663_USER1/USRDIR/littlefart5"
 # Un tube que personne n'écrit: le lire bloquerait la copie pour toujours.
 mkfifo "$etat_dir/salles/1/rumble.fifo"
 
@@ -157,6 +172,7 @@ for f in .local/state/nel3ab/personal-saves/jeu-a/carte.gci \
          .local/state/nel3ab/ps3/bces00850/joueur-a/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1/PARAM.SFO \
          .local/state/nel3ab/ps3/bces00850/joueur-a/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1/USRDIR/littlefart3 \
          .local/state/nel3ab/ps3/bces00850/history/joueur-a-1796428800000000000/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1/USRDIR/littlefart3 \
+         .local/state/nel3ab/ps3/bces01663/joueur-c/home/.config/rpcs3/dev_hdd0/game/BCES01663_USER1/USRDIR/littlefart5 \
          .local/share/nel3ab/switch/template/system/prod.keys.absent; do
     vrai "restauré à l'identique: $f" cmp -s "$HOME/$f" "$r/$f"
 done
@@ -186,6 +202,13 @@ for f in .local/state/nel3ab/salles/1/.cache/mesa_shader_cache/x \
          .local/state/nel3ab/ps3/bces00850/joueur-a/home/.cache/contenus-prives/journaux-contenus/2026-12-05T18-00-00Z-x.log \
          .local/state/nel3ab/ps3/bces00850/partage-rpcs3/mis-de-cote/20261205T000000-1796428800000000000/BCES00850_USER1/USRDIR/bigfart1; do
     vrai "exclu: $f" [ ! -e "$r/$f" ]
+done
+for f in BCES01663/ICON0.PNG BCES01663/PARAM.SFO BCES01663/USRDIR/EBOOT.BIN \
+         BCES01663/USRDIR/hash.dat BCES01663/USRDIR/output/brg_patch.map \
+         BCES01663/USRDIR/output/dl; do
+    l="$r/.local/state/nel3ab/ps3/bces01663/joueur-c/home/.config/rpcs3/dev_hdd0/game/$f"
+    # `-e` suit un lien, et un lien restauré qui ne mène nulle part passerait pour absent.
+    vrai "exclu, lien compris: disposition C $f" test ! -e "$l" -a ! -L "$l"
 done
 vrai "le tube est restauré comme un tube" [ -p "$r/.local/state/nel3ab/salles/1/rumble.fifo" ]
 

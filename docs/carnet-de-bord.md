@@ -38779,6 +38779,90 @@ propre installation, et la garde jusqu'à une partie neuve.
 d'où vient un fichier, et le lien le lui dit. Et une garde de sécurité doit
 tenir sans l'état d'une bibliothèque qu'un autre code a pu changer.
 
+(La revue de la même nuit a trouvé sept défauts de plus dans ce code, dont
+une salle qui lisait le partage pendant que l'outil des contenus le
+réécrivait : voir l'entrée suivante.)
+
+### 5 décembre 2026, la nuit : ce que la revue de la disposition C a trouvé
+
+Le chantier de la disposition C était fini, essais verts, 32 défauts
+réintroduits et tous vus. Un relecteur indépendant l'a repris et a trouvé
+sept points. Les sept tenaient. Chacun a reçu un essai rouge sur le code
+d'avant, rouge par une vérification qui échoue et pas par un plantage,
+puis sa correction (commits 895a966 à 910f70a sur `chantier/ps3-lbp-c`).
+Rien n'est encore en service.
+
+**La deuxième salle et l'outil des contenus.** L'outil du propriétaire
+installe les mises à jour et les contenus d'un jeu dans le partage. Il
+prend pour cela le même verrou qu'une salle qui écrit, `ecrivain.lock`, et
+regarde une seule fois, avant de commencer, si une salle tourne. Or une
+salle qui trouve ce verrou pris ne sait pas qui le tient : elle se croit à
+côté d'une partie, et lit le partage. Pendant ce temps, RPCS3 réécrit le
+dossier du jeu en place, fichier par fichier, sur plusieurs fils à la
+fois. L'essai rejoue l'outil réel avec un faux RPCS3 qui coupe le
+programme du jeu en deux, puis ouvre une deuxième salle au milieu : sur le
+code d'avant, elle a pris la disposition C et copié 386 des 772 octets du
+programme. L'autre sens manquait aussi : une salle préparée dont le
+conteneur n'a pas encore démarré n'est pas encore visible pour Docker, et
+l'outil installait. La correction est un deuxième verrou, celui des
+lecteurs. Chaque salle qui n'écrit pas le partage le prend « en partage »
+(plusieurs peuvent le tenir ensemble), avant de lire quoi que ce soit, et
+le garde jusqu'à l'arrêt de ses conteneurs. L'outil le prend « seul »
+(personne d'autre ne peut le tenir en même temps) pour tout son passage.
+Une salle qui arrive pendant l'outil refuse, et le dit ; l'outil refuse
+tant qu'une salle lit. La copie privée et les lectures d'avant la
+disposition C avaient la même faille, fermée du même coup.
+
+**Un programme vide ou coupé.** La disposition C copiait le programme du
+partage (`EBOOT.BIN`) s'il était un fichier ordinaire de 64 Mio au plus,
+même vide. Il doit maintenant commencer par « SCE » suivi d'un zéro,
+l'en-tête des programmes signés de la PS3 (les trois partages des labos
+l'ont), et garder la même taille et la même date avant et après sa
+lecture. Sinon, la salle joue sa copie privée, faite des paquets du
+propriétaire, et dit pourquoi.
+
+**Un dossier `output` sans borne.** Le jeu écrit ce qu'il veut dans son
+`output` privé, et chaque départ en relisait toutes les entrées ; défaire
+la disposition les retirait toutes, sans limite. Le premier niveau a
+maintenant la borne des autres niveaux de l'emplacement, 128 entrées.
+Avant de défaire, la salle compte tout `output`, huit niveaux de dossiers
+et 16 384 entrées au plus, sans rien retirer ; au-delà, elle refuse, et le
+dossier reste entier. Avant, un refus pour neuf niveaux arrivait après que
+la copie du programme était déjà partie.
+
+**Le journal disait ce qui était demandé.** La ligne d'une disposition
+défaite nommait toujours la fiche du jeu et la copie du programme, même
+quand ni l'une ni l'autre n'avaient été retirées. Elle ne nomme plus que
+ce qui l'a été. Et un refus pendant la défaite, ou une erreur du système
+(un dossier que le jeu a fermé en écriture), ne laissait aucune ligne : il
+en laisse une maintenant.
+
+**Un écrit plus court que demandé.** La copie creuse de `dl` ignorait
+combien d'octets le système avait vraiment écrits. Sur un disque presque
+plein, il peut en écrire moins : des zéros restaient à la place des
+données. La copie reprend maintenant où l'écrit s'est arrêté, et refuse
+la salle si plus rien n'avance.
+
+**Sept essais qui manquaient.** Sept défauts réintroduits passaient tous
+les essais : la borne de `dl` retirée, celle du programme relevée, les
+bornes de l'emplacement mortes, un fichier que le jeu a réécrit remplacé
+par un lien, le nom provisoire d'une copie coupée pris pour un mélange,
+puis jamais retiré. Chacun a maintenant son essai, avec son témoin juste à
+la borne. Au total, 23 défauts réintroduits pour cette revue, chacun rouge
+sur son essai.
+
+**Ce qui n'est pas prouvé.** Le verrou des lecteurs est prouvé avec la
+vraie fonction de l'outil et un faux RPCS3, jamais avec l'outil et une
+salle en même temps sur la machine. Les bornes de `output` sont très
+au-dessus de ce que le labo a vu (moins de dix entrées), mais pas mesurées
+sur une longue partie : un cache du jeu qui les dépasserait ferait refuser
+la salle jusqu'à ce que le propriétaire déplace le dossier.
+
+**La leçon.** Deux programmes qui prennent le même verrou pour des raisons
+différentes ne se distinguent plus : celui qui le trouve pris ne sait pas
+qui le tient. Un verrou par rôle. Et une borne n'est testée que si un
+essai la franchit d'une entrée, à côté d'un témoin posé juste dessus.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -41532,4 +41616,20 @@ le partage n'a pas la marque de la disposition C.
 
 **Dossier mêlé (PS3)** : un dossier de jeu, dans un emplacement, qui tient
 des liens de la disposition C et autre chose qu'elle ne fait jamais. La
-salle refuse de démarrer et dit quoi déplacer à la main.
+salle refuse de démarrer et dit quoi déplacer à la main. Depuis la revue de
+la même nuit, un `output` de plus de 128 entrées au premier niveau aussi.
+
+**Verrou des lecteurs (PS3)** : `lecteurs.lock`, à la racine du partage d'un
+jeu, à côté du verrou de l'écrivain. Chaque salle qui n'écrit pas le
+partage le tient en partage, de sa préparation à l'arrêt de ses
+conteneurs ; l'outil des contenus le tient seul pendant qu'il installe.
+Ainsi l'outil ne réécrit jamais ce qu'une salle lit (ADR D77).
+
+**Verrou partagé, verrou exclusif** : deux façons de prendre un même
+`flock`. En partage, plusieurs programmes le tiennent ensemble ; seul, un
+programme le tient et personne d'autre, ni seul ni en partage. Les salles
+qui lisent le prennent en partage, l'outil qui écrit le prend seul.
+
+**SELF** : *Signed ELF*, le format des programmes signés de la PS3, dont
+`EBOOT.BIN`. Ses fichiers commencent par les quatre octets « SCE » et un
+zéro.

@@ -6307,7 +6307,9 @@ paid about 95 s of compilation and an install prompt per title, and a
 - One room writes it: the one holding the title's lock, `ecrivain.lock`, a
   `flock` opened without following links. The room takes it while it
   prepares, and the socle releases it after `serve`, through an `ExitStack`
-  in `Contexte`, even when `serve` raises. The writer mounts the three
+  in `Contexte`, even when `serve` raises. (Since D77's review, every other
+  room of the title holds `lecteurs.lock` shared the same way, and the
+  content tool takes it alone: see D77.) The writer mounts the three
   folders read-write at today's paths. All of `dev_hdd0/game` is mounted,
   not the title folder alone: Naruto installs into `_GDATA_<n>`, then
   renames it.
@@ -7339,7 +7341,9 @@ system_utils.cpp:423-447).
   configuration's `licences` folder. Then any running PS3 room (a container
   labelled `nel3ab.room-root` mounting the PS3 state or the RPCS3 engine of
   the configuration), any container mounting the share, or a share whose
-  `ecrivain.lock` is held.
+  `ecrivain.lock` is held. (Since D77's review, also a share whose
+  `lecteurs.lock` a room that does not write it holds, from its preparation
+  until its containers stop: see D77.)
 - **One package per container, built like a room's** without pads or GPU:
   the configuration's image and engine, `--network none`, `--cap-drop=ALL`,
   `no-new-privileges`, the host account, a low CPU weight
@@ -7780,7 +7784,9 @@ every slot) and 159 MB. The lab named two gaps of its prototype:
 would find dangling links), and a slot with its own install of the title
 blocked C.
 
-**Decision** (code 46a2d6c, f516a86 and 73c8098; golden files 504bfaa).
+**Decision** (code 46a2d6c, f516a86 and 73c8098; golden files 504bfaa; the
+review of the same night: code 895a966, 55904ce, 0ec9dcb, 4f93132 and
+7f6b85e, tests c91bcdf, golden files 910f70a).
 
 - **The owner's order**, for a room of the three LittleBigPlanet titles
   (`LECTEUR_C`: BCES00611, BCES00850, BCES01663) that does not hold the
@@ -7816,13 +7822,18 @@ blocked C.
 - **Recognised and undone** (`forme_dans`, `defaire_c`). A C folder holds
   only links of the exact C form, the real `USRDIR` and `output`, the copy of
   `EBOOT.BIN` (and its partial name), RPCS3's PARAM.SFO and its temporary
-  file; `output` is not checked. `defaire_les_lectures` removes such a
+  file; what `output` holds is not checked, only how many entries its first
+  level has (the bounds below). `defaire_les_lectures` removes such a
   folder: its links, the `EBOOT.BIN` copy, RPCS3's PARAM.SFO (a copy of the
   share's), and all of `output`, which holds only what the game remakes at
   every start (`dl`, `dad_cache`, the `playfartbuild_*` LittleBigPlanet 3
-  renames into `<title>_USER1`) and the layout's links. `output` is emptied
-  by an explicit descriptor walk that unlinks a link as a file and refuses
-  beyond 8 levels. The journal line names what left.
+  renames into `<title>_USER1`) and the layout's links. `output` is first
+  measured without removing anything (`mesurer`): beyond 8 levels of folders
+  or 16,384 entries in all (`VIDER_MAX`), the room refuses and the title
+  folder stays whole, so the next start still recognises it. Then an
+  explicit descriptor walk empties it, unlinking a link as a file. The
+  journal line names what left, each file once it is removed; a refusal or a
+  system error during the undo writes the refusal line.
 - **A mixed folder refuses the room**: C links together with something C
   never makes (a real folder in `USRDIR`, a regular file, a link elsewhere).
   Neither layout replaces it, and nothing says whose each file is. The
@@ -7832,14 +7843,35 @@ blocked C.
   folder at most 64 entries (5 to 7 measured), `USRDIR` 128 (9, 38, 22: 38 is
   LittleBigPlanet 2 with the owner's 31 title-folder contents), `output` 64
   (2, 3, 6), `patches` 128 (3, 30). Beyond, no C, and the reason says so.
-  In the slot, twice these per level, beyond which the folder is mixed.
-  `EBOOT.BIN` at most 64 MiB (4.2 to 7.0 MB measured), `dl` seeded only from
+  In the slot, twice these per level, beyond which the folder is mixed;
+  `output`'s first level counts too, at 128, counted by `os.scandir` up to
+  the first entry too many. `EBOOT.BIN` at most 64 MiB (4.2 to 7.0 MB
+  measured), not empty, starting with `SCE\0` (the header of a signed PS3
+  executable, which the `EBOOT.BIN` of the three lab shares carry), and read
+  with the same size and date before and after, by two `fstat` calls on one
+  descriptor; otherwise B, and the reason says why. `dl` seeded only from
   a regular file of at most 256 MiB.
 - **Journal.** `partage_rpcs3` says `lecture-c` with its reason, or `prive`
   with « la disposition C n'est pas prise: » and why. A new line,
   `disposition_c_rpcs3`, says `faite` (links, `eboot` « copie » or
   « identique », the `output` links, what was seeded), `defaite` (the title,
-  the links, the `output` entries removed), or a refusal.
+  the links, the files removed, the `output` entries removed), or a refusal
+  (a mixed folder, or an undo refused or failed).
+- **Readers and the content tool** (the review's first finding). The tool
+  (`contenus.py`) holds the same `ecrivain.lock` as a writer room, and looks
+  at running containers once, before it. A room that arrived during its run
+  failed to take that lock and read the share: in C it copied an
+  `EBOOT.BIN` RPCS3 was rewriting in place and linked what it was
+  extracting; B and D73's readers had the same gap. And the tool did not
+  see a room prepared whose container had not started yet. Every room that
+  does not hold `ecrivain.lock` now takes `lecteurs.lock`, beside it at the
+  share's root, shared (`LOCK_SH`, non-blocking) before it reads anything
+  of the share, and keeps it in `contexte.tenus` until its containers stop.
+  The tool takes it alone (`LOCK_EX`), after `ecrivain.lock`, for its whole
+  run. A room that arrives during the tool refuses before it links or
+  copies anything (« contenus.py is installing »); the tool refuses while a
+  room reads. Two readers share it. The writer does not take it:
+  `ecrivain.lock` already keeps the tool out.
 
 **What other code does with a C slot.** `backup` copies `dev_hdd0/home` and
 the person's `<title>_USER*` folders only: no link, no `EBOOT.BIN`, no `dl`
@@ -7917,6 +7949,33 @@ yesterday's C never undone. `abri-test` gains a slot in the C layout
 with the `game/*` exclusion removed from a copy of `abri.sh`, its six
 checks are red.
 
+**The review, the same night.** An independent review of 68b5f32 found seven
+points; all seven held, each reproduced by a test red on the code before
+its fix, by an assertion. (1) The readers' lock above: during a real run of
+`contenus.installer`, whose fake RPCS3 cut the share's `EBOOT.BIN` in half
+and then started a second room, that room took `lecture-c` and copied 386
+of the 772 bytes; after a C room's preparation, the tool installed. (2) A
+share `EBOOT.BIN` that is empty, has no `SCE\0` header, or changes during
+its read gave C. (3) 129 entries at `output`'s first level gave C, and
+16,385 entries below it were all removed. (4) Seven mutants passed every
+test: `SEME_MAX` removed, `EBOOT_MAX` raised, the slot's first-level and
+`USRDIR` bounds dead, the `output_gardes` branch replaced by a link, the
+partial `EBOOT.BIN` name taken for a mix, then never removed; each now has
+a test with its control at the bound. (5) The `defaite` line named
+`PARAM.SFO` and `USRDIR/EBOOT.BIN` even when neither was removed. (6) Nine
+levels in `output` left no journal line and an `EBOOT.BIN` copy already
+removed; a folder closed for writing (`PermissionError`) left no line
+either. (7) A short `os.pwrite` left zeros where `dl`'s data was; a write
+that no longer advances now refuses (ENOSPC) instead of looping. 23 new
+mutants, 21 in the adapter and 2 in the tool, each red on its named test
+(all by an assertion, except the write that no longer advances, which
+loops until the run's 20 s limit); `test_contenus` gains the twin of a held `lecteurs.lock`; the
+golden bench gains `ps3-pendant-l-outil` (the bench holds both locks, as
+the tool does: the room refuses, no Docker command, no title folder in the
+slot) and the mutant « la salle lit sans le verrou des lecteurs ». Eight
+PS3 golden files of a non-writer room gain one line, the empty
+`lecteurs.lock`; their commands do not change.
+
 **Not proven.** No room has booted on this code: the lab ran a prototype,
 and a final lab follows. Create mode, online play and level saving were
 never played in C: a mode that writes elsewhere in the title folder would
@@ -7927,7 +7986,13 @@ the `dl` seed is needed. That another RPCS3 version resolves no other path
 order: a slot that falls to B once (for example while an update waits for a
 writer) then holds its own install, and keeps B until a « partie neuve » or
 a manual removal. The reader reads the share's PARAM.SFO by a link at
-start; the writer rewrites it by a rename, so at once.
+start; the writer rewrites it by a rename, so at once. The readers' lock
+was proven with the real tool function and a fake RPCS3, never with the
+tool and a room running at once on this machine. `VIDER_MAX` (16,384) and
+the 128 entries of `output`'s first level are bounds far above what the lab
+saw (fewer than ten), not measurements of a long game: a `dad_cache` that
+grew beyond them would make the undo, or the room, refuse until the owner
+moves the folder.
 
 **Why its own number.** By this file's habits, a decision the owner takes on
 its own day, with alternatives weighed and its own proof, gets a number

@@ -316,7 +316,10 @@ cherche que 4 des 40 contenus de LittleBigPlanet 2 et un des 15 de
 LittleBigPlanet 3.
 
 **Installer**, sur `main`, quand aucune salle PS3 ne tourne (l'outil le
-vérifie, et prend le verrou du partage) :
+vérifie, et prend le verrou du partage et, seul, celui des lecteurs : il
+refuse tant qu'une salle du titre lit le partage, même préparée sans
+conteneur encore, et une salle qui arrive pendant qu'il installe refuse en
+disant « contenus.py is installing » ; la relancer quand l'outil a fini) :
 
 ```bash
 cd ~/nel3ab-retro
@@ -649,6 +652,11 @@ propriétaire a refusé le 28 novembre 2026 (ADR D54).
 - **Une seule salle écrit le partage** : celle qui tient son verrou,
   `partage-rpcs3/ecrivain.lock`, pris quand la salle se prépare et rendu
   après l'arrêt de ses conteneurs.
+- **Les autres salles du titre tiennent le verrou des lecteurs**,
+  `partage-rpcs3/lecteurs.lock`, en partage, de leur préparation à l'arrêt
+  de leurs conteneurs (depuis la revue de la nuit du 5 décembre 2026, ADR
+  D77). L'outil des contenus le prend seul : il n'installe jamais pendant
+  qu'une salle lit, et une salle qui arrive pendant qu'il installe refuse.
 - **Une salle qui arrive pendant sa partie lit l'installation**, si elle est
   finie. Son dossier du jeu est fait de liens vers le partage, dont tout
   `dev_hdd0/game` est monté en lecture seule (jamais un dossier seul, que
@@ -733,11 +741,22 @@ Le journal du worker dit `{"partage_rpcs3": "lecture-c", …}` puis
 [...]}` ; ou, quand la salle défait la disposition avant sa copie privée,
 `{"disposition_c_rpcs3": "defaite", "titre": …, "liens": N, "fichiers":
 [...], "output": [...], "output_entrees": N}` (le `output` part en entier :
-`dl`, `dad_cache`, ce que le jeu refait à chaque départ).
+`dl`, `dad_cache`, ce que le jeu refait à chaque départ ; `fichiers` ne nomme
+que ce qui a été retiré). Avant de retirer quoi que ce soit, la salle compte
+`output` : plus de huit niveaux de dossiers ou plus de 16 384 entrées, et
+elle refuse, `{"disposition_c_rpcs3": null, "refus": …}`, le dossier entier.
+Une erreur du système pendant la défaite donne la même ligne. Salle fermée,
+mettre ce dossier de côté, comme un dossier mêlé (plus bas).
+
+La disposition C n'est pas prise, et la salle joue sa copie privée, si
+`USRDIR/EBOOT.BIN` du partage est vide, ne commence pas par « SCE\0 »
+(l'en-tête des programmes signés de la PS3), ou change pendant que la salle
+le lit ; la raison le dit.
 
 **Un dossier mêlé refuse la salle.** Si le dossier du jeu de l'emplacement
 tient des liens de la disposition C et autre chose (un vrai dossier dans
-`USRDIR`, un fichier inconnu, un lien vers ailleurs), la salle refuse de
+`USRDIR`, un fichier inconnu, un lien vers ailleurs, plus de 128 entrées au
+premier niveau de `output`), la salle refuse de
 démarrer : `{"disposition_c_rpcs3": null, "refus": …}`, qui nomme jusqu'à
 trois entrées. Ni la disposition C ni la copie privée ne le remplacent, et
 rien ne dit à qui est chaque fichier. La progression de la personne n'y est

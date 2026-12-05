@@ -39,7 +39,28 @@ propriétaire : « Fait le C directement tant qu'on y est ».
   création, le jeu en ligne et la sauvegarde d'un niveau n'ont jamais été
   joués ainsi ; que la copie de `dl` soit nécessaire. Un emplacement qui
   tombe une fois sur la copie privée la garde ensuite (règle 1 du
-  propriétaire), jusqu'à une partie neuve.
+  propriétaire), jusqu'à une partie neuve. Le verrou des lecteurs n'a été
+  essayé qu'avec la vraie fonction de l'outil et un faux RPCS3 ; les bornes
+  de `output` dépassent de loin ce que le labo a vu, sans mesure d'une
+  longue partie.
+- **La revue de la même nuit** (code 895a966, 55904ce, 0ec9dcb, 4f93132 et
+  7f6b85e, essais c91bcdf, dorés 910f70a ; carnet : « 5 décembre 2026, la
+  nuit : ce que la revue de la disposition C a trouvé »). Sept points, tous
+  tenus, chacun rouge par une assertion sur le code d'avant. Le plus grave :
+  l'outil des contenus tient le même `ecrivain.lock` qu'une salle qui écrit,
+  et une deuxième salle qui arrivait pendant son passage lisait un partage
+  que RPCS3 réécrivait (elle copiait la moitié d'un `EBOOT.BIN`). Chaque
+  salle qui n'écrit pas tient maintenant `lecteurs.lock` en partage jusqu'à
+  l'arrêt de ses conteneurs, et l'outil le prend seul. Aussi : un
+  `EBOOT.BIN` vide, sans en-tête « SCE » ou changé pendant sa lecture ne
+  se copie pas ; le premier niveau de `output` a sa borne (128), et la
+  défaite compte `output` (16 384 entrées, huit niveaux) avant de rien
+  retirer ; le journal ne nomme que ce qui a été retiré, et dit un refus
+  pendant la défaite ; un écrit court de la copie de `dl` se complète ;
+  sept essais de bornes et de branches qu'aucun défaut ne faisait échouer.
+  23 défauts réintroduits pour cette revue, chacun rouge sur son essai ; un
+  scénario doré de plus (`ps3-pendant-l-outil`) et son mutant du banc ;
+  huit dorés gagnent la seule ligne du verrou des lecteurs.
 - **Ce qui attend.** Un dernier labo sur cette branche, puis les deux
   branches fusionnées dans l'ordre (`chantier/ps3-maj-lbp`, puis celle-ci)
   par `git merge --ff-only` sans salle ouverte, puis les mises à jour de

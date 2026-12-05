@@ -359,10 +359,13 @@ puis les contenus. Les contenus seuls s'installent.
 
 **Ce que les salles voient** (depuis le 5 décembre 2026, ADR D73 et D76
 amendés). La salle qui écrit le partage voit tout `dev_hdd0/game`. Une salle
-qui arrive pendant la partie d'une autre ne monte du partage que les
-dossiers qu'elle relie, chacun seul, en lecture seule, seize au plus
-(depuis le soir du 5 décembre : la salle qui écrit y prête le dossier d'une
-personne, que personne d'autre ne doit voir) :
+qui arrive pendant la partie d'une autre monte tout `dev_hdd0/game` du
+partage en lecture seule, mais n'en relie dans son emplacement que les
+dossiers du tableau, seize au plus. Jamais un dossier du partage monté seul :
+Docker suivrait un lien que le conteneur de la salle qui écrit poserait à sa
+place (revue du soir du 5 décembre). Le dossier qu'une personne prête au
+partage le temps de sa partie est donc dans ce montage, mais aucune salle qui
+lit ne le relie, et son jeu ne le voit pas :
 
 | Titre | Mode | Ce qu'elle relie du partage |
 |---|---|---|
@@ -395,10 +398,31 @@ de chaque fichier. Si quelque chose échoue, elle refuse de démarrer, jamais
 elle ne joue le disque à la place. Ce qu'elle a installé est noté dans
 `home/.cache/contenus-prives/recu.json` de l'emplacement. Une ligne du
 journal du worker le dit : `{"copie_privee_rpcs3": [content ID installés],
-"deja_la": N, "paquets": N, "secondes": S, "raison": null}`, ou
-`{"copie_privee_rpcs3": null, "refus": …}`. Un reçu écrit avant
-l'historique (Black Ops II aujourd'hui) n'en a pas : la salle privée joue
-comme avant, et la ligne le dit (`"raison"`).
+"deja_la": N, "paquets": N, "secondes": S, "raison": null, "reprise":
+null}`, ou `{"copie_privee_rpcs3": null, "refus": …}`.
+
+Ce que la revue du soir du 5 décembre a resserré :
+
+- avant chaque conteneur, le reçu privé note le paquet en cours (`en_cours`),
+  et le reçu qui l'inscrit efface la note. Une note restée (un conteneur
+  arrêté au milieu, une salle tuée) veut dire que la copie peut tenir un
+  morceau de paquet : le départ suivant retire le dossier du titre de
+  l'emplacement et refait toute la copie, et la ligne le dit (`"reprise"`).
+  L'APP_VER de la copie ne sert plus de preuve ;
+- si le dossier du titre du partage n'est pas à la version de la dernière
+  mise à jour de l'historique (l'outil coupé entre une installation et son
+  reçu), la salle privée refuse : elle jouerait une autre version que la
+  salle qui écrit ;
+- un reçu qui a des paquets au dossier du titre sans leur historique complet
+  ne garde la salle d'avant que pour Black Ops II et SSX (ces jeux n'écrivent
+  rien dans `dev_hdd0/game`) ; pour LittleBigPlanet ou Naruto, la salle
+  privée refuse. Aucun reçu de production n'est dans ce cas pour eux.
+
+Les deux refus disent de refaire le dossier du titre du partage : quand
+aucune salle PS3 ne tourne, mettre de côté `partage-rpcs3/game/<TITRE>` et
+`partage-rpcs3/contenus.json` du titre, puis relancer `installer` avec toute
+la suite des paquets, dans l'ordre (plus bas). La salle qui écrit refait
+ensuite l'installation du jeu au premier départ.
 
 Ce que la copie coûte, par personne qui joue un titre en privé au moins une
 fois, tailles du labo : environ 85 Mo pour LittleBigPlanet (à côté des
@@ -419,8 +443,9 @@ dernier paquet de chaque content ID). Un reçu d'avant qui avait déjà des
 paquets au dossier du titre garde un historique vide de sens (`null`).
 `partage-rpcs3/journaux-contenus/`, le journal de RPCS3 de chaque paquet
 installé, sous un nom qui n'écrase jamais un autre.
-`partage-rpcs3/prets.json`, pendant une partie de LittleBigPlanet, le
-registre des dossiers prêtés (plus bas, « Les dossiers d'une personne »). Après un refus de RPCS3,
+`partage-rpcs3/prets.json`, pendant chaque partie de la salle qui écrit, le
+registre des dossiers prêtés (plus bas, « Les dossiers d'une personne »).
+Après un refus de RPCS3,
 `partage-rpcs3/installation/` garde son journal jusqu'à l'installation
 suivante. La copie chiffrée du NAS exclut tout `partage-rpcs3` ; les
 licences copiées dans un emplacement partent, elles, avec ses copies.
@@ -623,11 +648,10 @@ propriétaire a refusé le 28 novembre 2026 (ADR D54).
   `partage-rpcs3/ecrivain.lock`, pris quand la salle se prépare et rendu
   après l'arrêt de ses conteneurs.
 - **Une salle qui arrive pendant sa partie lit l'installation**, si elle est
-  finie. Son dossier du jeu est fait de liens vers le partage ; seul ce
-  dossier du partage est monté, en lecture seule, comme chaque dossier de
-  contenu qu'elle relie (jamais tout `dev_hdd0/game`, depuis le soir du
-  5 décembre). Ses caches restent les siens : elle paie sa propre
-  compilation, une fois.
+  finie. Son dossier du jeu est fait de liens vers le partage, dont tout
+  `dev_hdd0/game` est monté en lecture seule (jamais un dossier seul, que
+  Docker suivrait s'il devenait un lien). Ses caches restent les siens : elle
+  paie sa propre compilation, une fois.
 - **Black Ops II et SSX se lisent sans marque** (depuis le 5 décembre 2026) :
   ces jeux n'écrivent rien dans `dev_hdd0/game`, mesuré sur le partage de la
   soirée du 4 décembre et dans deux labos. Leur dossier dans le partage ne
@@ -679,17 +703,32 @@ l'aurait reçu. Ce dossier vit maintenant dans l'emplacement, à sa place,
   façon du matin du 5 décembre, un montage par-dessus le partage).
   L'emplacement et le partage doivent être sur le même disque, sinon la
   salle refuse ;
-- avant de déplacer quoi que ce soit, la salle écrit le registre
-  `partage-rpcs3/prets.json` (quel emplacement, quels dossiers). Si elle
-  meurt pendant la partie, la prochaine salle qui prend le verrou, de
+- avant de déplacer quoi que ce soit, à chaque partie de la salle qui écrit,
+  même sans dossier à prêter, la salle écrit un jeton daté à la racine de
+  l'emplacement (`pret-au-partage`), puis le registre
+  `partage-rpcs3/prets.json` (quel emplacement, ce jeton, quels dossiers).
+  Si elle meurt pendant la partie, la prochaine salle qui prend le verrou, de
   n'importe quelle personne, ou l'outil des contenus, rend d'abord chaque
-  dossier à l'emplacement que le registre nomme. Un dossier que cet
-  emplacement a déjà, ou un emplacement qui n'existe plus, va de côté, et le
-  journal dit pourquoi. Une salle qui échoue avant l'arrêt confirmé de son
-  moteur ne rend rien elle-même : le registre attend la suivante ;
+  dossier à l'emplacement que le registre nomme, s'il tient encore le jeton.
+  Sinon une « partie neuve » a archivé cet emplacement (le worker le renomme
+  dans `history/<nom>-<nanosecondes>` et en recrée un vide) : les dossiers
+  vont à l'archive qui tient le jeton, jamais dans la partie neuve. Un
+  dossier que l'emplacement a déjà, ou un emplacement ni présent ni archivé,
+  va de côté, et le journal dit pourquoi. Une salle qui échoue avant l'arrêt
+  confirmé de son moteur ne rend rien elle-même : le registre attend la
+  suivante ;
+- avant ce rendu, le moteur de la salle morte ne doit plus écrire : il peut
+  tourner encore sous Docker, `dev_hdd0/game` du partage monté en écriture,
+  et il lirait puis écrirait le dossier que la salle suivante prête. La
+  salle qui trouve un registre arrête donc tout conteneur qui monte ce
+  dossier en écriture, comme le prochain départ de sa salle l'arrêterait
+  (ligne `orphelins_arretes`). Si cette salle a un script vivant, ou si le
+  conteneur n'est d'aucune salle, elle refuse : `docker ps` le nomme ;
 - la première fois, le jeu crée le dossier dans le partage (RPCS3 l'écrit
   dans un dossier provisoire puis le renomme) ; après l'arrêt du conteneur,
-  la copie de l'emplacement le range d'abord dans l'emplacement ;
+  la copie de l'emplacement le range d'abord dans l'emplacement, avec les
+  prêts. Le partage ne tenait aucun dossier de personne au prêt : tout ce
+  que la partie y crée est à elle, et une salle tuée ne le perd plus ;
 - au départ, la salle qui écrit sort du partage tout dossier de personne
   qu'aucun registre ne nomme, vers `partage-rpcs3/mis-de-cote/<heure>/`, et
   ne le donne à personne. Un dossier vide de la façon d'avant (un point de
@@ -698,12 +737,12 @@ l'aurait reçu. Ce dossier vit maintenant dans l'emplacement, à sa place,
 Le journal du worker le dit, seulement quand il y a quelque chose :
 `{"personnels_rpcs3": [...], "mis_de_cote": [...], "vers": …,
 "points_retires": [...]}` au départ (les dossiers prêtés, mis de côté,
-retirés), `{"prets_rendus_rpcs3": [...], "a_cet_emplacement": true|false,
-"mis_de_cote": [...], "vers": …, "raisons": {…}}` quand un registre est
-rendu (au départ après une salle tuée, ou après la partie), et
-`{"personnels_rendus_rpcs3": [...], "laisses_au_partage": [...]}` pour ce que
-le jeu a créé. Un lien à la place d'un de ces dossiers dans l'emplacement
-refuse la partie, comme plus de huit dossiers.
+retirés), et `{"prets_rendus_rpcs3": [...], "crees": [...],
+"a_cet_emplacement": true|false, "a_son_archive": true|false, "mis_de_cote":
+[...], "vers": …, "raisons": {…}}` quand un registre rend ou met de côté un
+dossier (au départ après une salle tuée, ou après la partie) : les dossiers
+prêtés, puis ceux que le jeu a créés. Un lien à la place d'un de ces
+dossiers dans l'emplacement refuse la partie, comme plus de huit dossiers.
 `NPEA00243`, que LittleBigPlanet 2 laisse aussi dans `dev_hdd0/game`, n'est à
 personne : RPCS3 l'installe une fois depuis le disque. Il reste au partage.
 

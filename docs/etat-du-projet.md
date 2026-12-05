@@ -25,17 +25,31 @@ d'abord », et pour la deuxième salle « Sa propre copie à jour ».
   prête par un renommage juste avant le moteur, et `backup` le rend après
   l'arrêt. Un registre (`partage-rpcs3/prets.json`) écrit avant le premier
   déplacement permet au preneur suivant du verrou, salle ou outil, de rendre
-  le dossier d'une salle tuée à son emplacement. Les salles qui lisent, ou
-  jouent en privé, ne montent plus que les dossiers qu'elles relient. Le
-  reçu de l'outil garde l'historique des paquets du dossier du titre ; une
-  salle privée les refait dans son emplacement, dans l'ordre, ou refuse de
-  démarrer. Les journaux de l'outil ne s'écrasent plus.
+  le dossier d'une salle tuée à son emplacement. Le reçu de l'outil garde
+  l'historique des paquets du dossier du titre ; une salle privée les refait
+  dans son emplacement, dans l'ordre, ou refuse de démarrer. Les journaux de
+  l'outil ne s'écrasent plus.
+- **Ce que la revue a changé** (b151eda à bf27b09, dorés 07fd1a1). Une
+  « partie neuve » après une salle tuée ne reçoit plus l'ancien profil : le
+  prêt pose un jeton dans l'emplacement, et le rendu va à l'archive qui le
+  tient. Toute partie de la salle qui écrit a son registre, même sans prêt :
+  ce que le jeu crée revient à la personne après une salle tuée. Le moteur
+  d'une salle tuée est arrêté avant tout rendu ou prêt. Les salles qui lisent
+  montent de nouveau tout `dev_hdd0/game` du partage en lecture seule :
+  monter un dossier seul laissait Docker suivre un lien posé par la salle qui
+  écrit (D36). Le conteneur d'installation n'a plus `--rm`. La copie privée
+  refait tout après une installation coupée, ne prend plus l'APP_VER pour une
+  preuve, refuse un partage en avance sur son historique, et, sans
+  historique complet, seul Black Ops II garde la salle d'avant.
 - **Les preuves.** Sur a063006 : 44 échecs et 21 erreurs des essais neufs ou
   changés, tous sur des comportements. 32 défauts réintroduits dans
   l'adaptateur et l'outil, chacun rouge sur son essai. Deux scénarios dorés
   nouveaux (`ps3-prets-d-une-salle-tuee`, `ps3-copie-privee`), cinq changés,
-  quatre mutants du banc. Pour Black Ops II, seul le montage de lecture
-  change.
+  quatre mutants du banc. Après la revue : chaque correction rouge d'abord
+  sur le commit d'avant, 13 défauts réintroduits de plus, chacun rouge, un
+  mutant du banc de plus. Pour Black Ops II, le doré de la salle qui lit
+  redevient celui de `main`, et celui de la salle qui écrit n'en diffère que
+  d'une nanoseconde dans le nom d'une copie (le jeton du prêt la prend).
 - **Ce qui n'est pas prouvé.** Aucune salle n'a démarré : que
   LittleBigPlanet 3 passe 2 min 02 s avec le dossier prêté, que la deuxième
   salle joue la 1.30 et garde un profil avec contenus, la durée d'un vrai

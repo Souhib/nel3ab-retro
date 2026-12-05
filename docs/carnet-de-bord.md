@@ -38505,7 +38505,9 @@ registre et rend chaque dossier à l'emplacement qu'il nomme, jamais à un
 autre. Si cet emplacement a déjà un dossier du même nom, rien n'est écrasé :
 celui du partage va de côté, et le journal le dit. Si l'emplacement n'existe
 plus (une « partie neuve » l'a archivé), le dossier va aussi de côté :
-le recréer redonnerait l'ancien profil à une partie neuve. Une salle qui
+le recréer redonnerait l'ancien profil à une partie neuve. (La revue du
+même soir a montré que le worker recrée l'emplacement avant la salle, et
+que ce cas ne se présentait donc jamais : voir l'entrée suivante.) Une salle qui
 échoue avant un arrêt confirmé du moteur ne rend rien elle-même, parce que
 le moteur pourrait encore écrire : le registre attend la suivante.
 
@@ -38514,7 +38516,8 @@ partage, ou qui joue en privé, montait tout son `dev_hdd0/game` en lecture
 seule. Avec le prêt, elle y aurait vu le profil d'une autre personne. Elle
 ne monte plus que les dossiers qu'elle relie vraiment, chacun à sa place,
 seize au plus. Pour Black Ops II, c'est le seul changement : un montage
-`BLES01717` au lieu de tout `game`.
+`BLES01717` au lieu de tout `game`. (Défait le soir même par la revue :
+Docker suit un lien à la source d'un montage. Voir l'entrée suivante.)
 
 **La copie privée à jour.** L'outil des contenus ne gardait qu'une ligne par
 identifiant de contenu, la dernière : les 32 mises à jour de
@@ -38529,7 +38532,8 @@ c'était justement le plantage. Le reçu de Black Ops II, écrit avant
 l'historique, n'en a pas : sa salle privée garde le comportement d'avant,
 et le journal le dit aussi. Une salle tuée juste après une mise à jour,
 avant de l'avoir notée, ne bloque pas la suivante : la version du dossier
-dit que la mise à jour est déjà là.
+dit que la mise à jour est déjà là. (Remplacé le soir même : cette version
+ne prouve rien, voir l'entrée suivante.)
 
 **Deux défauts de l'outil, au passage.** Les journaux de RPCS3 portaient un
 nom à la seconde près, et deux mises à jour installées dans la même seconde
@@ -38561,6 +38565,110 @@ service : le labo suivant le vérifiera d'abord.
 
 **La leçon.** Lire 35 journaux d'un jeu dit ce que fait CETTE version du
 jeu. Une mise à jour est un autre programme : elle se relit, ou se rejoue.
+
+### 5 décembre 2026, tard le soir : ce que la revue du prêt et de la copie privée a trouvé
+
+Le chantier précédent était fini, essais verts, 32 défauts réintroduits et
+tous vus. Un relecteur indépendant l'a repris ligne à ligne et a trouvé onze
+points. Dix tenaient ; chacun a reçu un essai rouge sur le code d'avant,
+puis sa correction (commits b151eda à bf27b09 sur `chantier/ps3-maj-lbp`).
+Rien n'est encore en service.
+
+**Une partie neuve recevait l'ancien profil.** Quand une personne choisit
+« partie neuve », le worker renomme son emplacement dans un dossier
+`history/` (une archive), puis en recrée aussitôt un vide du même nom, AVANT
+de lancer la salle. Le registre des prêts ne nommait l'emplacement que par
+son nom. Après une salle tuée, la salle suivante rendait donc l'ancien
+profil à la partie neuve, et l'archive le perdait. L'essai qui devait le
+couvrir simulait une partie neuve par un emplacement absent : ce n'est pas
+ce que fait le vrai appelant. Maintenant, le prêt pose d'abord un jeton daté
+à la racine de l'emplacement, et le registre porte le même. Au rendu, un
+emplacement sans ce jeton n'est pas celui qui a prêté : le dossier va à
+l'archive qui le tient, avec la partie qu'il accompagne. On a pesé l'inode
+(le numéro du dossier sur le disque), qu'aucun conteneur ne peut imiter ;
+mais il change à chaque essai, et le banc doré fige le registre qu'une salle
+en échec laisse. Un conteneur ne peut réécrire que le jeton de son propre
+emplacement, et n'envoie ainsi que ses propres dossiers de côté.
+
+**Le moteur d'une salle tuée continuait d'écrire.** Quand l'arrêt du worker
+dépasse ses 90 secondes, systemd tue le script de la salle, mais son
+conteneur continue de tourner sous Docker : un orphelin. Avant ce chantier,
+il ne voyait que le dossier de sa propre personne. Avec le prêt, la salle
+suivante lui reprenait ce dossier, puis prêtait celui d'une AUTRE personne
+au même endroit : l'orphelin l'aurait lu et écrit. Maintenant, une salle qui
+trouve un registre (une partie qui n'a pas fini) cherche les conteneurs qui
+montent le partage en écriture et, sous le verrou de leur salle, les arrête
+comme le prochain départ de cette salle l'aurait fait. Si le verrou est
+tenu, si le conteneur n'est d'aucune salle ou si Docker ne répond pas, elle
+refuse.
+
+**Monter un dossier seul laissait Docker suivre un lien.** Pour qu'une
+salle qui lit ne voie pas le dossier prêté, le chantier montait chaque
+dossier lu séparément. Mais le conteneur de la salle qui écrit peut
+remplacer un de ces dossiers par un lien entre la vérification et le
+lancement, et Docker suit un lien à la source d'un montage : vérifié dans un
+conteneur jetable. La parade proposée, donner à Docker le chemin d'un
+descripteur ouvert (`/proc/<pid>/fd/<n>`), a été essayée : runc la refuse
+(EINVAL). Les salles qui lisent montent donc de nouveau tout `game` du
+partage en lecture seule, un dossier que rien ne peut remplacer (règle D36).
+Le dossier prêté est dans ce montage, mais aucune salle ne le relie : son
+jeu ne le voit pas.
+
+**Un dossier créé pendant la partie se perdait.** La première partie d'une
+personne crée son dossier dans le partage. Si la salle mourait avant la
+copie de fin, aucun registre ne le nommait, et la salle suivante le mettait
+de côté, à personne. Toute partie de la salle qui écrit écrit maintenant son
+registre, même sans dossier à prêter ; le partage n'en tenait aucun au prêt,
+donc tout dossier de personne trouvé au rendu est à cette partie.
+
+**L'option `--rm` faisait échouer la salle suivante.** Le conteneur d'une
+installation privée était lancé avec `--rm`, qui le fait disparaître dès
+qu'il s'arrête. Le ménage des orphelins arrête puis retire : le retrait
+échouait, et le départ de la salle avec lui. L'option est partie ; la salle
+le retire déjà elle-même.
+
+**La version d'un dossier ne prouve pas qu'une mise à jour est entière.** La
+copie privée sautait une mise à jour quand l'APP_VER de sa copie égalait la
+version notée. Deux défauts : une version notée vide égalait le PARAM.SFO
+d'un contenu, qui n'en porte pas, et la mise à jour n'était jamais
+installée ; et un conteneur coupé après avoir écrit le PARAM.SFO, avant le
+reste, passait pour fini. Le reçu privé note maintenant le paquet en cours
+avant chaque conteneur, et efface la note après. Une note restée veut dire
+que la copie peut tenir un morceau de paquet : le départ suivant la retire et
+la refait en entier.
+
+**Trois points de plus sur la copie privée.** Un dossier du titre retiré à
+la main laissait un reçu privé périmé si la première réinstallation
+échouait : il est remis à zéro tout de suite. Un partage en avance sur son
+historique (l'outil coupé entre une installation et son reçu) faisait jouer
+à la copie une version d'avant, en la disant à jour : la salle privée
+refuse maintenant, après avoir comparé les deux versions. Et sans historique
+complet, seul Black Ops II garde la salle d'avant ; LittleBigPlanet refuse,
+puisque jouer sans ses paquets, c'est le plantage du labo.
+
+**Le point écarté.** Une erreur peut nommer l'emplacement d'une autre
+personne dans le journal de cette salle. Ce journal est celui du
+propriétaire et tient déjà le chemin de chaque emplacement ; un refus qui
+nomme le lien qu'il refuse est ce que demande la règle D36.
+
+**Les preuves.** Chaque correction est rouge d'abord, sur le commit d'avant,
+pour la raison nommée. 13 défauts réintroduits de plus, chacun rouge sur son
+essai, et un défaut de plus au banc doré (le moteur d'une salle tuée jamais
+arrêté). Un faux dockerd qui suit les règles de Docker 29.3 sert aux essais
+des orphelins.
+
+**Ce qui n'est toujours pas prouvé.** Aucune salle n'a démarré. Arrêter
+l'orphelin d'une autre salle prend un instant son verrou : si son worker la
+démarre à ce moment-là, ce départ échoue une fois. Le conteneur
+d'installation d'une salle privée monte des dossiers de l'emplacement, que
+le moteur de cet emplacement écrit : un orphelin du même emplacement encore
+en marche pendant l'installation pourrait y poser un lien. Il faudrait du
+code exécuté dans cet orphelin ; ce n'est pas fermé.
+
+**La leçon.** Un essai doit appeler le code comme son vrai appelant :
+« l'emplacement n'existe plus » n'arrive jamais, parce que le worker le
+recrée avant. Et une parade se vérifie sur le vrai outil avant de s'écrire :
+celle que proposait la revue, raisonnable sur le papier, runc la refuse.
 
 ## 12. Glossaire complet
 
@@ -41246,9 +41354,9 @@ partage, le temps d'une partie dans la salle qui écrit, puis son retour.
 Rien n'est copié (ADR D73, troisième amendement).
 
 **Registre des prêts** : le fichier `prets.json` à la racine du partage
-d'un titre PS3. Il nomme l'emplacement et les dossiers prêtés, et il est
-écrit avant le premier déplacement : si la salle meurt, la suivante sait à
-qui rendre quoi.
+d'un titre PS3. Il nomme l'emplacement, le jeton du prêt et les dossiers
+prêtés, et il est écrit avant le premier déplacement, à chaque partie de la
+salle qui écrit : si la salle meurt, la suivante sait à qui rendre quoi.
 
 **fsync** : l'appel qui demande au noyau d'écrire vraiment sur le disque ce
 qu'un programme a écrit, au lieu de le garder un moment en mémoire. Après
@@ -41270,3 +41378,21 @@ et son empreinte. Le reste du reçu ne garde qu'une ligne par contenu.
 **Copie privée (PS3)** : le dossier du titre qu'une salle privée tient dans
 son emplacement, mis à jour par les mêmes paquets que le partage, dans le
 même ordre (ADR D76, troisième amendement).
+
+**Jeton du prêt (PS3)** : un petit fichier daté à la nanoseconde que la salle
+qui écrit pose à la racine de l'emplacement avant de prêter, et que le
+registre des prêts répète. Il dit si l'emplacement d'un nom est encore celui
+qui a prêté, ou si une « partie neuve » l'a remplacé.
+
+**Conteneur orphelin** : un conteneur qui tourne encore sous Docker alors que
+le script qui l'a lancé est mort. Le prochain départ de sa salle l'arrête
+(ADR D55) ; depuis le 5 décembre 2026, une salle qui écrit un partage PS3
+arrête aussi celui d'une autre salle qui écrit encore ce partage.
+
+**runc** : le petit programme qui crée réellement un conteneur pour Docker :
+il pose les montages, puis lance le processus. C'est lui qui refuse un
+montage dont la source est un descripteur d'un autre processus.
+
+**`--rm` (Docker)** : l'option qui fait disparaître un conteneur dès qu'il
+s'arrête. Pratique seule, elle fait échouer qui veut l'arrêter puis le
+retirer, puisqu'il n'est plus là au retrait.

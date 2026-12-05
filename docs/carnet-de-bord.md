@@ -38340,6 +38340,106 @@ toujours une sauvegarde PS3 sans ces dossiers.
 question « qu'est-ce que le jeu y écrit pour UNE personne ? ». Le nom du
 dossier (`game`, l'installation) ne le disait pas ; le journal du jeu, si.
 
+### 5 décembre 2026, l'après-midi : les contenus PS3 en service, et Black Ops II qui se tue quand la machine sature
+
+**Deux labos avant la fusion.** Le code des trois entrées précédentes n'avait
+fait tourner aucune salle. Deux labos l'ont joué, sur des copies, avant qu'il
+entre dans `main` : Black Ops II (`~/nel3ab-labo/playstation/essais/contenus-ps3/rapport.md`,
+trois séances entre 02:28 et 12:15 UTC, coupées deux fois par la fin de la
+session de travail) et LittleBigPlanet (`essais/contenus-lbp/rapport.md`,
+14 salles de 12:21 à 13:55 UTC). Chaque image citée ici a été ouverte, pas
+seulement nommée.
+
+**Black Ops II, ce qui marche.** L'outil installe la mise à jour 1.09, puis
+la 1.19, puis les quatre packs de cartes, en une trentaine de secondes. Le
+jeu affiche son numéro de version dans le coin des menus : « 45.0.-1 » avec
+la 1.19, « 30.0.-1 » avec la 1.09, « 7.0.-1 » avec le disque seul. La salle
+qui écrit le partage et la salle qui le lit listent les 16 cartes des packs ;
+la lectrice les liste encore après l'arrêt de l'écrivaine. Une salle sans
+licences ne montre que Nuketown 2025, la seule carte gratuite, et RPCS3 écrit
+pour chaque pack « licence introuvable » avec le nom du fichier `.rap`
+attendu. Le premier démarrage après la mise à jour compile 138 s de code PPU,
+une fois par partage. Le premier démarrage d'une personne qui lit le partage
+compile tout dans son propre cache : environ cinq minutes à processeur plein.
+
+**Black Ops II, ce qui casse.** Pendant un match, la salle meurt quand le
+processeur de la machine sature. Le jeu a son propre fil de contrôle : il
+compte le temps depuis le dernier tour de la boucle principale et, au-delà
+de 30 000 millisecondes, écrit « Hang detected. » puis écrit volontairement à
+une adresse interdite. RPCS3 s'arrête sur cette faute, la garde du lanceur
+arrête le moteur et la salle fait sa copie de fin. Le compte du labo : sept
+morts en six épisodes de saturation, aucune en 24 minutes de match sans
+saturation. Une salle seule en match occupe déjà 8,5 cœurs sur 12. Le
+démarrage d'une deuxième salle (sa compilation) a tué le match de la
+première deux fois ; deux matchs en même temps sont morts tous les deux en
+moins de deux minutes ; douze processus de calcul lancés exprès ont suffi.
+Le disque 1.00 meurt de la même façon : la mise à jour n'y est pour rien, et
+le défaut existait avant ce chantier, quand la deuxième salle jouait sans ses
+contenus. Ce que le labo ne montre pas : quel fil de RPCS3 cesse d'avancer,
+ni pourquoi si longtemps. Une piste, pas essayée : réserver du processeur à
+la salle qui joue (poids ou cœurs de son cgroup), ou demander moins de fils
+SPURS à RPCS3. La décision est au propriétaire.
+
+**LittleBigPlanet, la fuite de profil réparée et vue.** Sur l'ancien code,
+une personne neuve qui lance LittleBigPlanet 3 après une autre arrive tout
+droit dans la nacelle, accueillie par « Aha! You're back and precisely on
+time! » : RPCS3 lit le fichier de profil que l'autre a écrit. Sur le nouveau
+code, la personne neuve voit l'écran de premier lancement (« BIG IS YOUR
+TV? »), et la première retrouve sa progression au départ suivant : le jeu
+relit le fichier qu'elle avait laissé, au même octet près (93 072). Docker
+monte bien le dossier de l'emplacement à l'intérieur du montage du partage,
+ce que l'entrée précédente tenait pour non prouvé. Après tous les arrêts,
+chaque emplacement garde son propre dossier `_USER1`, et aucun partage n'en
+tient.
+
+**LittleBigPlanet, des contenus installés que le jeu ne cherche pas.** Les
+paquets de DLC de LittleBigPlanet n'apportent que de petits fichiers EDAT,
+des clés : les partages n'ont grossi que de 1,6, 1,5 et 0,15 Mo. Le reste
+des costumes et des niveaux est déjà sur le disque, et le jeu ne déverrouille
+que les clés dont son programme connaît le nom. Le disque de LittleBigPlanet 1
+en cherche 34 sur 49 : Kratos, le singe, le maquillage Kabuki sont dans la
+grille des matériaux avec licences, et absents sans. Celui de
+LittleBigPlanet 2 en cherche 4 sur 40, tous dans le dossier à part
+`BCES00850DLC0` (le costume d'alien de Toy Story, le cobra, le crocodile sont
+vus). Celui de LittleBigPlanet 3 n'en connaît qu'un des 15, et aucun costume
+de DLC ne paraît. Que les mises à jour des jeux leur apprennent les autres
+noms est probable, pas prouvé : aucune mise à jour de LittleBigPlanet n'est
+dans le dossier du propriétaire. Une deuxième salle privée de
+LittleBigPlanet 1 relie `BCES00141DLC0` et voit les mêmes costumes ; elle
+installe 451 Mo de données du disque dans l'emplacement à son premier
+démarrage. Un gel d'image de LittleBigPlanet 3 (trois attentes de la carte
+graphique, `semaphore_acquire`, à la première vidéo de la nacelle) n'est
+arrivé qu'une fois, et pas au même chemin rejoué : cause non établie.
+
+**La mise en service, 15:01 à 15:04 UTC.** `main` avance jusqu'à 616a581,
+après la porte complète sur la branche (une étape connue pour sa course de
+pilote, `mire-charge`, rouge une fois puis verte). Les salles lisent leur
+script et leur lanceur dans `main` : aucune image à reconstruire.
+`~/.config/nel3ab/ps3.json` reçoit la clé `licences`, qui nomme
+`~/roms/ps3/dlc/rap` en chemin absolu : un dossier qui ne tient que des
+`.rap` de 16 octets. Chaque salle n'en copie que ceux de son titre. L'outil installe, aucune salle ne
+tournant :
+
+- Black Ops II : 1.09, 1.19 et les quatre packs, 18 s, code 0 ; le PARAM.SFO
+  du partage dit APP_VER 01.19, le partage pèse 6,9 Go.
+- LittleBigPlanet 1 : ses 49 contenus dans `BCES00141DLC0`, 34 s, code 0 ;
+  l'outil a créé le partage du titre, que personne n'avait encore joué.
+- LittleBigPlanet 2 : les 9 contenus du dossier à part `BCES00850DLC0`.
+
+**Ce qui attend, et pourquoi.** Les 31 autres contenus de LittleBigPlanet 2
+et les 15 de LittleBigPlanet 3 vont dans le dossier du titre. Une fois ce
+dossier écrit, par un contenu ou par la première partie, son PARAM.SFO n'a
+plus de version, et l'outil refuse une mise à jour derrière lui (sauf
+`--sans-controle-de-version`, sur décision du propriétaire). Comme ces
+contenus ne servent à rien sans la mise à jour qui les fait chercher, ils
+attendent qu'on ait récupéré les mises à jour de LittleBigPlanet, pour les
+poser dans l'ordre : mises à jour, puis contenus.
+
+**La leçon.** Un contenu installé n'est pas un contenu vu : le programme du
+jeu doit connaître son nom, et seul un écran du jeu le montre. Et une salle
+qui tient seule peut mourir quand une autre démarre : mesurer une salle à
+côté du démarrage d'une autre, pas seulement seule.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

@@ -6,6 +6,35 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 5 décembre, 15:04 UTC : les contenus PS3, les licences, les réglages
+par jeu et le dossier de chaque personne sont en service** (`main` 616a581,
+fusionné sans salle ouverte après la porte complète ; aucune image à
+reconstruire, les salles lisent leur script dans `main`). (Carnet : « 5
+décembre 2026, l'après-midi : les contenus PS3 en service, et Black Ops II
+qui se tue quand la machine sature ». Mode d'emploi : [Les contenus d'un jeu
+PS3](playstation.md#les-contenus-dun-jeu-ps3-mise-a-jour-contenus-additionnels-licences).)
+
+- **Installé.** La clé `licences` de `ps3.json` nomme `~/roms/ps3/dlc/rap`.
+  Black Ops II : 1.09, 1.19 (APP_VER 01.19) et ses quatre packs de cartes.
+  LittleBigPlanet 1 : ses 49 contenus. LittleBigPlanet 2 : les 9 contenus de
+  `BCES00850DLC0`.
+- **Les preuves, au labo** (`~/nel3ab-labo/playstation/essais/contenus-ps3`
+  et `contenus-lbp`, images ouvertes). La deuxième salle de Black Ops II liste
+  les 16 cartes des packs ; sans licences, seule Nuketown 2025. Une personne
+  neuve de LittleBigPlanet 3 voit son premier lancement sur le nouveau code,
+  et le profil d'une autre sur l'ancien. Les costumes de LittleBigPlanet 1
+  paraissent avec licences et manquent sans.
+- **Le risque connu, décision du propriétaire.** Black Ops II se tue en match
+  quand le processeur sature (« Hang detected », 7 fois en 6 saturations,
+  jamais en 24 minutes sans) : un deuxième démarrage ou un deuxième match y
+  suffit. Le disque seul fait de même. Piste non essayée : réserver du
+  processeur à la salle qui joue.
+- **Ce qui attend.** Les mises à jour de LittleBigPlanet 2 et 3, à
+  récupérer, puis leurs 31 et 15 contenus, dans cet ordre : sans elles, leurs
+  disques ne cherchent que 4 des 40 et 1 des 15 contenus. Une vraie soirée : la
+  première partie de LittleBigPlanet à deux personnes, et Black Ops II à deux
+  salles.
+
 **Au 5 décembre, plus tard : le dossier que LittleBigPlanet écrit pour une
 personne vit dans son emplacement, et les réglages par jeu de LittleBigPlanet
 et SSX sont mesurés, sur `chantier/ps3-contenus`, pas en service.** (Carnet :

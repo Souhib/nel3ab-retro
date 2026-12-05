@@ -299,6 +299,22 @@ refuse chaque salle PS3 avec son nom : le ranger ailleurs.
 licences du titre du disque et des titres des contenus que le reçu nomme,
 aucune autre. Sans la clé, rien n'est copié et la salle démarre comme avant.
 
+**En service depuis le 5 décembre 2026, 15:04 UTC** (`main` 616a581). La clé
+est posée, et l'outil a installé :
+
+| Titre (`--titre`) | Installé | Gardé pour plus tard |
+|---|---|---|
+| Black Ops II (`bles01717`) | 1.09, 1.19 (APP_VER 01.19), les quatre packs de cartes | rien |
+| LittleBigPlanet 1 GOTY (`bces00611`) | les 49 contenus, dans `BCES00141DLC0` | rien |
+| LittleBigPlanet 2 (`bces00850`) | les 9 contenus de `BCES00850DLC0` | les 31 du dossier du titre |
+| LittleBigPlanet 3 (`bces01663`) | rien | les 15 contenus |
+
+Les contenus gardés vont dans le dossier du titre. Ils attendent les mises à
+jour de LittleBigPlanet 2 et 3, qui doivent passer avant eux et avant la
+première partie (voir « L'ordre », plus bas) ; sans elles, le disque ne
+cherche que 4 des 40 contenus de LittleBigPlanet 2 et un des 15 de
+LittleBigPlanet 3.
+
 **Installer**, sur `main`, quand aucune salle PS3 ne tourne (l'outil le
 vérifie, et prend le verrou du partage) :
 
@@ -748,15 +764,28 @@ La partie n'est pas arrêtée : les deux coûts sont dans l'ADR D74.
 - **Aucun verrou.** Deux salles PS3 ont joué ensemble au labo, à deux
   chacune ; elles laissaient 21 à 26 % de la machine inactive en moyenne.
   Une salle PlayStation à côté d'une salle Switch n'a pas été mesurée.
+- **Black Ops II meurt en match quand le processeur sature** (labo du
+  5 décembre, `essais/contenus-ps3/rapport.md`). Son propre contrôle le tue
+  après 30 s sans tour de sa boucle principale (« Hang detected. », puis une
+  faute volontaire) : sept fois en six épisodes de saturation, jamais en
+  24 minutes sans. Le démarrage d'une deuxième salle Black Ops II (environ
+  cinq minutes de compilation pour une personne neuve) suffit, et deux matchs
+  en même temps meurent tous les deux. Le disque 1.00 fait de même. Rien ne
+  réserve encore de processeur à la salle qui joue.
+- **Les contenus que le disque ne cherche pas.** Un contenu de
+  LittleBigPlanet n'est qu'une clé ; le programme du jeu doit connaître son
+  nom. Les disques en cherchent 34 sur 49 (LittleBigPlanet 1), 4 sur 40
+  (LittleBigPlanet 2) et 1 sur 15 (LittleBigPlanet 3, aucun costume vu).
+  Les mises à jour de LittleBigPlanet ne sont pas encore récupérées.
 - **Un seul jeu par console prouvé.** Un autre jeu PS2 et un jeu NTSC n'ont
   pas tourné. Black Ops II a tourné dans une vraie salle le 4 décembre
   (15 min 43 s, deux gels pendant des rafales de compilation SPU, carnet du
   4 décembre), sans preuve écrite comme celle de Naruto.
-- **Les réglages par jeu de RPCS3 pas encore vus dans une salle.** La ligne
-  « Applying custom config: » est prouvée par la source et un faux moteur.
-  Qu'ils réduisent les gels de Black Ops II n'est pas mesuré : il faut des
-  phases alternées, avec et sans, sur cache chaud. Le coût des tampons de
-  couleur sur LittleBigPlanet et SSX non plus.
+- **Les réglages par jeu de RPCS3 vus au labo, pas encore dans une vraie
+  salle.** La ligne « Applying custom config: » est dans les 14 journaux de
+  RPCS3 du labo LittleBigPlanet du 5 décembre. Black Ops II n'en a plus
+  (ADR D75) ; LittleBigPlanet 2 et 3 sont plus réguliers avec, LittleBigPlanet
+  et SSX égaux (labo `reglages-ps3`).
 
 ## Refaire la série de la carte graphique
 

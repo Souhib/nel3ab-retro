@@ -8,6 +8,7 @@ import json
 import struct
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from moteurs.rpcs3 import contenus
@@ -217,3 +218,103 @@ class FauxDocker:
 
     def runs(self) -> list[list[str]]:
         return [argv for argv in self.appels if argv[:2] == ["docker", "run"]]
+
+
+class Dockerd:
+    """Un dockerd réduit à ce que la salle et `stop_orphans` lui demandent: des conteneurs
+    nommés, leurs étiquettes, leurs montages, en marche ou arrêtés.
+
+    Comme le vrai (Docker 29.3, vu le 5 décembre 2026): un conteneur lancé avec `--rm`
+    disparaît dès qu'il s'arrête, et `docker rm` d'un conteneur qui n'est plus là sort
+    sur 1; `docker ps` sans `--all` ne liste que ceux qui tournent, et `--filter
+    label=K=V` ne garde que ceux dont l'étiquette vaut V. `check=True` lève, comme
+    `subprocess.run`. Appelé comme `subprocess.run` (`lancement.run`) ou comme l'outil.
+    """
+
+    def __init__(self) -> None:
+        #: nom -> (étiquettes, montages [(source, cible, en écriture)], en marche, --rm)
+        self.conteneurs: dict[str, tuple[dict, list[tuple[str, str, bool]], bool, bool]] = {}
+        self.appels: list[list[str]] = []
+        #: Ce que chaque `docker stop` a vu, par nom: un essai y lit l'état du disque.
+        self.a_l_arret: Callable[[str], None] | None = None
+
+    def ajouter(
+        self,
+        nom: str,
+        etiquettes: dict[str, str],
+        montages: list[tuple[str, str, bool]],
+        en_marche: bool = True,
+        auto_retrait: bool = False,
+    ) -> None:
+        self.conteneurs[nom] = (dict(etiquettes), list(montages), en_marche, auto_retrait)
+
+    def lancer_sans_attendre(self, argv: list[str]) -> str:
+        """Le conteneur qu'une commande `docker run` crée, laissé en marche: ce que dockerd
+        garde quand le processus qui l'a lancé meurt pendant qu'il tourne (ADR D55)."""
+        etiquettes = dict(
+            argv[n + 1].split("=", 1) for n, valeur in enumerate(argv) if valeur == "--label"
+        )
+        montages = []
+        for n, valeur in enumerate(argv):
+            if valeur == "-v":
+                source, cible, *mode = argv[n + 1].split(":")
+                montages.append((source, cible, mode != ["ro"]))
+        nom = argv[argv.index("--name") + 1]
+        self.ajouter(nom, etiquettes, montages, auto_retrait="--rm" in argv)
+        return nom
+
+    def __call__(self, argv, delai=None, **options):
+        argv = [str(valeur) for valeur in argv]
+        self.appels.append(list(argv))
+        commande = argv[1:] if argv[0] in ("docker", "/usr/bin/docker") else argv
+        code, sortie, erreur = 0, "", ""
+        if commande[0] == "ps":
+            tous = "--all" in commande
+            filtre = commande[commande.index("--filter") + 1] if "--filter" in commande else None
+            noms = []
+            for nom, (etiquettes, _montages, en_marche, _rm) in self.conteneurs.items():
+                if not (en_marche or tous):
+                    continue
+                if filtre is not None:
+                    cle, valeur = filtre.removeprefix("label=").split("=", 1)
+                    if etiquettes.get(cle) != valeur:
+                        continue
+                noms.append(nom)
+            sortie = "".join(f"{nom}\n" for nom in noms)
+        elif commande[0] == "inspect":
+            for nom in commande[3:]:
+                if nom not in self.conteneurs:
+                    code, erreur = 1, f"Error: No such object: {nom}\n"
+                    continue
+                etiquettes, montages, _en_marche, _rm = self.conteneurs[nom]
+                vus = [{"Source": s, "Destination": c, "RW": rw} for s, c, rw in montages]
+                sortie += f"/{nom}\t{json.dumps(etiquettes)}\t{json.dumps(vus)}\n"
+        elif commande[0] == "exec":
+            nom = commande[1]
+            if nom not in self.conteneurs or not self.conteneurs[nom][2]:
+                code = 1
+        elif commande[0] == "stop":
+            nom = commande[-1]
+            if nom not in self.conteneurs:
+                code, erreur = 1, f"Error response from daemon: No such container: {nom}\n"
+            else:
+                if self.a_l_arret is not None:
+                    self.a_l_arret(nom)
+                etiquettes, montages, _en_marche, auto_retrait = self.conteneurs[nom]
+                if auto_retrait:
+                    del self.conteneurs[nom]
+                else:
+                    self.conteneurs[nom] = (etiquettes, montages, False, auto_retrait)
+        elif commande[0] == "rm":
+            nom = commande[-1]
+            if nom not in self.conteneurs:
+                code, erreur = 1, f"Error response from daemon: No such container: {nom}\n"
+            elif self.conteneurs[nom][2] and "--force" not in commande:
+                code, erreur = 1, f"Error response from daemon: {nom} is running\n"
+            else:
+                del self.conteneurs[nom]
+        if options.get("check") and code != 0:
+            raise subprocess.CalledProcessError(code, argv, sortie, erreur)
+        if options.get("capture_output") and not options.get("text"):
+            return subprocess.CompletedProcess(argv, code, sortie.encode(), erreur.encode())
+        return subprocess.CompletedProcess(argv, code, sortie, erreur)

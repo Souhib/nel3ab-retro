@@ -1795,11 +1795,16 @@ def commande_d_installation(
     """Le conteneur d'un paquet, bâti comme celui d'une salle sans manette ni carte:
     l'image et le moteur de la configuration, aucun réseau, aucune capacité, le compte
     de l'hôte, le dev_hdd0/game à écrire et le paquet en lecture seule. `--headless`:
-    `--no-gui` refuse d'installer (rpcs3.cpp:1146-1189)."""
+    `--no-gui` refuse d'installer (rpcs3.cpp:1146-1189).
+
+    Sans `--rm`: l'appelant le retire lui-même (`docker rm --force`, dans un `finally`). Un
+    conteneur que la mort de son adaptateur laisse sous dockerd est un orphelin de la salle,
+    que son départ suivant arrête puis retire (`stop_orphans`, ADR D55); avec `--rm`, il
+    disparaîtrait à son `docker stop`, et le `docker rm` qui suit ferait échouer ce départ
+    (Docker 29.3, revue du 5 décembre 2026)."""
     return [
         "docker",
         "run",
-        "--rm",
         "--name",
         nom,
         *(valeur for etiquette in etiquettes for valeur in ("--label", etiquette)),

@@ -23,7 +23,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from moteurs.rpcs3 import adaptateur, contenus, essai
-from moteurs.socle import consoles, disque, emplacement, fiche, salle
+from moteurs.socle import consoles, disque, emplacement, fiche, lancement, salle
 from moteurs.socle import essai as commun
 from moteurs.socle.lancement import DEPOT, EngineLaunch
 
@@ -2273,9 +2273,10 @@ class CopiePrivee(unittest.TestCase):
                     "--cap-drop=ALL",
                     "--security-opt=no-new-privileges",
                     "--pids-limit=512",
-                    "--rm",
                 ):
                     self.assertIn(attendu, run)
+                # Retiré par la salle, jamais par --rm (voir l'essai de l'orphelin plus bas).
+                self.assertNotIn("--rm", run)
                 self.assertIn(f"nel3ab.room-root={contexte.pads.parent}", run)
                 nom = run[run.index("--name") + 1]
                 apres = docker.appels[docker.appels.index(run) + 1]
@@ -2558,6 +2559,27 @@ class CopiePrivee(unittest.TestCase):
             self.assertEqual(
                 contenus.conteneurs_genants(contexte.config, partage(contexte), faux), [nom]
             )
+
+    def test_un_conteneur_d_installation_laisse_par_une_salle_tuee_s_arrete_au_depart_suivant(
+        self,
+    ):
+        """L'adaptateur meurt pendant une installation (un arrêt du worker qui passe ses 90 s,
+        ADR D76 amendé): le conteneur tourne encore sous dockerd. Le départ suivant de la
+        salle l'arrête comme un orphelin (`room_held`, ADR D55) et démarre. Lancé avec
+        `--rm`, il disparaîtrait à son `docker stop`, et le `docker rm` qui suit sortirait
+        sur 1: la salle refuserait ce départ (Docker 29.3, revue du 5 décembre 2026)."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            contexte = contexte_lbp2(racine)
+            outil(contexte, *chaine_de_littlebigplanet_2(racine))
+            docker = essai.FauxDocker(versions=VERSIONS)
+            en_prive(contexte, docker)
+            dockerd = essai.Dockerd()
+            nom = dockerd.lancer_sans_attendre(docker.runs()[0])
+            with patch("subprocess.run", dockerd), contextlib.redirect_stderr(io.StringIO()):
+                arretes = lancement.stop_orphans(contexte.pads.parent)
+            self.assertEqual(arretes, [nom])
+            self.assertEqual(dockerd.conteneurs, {})
 
 
 class C4RefusAvantConteneur(unittest.TestCase):

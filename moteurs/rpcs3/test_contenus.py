@@ -268,9 +268,11 @@ class Installation(unittest.TestCase):
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
             "--pids-limit=512",
-            "--rm",
         ):
             self.assertIn(attendu, argv)
+        # L'outil le retire lui-même (`docker rm --force`), jamais par --rm: un conteneur
+        # laissé par une salle tuée doit pouvoir s'arrêter puis se retirer (ADR D55).
+        self.assertNotIn("--rm", argv)
         self.assertEqual(argv[argv.index("--user") + 1], f"{os.getuid()}:{os.getgid()}")
         self.assertNotIn("--device", argv)
         self.assertFalse(any(a.startswith("--device") for a in argv))

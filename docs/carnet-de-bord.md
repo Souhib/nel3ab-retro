@@ -38162,13 +38162,99 @@ ses contenus, qu'une licence ouvre un contenu dans une salle, et que Black
 Ops II tourne en 1.19 sur des données 1.00, rien de cela n'est vu. La copie
 du labo qui tient la 1.19 et un contenu est prête pour cet essai. Une
 seconde salle de Black Ops II, de LittleBigPlanet ou de SSX joue en privé et
-ne voit pas les contenus.
+ne voit pas les contenus (changé le 5 décembre : entrée suivante).
 
 **La leçon.** Un programme qu'on enveloppe peut avoir ses propres gardes,
 et l'ordre de nos gestes peut les éteindre sans bruit. RPCS3 vérifiait bien
 la version d'une mise à jour ; un contenu installé avant elle suffisait à
 lui faire sauter ce contrôle. Lire ce que le programme a vérifié, pas
 seulement ce qu'il a répondu.
+
+### 5 décembre 2026 : la deuxième salle de Black Ops II voit ses contenus
+
+**Ce que le propriétaire a signalé.** « Si deux salles lancent Black Ops II
+en même temps, la deuxième joue sans les DLC. » C'était exact, et c'était
+écrit la veille dans ce qui n'était pas prouvé : une seconde salle de Black
+Ops II, de LittleBigPlanet ou de SSX jouait en privé et ne voyait pas les
+contenus.
+
+**Pourquoi.** Le partage d'un titre n'a qu'un écrivain à la fois (2 décembre).
+Une salle qui arrive pendant la partie d'une autre ne lisait le partage que
+si elle savait l'installation du jeu finie. Pour le savoir, il faut connaître
+le fichier que le jeu écrit en dernier en s'installant, sa « marque ». Seul
+Naruto en avait une. Tout autre jeu se jouait en privé, sans le partage, donc
+sans les contenus que l'outil de la veille y avait installés.
+
+**Ce qui a été mesuré, sans rien lancer.** Un labo mesurait la carte
+graphique au même moment : tout s'est fait en lisant ce qui existait déjà.
+Black Ops II n'installe rien. Après la vraie soirée du 4 décembre, une heure
+et quart de jeu, le `dev_hdd0/game` du partage ne tient que deux dossiers que
+RPCS3 crée pour n'importe quel jeu. Les deux partages du labo de Black Ops II,
+après 17 démarrages, pareil. Les journaux de RPCS3 de ces 17 démarrages notent
+chaque appel de fichier du jeu, et aucun ne touche son dossier : le jeu
+demande si des données « BLES01717 » existent, apprend que non, et n'en crée
+pas. SSX fait de même dans le labo des réglages. Pour ces deux jeux, le
+dossier du titre dans le partage ne peut venir que de l'outil des contenus,
+qui le note dans son reçu.
+
+**Ce qui change.** Black Ops II et SSX se lisent maintenant sans marque. La
+deuxième salle monte le partage en lecture seule et relie, entrée par entrée,
+les dossiers que le reçu nomme, celui du titre compris. Si le partage tient un
+dossier du titre que le reçu ne nomme pas, quelque chose d'autre que l'outil
+l'a écrit : la salle joue en privé, comme avant, et le dit au journal.
+
+Les jeux qui s'installent eux-mêmes sans marque connue, LittleBigPlanet
+surtout, se jouent toujours en privé : le jeu s'installe dans l'emplacement
+de la personne. Mais la salle relie maintenant les dossiers du reçu qui ne
+sont pas celui du titre : les 49 contenus de LittleBigPlanet, rangés dans
+`BCES00141DLC0`, et 9 de LittleBigPlanet 2, dans `BCES00850DLC0`. Elle ne
+relie jamais un dossier « par joueur » comme `BCES00850_USER1`, que
+LittleBigPlanet réécrit à chaque partie.
+
+Le journal du worker dit pour chaque salle son mode, sa raison, et les
+dossiers du reçu qu'elle relie (`relies`).
+
+**Pourquoi LittleBigPlanet n'a toujours pas de marque.** On pouvait
+l'espérer. Le code source de RPCS3 montre que son installation passe par un
+dossier provisoire, `_GDATA_` suivi d'un nombre, que RPCS3 renomme d'un seul
+coup sous le nom du jeu quand le jeu le lui demande. Les journaux des trois
+premiers lancements du labo le confirment : tous les fichiers de
+l'installation (8, 14 et 630 selon le jeu) sont écrits et fermés dans le
+dossier provisoire avant le renommage. Un dossier de LittleBigPlanet
+n'apparaît donc jamais à moitié rempli.
+
+Deux faits ont pourtant arrêté l'idée. Le jeu rouvre à chaque démarrage un
+fichier de 100 Mio dans son dossier, `USRDIR/output/dl`, pour y écrire :
+31 démarrages sur 31 au labo. Une salle lectrice n'a ce dossier qu'à travers
+des liens vers un partage en lecture seule ; l'ouverture échouerait, et
+personne ne sait ce que le jeu ferait alors. Et l'outil installe 31 contenus
+de LittleBigPlanet 2 et les 15 de LittleBigPlanet 3 dans le dossier du titre
+lui-même, chacun avec sa fiche PARAM.SFO : la présence de cette fiche ne
+prouve plus que le jeu s'est installé. Il faudrait un essai au labo, une
+salle lectrice de LittleBigPlanet, pour voir comment finit l'ouverture de ce
+fichier et si le jeu atteint un niveau avec un costume de contenu.
+
+À savoir pour le propriétaire : une deuxième salle de LittleBigPlanet 2 voit
+9 de ses 40 contenus, une de LittleBigPlanet 3 aucun. Les autres sont dans le
+dossier du titre, que seule la salle qui écrit le partage voit.
+
+**Les preuves.** Les nouveaux essais, lancés sur l'adaptateur d'avant :
+17 échecs et 2 erreurs sur 19. Puis douze défauts réintroduits un par un dans
+l'adaptateur, chacun rouge sur son essai nommé. Deux scénarios figés de plus
+au banc (la deuxième salle de Black Ops II ; LittleBigPlanet 2 en privé avec
+son contenu relié), chacun avec un défaut que le banc doit voir.
+
+**Ce qui n'est pas prouvé.** Aucun jeu n'a été lancé. Que Black Ops II lise
+sa mise à jour et ses contenus à travers les liens d'une salle lectrice, au
+prochain labo. Qu'il n'écrive jamais rien dans son dossier en mode zombies
+ou après la 1.19 : seules des parties locales et la soirée du propriétaire
+ont été lues.
+
+**La leçon.** Une prudence écrite pour un jeu (« pas de marque, pas de
+partage ») s'appliquait à tous, même à des jeux qui n'installent rien. Lire
+ce qu'un jeu écrit vraiment, dans son journal et dans le partage, a permis
+de lever la prudence là où elle ne protégeait rien, et de la garder là où
+elle protège encore.
 
 ## 12. Glossaire complet
 
@@ -40762,7 +40848,24 @@ pouvoir écrire.
 emplacements d'un titre PS3. Il garde l'installation du jeu, la compilation
 de RPCS3 et le cache de Mesa. Une seule salle à la fois l'écrit, celle qui
 tient son verrou ; une autre lit l'installation finie, ou joue en privé
-(ADR D73).
+(ADR D73). Depuis le 5 décembre 2026, Black Ops II et SSX se lisent sans
+marque, et une salle privée relie quand même les contenus rangés hors du
+dossier du titre.
+
+**Marque d'installation (PS3)** : le fichier qu'un jeu écrit en dernier en
+s'installant dans `dev_hdd0/game` (`USRDIR/installlog.log` pour Naruto). Une
+salle ne lit l'installation d'un partage que si elle la trouve, sauf pour un
+jeu mesuré pour ne rien y écrire (ADR D73).
+
+**Dossier provisoire `_GDATA_`** : le dossier où RPCS3 laisse un jeu PS3
+écrire ses données, avant de le renommer d'un coup sous le nom du jeu.
+
+**Dossier par joueur (LittleBigPlanet)** : `<titre>_USER1`, un dossier de
+`dev_hdd0/game` où LittleBigPlanet garde des caches qu'il réécrit à chaque
+partie. Aucune salle ne le relie.
+
+**sys_fs** : les appels de fichiers d'un jeu PS3 (ouvrir, créer, renommer,
+effacer). RPCS3 les note dans son journal, ce qui dit où un jeu écrit.
 
 **SIGPIPE, code 141** : le signal qu'un programme reçoit quand il écrit dans
 un tube que plus personne ne lit. Il l'arrête par défaut, et le shell

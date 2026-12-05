@@ -6388,7 +6388,8 @@ unchanged bytes. That one room never reads the other's pads: both got the
 same presses at the same instants, so the isolation shown is only
 structural. A rare cadence difference, about one frame in 5,335, with two
 phases per arm. A title other than Naruto: the marker table has one title,
-and any other plays privately while another room writes. A killed room
+and any other plays privately while another room writes (since 2026-12-05,
+Black Ops II and SSX are read without a marker: amendment below). A killed room
 script releases the lock while its container still writes, as with the
 slot lock; `room_held` stops that orphan only at the same room's next start.
 A real room.
@@ -6398,6 +6399,109 @@ on its own day, with alternatives weighed and its own proof, gets a number
 (D55, D56, D60). It changes the storage of every PS3 slot, the NAS copy and
 the socle's `Contexte`, which every room born on the socle carries. Only
 the PS3 golden files changed: the others staying byte-identical is the twin.
+
+#### D73 amendment, 2026-12-05: a title measured to write nothing into `dev_hdd0/game` is read without a marker
+
+The owner, 2026-12-05: « si deux salles lancent Black Ops II en même temps,
+la deuxième joue sans les DLC ». A room that arrived while another held the
+share read it only for a title with a known install marker, Naruto alone.
+Any other title played privately, with no share mounted, so it saw none of
+the contents the owner's tool (D76) installs into the share's
+`dev_hdd0/game`.
+
+**Measured: two titles write nothing there.**
+
+- Black Ops II (BLES01717). After the owner's evening of 2026-12-04 (01:15
+  to 02:31 UTC), the production share's `game` holds only `TEST12345` and
+  RPCS3's lock folder, which RPCS3 creates for any game. So do the shares
+  `etat-A` and `etat-B` of the `bo2` lab after their 17 starts of the same
+  day (9 and 8). None of those 17 RPCS3 logs, which trace `sys_fs`, has an
+  operation under `/dev_hdd0/game/BLES01717` or a `cellGameCreateGameData`:
+  the game checks for game data `BLES01717` and `BLES01717install`
+  (`cellGameDataCheck`, type 3), finds none and creates none.
+- SSX (BLES01437). The same in the shares `etat-A`, `etat-B` and `etat-test`
+  of the `reglages-ps3` lab (2026-12-04 and 05), and in its seven logs that
+  trace `sys_fs`, read on 2026-12-05.
+
+**Decision** (044414d, golden files in 5f67235).
+
+- `SANS_INSTALLATION` names these two titles. While another room writes the
+  share, their room reads it without a marker: `game` mounted read only at
+  `/partage-rpcs3/game`, every folder the receipt names linked entry by
+  entry, the title folder included (the tool installs Black Ops II's
+  updates and contents there), and its own private caches, as a Naruto
+  reader.
+- Since the game writes nothing there, the share's title folder can only
+  come from the tool, which names it in its receipt. A title folder that the
+  receipt does not name was written by something else: the room plays
+  privately and says so. A share whose `game` is absent (the other room has
+  just taken the lock) or a link: private, nothing mounted. Docker would
+  create the first as root and follow the second on the host.
+- Once a content is installed, the folder's PARAM.SFO has category GD.
+  `cellGameDataCheck` then sets `can_create`, and `cellGameContentPermit`
+  rewrites that PARAM.SFO at every start (cellGame.cpp:954 and 1054-1059 of
+  26c0f450). A reader replaces its link with its own file, as for Naruto.
+- The journal line keeps its shape and gains a reason per case: « ce jeu
+  n'écrit rien dans dev_hdd0/game, il se lit sans marque d'installation »,
+  « ce titre n'a pas de marque d'installation connue », or the title folder
+  the receipt does not name.
+
+**LittleBigPlanet stays without a marker.** RPCS3's source and the lab's
+logs agree that its install is atomic. `cellGameCreateGameData` creates
+`_GDATA_<n>`, and `cellGameContentPermit` writes PARAM.SFO into it, then
+renames the folder in one call (cellGame.cpp:1008-1048 and 1310-1331); a
+failed rename leaves no title folder. The first starts of the
+`reglages-ps3` lab (x1, x2, x4) created and closed every install file
+inside `_GDATA_` before that rename: 8 files for LittleBigPlanet GOTY
+(BCES00611), 14 for LittleBigPlanet 2 (BCES00850), 630 for LittleBigPlanet 3
+(BCES01663). The final folders hold exactly those files, PARAM.SFO and
+`USRDIR/output/dl`. Two facts still keep it out of `INSTALLE`:
+
+- the game opens `USRDIR/output/dl` (100 MiB) to create and write it at
+  every start, in all 31 LittleBigPlanet starts of that lab read on
+  2026-12-05. A reader's
+  `USRDIR` is a link into the read-only mount, so that open would fail, and
+  what the game does then is unknown;
+- the tool installs 31 of the owner's 40 LittleBigPlanet 2 packages into
+  `BCES00850` and all 15 LittleBigPlanet 3 packages into `BCES01663`, each
+  with a PARAM.SFO of category GD. There, « title folder with PARAM.SFO »
+  no longer proves the game's install; `cellGameCreateGameData` even refuses
+  a folder that exists, and how the game then installs was never logged.
+
+What would prove a reader for LittleBigPlanet: a lab reader room (another
+room writing the share), with RPCS3's log showing how the open of
+`USRDIR/output/dl` ends and the game reaching a level with a content's
+costume. For LittleBigPlanet 2 and 3, also a first start after the tool has
+installed into the title folder, to read whether the game still installs
+through `_GDATA_`.
+
+**Weighed and rejected.**
+
+- *« Title folder with its PARAM.SFO » as LittleBigPlanet's marker*: the
+  two facts above.
+- *Reading every title without a marker*: Naruto creates its folder and
+  PARAM.SFO first and writes its 4.7 GB afterwards; a second room would read
+  a half-written install.
+- *Keeping `USRDIR/output` private under a second level of links*: a reader
+  layout for one family, unproven, and no lab run was allowed that day (a
+  GPU lab was measuring on the machine).
+
+**Proof.** On the adapter of eb51ead, 17 failures and 2 errors over 19 new
+or changed sub-tests (both amendments together): Black Ops II and SSX
+private, no `relies`, the no-marker reason missing. Twelve adapter mutants,
+each red on its named test (the table emptied; an unnamed title folder read;
+a named one refused; `game` absent or a link mounted; a per-player folder
+linked; the title folder linked in private; nothing linked in private; `vus`
+as before; the private mount dropped; a reader refusal on a content linking
+the others; on the title, linking none; a private refusal ignored). Golden
+`ps3-contenus-bo2-lecture` and a bench mutant (the table emptied).
+
+**Not proven.** No room was booted. That Black Ops II reads its update and
+contents through the reader's links, with the rewritten PARAM.SFO in the
+slot: the next lab run. That Black Ops II never writes there in another mode
+(zombies, other maps, after the 1.19): only local matches and the owner's
+evening were read. SSX: only the lab's races. If a later version writes
+into its folder, a reader's write through a link would be refused there.
 
 ### D74: The black box reads the kernel's GPU hangs, names their room and captures them under their own pause; RPCS3's applied shader mode is watched; the worker names its room script, 2026-12-03
 
@@ -6937,7 +7041,8 @@ that night; Jellyfin was transcoding, two ffmpeg, the whole time).
 - *Trusting RPCS3's exit status*: 0 always, then 127.
 - *Reader rooms for titles without a known install mark*: unchanged (D73).
   A second room of Black Ops II, LittleBigPlanet or SSX still plays
-  privately and sees no content.
+  privately and sees no content. Replaced on 2026-12-05 (amendment below,
+  and D73's).
 
 **Proof.** Red first, on the code before each change: 29 sub-test failures
 over 11 adapter tests (no licence copied, no refusal of a bad folder or
@@ -6956,7 +7061,8 @@ That Black Ops II runs with the 1.19 over 1.00 data (the lab copy that
 holds it, `code/etat/ps3/bles01717`, is ready for that test). That
 LittleBigPlanet GOTY reads the standard edition's contents from
 BCES00141DLC0. That a paid content opens with its licence in a room. A
-reader room of Black Ops II, LittleBigPlanet or SSX sees no content. A room
+reader room of Black Ops II, LittleBigPlanet or SSX sees no content (no
+longer so since 2026-12-05, amendment below). A room
 that starts while the tool runs may read a folder half written; the tool
 says so (exit 12) but cannot prevent it. The backups of a slot copy its
 licences too.
@@ -6970,3 +7076,50 @@ decides what else may enter it, and how.
 container runs; no worker build, no service restart. Then add `licences` to
 `~/.config/nel3ab/ps3.json` and run the tool from the main tree while no PS3
 room runs (`docs/playstation.md`, « Les contenus d'un jeu PS3 »).
+
+#### D76 amendment, 2026-12-05: a private room links the receipt's folders outside the title folder
+
+The same request of the owner (D73's amendment of the same day): a second
+room should not play without the contents. A private room mounted nothing,
+so even the contents installed outside the title folder stayed out of
+reach: LittleBigPlanet's 49 in `BCES00141DLC0`, 9 of LittleBigPlanet 2's
+in `BCES00850DLC0`.
+
+**Decision** (044414d, golden files in 5f67235).
+
+- A private room (a title without a known marker, an unfinished install, or
+  a slot with its own install) now links the receipt's folders that are not
+  the title folder, with the reader's rules: entry by entry, `game` mounted
+  read only, 64 entries at most, a slot's own folder never replaced. If one
+  of them cannot be linked, none is, and the reason says which. The title
+  folder stays the slot's: the game installs and writes there.
+- No room links a per-player folder (`<title>_USER…`), even one a receipt
+  would name. LittleBigPlanet creates `BCES00141_USER1` (GOTY),
+  `BCES00850_USER1` and `BCES01663_USER1`, then writes and deletes its
+  caches there at every start (`bigfart1`, `littlefart*`, `createfart_*`,
+  lab logs of 2026-12-04 and 05).
+- `contenus_rpcs3` gains `relies`, the receipt folders this room links (none
+  for the writer, which mounts all of `game`), and `vus` now says whether
+  the room sees every receipt folder: true for a private LittleBigPlanet
+  GOTY, whose contents are all in `BCES00141DLC0`. `partage_rpcs3` keeps its
+  shape; a private room that links adds « les dossiers du reçu hors de celui
+  du titre sont lus en lecture seule » to its reason, or « aucun dossier du
+  reçu n'est relié: … ».
+- The owner's packages, read from their headers on 2026-12-05: 49 for
+  BCES00141 into `BCES00141DLC0`; LittleBigPlanet 2's 31 into `BCES00850`
+  and 9 into `BCES00850DLC0`; LittleBigPlanet 3's 15 into `BCES01663`; Black
+  Ops II's 4 contents and 2 updates, 1.09 and 1.19, into `BLES01717` (the
+  1.09 has joined the folder since D76). So a private room of
+  LittleBigPlanet 2 sees 9 of its 40 contents, of LittleBigPlanet 3 none:
+  the others are in the title folder, which only the writer sees.
+
+**Proof.** Shared with D73's amendment above. Golden `ps3-contenus-prive`
+(LittleBigPlanet 2: `BCES00850DLC0` linked, neither `BCES00850` nor
+`BCES00850_USER1`) and a bench mutant (nothing linked in private). The
+goldens `ps3-contenus` and `ps3-contenus-lecture` gain `relies`; no other
+golden changed.
+
+**Not proven.** That LittleBigPlanet reads a content through links into a
+read-only mount, or never writes into `BCES00141DLC0` or `BCES00850DLC0`:
+no game was booted with a content. That the GOTY reads the standard
+edition's contents at all (D76).

@@ -327,15 +327,26 @@ la 1.09 (« A target app version is required (01.09) »), et RPCS3 la refuse
 sans elle. Il faut les mises à jour précédentes, dans l'ordre, puis la 1.19,
 puis les contenus. Les contenus seuls s'installent.
 
-**Ce que les salles voient.** La salle qui écrit le partage voit tout
-`dev_hdd0/game`. Une salle qui le lit pendant la partie d'une autre relie
-aussi chaque dossier que le reçu nomme (les contenus de LittleBigPlanet vont
-dans `BCES00141DLC0`, pas dans le dossier du disque). Une salle qui joue en
-privé ne les voit pas : c'est le cas de la seconde salle de Black Ops II,
-LittleBigPlanet ou SSX, dont la fin d'installation n'est pas connue. Chaque
-départ écrit au journal du worker une ligne
+**Ce que les salles voient** (depuis le 5 décembre 2026, ADR D73 et D76
+amendés). La salle qui écrit le partage voit tout `dev_hdd0/game`. Une salle
+qui arrive pendant la partie d'une autre :
+
+| Titre | Mode | Ce qu'elle relie du partage |
+|---|---|---|
+| Naruto, installation finie | `lecture` | le dossier du titre et chaque dossier du reçu |
+| Black Ops II, SSX | `lecture` | chaque dossier du reçu, `BLES01717` compris : ces jeux n'écrivent rien dans `dev_hdd0/game`, leur dossier n'y vient que de l'outil |
+| Black Ops II ou SSX, dont le partage tient un dossier du titre que le reçu ne nomme pas | `prive` | rien : autre chose que l'outil l'a écrit |
+| LittleBigPlanet 1, 2 et 3 ; Naruto, installation pas finie | `prive` | les dossiers du reçu hors de celui du titre (`BCES00141DLC0`, `BCES00850DLC0`) ; le dossier du titre reste celui de l'emplacement, où le jeu s'installe |
+
+Aucune salle ne relie un dossier par joueur, comme `BCES00850_USER1`, que
+LittleBigPlanet écrit à chaque partie. Conséquence pour LittleBigPlanet 2 et
+3 : les contenus que l'outil installe dans le dossier du titre (31 des 40 de
+LittleBigPlanet 2, les 15 de LittleBigPlanet 3) ne sont vus que par la salle
+qui écrit le partage. Chaque départ écrit au journal du worker une ligne
 `{"contenus_rpcs3": [...], "dossiers": [...], "vus": true|false,
-"licences": N, "sans_licence": [...]}`, s'il y a un reçu ou une licence.
+"relies": [...], "licences": N, "sans_licence": [...]}`, s'il y a un reçu ou
+une licence : `relies` nomme les dossiers du reçu que la salle relie, `vus`
+dit si elle les voit tous.
 
 **Ce que le partage garde.** `partage-rpcs3/contenus.json`, le reçu : pour
 chaque contenu, son content ID, son dossier, sa DRM, le paquet, son
@@ -519,16 +530,37 @@ propriétaire a refusé le 28 novembre 2026 (ADR D54).
   finie. Son dossier du jeu est fait de liens vers le partage, monté en
   lecture seule. Ses caches restent les siens : elle paie sa propre
   compilation, une fois.
+- **Black Ops II et SSX se lisent sans marque** (depuis le 5 décembre 2026) :
+  ces jeux n'écrivent rien dans `dev_hdd0/game`, mesuré sur le partage de la
+  soirée du 4 décembre et dans deux labos. Leur dossier dans le partage ne
+  vient que de l'outil des contenus, qui le nomme dans son reçu ; un dossier
+  du titre que le reçu ne nomme pas fait jouer la salle en privé.
 - **Sinon, elle joue en privé**, comme avant le partage : l'installation
   n'est pas finie, le titre n'a pas de marque de fin connue, ou
-  l'emplacement a sa propre installation.
+  l'emplacement a sa propre installation. Elle relie quand même les
+  dossiers de contenus du reçu hors de celui du titre (voir « Les contenus
+  d'un jeu PS3 »).
 
 Chaque départ écrit sa décision dans le journal du worker, une ligne
-`{"partage_rpcs3": "ecriture" | "lecture" | "prive", "raison": …}`.
-L'installation est « finie » quand le jeu a écrit son dernier fichier. Pour
-Naruto (`BLES01951`), c'est `USRDIR/installlog.log` ; c'est le seul titre
-dont la marque est connue. Un autre titre se joue en privé pendant qu'une
-autre salle écrit son partage.
+`{"partage_rpcs3": "ecriture" | "lecture" | "prive", "raison": …}`. La
+raison dit pourquoi : « ce jeu n'écrit rien dans dev_hdd0/game, il se lit
+sans marque d'installation », « ce titre n'a pas de marque d'installation
+connue », « son dossier BLES01717 n'est pas dans le reçu », et, en privé,
+« les dossiers du reçu hors de celui du titre sont lus en lecture seule »
+ou « aucun dossier du reçu n'est relié : … ». L'installation est « finie »
+quand le jeu a écrit son dernier fichier. Pour Naruto (`BLES01951`), c'est
+`USRDIR/installlog.log` ; c'est le seul titre dont la marque est connue.
+
+**Pourquoi LittleBigPlanet n'a pas de marque.** Son installation est
+atomique : le jeu écrit et ferme tous ses fichiers dans un dossier
+provisoire `_GDATA_<n>`, puis RPCS3 y écrit PARAM.SFO et le renomme d'un
+coup (source de RPCS3, et les journaux des premiers lancements du labo du
+4 décembre). Mais le jeu rouvre `USRDIR/output/dl` (100 Mio) en écriture à
+chaque départ, ce qu'un dossier relié en lecture seule refuserait, et
+l'outil installe des contenus de LittleBigPlanet 2 et 3 dans le dossier du
+titre lui-même. Ce qui le prouverait : un essai au labo d'une salle
+lectrice de LittleBigPlanet, avec le journal de RPCS3 pour l'ouverture de
+`USRDIR/output/dl` et le jeu jusqu'à un niveau avec un costume de contenu.
 
 Ce que coûte un premier lancement, mesuré au labo le 3 décembre 2026 avec
 Naruto, à la fin de l'initialisation PPU de RPCS3 :

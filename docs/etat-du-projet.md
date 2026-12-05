@@ -1,10 +1,21 @@
-# État du projet au 4 décembre 2026
+# État du projet au 5 décembre 2026
 
 Ce point de reprise conserve le travail commencé en septembre et les
 livraisons datées jusqu'au 10 novembre. Il indique où retrouver les décisions, les expériences
 et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-appris)
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
+
+**Au 5 décembre : la deuxième salle de Black Ops II voit ses contenus, sur
+`chantier/ps3-contenus`, pas en service.** (Carnet : « 5 décembre 2026 : la
+deuxième salle de Black Ops II voit ses contenus ». ADR D73 et D76,
+amendements du 5 décembre.) Black Ops II et SSX, mesurés pour ne rien écrire
+dans `dev_hdd0/game`, se lisent pendant la partie d'une autre salle sans
+marque d'installation, avec les dossiers du reçu. Une salle privée relie les
+dossiers du reçu hors de celui du titre (`BCES00141DLC0`, `BCES00850DLC0`),
+jamais un dossier par joueur. LittleBigPlanet reste sans marque : il réécrit
+`USRDIR/output/dl` à chaque départ. Aucun jeu lancé : la lecture de Black
+Ops II par une deuxième salle attend le labo.
 
 **Au 4 décembre, le soir : les contenus des jeux PS3 et leurs licences, et
 Black Ops II sans réglage par jeu, sur `chantier/ps3-contenus`, pas en
@@ -35,7 +46,7 @@ PS3](playstation.md#les-contenus-dun-jeu-ps3-mise-a-jour-contenus-additionnels-l
 - **Ce qui n'est pas prouvé.** Aucune partie : qu'un jeu lise ses contenus,
   qu'une licence les ouvre, que Black Ops II tourne en 1.19 sur des données
   1.00. Une seconde salle de Black Ops II, LittleBigPlanet ou SSX ne voit pas
-  les contenus.
+  les contenus (changé le 5 décembre, ci-dessus).
 - **Ce qui attend.** Fusionner `chantier/ps3-bo2` puis `chantier/ps3-contenus`
   dans `main` par `git merge --ff-only`, quand aucun conteneur de salle ne
   tourne. Puis ajouter `licences` à `ps3.json` et lancer l'outil (mode

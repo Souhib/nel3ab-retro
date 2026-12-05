@@ -224,12 +224,12 @@ LECTURE = "/partage-rpcs3/game"
 #: 630) avant cellGameContentPermit, qui y écrit PARAM.SFO puis le renomme d'un coup
 #: (cellGame.cpp:1008-1048 de la 26c0f450; journaux x1, x2 et x4 du labo
 #: reglages-ps3). Mais le jeu ouvre USRDIR/output/dl (100 Mio) en création et
-#: écriture à CHAQUE démarrage (29 démarrages sur 29 du même labo): dans une salle
-#: lectrice, USRDIR serait un lien vers le partage en lecture seule. Et l'outil des
-#: contenus installe 31 paquets de LittleBigPlanet 2 et 15 de LittleBigPlanet 3 dans
-#: le dossier du titre lui-même, avec un PARAM.SFO de catégorie GD: PARAM.SFO n'y
-#: prouve plus l'installation du jeu. Ils se jouent en privé, avec les dossiers du
-#: reçu hors de celui du titre (`partager`).
+#: écriture à CHAQUE démarrage (31 démarrages sur 31 du même labo, lus le
+#: 5 décembre 2026): dans une salle lectrice, USRDIR serait un lien vers le partage
+#: en lecture seule. Et l'outil des contenus installe 31 paquets de LittleBigPlanet 2
+#: et 15 de LittleBigPlanet 3 dans le dossier du titre lui-même, avec un PARAM.SFO
+#: de catégorie GD: PARAM.SFO n'y prouve plus l'installation du jeu. Ils se jouent
+#: en privé, avec les dossiers du reçu hors de celui du titre (`partager`).
 INSTALLE = {"BLES01951": ("USRDIR", "installlog.log")}
 #: Les titres mesurés pour n'écrire RIEN dans dev_hdd0/game: une salle qui arrive
 #: pendant la partie d'une autre lit leur partage sans marque d'installation, et le
@@ -245,7 +245,8 @@ INSTALLE = {"BLES01951": ("USRDIR", "installlog.log")}
 #:   données BLES01717 et BLES01717install (cellGameDataCheck), n'en trouve pas, et
 #:   n'en crée pas.
 #: - SSX (BLES01437): de même dans les partages etat-A, etat-B et etat-test du labo
-#:   reglages-ps3 (4 et 5 décembre 2026) et dans ses six journaux qui tracent sys_fs.
+#:   reglages-ps3 (4 et 5 décembre 2026) et dans ses sept journaux qui tracent
+#:   sys_fs, lus le 5 décembre 2026.
 #:
 #: Une fois un contenu installé dans BLES01717, sa catégorie GD fait réécrire son
 #: PARAM.SFO à RPCS3 à chaque départ (`can_create` de cellGameDataCheck,

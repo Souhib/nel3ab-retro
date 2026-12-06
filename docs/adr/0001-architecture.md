@@ -8146,12 +8146,15 @@ not wait for, so the same omission turns the local gate red before a push.
   `SHA256SUMS` and GitHub's asset digest on 2026-12-06). No third-party line
   runs before that comparison. The version is in the timings cache key, so a
   later version starts from a new cache.
-- *Bunpō for pytest: rejected on the numbers.* Over the four runs on the
-  branch, the `python` job took 74, 70, 68 and 101 s and the `rust` job 68,
-  87, 71 and 69 s: they trade first place from one run to the next. Splitting
-  pytest (33 to 47 s) would leave `rust` as long as before, and in the run
-  where `python` was longest, the shards and the bilan ended only 4 s before
-  it.
+- *Bunpō for pytest: rejected on the numbers.* Over the five runs on the
+  branch, the `python` job took 74, 70, 68, 101 and 95 s and the `rust` job
+  68, 87, 71, 69 and 75 s: they trade first place from one run to the next.
+  Splitting pytest (33 to 47 s) would leave `rust` as long as before.
+- *A separate job for `salles-dore moteurs-test`: not now.* It would take 25
+  to 28 s off `python`, but in the five runs the shards and the bilan ended
+  0 to 6 s before `python`, so the run would have been 0 to 6 s shorter.
+  Once `main` has saved timings and the shards shorten, it is the next
+  lever.
 - *Three shards.* The smallest count that keeps the shards and the bilan
   near the `rust` and `python` jobs. Two shards would give about 48 s of
   Vitest each with timings, and with their setup and the bilan they would
@@ -8191,13 +8194,16 @@ not wait for, so the same omission turns the local gate red before a push.
 | 47589923864 | b032221 | green | 95 s | `rust`, 87 s |
 | 47590154484 (one test broken on purpose) | 064bfba | red, as wanted | 82 s | `rust`, 71 s |
 | 47590648497 | faf5511 | green | 108 s | `python`, 101 s |
+| 47590990149 | 28c2bf1 | green | 105 s | `python`, 95 s |
 
 The baseline is one run; `main`'s last twelve green runs (2026-11-30 to
 2026-12-06) took a median of 306 s, from 232 to 1,294 s (the slow apt
 mirror). The shards took 36 to 76 s per job in these runs, the bilan 11 to
 31 s, and `porte` 5 to 7 s. In 47590648497 every job ran slower at once
 (pytest 47.5 s instead of 33 to 34 s, `salles-dore` 19 s instead of 13 s,
-shard 0's Vitest 52 s instead of 34 to 35 s): the runners differ. The same three shards ran 35.4, 38.0, 23.1 s of Vitest in
+shard 0's Vitest 52 s instead of 34 to 35 s), and again in 47590990149
+(pytest 44.3 s), while the Rust worker's tests stayed at 23 s: the runners
+differ, and the same code took 68 to 101 s in the `python` job. The same three shards ran 35.4, 38.0, 23.1 s of Vitest in
 one run and 33.9, 24.3, 29.3 s in the next: on these runners, the variance
 between two runs is as large as the gain from timings.
 

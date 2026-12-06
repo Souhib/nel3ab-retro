@@ -191,7 +191,7 @@ jobs:
 
       # pytest n'est pas coupé en tranches: `python` et `rust` se disputent la
       # première place d'un passage à l'autre (68 à 101 s et 68 à 87 s sur
-      # quatre passages, ADR D78), et couper l'une laisserait l'autre.
+      # cinq passages, ADR D78), et couper l'une laisserait l'autre.
       - id: recettes
         env:
           RECETTES: control salles-dore moteurs-test outils-test
@@ -239,7 +239,7 @@ jobs:
   # fichier du run 47589456191 donnent 86,7 s cumulées à chacune des trois,
   # soit 31 à 33 s de Vitest sur les 3 fils d'un lanceur. Deux tranches en
   # feraient 48 s et finiraient, bilan compris, après `rust` et `python` (68
-  # à 101 s sur quatre passages); quatre en feraient 24 sans rien raccourcir.
+  # à 101 s sur cinq passages); quatre en feraient 24 sans rien raccourcir.
   #
   # `fail-fast: false`: une tranche rouge n'arrête pas les autres, qui disent
   # leurs propres échecs. `vitest-bilan` vérifie ensuite que chaque fichier a

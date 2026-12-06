@@ -39004,11 +39004,11 @@ sur le fichier de la CI : l'oubli se voit avant même l'envoi.
 
 **Ce qu'on a mesuré.** Du départ de la première tâche à la fin de la
 dernière : 268 s avant (et 306 s en médiane sur les douze derniers passages
-verts de `main`, de 232 s à 1 294 s) ; 86 s, 95 s, 82 s et 108 s sur les
-quatre passages de la branche (le premier rouge à cause de gitleaks, le
-troisième rouge exprès, le quatrième sur des lanceurs plus lents partout).
-Les tâches Rust (68 à 87 s) et Python (68 à 101 s) se disputent la première
-place d'un passage à l'autre. Couper aussi pytest avec Bunpō ne raccourcirait
+verts de `main`, de 232 s à 1 294 s) ; 86 s, 95 s, 82 s, 108 s et 105 s
+sur les cinq passages de la branche (le premier rouge à cause de gitleaks,
+le troisième rouge exprès, les deux derniers sur des lanceurs plus lents :
+pytest y prenait 44 à 47 s au lieu de 33). Les tâches Rust (68 à 87 s) et
+Python (68 à 101 s) se disputent la première place d'un passage à l'autre. Couper aussi pytest avec Bunpō ne raccourcirait
 donc presque rien, et quatre tranches de Vitest non plus : trois suffisent à
 les garder près des deux autres.
 

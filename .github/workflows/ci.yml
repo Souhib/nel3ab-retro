@@ -15,17 +15,72 @@ concurrency:
 # Ce que le jeton de la CI a le droit de faire: lire, et rien d'autre.
 #
 # Sans ce bloc, il hérite des droits par défaut du dépôt, qui peuvent inclure
-# l'écriture. Le dépôt est public et sept actions tierces tournent dans ce
-# pipeline, dont une reçoit le jeton: aucune n'a de raison d'écrire ici.
+# l'écriture. Le dépôt est public et des actions tierces tournent dans ce
+# pipeline, dont une reçoit le jeton: aucune n'a de raison d'écrire ici. Les
+# tâches ajoutées le 6 décembre 2026 n'en demandent pas plus: le cache et les
+# artefacts passent par le jeton propre aux actions, pas par celui-ci.
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # Bunpō (https://github.com/nuggocto/bunpo) répartit les fichiers de Vitest
+  # entre les tranches. Pas par son action: chaque tâche qui s'en sert
+  # télécharge le binaire de la version écrite ici et le compare à l'empreinte
+  # écrite ici, avant de le lancer.
+  #
+  # Son action vérifie bien le binaire, mais contre le `SHA256SUMS` de la même
+  # publication, que son auteur peut remplacer en même temps que lui. Et `@v0`
+  # suivrait la v0.2.0 annoncée, qui change le format de `timings.json` et des
+  # manifestes (son CHANGELOG, « Upgrading from v0.1.x »): avant la 1.0, une
+  # version mineure casse. Ici aucune ligne d'un tiers ne tourne avant la
+  # comparaison, et changer de version est un commit qui change ces deux
+  # lignes. Lue le 6 décembre 2026: l'empreinte de `SHA256SUMS` et le `digest`
+  # que GitHub donne de l'asset `bunpo-linux-amd64` de v0.1.4 concordent.
+  BUNPO_VERSION: v0.1.4
+  BUNPO_SHA256: 10f29b59ebcfd19ef4445c3b739f446d3840e211fca427aad4035d77920b60cb
 
+# `shell: bash` écrit, et non sous-entendu: GitHub lance alors `bash -eo
+# pipefail`, et un `vitest list` qui échoue dans `vitest list | bunpo split`
+# fait échouer l'étape au lieu de donner une liste vide à Bunpō.
+defaults:
+  run:
+    shell: bash
+
+# `check` en tâches parallèles, et une porte qui les relit toutes (ADR D78).
+#
+# Jusqu'au 6 décembre 2026, une seule tâche, `quality`, lançait `just check`, une
+# recette après l'autre: 4 min 28 s sur le run 47534237402 (a063006), dont 205 s
+# de `check`: 96 s de Vitest, 41 s de pytest, 37 s de Rust au cache chaud, 13 s
+# de `salles-dore`. Ces morceaux ne partagent que le dépôt; ils tournent
+# maintenant côte à côte, et les essais de la page sont coupés en tranches.
+#
+# La garantie de l'ancienne tâche était d'appeler `check` lui-même: une recette
+# ajoutée à la porte ne pouvait pas être oubliée ici. Elle avait été écrite après
+# une dérive réelle: la liste `fmt-check`, `lint`, `test` recopiée ici avait
+# laissé le service Python et toute la page hors de la CI, sous un commentaire
+# qui disait le contraire. Elle tient toujours, et toujours dans la machine:
+#
+# - chaque tâche lance `just $RECETTES` et, seulement si `just` a réussi,
+#   publie cette liste en sortie (`outputs.recettes`);
+# - `porte` attend toutes les autres et lit `toJSON(needs)`: elle refuse si
+#   une seule n'a pas fini `success` (sautée ou annulée n'est pas un succès),
+#   et si une recette de `check`, dépendances comprises jusqu'au bout, ne
+#   figure dans la sortie d'aucune. L'arbre vient de `just --dump`, jamais
+#   d'une liste recopiée (`tools/porte-ci.py`);
+# - `outils-test`, dans `check`, lit les lignes `RECETTES:` de ce fichier
+#   contre le même arbre: l'oubli rougit aussi la porte locale, avant l'envoi.
+#
+# Une tâche ajoutée ici entre donc dans les `needs` de `porte`: hors de cette
+# liste, ni son échec ni ce qu'elle lance ne compteraient. `outils-test` refuse
+# une tâche que `porte` n'attend pas.
+#
+# `persist-credentials: false` partout sauf dans `secrets`: chaque tâche lance
+# du code de paquets tiers (scripts de construction de cargo, `npm ci`, essais),
+# et aucune n'a besoin du jeton une fois le dépôt copié.
 jobs:
-  quality:
+  secrets:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -43,13 +98,30 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  rust:
+    runs-on: ubuntu-latest
+    outputs:
+      recettes: ${{ steps.recettes.outputs.recettes }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
 
+      # `shared-key: quality` garde la clé que ce cache porte depuis que cette
+      # tâche s'appelait `quality`: l'action compose la clé avec le nom de la
+      # tâche (`v0-rust-<tâche>-Linux-x64-...`, lu dans son `src/config.ts`).
+      # Renommée sans cette ligne, elle ne trouvait plus les caches de main
+      # (quatre, de 206 à 214 Mo, listés le 6 décembre 2026), et son premier
+      # passage, puis chaque branche jusqu'au premier passage de main,
+      # seraient partis sans rien.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
+          shared-key: quality
 
       # `just` n'est PLUS installé par `extractions/setup-just`, et la raison est
       # mesurée plutôt que supposée.
@@ -83,9 +155,62 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libavcodec-dev libavutil-dev libva-dev glslang-tools
 
-      # The control plane and the page need their own toolchains. Without these,
-      # `just check` cannot run them and the pipeline goes back to covering the
-      # Rust third of the repository while claiming to cover it all.
+      - id: recettes
+        env:
+          RECETTES: fmt-check lint test
+        run: |
+          just $RECETTES
+          echo "recettes=$RECETTES" >> "$GITHUB_OUTPUT"
+
+  python:
+    runs-on: ubuntu-latest
+    outputs:
+      recettes: ${{ steps.recettes.outputs.recettes }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@v2   # pourquoi celle-ci: voir la tâche `rust`
+        with:
+          tool: just
+      - uses: astral-sh/setup-uv@v10.0.1
+
+      # Node et les dépendances de la page, dans la tâche Python, et c'est le
+      # piège de ce découpage: `control/tests/test_accueil.py` exécute la page
+      # du salon dans jsdom, et SE SAUTE sans `front/node_modules/jsdom`. Sans
+      # ces deux étapes, la tâche resterait verte avec des essais en moins. Le
+      # compte est celui de l'ancienne tâche unique: 1821 passés et 6 sautés
+      # sur 47534237402.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+      - run: npm ci
+        working-directory: front
+
+      - id: recettes
+        env:
+          RECETTES: control salles-dore moteurs-test outils-test
+        run: |
+          just $RECETTES
+          echo "recettes=$RECETTES" >> "$GITHUB_OUTPUT"
+
+  # La page sans ses essais: types, style, compteurs affichés, contrat d'API et
+  # empreinte. `contract-check` avant `front-check`, dans la même tâche, dans
+  # l'ordre de `check` (le justfile dit pourquoi).
+  page:
+    runs-on: ubuntu-latest
+    outputs:
+      recettes: ${{ steps.recettes.outputs.recettes }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@v2   # pourquoi celle-ci: voir la tâche `rust`
+        with:
+          tool: just
+      # `contract-check` régénère `control/openapi.json` par `uv run`.
       - uses: astral-sh/setup-uv@v10.0.1
       - uses: actions/setup-node@v6
         with:
@@ -95,18 +220,179 @@ jobs:
       - run: npm ci
         working-directory: front
 
-      # ONE recipe, deliberately. This used to list `fmt-check`, `lint` and
-      # `test` one by one, and it drifted the moment `check` grew a step: the
-      # Python service and the whole page were added to the local gate and CI
-      # went on testing neither, under a comment claiming it ran the same thing.
-      # Calling `check` itself is what makes that promise structural rather than
-      # a habit. A recipe added to the gate cannot be forgotten here.
-      - run: just check
+      - id: recettes
+        env:
+          RECETTES: front-static readouts-check contract-check front-check
+        run: |
+          just $RECETTES
+          echo "recettes=$RECETTES" >> "$GITHUB_OUTPUT"
+
+  # `front-test` en tranches, réparties par Bunpō selon la durée de chaque
+  # fichier au dernier passage de main (docs/guides/vitest.md de Bunpō, v0.1.4).
+  # Sans durées, au premier passage ou sur une branche avant que main en ait
+  # gardé, il donne le même nombre de fichiers à chacune.
+  #
+  # `fail-fast: false`: une tranche rouge n'arrête pas les autres, qui disent
+  # leurs propres échecs. `vitest-bilan` vérifie ensuite que chaque fichier a
+  # été confié une fois et lancé.
+  vitest:
+    strategy:
+      fail-fast: false
+      matrix:
+        tranche: [0, 1, 2]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+      - run: npm ci
+        working-directory: front
+
+      - name: Bunpō, comparé à son empreinte
+        run: |
+          dossier="$RUNNER_TEMP/bunpo"
+          mkdir -p "$dossier"
+          curl -fsSL --retry 3 -o "$dossier/bunpo" \
+            "https://github.com/nuggocto/bunpo/releases/download/$BUNPO_VERSION/bunpo-linux-amd64"
+          echo "$BUNPO_SHA256  $dossier/bunpo" | sha256sum --check --strict -
+          chmod +x "$dossier/bunpo"
+          echo "$dossier" >> "$GITHUB_PATH"
+
+      # Les durées gardées par le dernier passage vert de main. La version de
+      # Bunpō est dans la clé: une autre version repart d'un cache neuf plutôt
+      # que de lire un format qu'elle ne connaît pas.
+      - uses: actions/cache/restore@v6
+        with:
+          path: front/.bunpo/timings.json
+          key: bunpo-vitest-${{ env.BUNPO_VERSION }}-${{ github.sha }}
+          restore-keys: bunpo-vitest-${{ env.BUNPO_VERSION }}-
+
+      # Le statut de Vitest est gardé et rendu en dernier: une tranche rouge
+      # écrit quand même ses durées, et le bilan voit ce qu'elle a lancé.
+      - name: Les fichiers de cette tranche
+        working-directory: front
+        env:
+          INDEX: ${{ strategy.job-index }}
+          TOTAL: ${{ strategy.job-total }}
+        run: |
+          part="$RUNNER_TEMP/tranche.txt"
+          npx vitest list --filesOnly | bunpo split --index "$INDEX" --total "$TOTAL" > "$part"
+          # Sans fichier, Vitest lancerait la suite entière.
+          if [ ! -s "$part" ]; then
+            bunpo record --index "$INDEX"
+            exit 0
+          fi
+          statut=0
+          BUNPO_TESTS_FILE="$part" npx vitest run || statut=$?
+          bunpo record --index "$INDEX" --format lines bunpo-times.txt
+          exit "$statut"
+
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: bunpo-vitest-${{ strategy.job-index }}
+          path: |
+            front/.bunpo/manifest-*.json
+            front/.bunpo/report-*.json
+          include-hidden-files: true
+          overwrite: true
+
+  # Ce que les tranches ont reçu et lancé, et les durées pour la prochaine fois.
+  #
+  # Trois vérifications, parce qu'aucune ne suffit seule:
+  # - `porte-ci.py tranches`: chaque tranche a lancé exactement les fichiers
+  #   qui lui étaient confiés. `bunpo verify` ne le voit pas: le 6 décembre
+  #   2026, sur les 198 vrais fichiers en trois tranches, un rapport privé
+  #   d'un fichier a passé `record`, `verify` et `merge` sur un simple
+  #   avertissement;
+  # - `bunpo verify`, sur une liste que cette tâche refait elle-même: chaque
+  #   fichier confié une fois, toutes les tranches parties de la même liste;
+  # - le résultat des tranches, lu par `porte`.
+  #
+  # `!cancelled()` et non `success()`: le bilan tourne aussi quand une tranche
+  # est rouge, pour que son verdict sur les autres reste lisible.
+  #
+  # Les durées ne sont gardées que par un passage de main dont toutes les
+  # tranches sont vertes: une branche les lit sans jamais les écrire.
+  vitest-bilan:
+    needs: vitest
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    outputs:
+      recettes: ${{ steps.recettes.outputs.recettes }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+      - run: npm ci
+        working-directory: front
+
+      - name: Bunpō, comparé à son empreinte
+        run: |
+          dossier="$RUNNER_TEMP/bunpo"
+          mkdir -p "$dossier"
+          curl -fsSL --retry 3 -o "$dossier/bunpo" \
+            "https://github.com/nuggocto/bunpo/releases/download/$BUNPO_VERSION/bunpo-linux-amd64"
+          echo "$BUNPO_SHA256  $dossier/bunpo" | sha256sum --check --strict -
+          chmod +x "$dossier/bunpo"
+          echo "$dossier" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v6
+        with:
+          path: front/.bunpo/timings.json
+          key: bunpo-vitest-${{ env.BUNPO_VERSION }}-${{ github.sha }}
+          restore-keys: bunpo-vitest-${{ env.BUNPO_VERSION }}-
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bunpo-vitest-*
+          path: front/.bunpo
+          merge-multiple: true
+
+      - name: Chaque tranche a lancé ce qui lui était confié
+        run: python3 tools/porte-ci.py tranches front/.bunpo
+      - name: Chaque fichier confié une fois, à partir de la même liste
+        working-directory: front
+        run: npx vitest list --filesOnly | bunpo verify
+      - name: Les durées de ce passage
+        working-directory: front
+        run: bunpo merge
+
+      - id: recettes
+        env:
+          RECETTES: front-test
+        run: echo "recettes=$RECETTES" >> "$GITHUB_OUTPUT"
+
+      # Les durées fusionnées, gardées sept jours pour les relire: c'est le
+      # seul moyen de voir la répartition qu'une branche aurait eue avec elles.
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: bunpo-vitest-durees
+          path: front/.bunpo/timings.json
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 7
+      - if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.vitest.result == 'success' }}
+        uses: actions/cache/save@v6
+        with:
+          path: front/.bunpo/timings.json
+          key: bunpo-vitest-${{ env.BUNPO_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   supply-chain:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           manifest-path: core/Cargo.toml
@@ -126,6 +412,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: taiki-e/install-action@v2
         with:
           tool: just
@@ -151,3 +439,28 @@ jobs:
           uv tool install zensical
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: just docs
+
+  # Le seul verdict à lire, et le seul qu'une règle de branche devrait exiger:
+  # vert si et seulement si toutes les tâches ci-dessus ont réussi et que leurs
+  # recettes couvrent `check` (le bloc avant `jobs:` dit comment).
+  #
+  # `always()`: elle juge aussi un passage où une tâche a échoué, a été sautée
+  # ou annulée, et le dit rouge, au lieu d'être elle-même sautée. GitHub compte
+  # une tâche sautée comme un succès dans une règle de branche.
+  porte:
+    needs: [secrets, rust, python, page, vitest, vitest-bilan, supply-chain, docs]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@v2   # pourquoi celle-ci: voir la tâche `rust`
+        with:
+          tool: just
+      # Par l'environnement, jamais dans le texte du script: une sortie de
+      # tâche ne peut pas devenir une commande.
+      - name: Chaque tâche verte, et `check` entier lancé
+        env:
+          BESOINS: ${{ toJSON(needs) }}
+        run: python3 tools/porte-ci.py recettes

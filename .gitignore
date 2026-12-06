@@ -38,3 +38,9 @@ node_modules/
 # Les dossiers de travail que Claude Code crée pour ses agents, un par
 # chantier. Ce sont des copies de travail du dépôt, pas du contenu à suivre.
 .claude/worktrees/
+
+# Les fichiers de Bunpō et la durée de chaque fichier d'essai, que les tranches
+# Vitest de la CI écrivent dans `front/` (ADR D78), comme un essai local qui
+# les imiterait avec `BUNPO_TESTS_FILE`.
+front/.bunpo/
+front/bunpo-times.txt

@@ -1,6 +1,9 @@
-# Shared recipes for humans and CI. The quality job calls `check`; CI also scans
-# secrets and runs separate docs and supply-chain jobs. `check` alone does not
-# prove the whole pipeline. Use `docs` for prose and `audit` for Rust dependencies.
+# Shared recipes for humans and CI. CI runs `check` split across parallel jobs,
+# and its last job (`porte`) refuses the run unless every recipe of `check`, down
+# to the last dependency, was run by a job that succeeded (ADR D78). CI also
+# scans secrets and runs separate docs and supply-chain jobs. `check` alone does
+# not prove the whole pipeline. Use `docs` for prose and `audit` for Rust
+# dependencies.
 #
 # That promise was broken once: CI set `RUSTFLAGS: -D warnings` in the workflow
 # while the justfile passed it only to clippy, so `just check` went green locally
@@ -246,8 +249,23 @@ control:
     cd control && uv run poe check
 
 # The page's own gate: types, lints, unit tests. Same shape as the other two.
-front:
-    cd front && npm run typecheck && npm run lint && npm run format:check && npm test
+#
+# En deux moitiés depuis le 6 décembre 2026, pour que la CI les lance dans des
+# tâches différentes : la première dans la tâche `page`, la seconde coupée en
+# tranches par Bunpō (ADR D78). Ici rien ne change : `just front` lance les
+# mêmes quatre commandes, dans le même ordre, et s'arrête à la première qui
+# échoue.
+front: front-static front-test
+
+# Les types, les règles de style et le formatage de la page : 7,7 s sur le
+# lanceur de la CI le 5 décembre 2026.
+front-static:
+    cd front && npm run typecheck && npm run lint && npm run format:check
+
+# Les essais Vitest de la page : 96 s sur les 4 cœurs du lanceur de la CI le
+# 5 décembre 2026, la plus longue recette de `check`.
+front-test:
+    cd front && npm test
 
 # Is the TypeScript client still the one this API describes?
 #
@@ -735,7 +753,12 @@ chronologie *args:
     cd control && uv run python boite_noire.py chronologie {{args}}
 
 # Shared code-quality checks. GPU, audio clip, Switch adapter, docs and dependency
-# checks have separate recipes; this one is called by CI's quality job.
+# checks have separate recipes. CI runs this one in parallel jobs, each running
+# `just` on its share (its `RECETTES:` line in `ci.yml`); the `porte` job reads
+# this line, every dependency included, and refuses a recipe no job ran
+# (`tools/porte-ci.py`, ADR D78). `outils-test` makes the same check here,
+# against `ci.yml`, so a recipe added below and forgotten there turns the local
+# gate red before the push.
 # L'ordre compte, et il a coûté trois commits rouges.
 #
 # `front-check` passe EN DERNIER, après `contract-check`. Ce dernier régénère le
@@ -756,10 +779,15 @@ check: fmt-check lint test control salles-dore moteurs-test outils-test front re
 # des compilations d'une partie Switch (`tools/compilations-switch.py`, audit
 # du 27 novembre 2026) lit des fichiers figés : aucun vrai dossier de la salle,
 # donc rien qui manque à la CI. Avant cette recette, aucune porte ne le lançait.
+#
+# La porte de la CI (`tools/porte-ci.py`, ADR D78) y entre le 6 décembre 2026 :
+# ses refus et leurs jumeaux, et la couverture de `check` par les lignes
+# `RECETTES:` de `ci.yml`. Elle demande `just`, que la tâche `python` installe.
 outils-test:
     python3 tools/test_compilations_switch.py
-    cd control && uv run ruff check --config pyproject.toml ../tools/compilations-switch.py ../tools/test_compilations_switch.py
-    cd control && uv run ruff format --check --config pyproject.toml ../tools/compilations-switch.py ../tools/test_compilations_switch.py
+    python3 tools/test_porte_ci.py
+    cd control && uv run ruff check --config pyproject.toml ../tools/compilations-switch.py ../tools/test_compilations_switch.py ../tools/porte-ci.py ../tools/test_porte_ci.py
+    cd control && uv run ruff format --check --config pyproject.toml ../tools/compilations-switch.py ../tools/test_compilations_switch.py ../tools/porte-ci.py ../tools/test_porte_ci.py
 
 # Le socle des salles externes et ses modules de moteur (moteurs/README.md).
 #

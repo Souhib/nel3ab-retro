@@ -39235,11 +39235,18 @@ importants :
 - la documentation disait que le noyau répond « ESTALE » à une demande avec
   un mauvais cookie ; mesuré, il répond « ENOENT », comme pour un mauvais port.
 
-**Ce qui n'est pas prouvé.** Que le service, enfermé par systemd, atteigne
-netlink et la socket de tailscaled, et que `perf` accepte `-k` avec les droits
-du service : les premiers relevés et le premier vidage après le redémarrage le
-diront. Le nombre de captures « creux » d'une vraie soirée : le rejeu en
-prévoit deux en 16 minutes.
+**La mise en service.** Le propriétaire a relancé la boîte noire et le salon
+à 22h45, après la fermeture de la salle. Le premier relevé portait déjà les
+liaisons, sans erreur : tailscaled et le noyau répondent au service enfermé.
+Mais ce premier relevé a aussi montré une fuite : la bibliothèque HTTP écrit
+chaque requête dans le journal du système, et la question à tailscaled y a
+laissé une fois l'adresse Tailscale d'un pair. La boîte noire fait maintenant
+taire ces lignes ; la seule déjà écrite reste dans le journal.
+
+**Ce qui n'est pas prouvé.** Que `perf` accepte `-k` avec les droits du
+service : le profil roulant ne démarre qu'avec un émulateur, et le premier
+vidage de la prochaine partie le dira. Le nombre de captures « creux » d'une
+vraie soirée : le rejeu en prévoit deux en 16 minutes.
 
 ## 12. Glossaire complet
 

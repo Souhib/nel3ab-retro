@@ -8552,3 +8552,17 @@ restarts Caddy, and restarting Caddy cuts the players' connections. Then read
 the first readings for `liaisons` (or `liaisons_erreur`) and
 `boite_noire.liaisons_ms`, and the first rolling dump's attributes for
 `use_clockid: 1, clockid: 1`.
+
+**In service, 2026-12-06 21:45:22 UTC.** `main` at 75db2f8 (CI
+47705676755 green, every job), `nel3ab-boite-noire` and `nel3ab-control`
+restarted by the owner after `deploy/salon-importable.sh`;
+`deploy/services-a-jour.sh` green afterwards. The first reading carried
+`liaisons` with no error: tailscaled and netlink answer the confined unit.
+It cost 123.7 ms (the first `whois` and the first inventory), the next one
+25.0 ms: at rest a reading comes every 60 s, longer than `DECOUVERTE_S`, so
+each one takes an inventory. That first `whois` also showed a leak: `httpx`
+writes each request at INFO, and the peer's Tailscale address went into the
+system journal once. The service now sets `httpx` and `httpcore` to WARNING
+(`service.journaliser`, with its test, red without it); the one line already
+written stays in the journal. Still to read at the next game: the first
+rolling dump's attributes for `-k`.

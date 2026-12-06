@@ -1,6 +1,7 @@
 """La liaison de chaque joueur: le `tcp_info` du noyau, relié à sa place, sans identité écrite."""
 
 import json
+import logging
 import shutil
 import socket
 import struct
@@ -456,3 +457,19 @@ def test_le_temps_freine_est_celui_de_la_connexion_la_plus_freinee() -> None:
     ]
     (entree,) = liaisons.prendre(MAINTENANT)
     assert entree["lecteur_ms"] == 1500.0
+
+
+def test_le_journal_du_service_n_ecrit_pas_les_requetes_a_tailscaled(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`httpx` écrit chaque requête, adresse comprise, au niveau INFO."""
+    from nel3ab_control.boite_noire.service import journaliser
+
+    journaliser()
+    with caplog.at_level(logging.INFO):
+        logging.getLogger("httpx").info(
+            "GET http://local-tailscaled.sock/localapi/v0/whois?addr=%s", JOUEUR_1
+        )
+        logging.getLogger("nel3ab_control.boite_noire.service").info("un tour a eu lieu")
+    assert JOUEUR_1 not in caplog.text
+    assert "un tour a eu lieu" in caplog.text

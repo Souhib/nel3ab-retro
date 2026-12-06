@@ -8,7 +8,7 @@ qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
 **Au 6 décembre, le soir : la boîte noire capture les creux vus par toutes
 les pages, relève la liaison de chaque joueur, et lit son profil d'avant,
-sur `chantier/boite-noire-liaisons`, pas encore fusionnée ni en service.** (Carnet : « 6 décembre 2026, le soir :
+en service depuis le 6 décembre à 22h45 (`main` 75db2f8, CI verte).** (Carnet : « 6 décembre 2026, le soir :
 les lags de Smash à deux, et ce que la boîte noire ne savait pas dire ». ADR
 D79.) Deux sources de lags ce soir-là, séparées en comparant les pages : la
 salle (20h41, 384 et 389 ms à la même seconde chez les deux joueurs ; gels de
@@ -22,11 +22,13 @@ dans le noyau (`liaisons.py`, ni adresse ni compte écrits, 2 ms par relevé en
 moyenne), la lecture automatique du profil d'avant par la chronologie
 (`profil.py`), le profil roulant daté en `CLOCK_MONOTONIC`. Une relecture
 indépendante a trouvé onze défauts dans la première version, tous corrigés
-avec leur essai. Pas prouvé : que le service, enfermé par systemd, atteigne
-netlink et la socket de tailscaled, et que `perf` accepte `-k` avec ses
-droits ; les premiers relevés et le premier vidage le diront. Mise en
-service : fusion pendant qu'aucune salle ne tourne, puis `nel3ab-boite-noire`
-et `nel3ab-control` seuls (le second pour que `deploy-check` lise du code à
+avec leur essai. Le premier relevé en service portait les liaisons, sans
+erreur ; il a aussi montré que `httpx` écrivait l'adresse d'un pair dans le
+journal du système, ce que la boîte noire fait taire depuis. Pas prouvé :
+que `perf` accepte `-k` avec les droits du service ; le premier vidage de la
+prochaine partie le dira (`perf evlist -v` sur `avant.perf.data`). Une mise
+à jour de la boîte noire se déploie par `nel3ab-boite-noire` et
+`nel3ab-control` seuls (le second pour que `deploy-check` lise du code à
 jour), jamais par `mettre-en-service.sh`, qui relance aussi Caddy.
 
 **Au 6 décembre, la nuit : la CI lance `check` en tâches parallèles et coupe

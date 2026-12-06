@@ -597,6 +597,19 @@ def _lancer_roulant(argv: list[str]) -> "subprocess.Popen[bytes]":
     )
 
 
+def journaliser() -> None:
+    """Le journal du service, sans les requêtes de `httpx`.
+
+    `httpx` écrit chaque requête au niveau INFO, adresse comprise. Le
+    6 décembre 2026, la première question à tailscaled après la mise en service
+    a écrit l'adresse Tailscale d'un pair dans le journal du système, alors que
+    la boîte noire n'écrit ni adresse ni compte (`liaisons.py`).
+    """
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+    for nom in ("httpx", "httpcore"):
+        logging.getLogger(nom).setLevel(logging.WARNING)
+
+
 def declencheur_depuis(reglages: Settings) -> Declencheur:
     """Le déclencheur que le service utilise, avec les seuils des réglages.
 
@@ -623,7 +636,7 @@ def noyau_depuis(reglages: Settings) -> SuiveurNoyau | None:
 
 def main() -> None:  # pragma: no cover - la boucle réelle, prouvée par son unité en service
     """Le service: jusqu'à `SIGTERM`, sans jamais laisser une exception l'arrêter."""
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+    journaliser()
     reglages = Settings()
     zone = _zone(reglages.journal_zone)
     racines = Racines()

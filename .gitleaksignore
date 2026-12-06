@@ -21,3 +21,22 @@
 5b385c7521fe7db7a4bbf4947d53365594e3e26a:spikes/switch2-room/warm-gpu-attempt-02-2026-11-10.json:generic-api-key:6825
 5b385c7521fe7db7a4bbf4947d53365594e3e26a:spikes/switch2-room/warm-gpu-attempt-03-2026-11-10.json:generic-api-key:204
 5b385c7521fe7db7a4bbf4947d53365594e3e26a:spikes/switch2-room/warm-gpu-reuse-01-2026-11-10.json:generic-api-key:233
+
+# Relus le 6 décembre 2026, au premier passage de la CI lancé à la main
+# (`workflow_dispatch`, run 47589456191). Un tel passage relit tout
+# l'historique, quand un envoi sur main ne relit que ses propres commits : ces
+# deux lignes étaient sur main depuis le 27 novembre sans qu'aucun passage les
+# lise. Ce sont deux lignes du journal de Ryubing dans l'échantillon du
+# compteur de compilations : « Ptc Save: Saved Profiling Info (… key: '…') ».
+# Ryubing écrit `CacheKey => $"{DisplayVersion}-{CacheSelector}"`
+# (`ARMeilleure/Translation/PTC/PtcCacheInfo.cs`, ligne 17) : la « clé » est
+# la version du jeu et le sélecteur, déjà écrits sur la même ligne. Elle
+# nomme un cache de traduction et n'ouvre rien.
+9d95a97aa9c2120a7253520ee921a409da182449:tools/echantillons/compilations-2026-11-26/moteur.log:generic-api-key:39
+9d95a97aa9c2120a7253520ee921a409da182449:tools/echantillons/compilations-2026-11-26/moteur.log:generic-api-key:43
+
+# Même passage, troisième trouvaille : dans `source_sha256` du relevé de
+# reprise de la Switch du 8 septembre 2026, l'empreinte SHA-256 (64 chiffres
+# hexadécimaux) du fichier `capture_keys.py`. La règle s'est déclenchée sur le
+# mot « keys » du nom de fichier ; l'empreinte décrit un contenu.
+daf1086cfa0193a50c2b8137cd1cad8d473b16d3:spikes/switch-room/results/2026-09-08-recovery.json:generic-api-key:17

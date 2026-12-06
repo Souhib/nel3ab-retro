@@ -6,8 +6,27 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 6 décembre, le soir : la boîte noire capture les creux vus par toutes
+les pages, relève la liaison de chaque joueur, et lit son profil d'avant,
+sur `chantier/boite-noire-liaisons`.** (Carnet : « 6 décembre 2026, le soir :
+les lags de Smash à deux, et ce que la boîte noire ne savait pas dire ». ADR
+D79.) Deux sources de lags ce soir-là, séparées en comparant les pages : la
+salle (20h41, 384 et 389 ms à la même seconde chez les deux joueurs ; gels de
+613 à 728 ms à 20h19, 20h23, 20h50 et 20h54) et la liaison du second joueur
+seul (de 20h13:48 à 20h18:00, jusqu'à 4 s). Les quatre profils d'avant
+disaient la même chose : le fil principal de Smash à 96-99 % d'un cœur dans
+le code du jeu pendant 0,6 à 0,7 s, l'affichage arrêté, aucun shader compilé.
+Ce que le jeu calcule là n'est pas établi. Ajouts : la règle du creux (300 ms,
+deux pages au moins, trous qui se recouvrent), la liaison de chaque place lue
+dans le noyau (`liaisons.py`, ni adresse ni compte écrits, 2 ms par relevé en
+moyenne), la lecture automatique du profil d'avant par la chronologie
+(`profil.py`), le profil roulant daté en `CLOCK_MONOTONIC`. Mise en service :
+fusion pendant qu'aucune salle ne tourne, puis `nel3ab-boite-noire` seul,
+jamais par `mettre-en-service.sh`, qui relance aussi Caddy.
+
 **Au 6 décembre, la nuit : la CI lance `check` en tâches parallèles et coupe
-les essais de la page avec Bunpō, sur `chantier/ci-bunpo`, pas fusionnée.**
+les essais de la page avec Bunpō, sur `chantier/ci-bunpo`, fusionnée dans
+`main` (6ca377d).**
 (Carnet : « 6 décembre 2026, la nuit : la CI en tâches parallèles, et Bunpō
 pour les essais de la page », puis « … suite : ce que la relecture de la
 nouvelle CI a trouvé ». ADR D78.) Avant : une tâche, 268 s (run

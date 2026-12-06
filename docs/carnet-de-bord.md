@@ -39117,6 +39117,104 @@ pas une : c'est l'étape qui a fait le travail qui doit l'annoncer. Et un
 essai qui se saute quand il manque quelque chose est une bonne politesse
 sur une machine de travail, mais un trou dans la CI, qui doit dire rouge.
 
+### 6 décembre 2026, le soir : les lags de Smash à deux, et ce que la boîte noire ne savait pas dire
+
+Deux amis du propriétaire jouaient à Smash dans la salle 1 quand il a écrit :
+« ils ont ressenti des lags [...] c'est quoi le problème ? Et qu'est-ce qui a
+déclenché ça ? ». La réponse est venue en comparant les deux pages seconde par
+seconde : il y avait deux problèmes, pas un.
+
+**La salle.** Vers 20h41, les deux pages ont reçu 55 à 57 images par seconde au
+lieu de 60 pendant 33 s, avec un trou de 384 ms chez l'un et de 389 ms chez
+l'autre, fini à la même seconde. Même trou au même moment chez les deux : il
+vient de la salle, pas des liaisons. La soirée en a eu d'autres, plus longs, à
+20h19, 20h23, 20h50 et 20h54 (613 à 728 ms). La machine était presque au repos :
+12 à 32 % du processeur, la carte graphique à 42 % au plus, pas d'attente du
+disque, pas de manque de mémoire, pas de ramasse-miettes.
+
+Ces quatre gels-là avaient chacun une capture, et chaque capture gardait le
+profil des secondes d'avant, celui du `perf` qui tourne en continu (le
+« profileur roulant »). Personne ne l'avait lu. Lu à la main, il dit la même
+chose quatre fois : pendant 0,6 à 0,7 s, le fil principal de Smash tourne à 96
+à 99 % d'un cœur dans le code du jeu lui-même, traduit par l'émulateur, et les
+deux fils qui affichent l'image n'ont plus un seul échantillon. Trois fois sur
+quatre, le fil de décompression du jeu tourne en même temps. Ses échantillons
+tombent sur une centaine d'endroits différents du code : c'est du travail, pas
+une boucle qui attend. Aucun shader n'a été compilé pendant ces creux, et les
+deux rafales de nouveaux shaders de la soirée (27 à 20h22, 84 entre 20h41:31 et
+20h42:48) n'ont fait aucun creux : précharger les shaders n'aurait rien changé
+ce soir. Ce que le jeu calcule pendant ces 0,7 s, et pourquoi l'émulateur ne
+l'absorbe pas comme la console, reste inconnu : le profil nomme le fil et la
+sorte de code, pas la fonction du jeu.
+
+**La liaison d'un joueur.** De 20h13:48 à 20h18:00, la page du second joueur a
+gardé une image figée jusqu'à 1,5 s, une fois 4 s, et jeté plus de mille images
+arrivées en retard en une minute. Ses appuis de manette revenaient d'habitude
+en 12 à 18 ms, mais les plus lents ont mis jusqu'à 3,9 s. Le premier joueur,
+dans la même salle, n'avait rien. Les deux passent par Tailscale, en direct,
+par internet, par la même connexion de la machine : ce n'était donc pas l'envoi
+du serveur qui saturait. Mais la boîte noire ne savait rien de plus : un seul
+compteur de retransmissions pour toute la machine.
+
+**Ce qui a été ajouté à la boîte noire, le soir même.** Le propriétaire a dit
+« fusionne et deploy ». Quatre changements (ADR D79) :
+
+1. **Le creux.** Un trou plus court qu'un gel (500 ms) est maintenant capturé
+   quand deux pages au moins l'ont reçu au même moment, dès 300 ms. Chaque page
+   écrit son pire écart et l'instant où il a fini ; deux trous qui se
+   recouvrent sur la moitié du plus court au moins font un creux de la salle.
+   Deux liaisons qui toussent chacune de leur côté ne se recouvrent pas. La
+   soirée rejouée prend 20h28:20 et 20h41:10, et rien pour l'arrêt du second
+   joueur seul à 20h42:48.
+2. **La liaison de chaque joueur, vue du serveur.** Caddy tient les connexions
+   des joueurs ; le noyau garde pour chacune ses chiffres (`tcp_info`) :
+   l'aller-retour, les octets envoyés et retransmis, les paquets perdus, le
+   débit livré, et le temps où l'envoi a attendu que le navigateur de l'autre
+   côté fasse de la place. La boîte noire les lit toutes les deux secondes et
+   les relie à la salle et à la place du joueur, par tailscaled et le journal
+   du salon. Elle n'écrit ni l'adresse ni le compte. La chronologie ajoute, à
+   un moment de la liaison d'une page, ce que le serveur a vu de sa connexion.
+3. **La chronologie lit le profil d'avant toute seule.** Elle cherche, dans le
+   profil d'une capture, le plus long arrêt des fils d'affichage, et nomme les
+   fils qui tournaient pendant. Sur les quatre profils de la soirée, elle a
+   retrouvé ce que la lecture à la main avait trouvé.
+4. **Le profil est daté par la bonne horloge.** `perf` datait ses échantillons
+   par une horloge interne du noyau, qui avait dérivé : recalés sur l'horloge
+   monotone, les quatre gels finissaient 0,22 à 0,30 s plus tard dans les
+   profils que dans les pages, toujours dans le même sens. Le profil roulant
+   est maintenant daté en `CLOCK_MONOTONIC`, et chaque capture note l'écart
+   entre cette horloge et l'heure murale. Un profil sans elle n'est pas lu
+   automatiquement.
+
+**Ce qui a résisté.**
+
+- *Demander toutes les connexions coûte toute la table.* La première version
+  demandait au noyau toutes les connexions TCP à chaque relevé : 21 ms de
+  processeur pour 85 connexions, autant que tout le reste d'un relevé. Le
+  noyau parcourt toute sa table quelle que soit la demande. Maintenant,
+  l'inventaire complet n'a lieu que toutes les 30 s, ou quand une connexion
+  connue disparaît ; entre deux, chaque connexion connue est demandée par son
+  identité exacte, 0,28 ms pour les 14. En moyenne, 2 ms par relevé.
+- *Un port ne désigne pas une connexion.* Le premier essai cherchait sa
+  connexion par son seul port local, et en a trouvé deux une fois sur deux :
+  celle de Caddy vers le worker portait le même numéro. Une connexion se
+  désigne par ses deux ports.
+- *Le noyau compte l'ouverture.* 1 048 576 octets envoyés donnent 1 048 577
+  octets acquittés : l'ouverture de la connexion compte pour un.
+- *Deux fuseaux.* Les dossiers des captures sont nommés à l'heure des
+  joueurs, les moments de la chronologie viennent du journal du worker, en
+  UTC : la première version ne trouvait aucune capture.
+- *Un mutant caché par une pause.* Retirer le filtre « creux déjà pris » ne
+  faisait échouer aucun essai : la minute de pause masquait le défaut. Seule
+  une pause plus courte que la fenêtre de 30 s le montre ; l'essai existe
+  maintenant.
+
+**Ce qui n'est pas prouvé.** Que le service, enfermé par systemd, atteigne
+netlink et la socket de tailscaled, et que `perf` accepte `-k` avec les droits
+du service : les premiers relevés et le premier vidage après le redémarrage le
+diront. Le nombre de captures « creux » d'une vraie soirée : le rejeu en
+prévoit deux en 16 minutes.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -41925,3 +42023,29 @@ recettes que `just` a réussies, et `porte` les lit toutes.
 **Erreur de collecte** : pour pytest, une erreur levée en chargeant un
 fichier d'essai, avant le premier essai. Elle fait échouer toute la suite ;
 ici, c'est ce que la CI obtient si Node ou jsdom manque.
+
+**Creux (boîte noire)** : un trou dans l'image, plus court qu'un gel, que deux
+pages au moins ont reçu au même moment. Il vient de la salle, pas d'une
+liaison, et la boîte noire le capture dès 300 ms.
+
+**`tcp_info`** : la fiche que le noyau Linux tient pour chaque connexion TCP :
+aller-retour, octets envoyés et retransmis, paquets perdus, débit livré.
+`ss -ti` l'affiche.
+
+**netlink (`sock_diag`)** : la façon de poser des questions au noyau Linux par
+une socket. `sock_diag` est la famille qui décrit les connexions, celle que
+`ss` utilise.
+
+**Aller-retour (RTT)** : le temps qu'un paquet met à aller jusqu'à l'autre bout
+et à être acquitté. TCP en garde une moyenne lissée et son écart.
+
+**Retransmission** : un paquet que TCP renvoie parce que l'autre bout ne l'a
+pas acquitté à temps, souvent parce qu'il s'est perdu en route.
+
+**Fenêtre de réception** : la place que le destinataire annonce pour recevoir.
+Quand elle est pleine, l'envoi attend : le temps passé ainsi
+(`rwnd_limited`) dit que c'est l'autre bout qui ne lit pas assez vite.
+
+**Cookie (d'une connexion)** : le numéro que le noyau donne à une connexion,
+qui la distingue d'une autre qui reprendrait plus tard les mêmes adresses et
+ports. Sans rapport avec les cookies d'un navigateur.

@@ -8369,3 +8369,148 @@ container runs. Nothing to restart and no worker to rebuild: the change is
 in `ci.yml`, the justfile, `front/vitest.config.ts` (not a stamp input),
 `control/tests/` and `tools/`. The first push to `main` after the merge deals the files by count,
 saves the merged timings, and every later run reads them.
+
+### D79: The black box captures a dip that every page received at once, reads each player's connection from the kernel, and reads its rolling profile itself, 2026-12-06
+
+The owner, 2026-12-06, during a Smash game with two friends: « ils ont
+ressenti des lags [...] tu peux regarder c'est quoi le problème ? Et qu'est
+ce qui a déclenché ça ? », then, about the player whose link stalled: « ça
+serait bien de déterminer d'où viennent le problème, peut être faudrait
+améliorer la boîte noire ou le monitoring du serveur ? », and « fusionne et
+deploy ».
+
+**What the evening showed.** Two sources, told apart by comparing the two
+pages' reports second by second:
+
+- the room: at 20:40:57, both pages received 55 to 57 images a second for
+  33 s, with a gap of 384 and 389 ms ending at the same second. Gaps of 613
+  to 728 ms came at 20:19:41, 20:23:51, 20:50:48 and 20:54:19; at 20:19,
+  20:23 and 20:54 two pages dated the same gap within 6 ms. Machine 12 to
+  32 % busy, GPU at most 42 %, no disk wait, no memory pressure, no .NET
+  collection;
+- one page's link: from 20:13:48 to 20:18:00 the second player's page went
+  without a new image for up to 1.5 s, once 4 s, dropped over a thousand late
+  images in a minute, and its pad round trips' tail reached 166 to 414 ms,
+  once 3.9 s, while the first player's page received everything and the
+  machine retransmitted 218 TCP segments a second. Both players reach the
+  room through Tailscale, directly, over the internet, through the same
+  uplink.
+
+The four freezes of 600 ms and more each had a capture, and each capture
+held the rolling profile of the seconds before (`avant.perf.data`, the
+rolling `perf` of `roulant.py`, 2026-09-17). Read by hand, the four said the same thing: for 0.6 to
+0.7 s, Smash's `<MainThread>` ran at 96 to 99 % of a core inside the game's
+translated code (anonymous executable memory, `/tmp/perf-<pid>.map`), its
+samples spread over 103 to 155 addresses in 35 to 64 pages of 4 KiB (work,
+not a waiting loop), `GUI.RenderLoop` and `GPU.MainThread` had no sample at all,
+and in three of the four the game's `<ResInflateThread>` ran at 81 to 88 %.
+No shader went into the Mesa cache during any dip of the evening, and the
+two bursts of new shaders (27 at 20:22:45, 84 from 20:41:31 to 20:42:48)
+made no dip. The 300 to 400 ms dips, like 20:41, had no capture: the
+freeze rule starts at 500 ms (`boite_noire_seuil_gel_ms`). The link had
+nothing at all: the black box kept one machine-wide retransmission counter.
+
+**Decision.** Four changes, all in the black box:
+
+1. **A dip every page received at once is captured from 300 ms.** A page
+   writes its worst arrival gap and when it ended (`vu.écarts.pire`, `à`).
+   Two pages at least whose gaps of 300 ms or more overlap on half the
+   shorter one make a `creux` (`boite_noire_seuil_creux_ms`), a room-scope
+   capture with the rolling profile, silenced one minute like a freeze. A
+   room with one page keeps the 500 ms freeze rule only: nothing there tells
+   the room from the link.
+2. **Each player's connection, read from the kernel.** Caddy holds the
+   players' connections on the machine's Tailscale address, port 443. Every
+   reading writes, per player address, the smoothed round trip and its
+   variation, the bytes sent and retransmitted, the lost and unacknowledged
+   packets, the delivery rate, the bytes queued and not sent, and the time the
+   sender waited on the receiver's window (`rwnd_limited`) or on its own
+   buffer (`sndbuf_limited`): `tcp_info`, asked through netlink `sock_diag`
+   like `ss -ti`. An address is tied to a room and a seat through tailscaled
+   (`whois`, the question the lobby already asks) and the pages' reports in
+   the lobby's journal. The reading writes the room and the seat, never the
+   address or the account (`liaisons.py`). The chronology adds, to a moment
+   of one page's link, what the server saw of that seat's connection.
+3. **The chronology reads the rolling profile.** For a room moment whose
+   capture holds `avant.perf.data`, it looks for the longest run of 100 ms
+   slices where the engine's display threads have no sample while the
+   process has some (300 ms at least, with the display threads seen in the
+   two seconds before), and names the three busiest threads of that run with
+   the share of game code, .NET, runtime, driver and kernel (`profil.py`).
+   Run on the evening's four profiles, it found what the hand reading found.
+4. **The rolling profile is dated in `CLOCK_MONOTONIC`** (`-k`), and a
+   capture writes the difference between wall time and that clock
+   (`murale_moins_monotone_s`). Without `-k`, perf dates samples by the
+   kernel's internal clock: aligned through `CLOCK_MONOTONIC`, the four
+   freezes ended 0.22 to 0.30 s later in the profiles than in the pages, in
+   the same direction every time. A profile without the clock is not
+   interpreted; the chronology says it must be read by hand.
+
+**What was weighed.**
+
+- *Lowering the freeze threshold for everybody.* A one-page gap of 300 ms
+  is the second player's link half the evening: it would have taken a
+  capture a minute, each with a profile of a room that was fine (the
+  reason the freeze rule got a scope on 2026-09-22).
+- *Running `ss -ti` every reading.* One more process every two seconds, and
+  a text format to parse. Asking netlink directly costs the same kernel
+  work without the process.
+- *Asking for every connection at every reading.* Measured on lgf during the
+  game: 21.1 ms of processor for 85 connections (median of 30), 1.1 ms of it
+  decoding: the dump walks the kernel's whole connection table, whatever the
+  filter. Asking each known connection by its exact identity (addresses,
+  ports, cookie) costs 0.28 ms for 14. The inventory runs every 30 s and
+  when a known connection disappears; over 60 readings, 1.98 ms a reading on
+  average (0.52 ms without an inventory, 21.6 ms with). A new connection
+  waits for the next inventory.
+- *Logging the players' addresses to match connections later.* Rejected:
+  the seat is all the reading needs, and an address is personal data.
+- *Shader warming.* Not reopened: no dip of the evening coincided with a
+  compilation.
+
+**Evidence.**
+
+- `test_rejeu_creux.py` replays the real 20:27 to 20:43:30 page reports,
+  identities replaced, through the service loop: captures at 20:28:20 and
+  20:41:10 (`creux`, 385 and 389 ms), none for the second page's 20:42:48
+  stall. Red with the rule removed, on its named assertion.
+- The `tcp_info` offsets are checked against two real loopback connections
+  that sent 1,048,576 and 300,000 bytes (each reads its own count, plus one
+  acknowledged byte for the SYN), and against `ss -ti` on a third; an exact
+  request finds a connection, refuses another port or another cookie
+  (`ESTALE`), and drops one that is closing.
+- `test_profil.py` reads the real profile of 20:19:41, cut to 4.5 s: the
+  stop is 0.7 s, `<MainThread>` first at 95 % or more of game code.
+- Mutants, each run and restored: the offset of `bytes_sent`, the Tailscale
+  filter, the journal lines not given to the link reader, the seat's age,
+  the inventory after a disappearance, the inventory period, the
+  established-state filter, the cookie in an exact request, the overlap
+  rule, the two-page rule, the taken-dip filter (killed only after a test
+  with a pause shorter than the window), the dip's pause, `use_clockid`,
+  the coverage check, the 300 ms floor, the clock pair in `capture.json`.
+  All killed.
+- `uv run poe check` in `control/`: 1,846 passed, 22 skipped.
+
+**Not proven.**
+
+- The link reading inside the service: the unit runs with
+  `ProtectSystem=strict` and three capabilities; that it reaches netlink and
+  tailscaled's socket is read after the restart, in the first readings.
+- `-k CLOCK_MONOTONIC` under the service's `CAP_PERFMON`: perf refuses this
+  account outside the service (`perf_event_paranoid` 4), so the first dump
+  after the restart is what proves it (`perf evlist -v`).
+- What Smash's main thread computes for 0.7 s, and why the emulator does
+  not absorb it as the console does. The profile names the thread and the
+  kind of code, not the game's function.
+- The capture rate of the dip rule on a whole evening: the replay predicts
+  two captures in 16 minutes.
+- In passing, the replay took a page-scope freeze capture of 7,806 ms at
+  20:29:20 for a page whose tab was hidden for 10 s; the rule already did
+  that before this change, and it is left as it is.
+
+**Deployment.** Merge into `main` with `git merge --ff-only` while no room
+container runs, then restart `nel3ab-boite-noire` alone: not with
+`deploy/mettre-en-service.sh`, which restarts the lobby and Caddy too, and
+restarting Caddy cuts the players' connections. Then read the first readings
+for `liaisons` (or `liaisons_erreur`) and `boite_noire.liaisons_ms`, and the
+first rolling dump's attributes for `use_clockid: 1, clockid: 1`.

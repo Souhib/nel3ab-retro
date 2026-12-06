@@ -237,7 +237,9 @@ machine".
   A profiler timestamp may use a different clock too. On 2026-11-11, direct
   comparison of default perf timestamps with Python's monotonic ACKs selected
   no samples from a valid CPU probe. Pin `CLOCK_MONOTONIC` and verify both
-  `use_clockid` and `clockid` in the actual recorded attributes. Then filter by
+  `use_clockid` and `clockid` in the actual recorded attributes. The black
+  box's rolling `perf` was not pinned until 2026-12-06: after six hours of
+  uptime, its samples ended 0.22 to 0.30 s later than the pages' freezes. Then filter by
   the actual ACK bounds: five of 159 samples in the corrected CPU probe still
   preceded its enable acknowledgement. A decoder/count agreement does not
   establish the clock domain or the observed interval.
@@ -445,6 +447,13 @@ machine".
   full-strength pulse 120 times a second. Each stage looked right alone.
   Read what a stream carries when nothing happens, at every stage to the
   device, and floor it where the engine's value enters (ADR D67).
+- **A filter does not shorten the kernel's walk.** On 2026-12-06, asking
+  netlink `sock_diag` for every TCP connection, to keep the players'
+  fourteen, cost the black box 21 ms of processor a reading for 85
+  connections: the dump walks the kernel's whole connection table. Asking
+  each known connection by its exact identity cost 0.28 ms; an inventory
+  every 30 s brings the average to 2 ms. Time an observer's new reading on
+  the live machine before it ships.
 - **A machine-wide wait is not the room's wait.** On 2026-11-30 the
   machine's I/O pressure rose during a 56 s freeze, and Linux counts a
   process waiting on the NAS's NFS mount the same as one waiting on the

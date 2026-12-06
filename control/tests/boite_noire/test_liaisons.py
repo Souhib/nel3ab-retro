@@ -405,7 +405,7 @@ def test_une_connexion_se_relit_par_son_identite_et_une_fermee_manque() -> None:
         autre = replace(connue, port_pair=connue.port_pair ^ 1)
         assert relire([autre]) == []
         # Les mêmes adresses et ports sous un autre cookie: une connexion qui aurait
-        # repris la place de celle-ci n'est pas elle (le noyau rend ESTALE).
+        # repris la place de celle-ci n'est pas elle (le noyau 7.0 rend ENOENT).
         assert relire([replace(connue, cookie=connue.cookie ^ 1)]) == []
     # Fermée: le noyau la rend encore un instant, mais plus établie.
     assert relire([connue]) == []
@@ -431,3 +431,28 @@ def test_l_inventaire_toutes_les_trente_secondes_et_apres_une_disparition() -> N
     machine.t = DECOUVERTE_S + 2
     assert sorted(e["connexions"] for e in liaisons.prendre(MAINTENANT)) == [1, 1]
     assert machine.inventaires == 3
+
+
+def test_une_manette_d_une_autre_forme_ne_casse_pas_la_lecture() -> None:
+    """Le salon écrit ce que la page envoie: une page fausse ou future peut tout y mettre."""
+    places = Places()
+    for manette in ("?", 1, [1], True, None):
+        places.lire({**_mesures("un@exemple.invalid", 1, 1), "vu": {"manette": manette}})
+    places.lire(_mesures("deux@exemple.invalid", 1, 2))
+    assert places.de("un@exemple.invalid", MAINTENANT) == []
+    assert places.de("deux@exemple.invalid", MAINTENANT) == [(1, 2)]
+
+
+def test_le_temps_freine_est_celui_de_la_connexion_la_plus_freinee() -> None:
+    """L'image et le son freinés ensemble 1,5 s sur 2 s font 1,5 s, pas 3."""
+    machine = Machine()
+    liaisons, _ = _liaisons(machine)
+    machine.connexions = [_c(1, JOUEUR_1, rwnd_limited_us=0), _c(2, JOUEUR_1, rwnd_limited_us=0)]
+    liaisons.prendre(MAINTENANT)
+    machine.t = 2.0
+    machine.connexions = [
+        _c(1, JOUEUR_1, rwnd_limited_us=1_500_000),
+        _c(2, JOUEUR_1, rwnd_limited_us=1_400_000),
+    ]
+    (entree,) = liaisons.prendre(MAINTENANT)
+    assert entree["lecteur_ms"] == 1500.0

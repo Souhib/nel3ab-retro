@@ -5,8 +5,8 @@
 Le 6 décembre 2026, quatre captures de Smash gardaient le profil des secondes
 qui précédaient leur gel (`avant.perf.data`, le `perf` roulant), et aucune ne
 le disait: il a fallu le relire à la main. Les quatre montraient la même chose:
-pendant 0,6 à 1 s, le fil principal du jeu tournait à 100 % d'un cœur dans le
-code du jeu traduit, et les deux fils d'affichage de Ryubing n'avaient plus un
+pendant 0,6 à 0,7 s, le fil principal du jeu tournait à 96 à 99 % d'un cœur
+dans le code du jeu traduit, et les deux fils d'affichage de Ryubing n'avaient plus un
 seul échantillon. Ni compilation de shaders, ni ramasse-miettes, ni pilote, ni
 noyau. Ce module fait cette lecture.
 
@@ -35,8 +35,8 @@ absent ne prouverait rien.
 Le profil est daté en CLOCK_MONOTONIC depuis le 6 décembre 2026 (`roulant.py`,
 `-k`), et la capture note l'écart entre l'heure murale et cette horloge. Un
 profil sans cette horloge n'est pas interprété: l'horloge interne de `perf`
-dérivait de 0,22 à 0,30 s sur les gels de ce soir-là, plus que la moitié d'un
-arrêt de 500 ms.
+dérivait de 0,22 à 0,30 s sur les gels de ce soir-là, de 44 à 60 % d'un arrêt
+de 500 ms.
 """
 
 import json
@@ -71,6 +71,19 @@ class Echantillon:
     t: float
     tid: int
     categorie: str
+
+
+@dataclass(frozen=True)
+class Lecture:
+    """Ce qu'un profil dit d'une fenêtre: l'arrêt trouvé, et s'il la couvre.
+
+    Non couverte, la fenêtre ne permet aucune conclusion: ni arrêt, ni absence
+    d'arrêt. Un tampon qui commence après le début de la fenêtre, ou au milieu
+    d'un arrêt, ne dit pas ce qui s'est passé avant lui.
+    """
+
+    arret: "Arret | None"
+    couverte: bool
 
 
 @dataclass(frozen=True)
@@ -135,9 +148,16 @@ def arret(
     debut: float,
     fin: float,
     hz: float,
-) -> Arret | None:
-    """Le plus long arrêt des fils d'affichage dans [debut, fin], en secondes monotones."""
+) -> Lecture:
+    """Le plus long arrêt des fils d'affichage dans [debut, fin], en secondes monotones.
+
+    La fenêtre est couverte quand les fils d'affichage ont un échantillon avant
+    son début et le processus un après sa fin; un arrêt trouvé l'est quand les
+    fils d'affichage ont été vus dans les `COUVERTURE_S` qui le précèdent.
+    """
     affichage = set(affichage)
+    vus = [un.t for un in lus if noms.get(un.tid) in affichage]
+    couverte = bool(vus) and min(vus) <= debut and max(un.t for un in lus) >= fin - TRANCHE_S
     tranches: dict[int, list[Echantillon]] = {}
     for un in lus:
         if debut <= un.t < fin:
@@ -155,12 +175,11 @@ def arret(
                 meilleur = (depart, rang)
             depart = None
     if meilleur is None or (meilleur[1] - meilleur[0]) * TRANCHE_S < ARRET_MIN_S - 1e-9:
-        return None
+        return Lecture(None, couverte)
     a = debut + meilleur[0] * TRANCHE_S
     b = debut + meilleur[1] * TRANCHE_S
-    vus_avant = any(a - COUVERTURE_S <= un.t < a and noms.get(un.tid) in affichage for un in lus)
-    if not vus_avant:
-        return None
+    if not any(a - COUVERTURE_S <= t < a for t in vus):
+        return Lecture(None, False)
     par_fil: dict[int, dict[str, int]] = {}
     for un in lus:
         if a <= un.t < b:
@@ -181,7 +200,7 @@ def arret(
         ),
         key=lambda fil: -fil[1],
     )
-    return Arret(a, b, fils[:FILS_DITS])
+    return Lecture(Arret(a, b, fils[:FILS_DITS]), True)
 
 
 def texte(trouve: Arret, murale_moins_monotone: float, zone: tzinfo) -> str:
@@ -231,35 +250,39 @@ def constat(
     releves: list[dict[str, Any]],
     zone: tzinfo,
     lanceur: Lanceur,
-) -> str | None:
-    """Ce que le profil d'avant d'une capture dit de [debut, fin], ou rien.
+) -> tuple[str | None, bool]:
+    """Ce que le profil d'avant d'une capture dit de [debut, fin], et si c'est concluant.
 
     Rien quand la capture n'a pas de profil d'avant. Une phrase qui dit pourquoi
-    quand il y en a un mais qu'on ne peut pas le lire pour ce moment.
+    quand il y en a un mais qu'il ne conclut pas: sans horloge monotone, illisible,
+    ou qui ne remonte pas jusqu'au moment. Une autre capture peut alors conclure.
     """
     profil = dossier / "avant.perf.data"
     if not profil.is_file():
-        return None
+        return None, False
     try:
         capture = json.loads((dossier / "capture.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return None
+        return None, False
     moteur = capture.get("moteur") or {}
     affichage = FILS_AFFICHAGE.get(str(moteur.get("moteur")))
     if affichage is None:
-        return None
+        return None, False
     ecart = capture.get("murale_moins_monotone_s")
     code, evlist, _ = lanceur(["perf", "evlist", "-v", "-i", str(profil)], 60)
     if code != 0 or not isinstance(ecart, int | float) or not horloge_monotone(evlist):
-        return f"profil d'avant dans {dossier.name}, sans horloge monotone : à lire à la main"
+        return (
+            f"profil d'avant dans {dossier.name}, sans horloge monotone : à lire à la main",
+            False,
+        )
     code, script, _ = lanceur(
         ["perf", "script", "-i", str(profil), "--hide-call-graph", "-F", "tid,time,ip,dso"], 120
     )
     if code != 0:
-        return f"profil d'avant dans {dossier.name} illisible (perf script : {code})"
+        return f"profil d'avant dans {dossier.name} illisible (perf script : {code})", False
     salle = moteur.get("salle")
     noms = noms_des_fils(capture, releves, salle if isinstance(salle, int) else -1)
-    trouve = arret(
+    lu = arret(
         echantillons(script),
         noms,
         affichage,
@@ -267,9 +290,36 @@ def constat(
         fin.timestamp() - ecart,
         frequence(evlist) or 199,
     )
-    if trouve is None:
-        return f"profil d'avant ({dossier.name}) : aucun arrêt de l'affichage de 300 ms ou plus"
-    return texte(trouve, ecart, zone)
+    if lu.arret is not None:
+        return texte(lu.arret, ecart, zone), True
+    if not lu.couverte:
+        return f"profil d'avant dans {dossier.name} : il ne remonte pas jusqu'à ce moment", False
+    return f"profil d'avant ({dossier.name}) : aucun arrêt de l'affichage de 300 ms ou plus", True
+
+
+def constat_du_moment(
+    captures: Path,
+    salle: int,
+    debut: datetime,
+    fin: datetime,
+    releves: list[dict[str, Any]],
+    zone: tzinfo,
+    lanceur: Lanceur,
+) -> list[str]:
+    """Ce que le profil d'avant dit d'un moment de la salle, pris dans ses captures.
+
+    La seconde d'avant le moment en fait partie: ses fenêtres de 5 s se closent sur
+    la fin du trou, et l'émulateur s'arrête avant que la page le voie. La première
+    capture qui conclut parle; sinon, la première qui a dit pourquoi elle ne
+    conclut pas.
+    """
+    reserve: str | None = None
+    for dossier in captures_du_moment(captures, salle, debut, fin, zone):
+        dit, concluant = constat(dossier, debut - timedelta(seconds=1), fin, releves, zone, lanceur)
+        if dit is not None and concluant:
+            return [dit]
+        reserve = reserve or dit
+    return [reserve] if reserve else []
 
 
 def captures_du_moment(

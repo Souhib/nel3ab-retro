@@ -83,16 +83,21 @@ def _rejouer(tmp_path: Path, **autres: Any) -> list[tuple[str, Any, Any, Any]]:
 def test_le_creux_de_20_41_vu_par_les_deux_pages_est_pris(tmp_path: Path) -> None:
     prises = _rejouer(tmp_path)
 
-    # Rouge sur le déclencheur de `main` (6ca377d): aucune capture de 20:27 à 20:43:40.
-    creux = [prise for prise in prises if prise[1] == "creux"]
-    assert ("20:41:10", "creux", "salle", 389.0) in creux
+    # Rouge sur le déclencheur de `main` (6ca377d), qui ne prend de toute la
+    # plage que le gel de page de 20:28:32 (819 ms, la page 1 dont l'onglet
+    # passait en arrière-plan).
+    assert prises == [
+        ("20:28:20", "creux", "salle", 385.0),
+        ("20:28:32", "gel", "page", 819.0),
+        ("20:41:10", "creux", "salle", 389.0),
+    ]
     # La page 2 seule à 20:42:48 (136 ms de pire écart, 560 ms sans image peinte)
-    # n'est pas un creux de la salle.
-    assert not [prise for prise in prises if prise[0] >= "20:42:00"]
+    # n'est pas un creux de la salle: rien après 20:42.
 
 
-def test_sans_la_regle_du_creux_20_41_n_a_pas_de_capture(tmp_path: Path) -> None:
-    """Le jumeau: le même soir avec un seuil de creux hors d'atteinte."""
+def test_sans_la_regle_du_creux_la_soiree_est_celle_de_main(tmp_path: Path) -> None:
+    """Le jumeau: le même soir avec un seuil de creux hors d'atteinte. Le creux de
+    20:28:20 ne fait pas taire le gel de page qui suit: les deux listes le portent."""
     prises = _rejouer(tmp_path, boite_noire_seuil_creux_ms=10_000.0)
 
-    assert not [prise for prise in prises if "20:40:50" <= prise[0] <= "20:41:40"]
+    assert prises == [("20:28:32", "gel", "page", 819.0)]

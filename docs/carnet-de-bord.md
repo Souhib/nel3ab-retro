@@ -39164,8 +39164,9 @@ compteur de retransmissions pour toute la machine.
    écrit son pire écart et l'instant où il a fini ; deux trous qui se
    recouvrent sur la moitié du plus court au moins font un creux de la salle.
    Deux liaisons qui toussent chacune de leur côté ne se recouvrent pas. La
-   soirée rejouée prend 20h28:20 et 20h41:10, et rien pour l'arrêt du second
-   joueur seul à 20h42:48.
+   soirée rejouée prend 20h28:20 et 20h41:10, garde le gel de page de
+   20h28:32 que l'ancienne règle prenait déjà, et ne prend rien pour l'arrêt
+   du second joueur seul à 20h42:48.
 2. **La liaison de chaque joueur, vue du serveur.** Caddy tient les connexions
    des joueurs ; le noyau garde pour chacune ses chiffres (`tcp_info`) :
    l'aller-retour, les octets envoyés et retransmis, les paquets perdus, le
@@ -39208,6 +39209,31 @@ compteur de retransmissions pour toute la machine.
   faisait échouer aucun essai : la minute de pause masquait le défaut. Seule
   une pause plus courte que la fenêtre de 30 s le montre ; l'essai existe
   maintenant.
+
+**Ce que la relecture a trouvé.** Trois relecteurs indépendants ont lu la
+première version le soir même. Onze défauts, chacun reproduit puis corrigé
+avec son essai, et sept trous dans les essais et les documents (un essai
+manquant pour la règle du recouvrement, des chiffres faux dans le code, un
+déploiement qui aurait laissé `deploy-check` rouge). Les défauts les plus
+importants :
+
+- un champ de manette d'une autre forme, qu'une page fausse peut envoyer,
+  arrêtait le tour de la boîte noire, et les lignes suivantes du journal
+  étaient perdues pour le déclencheur ;
+- un même arrêt de la salle, reçu à 600 ms par une page et à 350 ms par
+  l'autre, donnait d'abord une capture de la mauvaise portée, puis une
+  seconde ; et un creux faisait taire pendant une minute le gel de liaison
+  d'une page qui le suivait : rejouée, la soirée perdait la capture de
+  20h28:32 que l'ancienne règle prenait. Les règles parlent maintenant dans
+  un ordre écrit (cadence, gel de la salle, creux, gel d'une page), et un
+  creux ne fait plus taire une page ;
+- un profil qui ne remontait pas jusqu'au moment disait « aucun arrêt » :
+  une absence de données devenait une conclusion. Il dit maintenant qu'il ne
+  remonte pas, et la capture suivante est lue ;
+- un compteur de liaison absent s'écrivait comme un zéro, et un joueur qui
+  venait de changer de place comptait encore pour l'ancienne ;
+- la documentation disait que le noyau répond « ESTALE » à une demande avec
+  un mauvais cookie ; mesuré, il répond « ENOENT », comme pour un mauvais port.
 
 **Ce qui n'est pas prouvé.** Que le service, enfermé par systemd, atteigne
 netlink et la socket de tailscaled, et que `perf` accepte `-k` avec les droits

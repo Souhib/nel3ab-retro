@@ -83,8 +83,8 @@ avec un trou de 384 ms chez un joueur et de 389 ms chez l'autre, à la même
 seconde. Sous les 500 ms d'un gel, rien n'a été capturé, et le profil qui
 aurait dit ce que faisait l'émulateur s'est écrasé dans son tampon. Les gels de
 la même soirée qui ont eu leur profil (20:19:41, 20:23:51, 20:50:48, 20:54:19)
-montraient tous la même chose: le fil principal du jeu à 100 % d'un cœur dans
-son propre code, l'affichage arrêté.
+montraient tous la même chose: le fil principal du jeu à 96-99 % d'un cœur
+dans son propre code pendant 0,6 à 0,7 s, l'affichage arrêté.
 
 Un trou plus court qu'un gel est capturé quand deux pages au moins l'ont reçu
 au MÊME moment: chaque page écrit son pire écart et l'instant où il a fini
@@ -94,6 +94,16 @@ recouvrent pas: le 6 décembre, les trous de la page 2 seule tombaient quand
 la page 1 recevait ses images à 40 ms près. Ce que la règle ne voit pas: une
 salle à une seule page, où rien ne sépare la salle de la liaison; le gel de
 500 ms reste sa seule règle. Un creux se tait une minute, comme un gel.
+
+Les règles parlent dans cet ordre: la cadence, un gel de la salle, un creux,
+puis un gel d'une seule page. Le creux passe avant le gel de page: un même
+arrêt reçu à 600 ms par une page et à 350 ms par l'autre est un creux de la
+salle, pas la liaison de la première, et le gel d'une page qui attend la fin de
+sa pause ne doit pas faire taire la salle. Un trou dont le gel a déjà eu sa
+capture ne fait pas de creux. Et un creux ne fait pas taire le gel de liaison
+d'une page qui le suit: rejouée sur la règle de la première version, la soirée
+du 6 décembre perdait le gel de page de 819 ms de 20:28:32 que `main` prenait,
+tu par le creux de 20:28:20 (relecture du même soir).
 
 # La portée d'un gel: la salle, ou une page
 
@@ -485,32 +495,36 @@ class Declencheur:
             # Un gel qu'une capture couvre déjà n'en demande pas une seconde,
             # même s'il dure ou se voit encore dans les fenêtres suivantes.
             pire = max((m.gel_ms for m in gels if m.suite not in self._gels_pris), default=0.0)
-            # La cadence d'abord: quand les deux règles parlent, « le jeu tourne
-            # à 40 images par seconde » explique mieux qu'un trou isolé.
-            page: str | None = None
-            jugees: list[_Mesure] = list(mesures)
+            # Les règles dans l'ordre où elles expliquent le mieux: la cadence
+            # d'abord (« le jeu tourne à 40 images par seconde » explique mieux
+            # qu'un trou isolé), puis un gel de la salle, puis un creux, puis un
+            # gel d'une seule page. La première qui ne se tait pas parle. Le creux
+            # passe AVANT le gel de page: un même arrêt de la salle, reçu à 600 ms
+            # par une page et à 350 par l'autre, est un creux de la salle, pas la
+            # liaison de la première; et une page dont le gel attend la fin de sa
+            # pause ne doit pas faire taire le creux de toute la salle.
+            gelees = {m.visite for m in gels}
+            de_page = len(gelees) == 1 and len({m.visite for m in mesures}) > 1
+            candidats: list[tuple[str, float | None, str, str | None, list[_Mesure]]] = []
             if (
                 cadence is not None
                 and len(du_jeu) >= self._minimum
                 and cadence < self._seuil_de(jeu, console)
             ):
-                cause, gel, portee = "cadence", None, "salle"
-                jugees = du_jeu
-            elif pire >= self._seuil_gel:
-                cause, gel = "gel", pire
-                jugees = en_partie
-                gelees = {m.visite for m in gels}
-                if len(gelees) == 1 and len({m.visite for m in mesures}) > 1:
-                    portee, page = "page", next(iter(gelees))
-                else:
-                    portee = "salle"
-            elif creux := self._creux(en_partie):
-                cause, portee, jugees = "creux", "salle", creux
-                gel = max(m.trou[1] - m.trou[0] for m in creux if m.trou).total_seconds() * 1000
-            else:
+                candidats.append(("cadence", None, "salle", None, du_jeu))
+            if pire >= self._seuil_gel and not de_page:
+                candidats.append(("gel", pire, "salle", None, en_partie))
+            if creux := self._creux(en_partie):
+                duree = max(m.trou[1] - m.trou[0] for m in creux if m.trou)
+                candidats.append(("creux", duree.total_seconds() * 1000, "salle", None, creux))
+            if pire >= self._seuil_gel and de_page:
+                candidats.append(("gel", pire, "page", next(iter(gelees)), en_partie))
+            choisi = next(
+                (un for un in candidats if not self._se_tait(numero, un[2], maintenant)), None
+            )
+            if choisi is None:
                 continue
-            if self._se_tait(numero, portee, maintenant):
-                continue
+            cause, gel, portee, page, jugees = choisi
             self._derniere[(numero, portee)] = (maintenant, cause)
             self._gels_pris.update(m.suite for m in gels)
             if cause == "creux":
@@ -555,6 +569,8 @@ class Declencheur:
             if m.trou is not None
             and m.trou[1] - m.trou[0] >= seuil
             and m.rang not in self._creux_pris
+            # Un trou dont le gel a déjà eu sa capture n'en demande pas une seconde.
+            and m.suite not in self._gels_pris
         ]
         for i, une in enumerate(candidats):
             avec = [une]
@@ -622,6 +638,12 @@ class Declencheur:
             if derniere is None:
                 continue
             quand, cause = derniere
+            # Un creux ne fait pas taire la liaison d'une page: il dure moins
+            # d'une seconde, et le gel d'une page qui le suit est un autre
+            # événement. Rejoué le 6 décembre 2026, le creux de 20:28:20 taisait
+            # le gel de page de 819 ms que `main` prenait à 20:28:32.
+            if portee == "page" and p == "salle" and cause == "creux":
+                continue
             if maintenant - quand < (self._pause_gel if cause in ("gel", "creux") else self._pause):
                 return True
         return False

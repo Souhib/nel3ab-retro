@@ -670,3 +670,49 @@ def test_un_moment_de_la_salle_ou_une_place_inconnue_ne_dit_aucune_liaison() -> 
     assert c.constats_de_liaison(_moment(10, 20), releves) == []
     sans_place = c.Moment(1, _t(10), _t(20), 400, 0, 0, page="page 1")
     assert c.constats_de_liaison(sans_place, releves) == []
+
+
+def test_une_liaison_non_relevee_n_est_pas_un_zero() -> None:
+    """Des relevés sans compteurs (la première lecture d'une connexion) ne disent pas 0."""
+    page = {
+        **_mesure(110, "bbb", 600),
+        "vu": {**_mesure(110, "bbb", 600)["vu"], "manette": {"place": 2}},
+    }
+    (moment,) = c.moments_des_pages([page], 1, [])
+    seul_rtt = {"places": [{"salle": 1, "place": 2}], "rtt_ms": 150.0}
+    (dit,) = c.constats_de_liaison(moment, [_releve(104, liaisons=[seul_rtt])])
+    assert "Kio retransmis" not in dit and "freiné" not in dit
+    # La moitié des relevés seulement: le texte le dit.
+    complet = {**seul_rtt, "retransmis_kio_s": 10.0, "lecteur_ms": 100.0}
+    (dit,) = c.constats_de_liaison(
+        moment, [_releve(102, liaisons=[seul_rtt]), _releve(104, liaisons=[complet])]
+    )
+    assert "20 Kio retransmis (lu sur 1 relevés sur 2)" in dit
+
+
+def test_une_liaison_liee_a_deux_places_ne_compte_pour_aucune() -> None:
+    """Après un échange de places, l'ancien joueur garde la place 2 une minute."""
+    page = {
+        **_mesure(110, "bbb", 600),
+        "vu": {**_mesure(110, "bbb", 600)["vu"], "manette": {"place": 2}},
+    }
+    (moment,) = c.moments_des_pages([page], 1, [])
+    parti = {
+        **_liaison(1, 400.0, retransmis=500.0),
+        "places": [{"salle": 1, "place": 1}, {"salle": 1, "place": 2}],
+    }
+    arrive = _liaison(2, 30.0)
+    (dit,) = c.constats_de_liaison(moment, [_releve(104, liaisons=[parti, arrive])])
+    assert "jusqu'à 30 ms" in dit and "0 Kio retransmis" in dit
+
+
+def test_l_habitude_de_la_liaison_vient_de_toute_la_journee() -> None:
+    page = {
+        **_mesure(110, "bbb", 600),
+        "vu": {**_mesure(110, "bbb", 600)["vu"], "manette": {"place": 2}},
+    }
+    (moment,) = c.moments_des_pages([page], 1, [])
+    plage = [_releve(t, liaisons=[_liaison(2, 150.0)]) for t in (102, 104)]
+    journee = [_releve(t, liaisons=[_liaison(2, 25.0)]) for t in range(0, 100, 2)] + plage
+    (dit,) = c.constats_de_liaison(moment, plage, journee)
+    assert "(d'habitude 25)" in dit

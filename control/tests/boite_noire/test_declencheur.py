@@ -942,3 +942,69 @@ def test_un_creux_deja_pris_ne_reprend_pas_meme_apres_une_pause_courte() -> None
     declencheur.lire(_creux(18, "bbbb", 389, fini_il_y_a_ms=15000))
     assert len(declencheur.evaluer(DEBUT + timedelta(seconds=20))) == 1
     assert declencheur.evaluer(DEBUT + timedelta(seconds=30)) == []
+
+
+def _prises(chutes: list[Chute]) -> list[tuple[str, str, float | None]]:
+    return [(c.cause, c.portee, c.gel_ms) for c in chutes]
+
+
+def test_un_arret_recu_a_600_et_a_350_ms_est_un_seul_creux_de_salle() -> None:
+    """Le même arrêt de la salle, plus la gigue de deux liaisons: pas un gel de la page A."""
+    declencheur = _declencheur(
+        _creux(10, "aaaa", 600, fini_il_y_a_ms=1000), _creux(12, "bbbb", 350, fini_il_y_a_ms=3000)
+    )
+    assert _prises(declencheur.evaluer(DEBUT + timedelta(seconds=15))) == [
+        ("creux", "salle", 600.0)
+    ]
+    assert declencheur.evaluer(DEBUT + timedelta(seconds=17)) == []
+
+
+def test_un_gel_de_page_en_pause_ne_retarde_pas_le_creux_de_la_salle() -> None:
+    declencheur = _declencheur(_creux(2, "aaaa", 600, fini_il_y_a_ms=500), _mesure(2, 60, "bbbb"))
+    assert _prises(declencheur.evaluer(DEBUT + timedelta(seconds=2))) == [("gel", "page", 600.0)]
+    # La page A gèle encore, seule (en pause jusqu'à 62 s), puis les deux pages
+    # reçoivent le même creux, fini à 23 s.
+    declencheur.lire(_creux(20, "aaaa", 700, fini_il_y_a_ms=1000))
+    declencheur.lire(_creux(28, "aaaa", 380, fini_il_y_a_ms=5000))
+    declencheur.lire(_creux(30, "bbbb", 390, fini_il_y_a_ms=7000))
+    assert _prises(declencheur.evaluer(DEBUT + timedelta(seconds=32))) == [
+        ("creux", "salle", 390.0)
+    ]
+
+
+def test_un_gel_de_salle_deja_pris_ne_revient_pas_en_creux() -> None:
+    """Avec une pause courte, les trous d'un gel de salle déjà capturé sont encore là."""
+    declencheur = Declencheur(pause_gel=timedelta(seconds=5))
+    declencheur.lire(_creux(10, "aaaa", 600, fini_il_y_a_ms=1000))
+    declencheur.lire(_creux(12, "bbbb", 620, fini_il_y_a_ms=3000))
+    assert _prises(declencheur.evaluer(DEBUT + timedelta(seconds=13))) == [("gel", "salle", 620.0)]
+    assert declencheur.evaluer(DEBUT + timedelta(seconds=20)) == []
+
+
+def test_un_creux_ne_fait_pas_taire_le_gel_de_liaison_qui_suit() -> None:
+    declencheur = _declencheur(
+        _creux(10, "aaaa", 384, fini_il_y_a_ms=7000), _creux(18, "bbbb", 389, fini_il_y_a_ms=15000)
+    )
+    assert _prises(declencheur.evaluer(DEBUT + timedelta(seconds=20))) == [
+        ("creux", "salle", 389.0)
+    ]
+    declencheur.lire(_creux(30, "aaaa", 819, fini_il_y_a_ms=2000))
+    declencheur.lire(_mesure(28, 60, "bbbb"))
+    assert _prises(declencheur.evaluer(DEBUT + timedelta(seconds=32))) == [("gel", "page", 819.0)]
+
+
+def test_deux_trous_qui_ne_partagent_que_50_ms_ne_sont_pas_un_creux() -> None:
+    """Le recouvrement doit couvrir la moitié du plus court: 50 ms de 400 n'y sont pas."""
+    declencheur = _declencheur(
+        # 2,60 → 3,00 s et 2,95 → 3,35 s.
+        _creux(10, "aaaa", 400, fini_il_y_a_ms=7000),
+        _creux(12, "bbbb", 400, fini_il_y_a_ms=8650),
+    )
+    assert declencheur.evaluer(DEBUT + timedelta(seconds=15)) == []
+    # Le jumeau: 250 ms partagées sur 400 font un creux.
+    declencheur = _declencheur(
+        _creux(10, "aaaa", 400, fini_il_y_a_ms=7000), _creux(12, "bbbb", 400, fini_il_y_a_ms=8850)
+    )
+    assert _prises(declencheur.evaluer(DEBUT + timedelta(seconds=15))) == [
+        ("creux", "salle", 400.0)
+    ]

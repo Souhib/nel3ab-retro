@@ -8,7 +8,7 @@ qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
 **Au 6 décembre, le soir : la boîte noire capture les creux vus par toutes
 les pages, relève la liaison de chaque joueur, et lit son profil d'avant,
-sur `chantier/boite-noire-liaisons`.** (Carnet : « 6 décembre 2026, le soir :
+sur `chantier/boite-noire-liaisons`, pas encore fusionnée ni en service.** (Carnet : « 6 décembre 2026, le soir :
 les lags de Smash à deux, et ce que la boîte noire ne savait pas dire ». ADR
 D79.) Deux sources de lags ce soir-là, séparées en comparant les pages : la
 salle (20h41, 384 et 389 ms à la même seconde chez les deux joueurs ; gels de
@@ -20,9 +20,14 @@ Ce que le jeu calcule là n'est pas établi. Ajouts : la règle du creux (300 ms
 deux pages au moins, trous qui se recouvrent), la liaison de chaque place lue
 dans le noyau (`liaisons.py`, ni adresse ni compte écrits, 2 ms par relevé en
 moyenne), la lecture automatique du profil d'avant par la chronologie
-(`profil.py`), le profil roulant daté en `CLOCK_MONOTONIC`. Mise en service :
-fusion pendant qu'aucune salle ne tourne, puis `nel3ab-boite-noire` seul,
-jamais par `mettre-en-service.sh`, qui relance aussi Caddy.
+(`profil.py`), le profil roulant daté en `CLOCK_MONOTONIC`. Une relecture
+indépendante a trouvé onze défauts dans la première version, tous corrigés
+avec leur essai. Pas prouvé : que le service, enfermé par systemd, atteigne
+netlink et la socket de tailscaled, et que `perf` accepte `-k` avec ses
+droits ; les premiers relevés et le premier vidage le diront. Mise en
+service : fusion pendant qu'aucune salle ne tourne, puis `nel3ab-boite-noire`
+et `nel3ab-control` seuls (le second pour que `deploy-check` lise du code à
+jour), jamais par `mettre-en-service.sh`, qui relance aussi Caddy.
 
 **Au 6 décembre, la nuit : la CI lance `check` en tâches parallèles et coupe
 les essais de la page avec Bunpō, sur `chantier/ci-bunpo`, fusionnée dans

@@ -389,61 +389,78 @@ def moments_des_pages(
     return trouves
 
 
-def constats_de_liaison(moment: Moment, releves: list[dict[str, Any]]) -> list[str]:
+def constats_de_liaison(
+    moment: Moment, releves: list[dict[str, Any]], journee: list[dict[str, Any]] | None = None
+) -> list[str]:
     """Ce que le serveur a vu de la liaison d'une page pendant son moment.
 
     Les relevés portent la liaison de chaque place depuis le 6 décembre 2026
     (`liaisons.py`). L'habitude est la médiane de l'aller-retour de la même place
-    sur toute la plage: un aller-retour de 180 ms ne se lit qu'à côté de ses 25.
+    sur toute la `journee` (toute la journée, comme l'habitude du moteur: une
+    plage courte qui contient l'épisode en ferait sa propre référence).
+
+    Une entrée liée à plusieurs places ne compte pas: après un échange de places,
+    un compte garde son ancienne place une minute (`liaisons.PLACE_GARDEE`), et
+    sa liaison se mêlerait à celle du joueur qui l'a prise. Un compteur absent
+    d'un relevé (la première lecture d'une connexion n'a pas d'écart) n'est pas
+    un zéro: le texte dit sur combien de relevés il a été lu.
     """
     if moment.page is None or moment.place is None:
         return []
 
     def de_la_place(releve: dict[str, Any]) -> list[dict[str, Any]]:
-        return [
-            entree
-            for entree in releve.get("liaisons") or []
-            if isinstance(entree, dict)
-            and any(
-                isinstance(p, dict)
-                and p.get("salle") == moment.salle
-                and p.get("place") == moment.place
-                for p in entree.get("places") or []
-            )
-        ]
+        trouvees = []
+        for entree in releve.get("liaisons") or []:
+            places = entree.get("places") if isinstance(entree, dict) else None
+            if (
+                isinstance(places, list)
+                and len(places) == 1
+                and isinstance(places[0], dict)
+                and places[0].get("salle") == moment.salle
+                and places[0].get("place") == moment.place
+            ):
+                trouvees.append(entree)
+        return trouvees
 
     dedans = _releves_dans(releves, moment.debut, moment.fin)
     pendant = [(releve, entree) for releve in dedans for entree in de_la_place(releve)]
     if not pendant:
         return []
-    habitude = median(
-        [
-            rtt
-            for releve in releves
-            if releve.get("quoi") == "relevé"
-            for entree in de_la_place(releve)
-            if (rtt := _nombre(entree.get("rtt_ms"))) is not None
-        ]
-        or [0.0]
-    )
+    habitude = [
+        rtt
+        for releve in (journee if journee is not None else releves)
+        if releve.get("quoi") == "relevé"
+        for entree in de_la_place(releve)
+        if (rtt := _nombre(entree.get("rtt_ms"))) is not None
+    ]
+    faits: list[str] = []
     rtt = _pire(_nombre(entree.get("rtt_ms")) for _, entree in pendant)
-    retransmis = _somme(
-        (_nombre(entree.get("retransmis_kio_s")) or 0.0)
-        * (_nombre(releve.get("intervalle_s")) or 2.0)
-        for releve, entree in pendant
-    )
-    lecteur = _somme(_nombre(entree.get("lecteur_ms")) for _, entree in pendant)
-    livre = min(
-        (v for _, entree in pendant if (v := _nombre(entree.get("livre_mbit_s"))) is not None),
-        default=None,
-    )
-    faits = []
     if rtt is not None:
-        faits.append(f"aller-retour TCP jusqu'à {rtt:.0f} ms (d'habitude {habitude:.0f})")
-    faits.append(f"{retransmis or 0:.0f} Kio retransmis")
-    faits.append(f"envoi freiné par la page {lecteur or 0:.0f} ms")
-    if livre is not None:
-        faits.append(f"débit livré au plus bas {livre:.1f} Mbit/s".replace(".", ","))
+        faits.append(f"aller-retour TCP jusqu'à {rtt:.0f} ms (d'habitude {median(habitude):.0f})")
+
+    def lus(cle: str) -> list[tuple[dict[str, Any], float]]:
+        return [
+            (releve, valeur)
+            for releve, entree in pendant
+            if (valeur := _nombre(entree.get(cle))) is not None
+        ]
+
+    def sur(compte: int) -> str:
+        return "" if compte == len(pendant) else f" (lu sur {compte} relevés sur {len(pendant)})"
+
+    if retransmis := lus("retransmis_kio_s"):
+        total = sum(v * (_nombre(r.get("intervalle_s")) or 2.0) for r, v in retransmis)
+        faits.append(f"{total:.0f} Kio retransmis{sur(len(retransmis))}")
+    if lecteur := lus("lecteur_ms"):
+        faits.append(
+            f"envoi freiné par la page {sum(v for _, v in lecteur):.0f} ms{sur(len(lecteur))}"
+        )
+    if livre := lus("livre_mbit_s"):
+        faits.append(
+            f"débit livré au plus bas {min(v for _, v in livre):.1f} Mbit/s".replace(".", ",")
+        )
+    if not faits:
+        return []
     return [f"liaison de la place {moment.place} vue du serveur : " + ", ".join(faits)]
 
 

@@ -17,8 +17,8 @@ port 443 (`deploy/Caddyfile`, `bind`). Le noyau garde pour chacune un
 retransmis, les paquets perdus, le débit livré, et le temps où l'envoi a été
 freiné par la fenêtre du destinataire (`rwnd_limited`: son navigateur ou sa
 machine ne vide pas assez vite) ou par le tampon d'envoi. On le demande par
-netlink (`sock_diag`), comme `ss -ti`, sans lancer de programme: une
-demande par famille d'adresses, toutes les deux secondes en partie.
+netlink (`sock_diag`), comme `ss -ti`, sans lancer de programme, à chaque
+relevé (toutes les deux secondes en partie), de deux façons: voir plus bas.
 
 Seules comptent les connexions dont l'adresse locale est dans le tailnet et le
 port local celui de Caddy: Traefik sert d'autres sites sur 443 ailleurs, et
@@ -84,8 +84,9 @@ assert ENTETE.size == 16 and MESSAGE.size == 72  # noqa: S101 - l'ABI, pas une d
 
 #: Les champs de `struct tcp_info` qu'on garde, par leur décalage dans la
 #: structure (`linux/tcp.h`, noyau 7.0). Un `tcp_info` plus court qu'un champ
-#: (un noyau plus ancien) laisse ce champ absent. `essai_liaisons` compare ces
-#: décalages à une vraie connexion dont il connaît les octets envoyés.
+#: (un noyau plus ancien) laisse ce champ absent. Un essai de `test_liaisons.py`
+#: (`test_les_decalages_du_tcp_info_disent_les_octets_vraiment_envoyes`) compare
+#: ces décalages à de vraies connexions dont il connaît les octets envoyés.
 TCP_INFO: dict[str, tuple[int, str]] = {
     "unacked": (24, "I"),
     "lost": (32, "I"),
@@ -281,7 +282,9 @@ def relire(connexions: Iterable["Connexion"]) -> list["Connexion"]:
             try:
                 lues, _ = analyser(lien.recv(1 << 16))
             except NetlinkRefuseError:
-                # ENOENT: fermée depuis l'inventaire, ou remplacée (autre cookie).
+                # ENOENT pour une connexion fermée depuis l'inventaire, et aussi
+                # pour une remplacée (autre cookie): mesuré le 6 décembre 2026
+                # sur le noyau 7.0, les deux rendent le même code.
                 continue
             relues.extend(lues)
     return relues
@@ -338,7 +341,10 @@ class Places:
             else None
         )
         vu = ligne.get("vu")
-        place = ((vu.get("manette") or {}).get("place")) if isinstance(vu, dict) else None
+        # Le salon n'écrit que ce que la page envoie: un champ d'une autre forme
+        # ne doit pas arrêter le tour de la boîte noire qui lit cette ligne.
+        manette = vu.get("manette") if isinstance(vu, dict) else None
+        place = manette.get("place") if isinstance(manette, dict) else None
         try:
             quand = datetime.fromisoformat(str(ligne.get("quand")))
         except ValueError:
@@ -466,9 +472,11 @@ class Liaisons:
         entree["perdus"] = sum(c.info.get("lost", 0) for c in connexions)
         if duree is not None and duree > 0:
 
+            def valeurs(cle: str) -> list[int]:
+                return [v for c in connexions if (v := ecart(c, cle)) is not None]
+
             def somme(cle: str) -> int | None:
-                valeurs = [v for c in connexions if (v := ecart(c, cle)) is not None]
-                return sum(valeurs) if valeurs else None
+                return sum(valeurs(cle)) if valeurs(cle) else None
 
             for cle, nom, echelle in (
                 ("bytes_sent", "envoye_kio_s", 1024 * duree),
@@ -477,8 +485,10 @@ class Liaisons:
                 valeur = somme(cle)
                 if valeur is not None:
                     entree[nom] = round(valeur / echelle, 1)
+            # Le temps freiné de la connexion la plus freinée, pas la somme: les
+            # connexions de l'image et du son d'une page freinées ensemble
+            # pendant une seconde font une seconde, pas deux. Borné à l'intervalle.
             for cle, nom in (("rwnd_limited_us", "lecteur_ms"), ("sndbuf_limited_us", "tampon_ms")):
-                valeur = somme(cle)
-                if valeur is not None:
-                    entree[nom] = round(valeur / 1000, 1)
+                if freins := valeurs(cle):
+                    entree[nom] = round(min(max(freins) / 1000, duree * 1000), 1)
         return entree

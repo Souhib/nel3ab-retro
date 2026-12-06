@@ -8418,14 +8418,22 @@ nothing at all: the black box kept one machine-wide retransmission counter.
    shorter one make a `creux` (`boite_noire_seuil_creux_ms`), a room-scope
    capture with the rolling profile, silenced one minute like a freeze. A
    room with one page keeps the 500 ms freeze rule only: nothing there tells
-   the room from the link.
+   the room from the link. The rules speak in this order: cadence, a room
+   freeze, a dip, then one page's freeze; the first one not silenced speaks.
+   A dip comes before a page freeze: one stop received at 600 ms by one page
+   and 350 ms by the other is the room's, and a page whose freeze waits out
+   its pause must not hold back the whole room's dip. A gap whose freeze
+   already has a capture makes no dip, and a dip does not silence the freeze
+   of one page's link that follows it.
 2. **Each player's connection, read from the kernel.** Caddy holds the
    players' connections on the machine's Tailscale address, port 443. Every
    reading writes, per player address, the smoothed round trip and its
    variation, the bytes sent and retransmitted, the lost and unacknowledged
    packets, the delivery rate, the bytes queued and not sent, and the time the
    sender waited on the receiver's window (`rwnd_limited`) or on its own
-   buffer (`sndbuf_limited`): `tcp_info`, asked through netlink `sock_diag`
+   buffer (`sndbuf_limited`), taken from the player's most held connection
+   and capped at the interval (picture and sound held together for one
+   second are one second): `tcp_info`, asked through netlink `sock_diag`
    like `ss -ti`. An address is tied to a room and a seat through tailscaled
    (`whois`, the question the lobby already asks) and the pages' reports in
    the lobby's journal. The reading writes the room and the seat, never the
@@ -8437,7 +8445,13 @@ nothing at all: the black box kept one machine-wide retransmission counter.
    process has some (300 ms at least, with the display threads seen in the
    two seconds before), and names the three busiest threads of that run with
    the share of game code, .NET, runtime, driver and kernel (`profil.py`).
-   Run on the evening's four profiles, it found what the hand reading found.
+   A profile that does not reach back to the moment, or starts inside the
+   stop, says so instead of « no stop », and the next capture of the moment
+   is read; the first one that concludes speaks. A link moment is described
+   only from entries tied to that one seat, its unmeasured counters are
+   written as absent rather than zero, and its usual round trip comes from
+   the whole day. Run on the evening's four profiles, the reader found what
+   the hand reading found.
 4. **The rolling profile is dated in `CLOCK_MONOTONIC`** (`-k`), and a
    capture writes the difference between wall time and that clock
    (`murale_moins_monotone_s`). Without `-k`, perf dates samples by the
@@ -8471,25 +8485,46 @@ nothing at all: the black box kept one machine-wide retransmission counter.
 **Evidence.**
 
 - `test_rejeu_creux.py` replays the real 20:27 to 20:43:30 page reports,
-  identities replaced, through the service loop: captures at 20:28:20 and
-  20:41:10 (`creux`, 385 and 389 ms), none for the second page's 20:42:48
-  stall. Red with the rule removed, on its named assertion.
+  identities replaced, through the service loop: `creux` at 20:28:20
+  (385 ms) and 20:41:10 (389 ms), and the page freeze of 819 ms at 20:28:32
+  that `main` already took (a page whose tab went to the background); none
+  for the second page's 20:42:48 stall. `main`'s trigger takes only the
+  20:28:32 capture, and so does the branch with the dip threshold out of
+  reach.
 - The `tcp_info` offsets are checked against two real loopback connections
   that sent 1,048,576 and 300,000 bytes (each reads its own count, plus one
   acknowledged byte for the SYN), and against `ss -ti` on a third; an exact
-  request finds a connection, refuses another port or another cookie
-  (`ESTALE`), and drops one that is closing.
+  request finds a connection, refuses another port or another cookie (both
+  `ENOENT` on the 7.0 kernel, measured), and drops one that is closing.
 - `test_profil.py` reads the real profile of 20:19:41, cut to 4.5 s: the
   stop is 0.7 s, `<MainThread>` first at 95 % or more of game code.
 - Mutants, each run and restored: the offset of `bytes_sent`, the Tailscale
   filter, the journal lines not given to the link reader, the seat's age,
   the inventory after a disappearance, the inventory period, the
   established-state filter, the cookie in an exact request, the overlap
-  rule, the two-page rule, the taken-dip filter (killed only after a test
-  with a pause shorter than the window), the dip's pause, `use_clockid`,
-  the coverage check, the 300 ms floor, the clock pair in `capture.json`.
-  All killed.
-- `uv run poe check` in `control/`: 1,846 passed, 22 skipped.
+  rule (any overlap instead of half the shorter gap), the two-page rule, the
+  taken-dip filter (killed only after a test with a pause shorter than the
+  window), the dip's pause, `use_clockid`, `all` turned into `any` over the
+  profile's events, the coverage checks (window start, and the two seconds
+  before a stop), the 300 ms floor, the clock pair in `capture.json`, the
+  second added before a moment, the capture folders' time zone, the first
+  inconclusive capture taken as the answer. All killed.
+- An independent review by three readers, the same evening, found eleven
+  defects in the first version, each reproduced, fixed and tested, and
+  seven gaps in its tests and documents (no test of the half-overlap rule,
+  of a profile with two events, or of the chronology's wiring; stale
+  docstrings; a red-first comment that misstated `main`; a state entry that
+  did not say the branch was unmerged; a deployment that would leave
+  `deploy-check` red). The defects: a pad
+  field of another shape stopped the black box's tour; held time was summed
+  over a player's connections; one room stop seen at 600 and 350 ms gave a
+  page freeze then a dip; a page freeze waiting out its pause held back a
+  room dip; a dip silenced the next page freeze (the replay lost `main`'s
+  20:28:32 capture); a room freeze already taken came back as a dip after a
+  short pause; an uncovered profile read « no stop »; unmeasured link
+  counters read as zero; a seat swap mixed two players; a short range made
+  its own habit; and the documents said `ESTALE` where the kernel says
+  `ENOENT`.
 
 **Not proven.**
 
@@ -8504,13 +8539,16 @@ nothing at all: the black box kept one machine-wide retransmission counter.
   kind of code, not the game's function.
 - The capture rate of the dip rule on a whole evening: the replay predicts
   two captures in 16 minutes.
-- In passing, the replay took a page-scope freeze capture of 7,806 ms at
-  20:29:20 for a page whose tab was hidden for 10 s; the rule already did
-  that before this change, and it is left as it is.
+- A page whose tab goes to the background still gets a page freeze capture
+  (819 ms at 20:28:32 that evening); `main` already did that, and it is left
+  as it is.
 
 **Deployment.** Merge into `main` with `git merge --ff-only` while no room
-container runs, then restart `nel3ab-boite-noire` alone: not with
-`deploy/mettre-en-service.sh`, which restarts the lobby and Caddy too, and
-restarting Caddy cuts the players' connections. Then read the first readings
-for `liaisons` (or `liaisons_erreur`) and `boite_noire.liaisons_ms`, and the
-first rolling dump's attributes for `use_clockid: 1, clockid: 1`.
+container runs, then restart `nel3ab-boite-noire`, and `nel3ab-control`
+alone after `deploy/salon-importable.sh`: the lobby runs nothing new, but
+`deploy-check`'s freshness guard reads `control/nel3ab_control/`, where
+`settings.py` changed. Not with `deploy/mettre-en-service.sh`, which also
+restarts Caddy, and restarting Caddy cuts the players' connections. Then read
+the first readings for `liaisons` (or `liaisons_erreur`) and
+`boite_noire.liaisons_ms`, and the first rolling dump's attributes for
+`use_clockid: 1, clockid: 1`.

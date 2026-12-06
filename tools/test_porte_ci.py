@@ -194,6 +194,20 @@ class Recettes(Copies):
         r = self.gh(lancees)
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_une_tache_qui_publie_les_deux_sorties_est_lue_entiere(self) -> None:
+        """Une tâche qui publie `recettes` et `recettes_en_tranches` : les deux comptent."""
+        lancees = besoins(
+            vitest={
+                "result": "success",
+                "outputs": {"recettes": "lint-x", "recettes_en_tranches": "front-test"},
+            }
+        )
+        r = self.gh(lancees)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn(
+            "la tâche `vitest` déclare `lint-x`, que le justfile ne connaît pas", r.stderr
+        )
+
     def test_une_tache_qui_n_a_pas_reussi_est_refusee(self) -> None:
         for resultat in ("failure", "cancelled", "skipped"):
             with self.subTest(resultat=resultat):

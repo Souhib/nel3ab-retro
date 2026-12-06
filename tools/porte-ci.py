@@ -56,7 +56,7 @@ VERSIONS_BUNPO = {1}
 #: Une déclaration de `ci.yml` : `RECETTES: fmt-check lint test`, ou
 #: `RECETTES_EN_TRANCHES: front-test` dans la matrice des tranches.
 LIGNE_RECETTES = re.compile(
-    r"^\s*(?P<cle>RECETTES(?:_EN_TRANCHES)?):\s*(?P<noms>[^#\n]*)", re.MULTILINE
+    r"^[ \t]*(?P<cle>RECETTES(?:_EN_TRANCHES)?):[ \t]*(?P<noms>[^#\n]*)", re.MULTILINE
 )
 
 #: Une tâche de `ci.yml` : son nom, deux espaces sous `jobs:`, et peut-être
@@ -139,7 +139,9 @@ def couverture(
     """
     if racine not in recettes:
         raise IllisibleError(f"la recette `{racine}` n'existe pas dans le justfile")
-    toutes = sorted({**lancees, **en_tranches}.items())
+    # Les deux listes l'une après l'autre, et non fusionnées : une tâche qui
+    # publierait les deux sorties garderait sinon la seconde seulement.
+    toutes = [*sorted(lancees.items()), *sorted(en_tranches.items())]
     refus = [
         f"la tâche `{tache}` déclare `{nom}`, que le justfile ne connaît pas"
         for tache, noms in toutes

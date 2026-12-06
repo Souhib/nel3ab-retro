@@ -8301,11 +8301,12 @@ and 23.1 s of Vitest in one run and 33.9, 24.3 and 29.3 s in the next: on
 these runners, the variance between two runs is as large as the gain from
 timings.
 
-**Proofs.** `tools/test_porte_ci.py` (30 tests, in `outils-test`) runs the
+**Proofs.** `tools/test_porte_ci.py` (31 tests, in `outils-test`) runs the
 gate as CI does, with the real `just`. In `BESOINS` mode: a recipe added
 to `check` and one added under `front` that no job runs, a dependency of
-`front-test`, a declared recipe with parameters, an alias, a job that ended
-`failure`, `cancelled` or `skipped`, an empty `needs`, an unknown recipe.
+`front-test`, a declared recipe with parameters, an alias, a job that
+publishes both outputs, a job that ended `failure`, `cancelled` or
+`skipped`, an empty `needs`, an unknown recipe.
 In `--ci-yml` mode: a line cut short, a step that declares recipes without
 running `just` on them (sharded or not), a job missing from `porte`'s
 `needs` (with and without a dash in its name, with a comment after it), an
@@ -8314,7 +8315,7 @@ take. For the shards: Bunpō v0.1.4's real files with a failed file, a file
 dropped, a file added, a report or a manifest missing, and an unknown
 format in a report or a manifest. Where a refusal has a passing twin, it
 acts on the same object: the dependency moved under `front-static`
-passes, and Bunpō's real files with the failed file made green pass. 24
+passes, and Bunpō's real files with the failed file made green pass. 25
 mutants of the gate each turned a named test red (none survived).
 `control/tests/test_page_requise.py` (10 tests) pins `N3_EXIGER_PAGE`: skip
 outside CI, failure in it, only the value 1.

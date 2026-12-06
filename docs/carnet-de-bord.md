@@ -39093,7 +39093,7 @@ ajoutée, une sur l'essai cassé), le bilan (« la tranche 1 a 1 fichier(s) en
 Les deux branches jetables ont été effacées.
 
 **La porte éprouvée par ses mutants.** Un mutant est une copie de l'outil où
-l'on réintroduit exprès un défaut, pour voir si un essai le remarque. 24
+l'on réintroduit exprès un défaut, pour voir si un essai le remarque. 25
 mutants de la porte ont été essayés ; chacun a fait échouer un essai nommé.
 
 **Les chiffres.** Deux passages verts après la relecture : 106 s et 89 s

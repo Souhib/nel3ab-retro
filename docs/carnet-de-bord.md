@@ -38939,6 +38939,101 @@ sinon elle devient un défaut oublié. Ici, les bornes sont : lecture seule,
 deux salles du même jeu en même temps, et un programme étranger dans le
 conteneur.
 
+### 6 décembre 2026, la nuit : la CI en tâches parallèles, et Bunpō pour les essais de la page
+
+Le propriétaire : « Sur mon projet LaTabdhir j'ai mis ça en place :
+https://github.com/nuggocto/bunpo. Ça m'a permis de diminuer le temps de
+traitement de la CI, tu peux le mettre pour ce projet également ? »
+
+**Ce qu'était la CI.** À chaque envoi sur `main`, GitHub prête une machine
+(un lanceur) et y joue `.github/workflows/ci.yml`. La tâche principale,
+`quality`, lançait `just check` d'un bout à l'autre : Rust, puis le salon en
+Python, puis la page. Le 5 décembre (run 47534237402), elle a pris 4 min
+28 s. Les essais de la page, sous Vitest, en prenaient à eux seuls 96 s ;
+pytest 41 s ; Rust 37 s.
+
+**Ce qui change.** Ces morceaux n'ont rien en commun que le dépôt : ils
+tournent maintenant côte à côte, chacun sur son lanceur. Les essais de la
+page sont en plus coupés en trois tranches. Bunpō décide quels fichiers
+vont dans quelle tranche. C'est un petit programme qui retient combien de
+temps chaque fichier d'essai a pris la dernière fois, et distribue les plus
+longs d'abord, pour que les trois tranches finissent ensemble. À la fin, il
+vérifie que chaque fichier a été confié une fois et une seule, et range les
+nouvelles durées pour la fois suivante.
+
+**La garantie qu'il fallait garder.** L'ancienne tâche appelait `check`
+lui-même, et c'était voulu : une recette ajoutée à la porte locale ne
+pouvait pas manquer à la CI. Cette règle avait été écrite après une vraie
+dérive : la CI recopiait trois recettes à la main, et le salon et la page
+étaient restés sans essai en CI pendant que le commentaire disait le
+contraire. Découper la CI rouvrait ce risque. Il est fermé autrement :
+chaque tâche publie la liste des recettes que `just` a réussies, et une
+dernière tâche, `porte`, lit l'arbre de `check` dans le justfile et refuse
+s'il manque une recette, ou si une seule tâche n'a pas réussi (sautée ou
+annulée ne compte pas comme un succès). La porte locale fait la même lecture
+sur le fichier de la CI : l'oubli se voit avant même l'envoi.
+
+**Ce qui a résisté.**
+
+- *Bunpō ne voit pas un fichier oublié.* Sa vérification regarde ce que
+  chaque tranche a reçu, pas ce qu'elle a lancé. Essayé sur les vrais 198
+  fichiers : une tranche dont le rapport oubliait un fichier passait les
+  trois commandes de Bunpō sans erreur, avec un simple avertissement. Un
+  petit contrôle compare donc, pour chaque tranche, la liste reçue et la
+  liste lancée.
+- *Un essai qui se saute tout seul.* Un essai du salon fait tourner la page
+  d'accueil dans jsdom et se saute s'il ne trouve pas jsdom. Dans une tâche
+  Python sans les dépendances de la page, il serait resté vert en n'essayant
+  rien. La tâche Python les installe, et le compte est resté le même :
+  1 821 essais passés, 6 sautés, comme avant.
+- *Le premier passage lancé à la main était rouge, et pas à cause de ce
+  changement.* Lancé à la main, gitleaks (le détecteur de secrets) relit tout
+  l'historique ; un envoi ne relit que ses propres commits. Il a trouvé trois
+  « secrets » déjà sur `main` depuis des semaines : deux « clés » du journal
+  de Ryubing, qui valent en fait « 13.0.5-default », la version du jeu et un
+  nom de réglage, et l'empreinte d'un fichier nommé `capture_keys.py`. Trois
+  faux positifs, relus et désignés un par un dans `.gitleaksignore`.
+- *Le cache de Rust portait le nom de l'ancienne tâche.* L'action qui garde
+  la compilation entre deux passages fabrique sa clé avec le nom de la tâche.
+  Renommer `quality` en `rust` aurait perdu les caches de `main`. Une ligne
+  garde l'ancienne clé, et le deuxième passage l'a bien retrouvée.
+- *Les annotations des essais en échec.* Vitest pose de lui-même chaque
+  échec sur sa ligne dans GitHub, sauf si on lui nomme d'autres rapporteurs,
+  ce que Bunpō demande. Il est remis à la main ; dans le passage rouge exprès,
+  l'échec s'est posé sur la ligne 21 du bon fichier.
+
+**Ce qu'on a mesuré.** Du départ de la première tâche à la fin de la
+dernière : 268 s avant ; 86 s, 95 s et 82 s sur les trois passages de la
+branche (le premier rouge à cause de gitleaks, le troisième rouge exprès).
+La tâche la plus longue est maintenant Rust (68 à 87 s) ; la tâche Python
+la suit de près (68 à 74 s). Couper aussi pytest avec Bunpō ne raccourcirait
+donc rien, et quatre tranches de Vitest non plus : trois suffisent à les
+garder sous Rust.
+
+**Le passage rouge exprès.** Sur une branche jetable, une assertion d'un
+essai de la page a été cassée exprès. La tranche qui l'avait reçue est
+tombée (1 échec, 1 046 réussis), les deux autres ont fini et donné leurs
+propres comptes, le bilan a vérifié que chaque fichier avait bien tourné, et
+`porte` a refusé : « la tâche `vitest` a fini `failure`, pas `success` ». Le
+passage entier est rouge. La branche a été effacée ensuite.
+
+**Ce qui n'est pas prouvé.** Seul un passage vert sur `main` range les
+durées ; sur la branche, Bunpō a donc toujours réparti les fichiers par
+nombre, faute de durées. Le gain des durées est calculé (31 à 33 s par
+tranche au lieu de 23 à 38 s), pas mesuré ; et d'un passage à l'autre, le
+même lot de fichiers a pris de 24 à 38 s selon le lanceur, autant que ce que
+les durées font gagner. Le premier passage sur `main` après la fusion
+répartira encore par nombre. Si l'on relance une seule tranche en échec
+après qu'un autre passage de `main` a rangé de nouvelles durées, la
+vérification de Bunpō refusera : il faut alors tout relancer.
+
+**La leçon.** Un outil qui vérifie quelque chose dit exactement quoi : Bunpō
+l'écrit lui-même (« ce qui a été demandé, pas ce qui a tourné »), et c'est
+cette phrase qui a fait chercher le trou. Et un rouge qui n'a rien à voir
+avec le changement se lit jusqu'au bout avant d'être contourné : celui de
+gitleaks était un vrai défaut de la CI, caché depuis des semaines parce
+qu'aucun passage ne relisait tout.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -41709,3 +41804,33 @@ qui lisent le prennent en partage, l'outil qui écrit le prend seul.
 **SELF** : *Signed ELF*, le format des programmes signés de la PS3, dont
 `EBOOT.BIN`. Ses fichiers commencent par les quatre octets « SCE » et un
 zéro.
+
+**Bunpō** : un petit programme qui répartit les fichiers d'essai entre
+plusieurs machines de la CI selon la durée de chacun au dernier passage,
+puis vérifie que chaque fichier a été confié une fois et une seule. Ici, il
+coupe les essais Vitest de la page en trois tranches (ADR D78).
+
+**Tranche (*shard*)** : une part d'une suite d'essais, lancée sur sa propre
+machine en même temps que les autres parts.
+
+**Lanceur (*runner*)** : la machine que GitHub prête le temps d'une tâche de
+la CI. Ici, une machine Linux à quatre cœurs, neuve à chaque tâche.
+
+**Matrice (*matrix*)** : dans un fichier de GitHub Actions, une tâche écrite
+une fois et lancée plusieurs fois avec une valeur différente ; ici, une fois
+par tranche.
+
+**Cache de la CI** : des fichiers qu'une tâche range chez GitHub pour qu'un
+passage suivant les retrouve, comme la compilation de Rust ou les durées de
+Bunpō. Une branche lit les caches de `main`, mais `main` ne lit pas ceux
+d'une branche.
+
+**Artefact (de la CI)** : un fichier qu'une tâche dépose pour qu'une autre
+tâche du même passage le reprenne, ou pour le relire après coup.
+
+**gitleaks** : un détecteur de secrets (mots de passe, clés) dans
+l'historique git. Ici, une tâche de la CI qui bloque le passage s'il en
+trouve.
+
+**`workflow_dispatch`** : un passage de la CI lancé à la main sur une
+branche, plutôt que par un envoi de code.

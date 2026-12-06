@@ -856,9 +856,21 @@ The fixture must decode known stereo audio and verify its start and its signal.
 
 Two halves, and neither covers the other:
 
-- **`just check`** is the shared code-quality recipe used by the CI `quality`
-  job. CI also scans secrets and runs separate documentation and supply-chain
-  jobs; those are not included in `check`. Run `just docs` for prose and
+- **`just check`** is the shared code-quality recipe, and CI runs all of it,
+  split across parallel jobs since 2026-12-06 (ADR D78): `rust`, `python`,
+  `page`, and three Vitest shards that Bunpō balances by each file's last
+  time. Each job runs `just` on the recipes of its `RECETTES:` line in
+  `ci.yml` and publishes them only once `just` has passed; the last job,
+  `porte`, refuses the run if any job did not end `success` (skipped and
+  cancelled are not a pass) or if a recipe of `check`, down to the last
+  dependency, was run by no job (`tools/porte-ci.py`, which reads the tree
+  from `just --dump`). `outils-test` checks the same `RECETTES:` lines and
+  `porte`'s `needs` locally, so a recipe added to `check` and forgotten in
+  `ci.yml` turns the local gate red too. Read `porte` for the verdict. CI
+  also scans secrets and runs separate documentation and supply-chain jobs;
+  those are not included in `check`. A `workflow_dispatch` makes gitleaks
+  read the whole history, unlike a push: the first one, on 2026-12-06, found
+  three old false positives that no push had read. Run `just docs` for prose and
   `just audit` for the Rust advisory and licence checks. A local pass is not a
   remote CI result. Never put `check` in the same command as `git push`: the push
   has to be a decision taken *after* reading the result. That rule exists because the output
@@ -1070,7 +1082,8 @@ Markdown alone does not update the site.
 | **`just`** | **the gate before a commit: `check` + `gpu-test` + `clip-audio-test` + `switch-saves-test` + `switch-capture-test` + `xbox360-test` + `playstation-test` + `abri-test` + `deploy-check` + `focus-navigateur` + `etats-navigateur` + `parcours-navigateur` + `salle-telephone` + `manette-garde` + `reglage-navigateur` + `salon-navigateur` + `cadre-navigateur` + `planche-garde`** |
 | `just abri-test` | the encrypted NAS copy of the saves, restored from a throwaway repository (needs restic) |
 | `just playstation-test` | the PS2, PS3 and PS4 rooms without an emulator or a GPU: the three engine modules, the disc reader, the title shapes tied to the shared vectors, the engine installer, and the in-container launchers against fake engines (in `local`, not in CI) |
-| `just check` | Rust + Python + page, with `salles-dore`, `moteurs-test` and `outils-test` (the Switch shader-compilation counter's own test, since 2026-11-27): the shared code-quality recipe used by CI |
+| `just check` | Rust + Python + page, with `salles-dore`, `moteurs-test` and `outils-test` (the Switch shader-compilation counter's own test, since 2026-11-27, and the CI gate's own test, since 2026-12-06): the shared code-quality recipe, run by CI in parallel jobs that `porte` checks against this recipe's whole tree (ADR D78) |
+| `just front-static`, `just front-test` | the two halves of `front` (types, lint and format; Vitest), split on 2026-12-06 so CI runs the second in Bunpō shards; `just front` runs both, in that order |
 | `just salles-dore` | every external room script run as the worker runs it, under the machine's account, under another account and on a copy, compared with `docker/dore/*.json` (in `check`) |
 | `just salles-dore-ecrire` | rewrites the golden files and prints each changed line; refuses while any file outside `docker/dore/` is modified |
 | `just moteurs-test` | `moteurs/` under `/usr/bin/python3`, ruff with PLC0415 (no import inside a function) and format (in `check`) |

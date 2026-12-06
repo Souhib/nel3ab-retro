@@ -8072,3 +8072,162 @@ D73 said had none.
 --ff-only` while no room container runs; no worker build, no service
 restart. The next start of a LittleBigPlanet room that does not write the
 share uses it.
+
+### D78: CI runs `check` in parallel jobs, Bunpō splits the page's tests by their last times, and a last job refuses a recipe no job ran, 2026-12-06
+
+The owner, 2026-12-06: « Sur mon projet LaTabdhir j'ai mis ça en place :
+https://github.com/nuggocto/bunpo. Ça m'a permis de diminuer le temps de
+traitement de la CI, tu peux le mettre pour ce projet également ? »
+
+**Before.** One job, `quality`, ran `just check` from end to end. Run
+47534237402 (a063006, 2026-12-05) took 4 min 28 s from its first job's start
+to its last job's end: 55 s of setup (the apt headers 16 s, once 1,045 s on
+a slow mirror in run 47249880936), then 205 s of `check`, one recipe after
+the other: Vitest 96 s (198 files, 2,671 tests, 3 workers on the 4-vCPU
+runner), pytest 41 s, Rust 37 s with a warm cache, `salles-dore` 13 s,
+`moteurs-test` 4.4 s, the page's static checks 7.7 s. Supply chain (39 s) and
+docs (19 s) already ran beside it.
+
+**Decision.** `check` runs in parallel jobs, and a last job judges them:
+
+- `secrets` (gitleaks, the whole history), `rust` (`fmt-check lint test`),
+  `python` (`control salles-dore moteurs-test outils-test`), `page`
+  (`front-static readouts-check contract-check front-check`), and `vitest`, a
+  matrix of three shards;
+- `vitest-bilan`, after the shards: every shard ran exactly the files it was
+  given, `bunpo verify`, `bunpo merge`, and on a green push to `main` only,
+  the merged timings saved to the cache;
+- `porte`, after every job including `supply-chain` and `docs`, with
+  `if: always()`: the one verdict to read.
+
+`front` became `front: front-static front-test`, the same four commands in
+the same order, so `just check` and `just` run what they ran before. The CI
+runs the two halves in different jobs.
+
+**The guarantee that one job gave, kept in the machine.** `ci.yml` called
+`check` itself so that a recipe added to the gate could not be forgotten in
+CI; it was written after a hand-copied list had left the Python service and
+the whole page untested for a while. Now each job runs `just $RECETTES` and
+publishes `RECETTES` as its output only after `just` succeeded. `porte`
+reads `toJSON(needs)`: it refuses if one job ended anything but `success`
+(skipped and cancelled included), and if a recipe of `check`, every
+dependency followed, appears in no job's output. The tree comes from
+`just --dump --dump-format json`, never from a copied list
+(`tools/porte-ci.py recettes`). The `vitest-bilan` job publishes
+`front-test` only after its three checks pass; `porte` reads the shards'
+own result separately. `outils-test`, inside `check`, reads the `RECETTES:`
+lines of `ci.yml` against the same tree and refuses a job that `porte` does
+not wait for, so the same omission turns the local gate red before a push.
+
+**Weighed.**
+
+- *One job against parallel jobs.* One job was the simplest proof of
+  coverage, and nothing else in it was worth keeping: its parts share only
+  the checkout. Parallel jobs cost a setup each (13 to 20 s: checkout, Node
+  or uv, `npm ci`) and need the coverage proof above.
+- *Vitest's own `--shard` against Bunpō.* `--shard=i/n` sorts the files by
+  a SHA-1 of each path and gives each shard an equal count (its
+  `BaseSequencer.shard`, read in Vitest 4.1.10), with no record of time and
+  no check that the shards together ran every file. Bunpō without timings also deals by count:
+  that split gave the three shards 97.6, 101.1 and 61.3 s of summed per-file
+  cost, which ran in 35.4, 38.0 and 23.1 s. With the timings merged from that
+  same run, Bunpō gives 86.6 to 86.7 s to each, 31 to 33 s of wall time at
+  the measured ratios of 2.65 to 2.76. Bunpō also brings `verify` and the merged
+  timings, at the cost of a binary and a final job.
+- *Bunpō's live queue: rejected.* It needs a queue server and its tokens,
+  which fork pull requests do not get, and it starts Vitest once per batch.
+  Its own guide advises static mode for identical runners that start
+  together, which GitHub's hosted runners are.
+- *Bunpō's action against its binary.* The action checks the binary against
+  the release's own `SHA256SUMS`, which its author can replace with the
+  binary, and `@v0` would follow the announced v0.2.0, which changes the
+  timings and manifest formats. `ci.yml` downloads `bunpo-linux-amd64` of
+  v0.1.4 and compares it with a SHA-256 written in the file (it matched
+  `SHA256SUMS` and GitHub's asset digest on 2026-12-06). No third-party line
+  runs before that comparison. The version is in the timings cache key, so a
+  later version starts from a new cache.
+- *Bunpō for pytest: rejected on the numbers.* In the three measured runs the
+  `python` job took 74, 70 and 68 s and the `rust` job 68, 87 and 71 s.
+  Splitting pytest (33 to 34 s) would leave `rust` as long as before.
+- *Three shards.* The smallest count that keeps the shards and the bilan
+  within the `rust` job, which is now the longest. Two shards would give
+  about 48 s of Vitest each with timings, and with their setup and the bilan
+  they would end after `rust`; four would cut Vitest to about 24 s and
+  shorten nothing.
+
+**What the work found.**
+
+- `bunpo verify` does not see a file that a shard was given and never ran.
+  On the real 198 files in three shards, a report missing one file passed
+  `record` (a warning), `verify` (« this checks what each machine was asked
+  to run, not what ran ») and `merge` (197 of 198 timed), all exit 0.
+  `porte-ci.py tranches` compares each `report-<i>.json` with its
+  `manifest-<i>.json` and refuses that case; `verify` does refuse a file in
+  no shard's list and shards that split different lists.
+- `control/tests/test_accueil.py` runs the lobby page in jsdom and skips
+  itself without `front/node_modules/jsdom`. The `python` job installs the
+  page's dependencies for that reason; it reports 1,821 passed and 6 skipped,
+  like the single job before.
+- Naming reporters in `vitest.config.ts` removes the `github-actions`
+  reporter Vitest adds by itself; the shard configuration adds it back. In
+  the red run, the failure landed on `front/src/components/Aide.test.tsx:21`.
+- rust-cache builds its key from the job's name. `shared-key: quality` keeps
+  the key `main`'s caches carry; run 47589923864 restored
+  `v0-rust-quality-Linux-x64-f195493a-4fea61e1` with a full match.
+- A `workflow_dispatch` makes gitleaks read the whole history, where a push
+  reads only its commits. The first one in this repository found three false
+  positives already on `main`: two Ryubing cache keys
+  (`{DisplayVersion}-{CacheSelector}`) and the SHA-256 of `capture_keys.py`.
+  They are in `.gitleaksignore` by fingerprint, with their reason.
+
+**After.** From the first job's start to the last job's end:
+
+| Run | Commit | Result | Wall time | Longest job |
+|---|---|---|---|---|
+| 47534237402 (before) | a063006 | green | 268 s | `quality`, 268 s |
+| 47589456191 | 240f23d | red on the three gitleaks false positives | 86 s | `python`, 74 s |
+| 47589923864 | b032221 | green | 95 s | `rust`, 87 s |
+| 47590154484 (one test broken on purpose) | 064bfba | red, as wanted | 82 s | `rust`, 71 s |
+
+The shards took 36 to 63 s per job in these runs, the bilan 11 to 31 s, and
+`porte` 6 to 7 s. The same three shards ran 35.4, 38.0, 23.1 s of Vitest in
+one run and 33.9, 24.3, 29.3 s in the next: on these runners, the variance
+between two runs is as large as the gain from timings.
+
+**Proofs.** `tools/test_porte_ci.py` (19 tests, in `outils-test`) runs the
+gate as CI does, with the real `just`: a recipe added to `check` and one
+added under `front` that no job runs, a job that ended `failure`,
+`cancelled` or `skipped`, an empty `needs`, an unknown recipe, a `ci.yml`
+with a line cut short or a job missing from `porte`'s `needs`, and for the
+shards, Bunpō v0.1.4's real files with a file dropped, a file added, a report
+or a manifest missing, and an unknown format. Each refusal has its passing
+twin, and six mutants of the gate each turned their test red. In CI, run
+47589456191 showed `porte` refusing a real failure
+(« la tâche `secrets` a fini `failure`, pas `success` »), and run 47590154484,
+with one assertion of `Aide.test.tsx` broken on a throwaway branch, ended
+`failure`: shard 1 red (1 failed, 1,046 passed), shards 0 and 2 green with
+their own counts, the bilan green (« les 3 tranches ont lancé chacune
+exactement ce qui leur était confié »), `porte` red
+(« la tâche `vitest` a fini `failure`, pas `success` »).
+
+**Not proven.**
+
+- The timed split in CI. Only a green push to `main` saves timings, so every
+  run on the branch dealt files by count; the 86.7 s per shard is computed
+  from run 47589456191's merged timings with the real binary, not measured.
+  The first push to `main` after the merge also splits by count.
+- A re-run of one failed shard after `main` saved newer timings would split
+  from other timings than its siblings, and `verify` would refuse the run. The
+  fix is « Re-run all jobs ». Bunpō's `plan` job would freeze one split for
+  the run, at the cost of a serial job before the shards; not taken.
+- The concurrent-job limit of GitHub's free plan is shared with every other
+  branch's CI: a run now holds up to 9 jobs at once instead of 3, 11 in all.
+  No run here waited for a runner; a busy evening of branches might.
+- The total depends on the slowest runner of the run: a Node setup took 8 s
+  instead of 2 in two of the three runs on the branch.
+
+**Deployment.** Merge into `main` with `git merge --ff-only` while no room
+container runs. Nothing to restart and no worker to rebuild: the change is
+in `ci.yml`, the justfile, `front/vitest.config.ts` (not a stamp input) and
+`tools/`. The first push to `main` after the merge deals the files by count,
+saves the merged timings, and every later run reads them.

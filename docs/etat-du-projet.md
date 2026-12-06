@@ -1,10 +1,27 @@
-# État du projet au 5 décembre 2026
+# État du projet au 6 décembre 2026
 
 Ce point de reprise conserve le travail commencé en septembre et les
 livraisons datées jusqu'au 10 novembre. Il indique où retrouver les décisions, les expériences
 et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-appris)
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
+
+**Au 6 décembre, la nuit : la CI lance `check` en tâches parallèles et coupe
+les essais de la page avec Bunpō, sur `chantier/ci-bunpo`, pas fusionnée.**
+(Carnet : « 6 décembre 2026, la nuit : la CI en tâches parallèles, et Bunpō
+pour les essais de la page ». ADR D78.) Avant : une tâche, 268 s (run
+47534237402). Sur la branche : 95 s pour un passage vert (47589923864), 82 s
+pour le passage rouge exprès (47590154484), où la tâche finale `porte` a
+refusé. `porte` est le verdict à lire : elle refuse une tâche qui n'a pas
+réussi et une recette de `check` qu'aucune tâche n'a lancée ; `outils-test`
+fait la même lecture en local. `just check` lance les mêmes commandes
+qu'avant (`front` devient `front-static front-test`). Pas prouvé : la
+répartition par durées, que seul un passage vert de `main` range ; la
+branche a toujours réparti par nombre. Au passage, un premier
+`workflow_dispatch` a trouvé trois faux positifs de gitleaks déjà sur
+`main`, désignés dans `.gitleaksignore`. Fusion : `git merge --ff-only`
+pendant qu'aucun conteneur de salle ne tourne, sans service à relancer ni
+worker à reconstruire.
 
 **Au 5 décembre, la nuit : la deuxième salle d'un LittleBigPlanet lit le
 partage à jour dans la disposition C, sur `chantier/ps3-lbp-c` (partie de

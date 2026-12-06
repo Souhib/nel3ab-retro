@@ -43,7 +43,7 @@ captures a private display and has different performance limits.
 
 ```bash
 just          # quality + GPU + audio clip + Switch save and capture tests
-just check    # Rust, Python, frontend and generated contracts; CI's quality job
+just check    # Rust, Python, frontend and generated contracts; CI runs it in parallel jobs
 just gpu-test # the tests only a machine with a GPU can run
 just fix     # auto-format and auto-fix
 just audit   # advisories + licences (blocking)

@@ -300,6 +300,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from moteurs.socle import disque
+from moteurs.socle.elagage import elaguer
 from moteurs.socle.emplacement import (
     REFUS,
     descendre,
@@ -3494,6 +3495,7 @@ def backup(slot: Path) -> Path | None:
         shutil.copytree(source, target / "home", symlinks=True)
     for nom in siens:
         shutil.copytree(slot.joinpath(*PARTAGES["game"], nom), target / "game" / nom, symlinks=True)
+    elaguer(slot, (target.name,))
     return target
 
 

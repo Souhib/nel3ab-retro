@@ -197,7 +197,9 @@ def restore(slot: Path, name: str) -> None:
     if not source.is_dir():
         raise ValueError("Unknown backup")
     target = adapter.sans_lien(slot, "data", "bis", "user")
-    adapter.backup(slot)
+    # The copy of the present state prunes the oldest copies (ADR D80): never the
+    # one about to be restored, however old.
+    adapter.backup(slot, garder=(name,))
     (slot / "unlocked.json").unlink(missing_ok=True)
     pending = slot / "data/bis/user.restore"
     if pending.exists():

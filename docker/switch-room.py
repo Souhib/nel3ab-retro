@@ -19,7 +19,7 @@ import stat
 import subprocess
 import sys
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, NamedTuple
@@ -53,8 +53,13 @@ def initialise(template: Path, slot: Path) -> None:
     pending.rename(slot / "data")
 
 
-def backup(slot: Path) -> Path | None:
-    """Copy a quiescent filesystem, including Ryubing's journal and metadata."""
+def backup(slot: Path, garder: Collection[str] = ()) -> Path | None:
+    """Copy a quiescent filesystem, including Ryubing's journal and metadata.
+
+    Then keep only the most recent copies (`elaguer`, ADR D80). `garder` names
+    copies a caller is about to read: the restore of docker/switch-saves.py
+    copies the present state first, and that copy must not prune the one chosen.
+    """
     source = sans_lien(slot, "data", "bis", "user")
     if not source.exists():
         return None
@@ -63,6 +68,7 @@ def backup(slot: Path) -> Path | None:
         target = target.with_name(target.name + f"-{time.time_ns()}")
     # A link in the save is copied as a link: never read, never followed.
     shutil.copytree(source, target, symlinks=True)
+    elaguer(slot, (target.name, *garder))
     return target
 
 
@@ -178,6 +184,74 @@ def sans_lien(racine: Path, *parties: str) -> Path:
         if not courant.exists():
             break
     return racine.joinpath(*parties)
+
+
+# Les copies de `backup` ne gardent que les plus récentes (ADR D80). Les deux
+# constantes et `elaguer` sont celles de moteurs/socle/elagage.py, à l'identique
+# (moteurs/socle/test_elagage.py compare leur arbre). La Switch 2 et la Xbox 360
+# d'avant le socle les prennent ici (`room.elaguer`).
+
+#: Les copies qu'un emplacement garde, celle qui vient d'être faite comprise.
+#: Mesuré le 6 décembre 2026: voir moteurs/socle/elagage.py.
+COPIES_GARDEES = 20
+#: Le nom que `backup` donne à une copie: sa date UTC à la seconde, et parfois
+#: ses nanosecondes (deux copies dans la même seconde, ou toujours selon la salle).
+COPIE = re.compile(r"([0-9]{8}T[0-9]{6})(?:-([0-9]+))?")
+
+
+def elaguer(emplacement: Path, garder: Collection[str]) -> list[str]:
+    """Retire de `emplacement/backups` les copies au-delà des COPIES_GARDEES plus récentes.
+
+    `garder` nomme des copies jamais retirées, quel que soit leur rang: celle que
+    `backup` vient de faire, même si une copie posée là porte une date plus récente,
+    et celle qu'une restauration va lire (`docker/switch-saves.py`). `backup`
+    l'appelle APRÈS sa copie: une copie qui échoue lève avant, et rien n'est retiré.
+
+    Une copie qui ne se retire pas est dite sur la sortie d'erreur, que le worker
+    garde dans son journal, et la suivante est essayée: l'élagage n'arrête ni une
+    partie qui commence, ni ce que `stop_engine` fait après la copie de fin (le
+    journal du moteur). Un lien à la place de `backups` est refusé (OSError), comme
+    la copie elle-même l'a déjà refusé.
+
+    Rend les noms retirés, du plus ancien au plus récent.
+    """
+    fd = descendre(emplacement, ("backups",))
+    retirees: list[str] = []
+    refusees: list[dict[str, str]] = []
+    try:
+        copies = []
+        for nom in os.listdir(fd):
+            trouve = COPIE.fullmatch(nom)
+            if trouve is None:
+                continue
+            try:
+                time.strptime(trouve[1], "%Y%m%dT%H%M%S")
+                etat = os.stat(nom, dir_fd=fd, follow_symlinks=False)
+            except (ValueError, FileNotFoundError):
+                continue
+            if stat.S_ISDIR(etat.st_mode):
+                copies.append((trouve[1], int(trouve[2] or 0), nom))
+        copies.sort()
+        for _date, _ns, nom in copies[: max(0, len(copies) - COPIES_GARDEES)]:
+            if nom in garder:
+                continue
+            try:
+                shutil.rmtree(nom, dir_fd=fd)
+            except (OSError, NotImplementedError) as erreur:
+                # NotImplementedError: un `shutil` qui ne sait pas retirer par
+                # descripteur (`rmtree(dir_fd=)`) ne retire rien, plutôt que de
+                # suivre un chemin où un lien pourrait apparaître.
+                raison = erreur.strerror if isinstance(erreur, OSError) else None
+                refusees.append({"copie": nom, "erreur": raison or str(erreur)})
+            else:
+                retirees.append(nom)
+    finally:
+        os.close(fd)
+    if retirees or refusees:
+        ligne = {"copies_retirees": retirees, "copies_non_retirees": refusees}
+        sys.stderr.write(json.dumps(ligne) + "\n")
+        sys.stderr.flush()
+    return retirees
 
 
 #: The room's own lock, beside the worker's session files. Its adapter holds it

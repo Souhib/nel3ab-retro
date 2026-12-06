@@ -141,6 +141,7 @@ def backup(slot: Path) -> Path | None:
     shutil.copytree(source, target / "nand", symlinks=True)
     if (slot / "emulator.ini").exists():
         shutil.copyfile(slot / "emulator.ini", target / "emulator.ini", follow_symlinks=False)
+    room.elaguer(slot, (target.name,))
     return target
 
 

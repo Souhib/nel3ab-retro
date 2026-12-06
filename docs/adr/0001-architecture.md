@@ -8566,3 +8566,166 @@ system journal once. The service now sets `httpx` and `httpcore` to WARNING
 (`service.journaliser`, with its test, red without it); the one line already
 written stays in the journal. Still to read at the next game: the first
 rolling dump's attributes for `-k`.
+
+### D80: Each save slot keeps its twenty most recent `backups/` copies, pruned by the copy that comes after them, 2026-12-06 (night)
+
+The owner, answering question 14 of the LittleBigPlanet workshop proposal
+(`proposition-atelier/decisions-v3.md`, written in the night of 6 to 7
+December): prune the `backups/` copies, yes, in a change of its own, before
+the LittleBigPlanet services go live. The proposal had recommended keeping
+the recent copies, « avec un nombre à fixer sur une mesure ».
+
+**What the slots held.** Before and after every game, each room copies the
+player's saves into `<slot>/backups/<UTC date>[-<nanoseconds>]`: the Switch
+(`docker/switch-room.py`, and `docker/switch-saves.py` before a restore or
+an import), the Switch 2 (`docker/switch2-room.py`), the Xbox 360
+(`docker/xbox360-room.py` and its socle canary `moteurs/xenia`), and the
+three PlayStation adapters of the socle (`moteurs/pcsx2`, `moteurs/rpcs3`,
+`moteurs/shadps4`). Nothing removed them. A read-only survey of
+`~/.local/state/nel3ab` on 2026-12-06 at 23:40 UTC, with no personal folder
+named:
+
+| console | slots | copies | size |
+|---|---|---|---|
+| Switch | 13 | 156 | 1,779.6 MB |
+| Switch 2 | 3 | 8 | 4.2 MB |
+| Xbox 360 | 1 | 4 | 1.6 MB |
+| PS2 | 1 | 4 | 60.6 MB |
+| PS3 | 2 | 3 | 10.3 MB |
+| PS4 | 1 | 2 | 17.0 MB |
+| total | 21 | 177 | 1,873.2 MB |
+
+Smash's unlocked slot alone held 73 copies and 1,669 MB, its copies growing
+from 0.32 to 23.8 MB as its save grew. Four more copies (1.5 MB) lie outside
+the slots the rooms play: two in an Xbox 360 `history/` folder (a progression
+put aside by a new game) and two under `save-recovery/`. The proposal's 179
+was taken earlier that day; it counted those four and not that evening's two
+Smash copies. No entry under any `backups/` had another name, a link or a
+read-only folder. A LittleBigPlanet 3 profile with its 61-level moon weighs
+43.6 MB, so about 87 MB per game.
+
+**Decision.**
+
+1. **Twenty copies per slot, the new one included** (`COPIES_GARDEES`). The
+   busiest 24 hours measured in one slot made 17 copies (a Switch `neuve`
+   slot, in September), 14 for Smash's unlocked slot, and the busiest
+   evening 9 (copies less than 4 hours apart). Twenty still hold, at the end
+   of the busiest day measured, the state from before that day. Anything
+   older stays in the NAS copy's snapshots (`tools/abri.sh`, hourly since
+   2026-11-21: 48 hours, 31 days, 13 weeks, 24 months), which copy whole
+   slots, `backups/` included. The cost: at most 0.48 GB for Smash's unlocked
+   slot, 0.87 GB for a LittleBigPlanet 3 player.
+2. **The copy prunes, after it is made.** `moteurs/socle/elagage.py`
+   (`elaguer`) is called at the end of each of the seven `backup` functions,
+   once the new copy exists: a copy that fails raises first, and nothing is
+   removed. The rule is copied verbatim into `docker/switch-room.py`, which
+   the Switch 2 and Xbox 360 scripts already load; `test_elagage.py`
+   compares the two syntax trees, as `test_differentiel.py` does for the
+   other copied functions.
+3. **Only a copy of this mechanism is removed.** A real folder directly under
+   `backups/`, whose name is the date `backup` gives (`%Y%m%dT%H%M%S`, ASCII
+   digits only, a date `strptime` accepts), with or without
+   `-<nanoseconds>`. The order comes from the name, the date then the
+   nanoseconds as a number: `copytree` copies the source's modification time
+   onto the copy. Any other name, a file, a link: left in place, never
+   counted.
+4. **Never the copy just made, nor the one about to be read.** `elaguer`
+   takes the names to keep. `backup` passes its own copy, even when a planted
+   name claims a later date. The Switch restore (`docker/switch-saves.py`)
+   copied the present state before reading the chosen copy, and that copy
+   would have pruned an old copy being restored; `backup` now takes
+   `garder`, and the restore passes the chosen name.
+5. **No link followed (D36).** `backups` opens through `descendre`, which
+   refuses a link; each copy is removed from that descriptor
+   (`shutil.rmtree(name, dir_fd=fd)`), which refuses a copy that became a
+   link and removes a link inside a copy without following it. A Python
+   whose `shutil` cannot remove by descriptor raises `NotImplementedError`;
+   it is caught and nothing is removed, rather than falling back to paths.
+6. **Pruning never stops a game.** A copy that resists is reported on
+   stderr, which the worker keeps in its journal
+   (`{"copies_retirees": [...], "copies_non_retirees": [{"copie", "erreur"}]}`,
+   copy names only, no slot path), and the next one is tried. At the stop,
+   `stop_engine` writes the engine's log after the copy: an exception there
+   would have lost it. A pruning that removes nothing writes nothing, so the
+   golden files do not change.
+
+**What was weighed.**
+
+- *An age limit (copies older than N days).* It would empty a slot nobody
+  played for a while: Mario Tennis's unlocked slot had not been played for
+  37 days, and its last copies are its only local history. A count keeps
+  them.
+- *Ten copies, one busy evening.* It keeps 0.24 GB on Smash instead of
+  0.48 GB, but a day like the busiest measured (17 copies in one slot) would
+  lose, by its evening, the state from before that day.
+- *Pruning in the socle's `principal` and in `stop_engine` rather than in
+  `backup`.* `stop_engine` and `serve` are copied verbatim between the socle
+  and `switch-room.py` and compared statement by statement; the copy
+  functions belong to each engine. Pruning in `backup` also covers the
+  Switch save tool's own copies.
+- *Pruning before the copy, to free space first.* It would delete before
+  the new copy exists. With 606 GB free on the disk, safety first.
+- *A shared function in `moteurs/socle/emplacement.py`.* It avoids a new
+  module, but that file belongs to the LittleBigPlanet adapter's work site
+  that night; a new module cannot conflict.
+
+**Evidence.**
+
+- `moteurs/socle/test_elagage.py`, 17 tests: the bound with its neighbours
+  (20 copies: nothing, 21: the oldest), the order read in the name against
+  folder dates that say the opposite and nanoseconds whose digits sort
+  differently as text, the copy just made kept among twenty planted copies
+  dated 2099 (and its twin without `garder`, which removes it), an old copy
+  named by `garder`, eleven foreign entries never counted (a twenty-first
+  real copy, older than all of them, leaves alone), `backups` as a link
+  refused, a link inside a copy removed without touching its target,
+  `backups` replaced by a link to a host folder holding the same names after
+  it was opened (the real folder is pruned, the host folder intact), a copy
+  that resists reported while the next one goes, a `shutil` without
+  descriptor removal.
+- Each of the seven `backup` functions prunes after its copy, and a failing
+  copy removes nothing. The Switch restore of the oldest of 21 copies
+  restores it: red before `garder` (`FileNotFoundError` on the chosen copy).
+- The real scripts run as the worker runs them, in a fresh
+  `/usr/bin/python3` on the golden bench, one scenario per console (seven
+  scripts, the Xbox 360 canary included), with a slot already holding 25
+  copies and a foreign folder: each keeps its 18 most recent old copies and
+  its two new ones, writes two pruning lines (six, then one), and issues
+  exactly its golden file's Docker commands. The golden files did not
+  change (`just salles-dore`).
+- That bench test first failed for the wrong reason: the bench's boot script
+  replaced `os.stat` before the room imported `shutil`, and `shutil` decides
+  at import whether it can remove by descriptor
+  (`os.stat in os.supports_dir_fd`). It refused there what the real room
+  does. `docker/dore/amorce.py` now imports `shutil` first, as a fresh
+  `python3` does; removing that import turns all seven runs red.
+- Mutants, each run and restored: keeping 21, sorting by name as text,
+  sorting by folder date, `garder` ignored, `match` for `fullmatch`, no date
+  check, `\d` for `[0-9]`, no folder check, removal by path, an error that
+  stops, `NotImplementedError` not caught, no journal line, a journal line
+  with nothing removed, pruning before the PS2 copy, the call removed from
+  each of the seven `backup` functions, the restore without `garder`, the
+  Switch `backup` dropping `garder`, the Switch copy of the bound changed
+  alone, the bench without its early `shutil`. All 25 killed.
+- `just moteurs-test`, `playstation-test`, `xbox360-test`,
+  `switch-saves-test`, `salles-dore` and `deploy-check` green in the work
+  tree. The four tests that list the modules a room loads before `serve`
+  name `moteurs.socle.elagage`, and Xenia's copied `backup` stays identical
+  to the old script's.
+
+**Not proven.**
+
+- That the NAS snapshots hold every copy this pruning removes: the restic
+  repository was not read. Its policy and its hourly runs since
+  2026-11-21 say they should.
+- The pruning has not run on the real slots: the code prunes at each slot's
+  next game after the merge. At today's count, that first game removes 66
+  copies and 1,198 MB, all Switch: 53 copies and 1,193 MB in Smash's
+  unlocked slot, 11 in Mario Tennis's unlocked slot, 2 in a Switch `neuve`
+  slot. The other consoles hold fewer than twenty copies per slot.
+- The lobby's profile page counts a person's copies (`sauvegardes._copies`):
+  after this change it shows twenty at most. Its words were not changed.
+
+**Deployment.** Merge into `main` with `git merge --ff-only` while no room
+container runs. Nothing to restart: each room reads its script and its
+modules at every start (`moteurs/socle`), so the next game uses the new code.

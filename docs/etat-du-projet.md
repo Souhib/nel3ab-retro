@@ -6,6 +6,26 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Dans la nuit du 6 au 7 décembre : chaque emplacement ne garde que ses vingt
+copies `backups/` les plus récentes, sur `chantier/elagage-sauvegardes`, pas
+encore fusionnée dans `main`.** (Carnet : « Nuit du 6 au 7 décembre 2026 : les
+copies `backups/` ne grossissent plus sans fin ». ADR D80.) Avant et après
+chaque partie, les salles copient les sauvegardes dans `backups/`, et rien ne
+les retirait : 177 copies, 1,87 Go le 6 décembre à 23h40 UTC, dont 73 copies et
+1,67 Go pour l'emplacement débloqué de Smash ; LittleBigPlanet 3 en aurait
+ajouté environ 87 Mo par partie. `moteurs/socle/elagage.py` (recopié dans
+`docker/switch-room.py`) garde les vingt plus récentes, appelé par les sept
+fonctions `backup` après leur copie : au plus 17 copies en 24 heures mesurées
+dans un emplacement. Ne retire que les dossiers nommés comme la copie les
+nomme, sans suivre de lien (D36), jamais la copie du moment ni celle qu'une
+restauration Switch va lire. 17 essais, 25 mutants vus rouges, fichiers dorés
+inchangés ; le banc doré charge maintenant `shutil` avant ses faux. Rien n'a
+été retiré à la main : à la première partie de chaque emplacement trop plein,
+la salle retirera 66 copies et 1,2 Go, toutes Switch (53 chez Smash). Pas
+prouvé : que les instantanés du NAS tiennent chacune de ces copies (dépôt
+restic non relu). Fusion : `git merge --ff-only` pendant qu'aucun conteneur
+de salle ne tourne, rien à relancer.
+
 **Au 6 décembre, le soir : la boîte noire capture les creux vus par toutes
 les pages, relève la liaison de chaque joueur, et lit son profil d'avant,
 en service depuis le 6 décembre à 22h45 (`main` 75db2f8, CI verte).** (Carnet : « 6 décembre 2026, le soir :

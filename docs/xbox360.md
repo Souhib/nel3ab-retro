@@ -56,7 +56,7 @@ Xenia : elle reste locale, comme les clés de la Switch.
 | `captures/grim.log` | les erreurs de l'outil de capture, s'il y en a |
 | `emulator.log`, `sway.log`, `pulse.log` | le conteneur, le compositeur, le son |
 | `lifecycle.json`, `exit.json` | comment la partie s'est arrêtée |
-| `backups/` | les sauvegardes des quatre profils, avant et après |
+| `backups/` | les sauvegardes des quatre profils, avant et après ; les vingt plus récentes (ADR D80) |
 
 Pour relire la cadence du jeu (images présentées par seconde, fenêtres de 5 s,
 compilations de shaders, erreurs) :

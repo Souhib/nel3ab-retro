@@ -39003,12 +39003,14 @@ sur le fichier de la CI : l'oubli se voit avant même l'envoi.
   l'échec s'est posé sur la ligne 21 du bon fichier.
 
 **Ce qu'on a mesuré.** Du départ de la première tâche à la fin de la
-dernière : 268 s avant ; 86 s, 95 s et 82 s sur les trois passages de la
-branche (le premier rouge à cause de gitleaks, le troisième rouge exprès).
-La tâche la plus longue est maintenant Rust (68 à 87 s) ; la tâche Python
-la suit de près (68 à 74 s). Couper aussi pytest avec Bunpō ne raccourcirait
-donc rien, et quatre tranches de Vitest non plus : trois suffisent à les
-garder sous Rust.
+dernière : 268 s avant (et 306 s en médiane sur les douze derniers passages
+verts de `main`, de 232 s à 1 294 s) ; 86 s, 95 s, 82 s et 108 s sur les
+quatre passages de la branche (le premier rouge à cause de gitleaks, le
+troisième rouge exprès, le quatrième sur des lanceurs plus lents partout).
+Les tâches Rust (68 à 87 s) et Python (68 à 101 s) se disputent la première
+place d'un passage à l'autre. Couper aussi pytest avec Bunpō ne raccourcirait
+donc presque rien, et quatre tranches de Vitest non plus : trois suffisent à
+les garder près des deux autres.
 
 **Le passage rouge exprès.** Sur une branche jetable, une assertion d'un
 essai de la page a été cassée exprès. La tranche qui l'avait reçue est

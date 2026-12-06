@@ -10,9 +10,10 @@ qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 les essais de la page avec Bunpō, sur `chantier/ci-bunpo`, pas fusionnée.**
 (Carnet : « 6 décembre 2026, la nuit : la CI en tâches parallèles, et Bunpō
 pour les essais de la page ». ADR D78.) Avant : une tâche, 268 s (run
-47534237402). Sur la branche : 95 s pour un passage vert (47589923864), 82 s
-pour le passage rouge exprès (47590154484), où la tâche finale `porte` a
-refusé. `porte` est le verdict à lire : elle refuse une tâche qui n'a pas
+47534237402 ; 306 s en médiane sur les douze derniers passages verts de
+`main`). Sur la branche : 95 s et 108 s pour deux passages verts
+(47589923864, 47590648497), 82 s pour le passage rouge exprès
+(47590154484), où la tâche finale `porte` a refusé. `porte` est le verdict à lire : elle refuse une tâche qui n'a pas
 réussi et une recette de `check` qu'aucune tâche n'a lancée ; `outils-test`
 fait la même lecture en local. `just check` lance les mêmes commandes
 qu'avant (`front` devient `front-static front-test`). Pas prouvé : la

@@ -189,6 +189,9 @@ jobs:
       - run: npm ci
         working-directory: front
 
+      # pytest n'est pas coupé en tranches: `python` et `rust` se disputent la
+      # première place d'un passage à l'autre (68 à 101 s et 68 à 87 s sur
+      # quatre passages, ADR D78), et couper l'une laisserait l'autre.
       - id: recettes
         env:
           RECETTES: control salles-dore moteurs-test outils-test
@@ -231,6 +234,12 @@ jobs:
   # fichier au dernier passage de main (docs/guides/vitest.md de Bunpō, v0.1.4).
   # Sans durées, au premier passage ou sur une branche avant que main en ait
   # gardé, il donne le même nombre de fichiers à chacune.
+  #
+  # Trois tranches, compte tiré des mesures du 6 décembre 2026: les durées par
+  # fichier du run 47589456191 donnent 86,7 s cumulées à chacune des trois,
+  # soit 31 à 33 s de Vitest sur les 3 fils d'un lanceur. Deux tranches en
+  # feraient 48 s et finiraient, bilan compris, après `rust` et `python` (68
+  # à 101 s sur quatre passages); quatre en feraient 24 sans rien raccourcir.
   #
   # `fail-fast: false`: une tranche rouge n'arrête pas les autres, qui disent
   # leurs propres échecs. `vitest-bilan` vérifie ensuite que chaque fichier a

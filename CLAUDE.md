@@ -787,6 +787,13 @@ machine".
   again for 250 ms; a test hands the lock's file to a child to make the case
   certain rather than rare. Code that releases a lock and takes it back, in a
   process that spawns from other threads, must expect it held for a moment.
+- **A name in a report comes from the step that did the work.** On
+  2026-12-06, the CI's last gate counted `front-test` as run because a
+  closing job wrote its name with an `echo`, while the shards ran Vitest
+  without the recipe; a failing line added to `front-test` left a throwaway
+  run green. The same review found 22 of the lobby's page tests skipping
+  silently once Node left the Python job. A step publishes only what its own
+  command ran, and a skip that CI relies on is an error there.
 - A test that cannot fail is worse than no test: it advertises coverage that does
   not exist.
 
@@ -860,13 +867,18 @@ Two halves, and neither covers the other:
   split across parallel jobs since 2026-12-06 (ADR D78): `rust`, `python`,
   `page`, and three Vitest shards that Bunpō balances by each file's last
   time. Each job runs `just` on the recipes of its `RECETTES:` line in
-  `ci.yml` and publishes them only once `just` has passed; the last job,
-  `porte`, refuses the run if any job did not end `success` (skipped and
-  cancelled are not a pass) or if a recipe of `check`, down to the last
-  dependency, was run by no job (`tools/porte-ci.py`, which reads the tree
-  from `just --dump`). `outils-test` checks the same `RECETTES:` lines and
-  `porte`'s `needs` locally, so a recipe added to `check` and forgotten in
-  `ci.yml` turns the local gate red too. Read `porte` for the verdict. CI
+  `ci.yml`, and each Vitest shard runs `just front-test` on its part
+  (`RECETTES_EN_TRANCHES:`); each publishes its recipes only once `just` has
+  passed. The last job, `porte`, refuses the run if any job did not end
+  `success` (skipped and cancelled are not a pass), if a recipe of `check`,
+  down to the last dependency, was run by no job, if a declared recipe takes
+  parameters, or if a sharded recipe has a dependency (`tools/porte-ci.py`,
+  which reads the tree from `just --dump`). `outils-test` checks the same
+  lines locally, that each step carrying one runs `just` on it, and
+  `porte`'s `needs`, so a recipe added to `check` and forgotten in `ci.yml`
+  turns the local gate red too. `N3_EXIGER_PAGE=1` in `ci.yml` makes the
+  lobby's page tests fail instead of skipping when Node or jsdom is
+  missing. Read `porte` for the verdict. CI
   also scans secrets and runs separate documentation and supply-chain jobs;
   those are not included in `check`. A `workflow_dispatch` makes gitleaks
   read the whole history, unlike a push: the first one, on 2026-12-06, found

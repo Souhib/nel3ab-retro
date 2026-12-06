@@ -9,20 +9,26 @@ qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 **Au 6 décembre, la nuit : la CI lance `check` en tâches parallèles et coupe
 les essais de la page avec Bunpō, sur `chantier/ci-bunpo`, pas fusionnée.**
 (Carnet : « 6 décembre 2026, la nuit : la CI en tâches parallèles, et Bunpō
-pour les essais de la page ». ADR D78.) Avant : une tâche, 268 s (run
-47534237402 ; 306 s en médiane sur les douze derniers passages verts de
-`main`). Sur la branche : 95 s, 108 s et 105 s pour trois passages verts
-(47589923864, 47590648497, 47590990149), 82 s pour le passage rouge exprès
-(47590154484), où la tâche finale `porte` a refusé. `porte` est le verdict à lire : elle refuse une tâche qui n'a pas
-réussi et une recette de `check` qu'aucune tâche n'a lancée ; `outils-test`
-fait la même lecture en local. `just check` lance les mêmes commandes
-qu'avant (`front` devient `front-static front-test`). Pas prouvé : la
-répartition par durées, que seul un passage vert de `main` range ; la
-branche a toujours réparti par nombre. Au passage, un premier
-`workflow_dispatch` a trouvé trois faux positifs de gitleaks déjà sur
-`main`, désignés dans `.gitleaksignore`. Fusion : `git merge --ff-only`
-pendant qu'aucun conteneur de salle ne tourne, sans service à relancer ni
-worker à reconstruire.
+pour les essais de la page », puis « … suite : ce que la relecture de la
+nouvelle CI a trouvé ». ADR D78.) Avant : une tâche, 268 s (run
+47534237402 ; 309 s pour la base de la branche, 47587403406 ; 306 s en
+médiane sur les douze derniers passages verts de `main`). Sur la branche
+corrigée après la relecture : 106 s et 89 s (47594990357, 47595180413) ;
+avant elle, 95 à 108 s pour quatre passages verts. `porte` est le verdict à
+lire : elle refuse une tâche qui n'a pas réussi, une recette de `check`
+qu'aucune tâche n'a lancée par `just`, une recette déclarée à paramètres et
+une dépendance d'une recette coupée en tranches ; `outils-test` fait la
+même lecture en local. La relecture a trouvé six trous, tous reproduits
+puis fermés : le plus grave, `front-test` comptait par son nom sans que les
+tranches lancent la recette (passage jetable 47594583378, vert à tort ;
+le même défaut sur les correctifs, 47594793156, rouge partout où il
+fallait). `just check` lance les mêmes commandes qu'avant (`front` devient
+`front-static front-test`). Pas prouvé : la répartition par durées, que
+seul un passage vert de `main` range ; la branche a toujours réparti par
+nombre. Au passage, un premier `workflow_dispatch` a trouvé trois faux
+positifs de gitleaks déjà sur `main`, désignés dans `.gitleaksignore`.
+Fusion : `git merge --ff-only` pendant qu'aucun conteneur de salle ne
+tourne, sans service à relancer ni worker à reconstruire.
 
 **Au 5 décembre, la nuit : la deuxième salle d'un LittleBigPlanet lit le
 partage à jour dans la disposition C, sur `chantier/ps3-lbp-c` (partie de

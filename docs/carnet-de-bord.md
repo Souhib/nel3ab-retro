@@ -39017,7 +39017,9 @@ essai de la page a été cassée exprès. La tranche qui l'avait reçue est
 tombée (1 échec, 1 046 réussis), les deux autres ont fini et donné leurs
 propres comptes, le bilan a vérifié que chaque fichier avait bien tourné, et
 `porte` a refusé : « la tâche `vitest` a fini `failure`, pas `success` ». Le
-passage entier est rouge. La branche a été effacée ensuite.
+passage entier est rouge. La branche a été effacée ensuite. (La relecture de
+la même nuit a montré que ce bilan vert était un trou : il comptait le
+fichier en échec comme lancé. Voir l'entrée suivante.)
 
 **Ce qui n'est pas prouvé.** Seul un passage vert sur `main` range les
 durées ; sur la branche, Bunpō a donc toujours réparti les fichiers par
@@ -39035,6 +39037,85 @@ cette phrase qui a fait chercher le trou. Et un rouge qui n'a rien à voir
 avec le changement se lit jusqu'au bout avant d'être contourné : celui de
 gitleaks était un vrai défaut de la CI, caché depuis des semaines parce
 qu'aucun passage ne relisait tout.
+
+### 6 décembre 2026, la nuit, suite : ce que la relecture de la nouvelle CI a trouvé
+
+Une relecture indépendante de la branche `chantier/ci-bunpo` a trouvé six
+trous dans la porte écrite quelques heures plus tôt. Chacun a d'abord été
+reproduit, puis fermé, et l'essai qui le prouve a d'abord été vu rouge.
+
+**Le plus sérieux : un nom qui comptait sans que la recette tourne.** La
+dernière tâche, `porte`, compte les recettes que chaque tâche annonce avoir
+lancées. Pour les essais de la page, c'était le bilan qui annonçait
+`front-test`, par une simple ligne qui écrit ce nom. Les tranches, elles,
+lançaient Vitest directement, sans passer par la recette. Une ligne ajoutée
+à `front-test` dans le justfile aurait donc tourné sur une machine de
+travail, jamais dans la CI, et la porte serait restée verte : c'est
+exactement la dérive que l'ancienne tâche unique empêchait. Essayé sur une
+branche jetable, avec une ligne qui échoue exprès ajoutée à `front-test` :
+le passage 47594583378 est sorti vert, et la ligne n'a tourné dans aucune
+tranche. Maintenant chaque tranche lance `just front-test` elle-même, sur sa
+part. La porte locale refuse une étape qui annonce des recettes sans les
+lancer par `just`, et une dépendance ajoutée à une recette coupée en
+tranches, que chaque tranche relancerait en entier.
+
+**Des essais qui se sautaient sans rien dire.** Trois fichiers d'essai du
+salon lisent une page dans Node, deux d'entre eux dans jsdom, et se sautent
+s'ils ne les trouvent pas. Sur la même branche jetable, la tâche Python
+privée de Node a rendu 1 799 essais réussis et 28 sautés, au lieu de 1 821
+et 6, et elle était verte. Dans la CI, leur absence est maintenant une
+erreur (`N3_EXIGER_PAGE=1`) ; sur une machine de travail, ils se sautent
+toujours, et le disent.
+
+**Un fichier en échec compté comme lancé.** Bunpō note un fichier en échec
+sans durée. Le contrôle des tranches comparait les noms seulement, et le
+bilan du passage rouge exprès était vert : seul le statut de la tranche
+disait l'échec. Le contrôle nomme désormais le fichier en échec.
+
+**Trois trous plus petits.** Une recette qui prendrait des paramètres
+avalerait les recettes écrites après elle sur la même ligne
+(`just control salles-dore` donnerait `salles-dore` à `control`) : refusée.
+Une tâche suivie d'un commentaire sur sa ligne échappait à la lecture des
+tâches que `porte` doit attendre : lue désormais, et une ligne illisible
+arrête la lecture au lieu d'être ignorée. Enfin, en relançant le bilan seul
+sur un passage déjà fini (47591281403), il a repris ses propres durées de la
+première fois avec les rapports des tranches, et Bunpō a compté le même
+passage deux fois. L'artefact a changé de nom, et un essai refuse qu'un
+autre tombe dans le motif que le bilan télécharge ; la même relance sur un
+passage corrigé n'a pris que les trois tranches.
+
+**Le même défaut, après les correctifs.** Les mêmes trous, plus un essai de
+la page cassé exprès, ont été posés sur les correctifs (passage
+47594793156). Cette fois chaque endroit a dit rouge : la tâche Python
+(« front/node_modules/jsdom manque »), les trois tranches (deux sur la ligne
+ajoutée, une sur l'essai cassé), le bilan (« la tranche 1 a 1 fichier(s) en
+échec : src/components/Aide.test.tsx »), et `porte`, avec huit raisons.
+Les deux branches jetables ont été effacées.
+
+**La porte éprouvée par ses mutants.** Un mutant est une copie de l'outil où
+l'on réintroduit exprès un défaut, pour voir si un essai le remarque. 24
+mutants de la porte ont été essayés ; chacun a fait échouer un essai nommé.
+
+**Les chiffres.** Deux passages verts après la relecture : 106 s et 89 s
+(47594990357, 47595180413), contre 268 s pour la tâche unique, 309 s pour
+le passage de la base de la branche, et 306 s en médiane sur `main`. Le
+gain vient de faire tourner les tâches côte à côte, pas encore des durées
+de Bunpō, que seul `main` range. Elles comptent quand même : la tâche qui
+ferme les tranches a fini la dernière dans deux passages sur huit, de 2 et
+11 s. La relecture a aussi corrigé quelques chiffres de l'entrée
+précédente ; l'ADR D78 a les bons, chacun avec son passage.
+
+**Ce qui n'est pas prouvé.** La répartition par durées, toujours. Et un cas
+rare, accepté plutôt que réglé : si `main` range de nouvelles durées
+pendant qu'une branche démarre ses tranches (elles les lisent à 1 à 13 s
+d'écart), les tranches ne se répartissent pas pareil et Bunpō refuse le
+passage. Il suffit alors de tout relancer ; une tâche de plus avant les
+tranches réglerait ce cas, mais coûterait du temps à chaque passage.
+
+**La leçon.** Une garantie qui repose sur un nom écrit à la main n'en est
+pas une : c'est l'étape qui a fait le travail qui doit l'annoncer. Et un
+essai qui se saute quand il manque quelque chose est une bonne politesse
+sur une machine de travail, mais un trou dans la CI, qui doit dire rouge.
 
 ## 12. Glossaire complet
 
@@ -41836,3 +41917,11 @@ trouve.
 
 **`workflow_dispatch`** : un passage de la CI lancé à la main sur une
 branche, plutôt que par un envoi de code.
+
+**Sortie de tâche (*job output*)** : une petite valeur qu'une tâche de la CI
+publie pour les tâches qui l'attendent. Ici, chaque tâche publie les
+recettes que `just` a réussies, et `porte` les lit toutes.
+
+**Erreur de collecte** : pour pytest, une erreur levée en chargeant un
+fichier d'essai, avant le premier essai. Elle fait échouer toute la suite ;
+ici, c'est ce que la CI obtient si Node ou jsdom manque.

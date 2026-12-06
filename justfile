@@ -264,6 +264,11 @@ front-static:
 
 # Les essais Vitest de la page : 96 s sur les 4 cœurs du lanceur de la CI le
 # 5 décembre 2026, la plus longue recette de `check`.
+#
+# Dans la CI, chaque tranche lance cette recette sur sa part : `just` et `npm`
+# passent `BUNPO_TESTS_FILE` à Vitest (`front/vitest.config.ts`). Ce qu'elle
+# gagne tourne donc dans chaque tranche ; une dépendance y tournerait une fois
+# par tranche, et `tools/porte-ci.py` la refuse (revue du 6 décembre 2026).
 front-test:
     cd front && npm test
 
@@ -754,11 +759,13 @@ chronologie *args:
 
 # Shared code-quality checks. GPU, audio clip, Switch adapter, docs and dependency
 # checks have separate recipes. CI runs this one in parallel jobs, each running
-# `just` on its share (its `RECETTES:` line in `ci.yml`); the `porte` job reads
-# this line, every dependency included, and refuses a recipe no job ran
-# (`tools/porte-ci.py`, ADR D78). `outils-test` makes the same check here,
-# against `ci.yml`, so a recipe added below and forgotten there turns the local
-# gate red before the push.
+# `just` on its share (its `RECETTES:` line in `ci.yml`, or for each Vitest
+# shard `RECETTES_EN_TRANCHES:`); the `porte` job reads this line, every
+# dependency included, and refuses a recipe no job ran (`tools/porte-ci.py`,
+# ADR D78). `outils-test` makes the same check here, against `ci.yml`, and
+# refuses a step that declares recipes without running `just` on them, so a
+# recipe added below and forgotten there turns the local gate red before the
+# push.
 # L'ordre compte, et il a coûté trois commits rouges.
 #
 # `front-check` passe EN DERNIER, après `contract-check`. Ce dernier régénère le
@@ -782,7 +789,8 @@ check: fmt-check lint test control salles-dore moteurs-test outils-test front re
 #
 # La porte de la CI (`tools/porte-ci.py`, ADR D78) y entre le 6 décembre 2026 :
 # ses refus et leurs jumeaux, et la couverture de `check` par les lignes
-# `RECETTES:` de `ci.yml`. Elle demande `just`, que la tâche `python` installe.
+# `RECETTES:` et `RECETTES_EN_TRANCHES:` de `ci.yml`. Elle demande `just`, que
+# la tâche `python` installe.
 outils-test:
     python3 tools/test_compilations_switch.py
     python3 tools/test_porte_ci.py

@@ -12,6 +12,7 @@ from fastapi import FastAPI
 
 from nel3ab_control.api.routes import accueil as regie_module
 from nel3ab_control.api.routes import retro
+from tests.page_requise import avec_la_page
 
 
 async def test_la_page_d_accueil_est_servie(client: httpx.AsyncClient) -> None:
@@ -46,12 +47,10 @@ def test_l_accueil_n_est_pas_dans_le_contrat(app: FastAPI) -> None:
 
 RACINE = Path(__file__).resolve().parents[2]
 NODE = shutil.which("node")
-JSDOM = RACINE / "front/node_modules/jsdom/package.json"
-#: Node et jsdom sont là sur la machine et sur le lanceur de CI, qui installe les
-#: dépendances de la page avant `just check`. Sauté, et dit, ailleurs.
-AVEC_JSDOM = pytest.mark.skipif(
-    NODE is None or not JSDOM.exists(), reason="node ou front/node_modules/jsdom absent"
-)
+#: Node et jsdom sont là sur la machine et dans la tâche `python` de la CI, qui
+#: installe les dépendances de la page pour ces essais. Sautés, et dit, ailleurs ;
+#: refusés dans la CI, où `N3_EXIGER_PAGE=1` (`tests/page_requise.py`).
+AVEC_JSDOM = avec_la_page(jsdom=True)
 RUNNER = Path(__file__).with_name("accueil_module.mjs")
 
 

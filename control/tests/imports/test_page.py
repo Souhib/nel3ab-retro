@@ -24,13 +24,15 @@ from nel3ab_control.api.routes.accueil import regie
 from nel3ab_control.imports.empreinte import empreinte_rapide
 from nel3ab_control.imports.identifier import identifier
 from tests.imports import fabrique as f
+from tests.page_requise import avec_la_page
 
 MIO = 1024 * 1024
 RUNNER = Path(__file__).with_name("page_module.mjs")
 NODE = shutil.which("node")
-#: Node est là sur la machine et sur le lanceur de CI (la porte `front` en a
-#: besoin). Sauté, et dit, ailleurs.
-AVEC_NODE = pytest.mark.skipif(NODE is None, reason="node absent de cette machine")
+#: Node est là sur la machine et dans la tâche `python` de la CI, qui l'installe
+#: pour ces essais. Sauté, et dit, ailleurs ; refusé dans la CI, où
+#: `N3_EXIGER_PAGE=1` (`tests/page_requise.py`).
+AVEC_NODE = avec_la_page(jsdom=False)
 
 
 async def test_la_page_de_depot_est_servie_garnie(client: httpx.AsyncClient) -> None:

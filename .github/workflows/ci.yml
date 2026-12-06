@@ -40,6 +40,12 @@ env:
   # que GitHub donne de l'asset `bunpo-linux-amd64` de v0.1.4 concordent.
   BUNPO_VERSION: v0.1.4
   BUNPO_SHA256: 10f29b59ebcfd19ef4445c3b739f446d3840e211fca427aad4035d77920b60cb
+  # Les essais du salon qui lisent une page sous Node et jsdom se sautent sans
+  # eux sur une machine de travail ; ici leur absence est une erreur de
+  # collecte (`control/tests/page_requise.py`). Sans cette ligne, la tâche
+  # `python` privée de Node et de `npm ci` restait verte avec 22 essais
+  # sautés (copie sans jsdom, 6 décembre 2026). Seule la valeur 1 exige.
+  N3_EXIGER_PAGE: "1"
 
 # `shell: bash` écrit, et non sous-entendu: GitHub lance alors `bash -eo
 # pipefail`, et un `vitest list` qui échoue dans `vitest list | bunpo split`
@@ -175,12 +181,13 @@ jobs:
           tool: just
       - uses: astral-sh/setup-uv@v10.0.1
 
-      # Node et les dépendances de la page, dans la tâche Python, et c'est le
-      # piège de ce découpage: `control/tests/test_accueil.py` exécute la page
-      # du salon dans jsdom, et SE SAUTE sans `front/node_modules/jsdom`. Sans
-      # ces deux étapes, la tâche resterait verte avec des essais en moins. Le
-      # compte est celui de l'ancienne tâche unique: 1821 passés et 6 sautés
-      # sur 47534237402.
+      # Node et les dépendances de la page, dans la tâche Python: trois modules
+      # d'essai du salon lisent une page sous Node, deux sous jsdom
+      # (`control/tests/page_requise.py`). Sur une machine de travail, ils se
+      # sautent sans eux; ici `N3_EXIGER_PAGE`, plus haut, fait de leur
+      # absence une erreur. Le compte est celui de l'ancienne tâche unique:
+      # 1821 passés et 6 sautés sur 47534237402 (les modules qui demandent
+      # caddy en comptent 4, ceux qui demandent lsar et unar 2).
       - uses: actions/setup-node@v6
         with:
           node-version: 24

@@ -22,6 +22,7 @@ from nel3ab_control.parties import JeuJoue, Parties
 from nel3ab_control.personnes import dossier_personnel, empreinte
 from nel3ab_control.settings import Settings
 from tests.conftest import SOUHIB, VINCENT
+from tests.page_requise import avec_la_page
 
 ALICE = {"Tailscale-User-Login": "alice@example.com", "Tailscale-User-Name": "Alice"}
 BENOIT = {"Tailscale-User-Login": "benoit@example.com", "Tailscale-User-Name": "Benoit"}
@@ -1036,10 +1037,8 @@ async def test_une_longue_presence_reste_trouvee_derriere_une_courte_finie_avant
 
 RACINE = Path(__file__).resolve().parents[3]
 NODE = shutil.which("node")
-AVEC_JSDOM = pytest.mark.skipif(
-    NODE is None or not (RACINE / "front/node_modules/jsdom/package.json").exists(),
-    reason="node ou front/node_modules/jsdom absent",
-)
+#: Sautés sans Node ou jsdom, et refusés dans la CI (`tests/page_requise.py`).
+AVEC_JSDOM = avec_la_page(jsdom=True)
 
 
 def partie_lue(id_: str, avec: list[dict], regardaient: list[str]) -> dict:

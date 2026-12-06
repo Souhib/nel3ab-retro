@@ -40,6 +40,7 @@ import json
 import os
 import re
 import subprocess  # lancer perf, journalctl et docker est le travail de ce module
+import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -230,6 +231,11 @@ class Capteur:
         # secondes qui PRÉCÈDENT, c'est-à-dire le gel lui-même. Tout ce qui suit
         # décrit une machine déjà repartie, ce qui était le défaut des captures du
         # 16 septembre 2026.
+        # L'horloge monotone à côté de l'heure murale, lues ensemble: le profil
+        # d'avant est daté en CLOCK_MONOTONIC, et c'est ce couple qui le remet
+        # à l'heure des pages (`profil.py`).
+        monotone = time.monotonic()
+        murale_moins_monotone = time.time() - (monotone + time.monotonic()) / 2
         if avant is not None:
             avant(dossier)
         codes: dict[str, int] = {}
@@ -338,6 +344,7 @@ class Capteur:
                     "details": details,
                     "moteur": moteur,
                     "fils_profiles": [int(tid) for tid in fils],
+                    "murale_moins_monotone_s": round(murale_moins_monotone, 6),
                     "debugfs": self._debugfs,
                     "codes": codes,
                 },

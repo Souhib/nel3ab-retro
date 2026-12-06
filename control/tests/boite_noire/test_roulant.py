@@ -89,6 +89,8 @@ def test_il_suit_le_processus_de_l_emulateur(tmp_path: Path) -> None:
     # Le tampon tient sous `perf_event_mlock_kb`, 516 Kio sur cette machine:
     # au-dessus, `perf` refuse de démarrer et le service se croit armé pour rien.
     assert int(lance.argv[lance.argv.index("-m") + 1]) * 4 <= 516
+    # Daté en CLOCK_MONOTONIC: la capture remet le profil à l'heure par cette horloge.
+    assert lance.argv[lance.argv.index("-k") + 1] == "CLOCK_MONOTONIC"
     assert roulant.suivi() == 4242
     # Rien n'est écrit tant qu'aucun gel ne le demande.
     assert list((tmp_path / "roulant").glob("roulant.perf.data*")) == []

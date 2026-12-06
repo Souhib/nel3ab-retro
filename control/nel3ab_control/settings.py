@@ -269,6 +269,17 @@ class Settings(BaseSettings):
             "soirée-là tenaient sous 100 ms, ce qui laisse un facteur cinq."
         ),
     )
+    boite_noire_seuil_creux_ms: float = Field(
+        default=300.0,
+        description=(
+            "À partir de quel trou, en millisecondes, une salle est capturée quand deux "
+            "pages au moins l'ont reçu au même moment (leurs trous se recouvrent sur la "
+            "moitié du plus court). Le 6 décembre 2026 à 20:40:57, Smash a laissé un trou "
+            "de 384 ms chez un joueur et de 389 ms chez l'autre à la même seconde: sous "
+            "les 500 ms d'un gel, rien n'a été pris. Les trous de la liaison d'une seule "
+            "page ne se recouvrent pas avec l'autre page et restent à la règle du gel."
+        ),
+    )
     boite_noire_pause_gel_s: float = Field(
         default=60.0,
         gt=0,
@@ -340,6 +351,27 @@ class Settings(BaseSettings):
             "prépare un événement pour `perf` à chacune. Ce qu'on perd: le profil des "
             "secondes qui précèdent une chute, pour ce moteur seulement. La capture "
             "garde son profil de dix secondes, l'image et les journaux."
+        ),
+    )
+    boite_noire_liaisons: bool = Field(
+        default=True,
+        description=(
+            "Relever, à chaque relevé, la liaison de chaque joueur vue du serveur: "
+            "l'aller-retour TCP, les octets envoyés et retransmis, les paquets perdus, "
+            "le débit livré et le temps où l'envoi a attendu le navigateur. Lu dans le "
+            "noyau par netlink, relié à la salle et à la place par tailscaled et les "
+            "mesures des pages; ni l'adresse ni le compte ne s'écrivent. Le 6 décembre "
+            "2026, rien ne disait où se perdaient les images d'un seul joueur. Coût "
+            "mesuré ce soir-là en partie: 1,98 ms par relevé en moyenne (0,52 ms, et "
+            "21,6 ms pour l'inventaire de toutes les connexions toutes les 30 s). "
+            "Chaque relevé écrit le sien (`boite_noire.liaisons_ms`)."
+        ),
+    )
+    boite_noire_liaisons_port: int = Field(
+        default=443,
+        description=(
+            "Le port local des connexions des joueurs: celui où Caddy les reçoit, sur "
+            "l'adresse Tailscale de la machine (`deploy/Caddyfile`)."
         ),
     )
     boite_noire_debugfs_en_partie: bool = Field(

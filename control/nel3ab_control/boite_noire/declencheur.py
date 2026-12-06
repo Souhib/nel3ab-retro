@@ -76,6 +76,25 @@ trou, elle n'avait jamais de capture, là où la pause de cinq minutes d'avant l
 en donnait une à la sixième (rejoué le 27 novembre 2026 sur le déclencheur de
 `main`).
 
+# La troisième règle: le CREUX, vu par toutes les pages à la fois
+
+Le 6 décembre 2026 à 20:40:57, Smash a perdu des images pendant trente secondes,
+avec un trou de 384 ms chez un joueur et de 389 ms chez l'autre, à la même
+seconde. Sous les 500 ms d'un gel, rien n'a été capturé, et le profil qui
+aurait dit ce que faisait l'émulateur s'est écrasé dans son tampon. Les gels de
+la même soirée qui ont eu leur profil (20:19:41, 20:23:51, 20:50:48, 20:54:19)
+montraient tous la même chose: le fil principal du jeu à 100 % d'un cœur dans
+son propre code, l'affichage arrêté.
+
+Un trou plus court qu'un gel est capturé quand deux pages au moins l'ont reçu
+au MÊME moment: chaque page écrit son pire écart et l'instant où il a fini
+(`écarts`, `vitals.ts`), et les deux trous doivent se recouvrir sur la moitié
+du plus court au moins. Deux liaisons qui toussent chacune de leur côté ne se
+recouvrent pas: le 6 décembre, les trous de la page 2 seule tombaient quand
+la page 1 recevait ses images à 40 ms près. Ce que la règle ne voit pas: une
+salle à une seule page, où rien ne sépare la salle de la liaison; le gel de
+500 ms reste sa seule règle. Un creux se tait une minute, comme un gel.
+
 # La portée d'un gel: la salle, ou une page
 
 Le 22 septembre 2026 à 23:25, la boîte noire a pris une capture complète, profil
@@ -197,6 +216,9 @@ class _Mesure:
     #: Le code de la console du jeu, que le salon écrit depuis le 2 décembre
     #: 2026; rien sur une ligne plus ancienne.
     console: str | None = None
+    #: Le début et la fin du pire trou de la fenêtre (`écarts`), datés à la
+    #: réception par le salon; rien quand la page ne l'écrit pas.
+    trou: tuple[datetime, datetime] | None = None
 
 
 @dataclass
@@ -260,9 +282,11 @@ class Declencheur:
         part_plafond: float = 0.9,
         pause_gel: timedelta = timedelta(minutes=1),
         plafonds_console: Mapping[str, float] | None = None,
+        seuil_creux_ms: float = 300.0,
     ) -> None:
         self._seuil = seuil
         self._seuil_gel = seuil_gel_ms
+        self._seuil_creux = seuil_creux_ms
         self._plafonds = dict(plafonds or {})
         self._plafonds_console = dict(plafonds_console or {})
         self._part_plafond = part_plafond
@@ -287,6 +311,8 @@ class Declencheur:
         self._derniere_de: dict[str, _Mesure] = {}
         #: Les gels déjà couverts par une capture, par le rang qui les a commencés.
         self._gels_pris: set[int] = set()
+        #: Les mesures dont le creux a déjà eu sa capture, par leur rang.
+        self._creux_pris: set[int] = set()
 
     def lire(self, ligne: dict[str, Any]) -> None:
         """Retient une ligne du journal du salon si c'est une mesure utile."""
@@ -318,6 +344,13 @@ class Declencheur:
         gel = max(pire or 0.0, attente or 0.0)
         if cadence is None and gel <= 0:
             return
+        ecarts = vu.get("écarts")
+        trou: tuple[datetime, datetime] | None = None
+        if isinstance(ecarts, dict):
+            duree, fini = _nombre(ecarts.get("pire")), _nombre(ecarts.get("à"))
+            if duree is not None and fini is not None and duree > 0:
+                fin_trou = quand + timedelta(milliseconds=fini)
+                trou = (fin_trou - timedelta(milliseconds=duree), fin_trou)
         self._rang += 1
         mesure = _Mesure(
             quand,
@@ -332,6 +365,7 @@ class Declencheur:
             pire=pire,
             attente=attente,
             console=salle["console"] if isinstance(salle.get("console"), str) else None,
+            trou=trou,
         )
         precedente = self._derniere_de.get(visite)
         if precedente is not None and self._meme_gel(precedente, mesure):
@@ -470,12 +504,17 @@ class Declencheur:
                     portee, page = "page", next(iter(gelees))
                 else:
                     portee = "salle"
+            elif creux := self._creux(en_partie):
+                cause, portee, jugees = "creux", "salle", creux
+                gel = max(m.trou[1] - m.trou[0] for m in creux if m.trou).total_seconds() * 1000
             else:
                 continue
             if self._se_tait(numero, portee, maintenant):
                 continue
             self._derniere[(numero, portee)] = (maintenant, cause)
             self._gels_pris.update(m.suite for m in gels)
+            if cause == "creux":
+                self._creux_pris.update(m.rang for m in jugees)
             chutes.append(
                 Chute(
                     salle=numero,
@@ -499,7 +538,40 @@ class Declencheur:
         suites = {m.suite for m in [*vivantes, *self._derniere_de.values()]}
         self._demarrages_dits &= suites
         self._gels_pris &= suites
+        self._creux_pris &= {m.rang for m in vivantes}
         return chutes
+
+    def _creux(self, mesures: list[_Mesure]) -> list[_Mesure]:
+        """Les mesures de deux pages au moins dont les trous se recouvrent, ou rien.
+
+        Chaque trou dure au moins `seuil_creux_ms`, et le recouvrement couvre la
+        moitié du plus court des deux au moins. Un trou qui a déjà eu sa capture
+        ne compte plus.
+        """
+        seuil = timedelta(milliseconds=self._seuil_creux)
+        candidats = [
+            m
+            for m in mesures
+            if m.trou is not None
+            and m.trou[1] - m.trou[0] >= seuil
+            and m.rang not in self._creux_pris
+        ]
+        for i, une in enumerate(candidats):
+            avec = [une]
+            for autre in candidats[i + 1 :]:
+                if (
+                    autre.visite in {m.visite for m in avec}
+                    or une.trou is None
+                    or autre.trou is None
+                ):
+                    continue
+                commun = min(une.trou[1], autre.trou[1]) - max(une.trou[0], autre.trou[0])
+                plus_court = min(une.trou[1] - une.trou[0], autre.trou[1] - autre.trou[0])
+                if commun * 2 >= plus_court:
+                    avec.append(autre)
+            if len(avec) >= 2:
+                return avec
+        return []
 
     def _demarrage_a_dire(self, numero: int | None, mesures: deque[_Mesure]) -> Chute | None:
         """Le trou de démarrage pas encore rendu, s'il dépasse le seuil d'un gel.
@@ -542,7 +614,7 @@ class Declencheur:
         """Vrai si une chute de cette portée, ou une de salle, a parlé il y a peu.
 
         « Peu » dépend de la cause de la capture qui a parlé: une minute après un
-        gel, cinq après une chute de cadence.
+        gel ou un creux, cinq après une chute de cadence.
         """
         portees = ("salle",) if portee == "salle" else ("salle", "page")
         for p in portees:
@@ -550,7 +622,7 @@ class Declencheur:
             if derniere is None:
                 continue
             quand, cause = derniere
-            if maintenant - quand < (self._pause_gel if cause == "gel" else self._pause):
+            if maintenant - quand < (self._pause_gel if cause in ("gel", "creux") else self._pause):
                 return True
         return False
 

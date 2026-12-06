@@ -624,3 +624,49 @@ def test_la_page_nomme_un_evenement_hors_salle() -> None:
     )
 
     assert "hors salle : la carte graphique s&#x27;est bloquée : ffmpeg" in html
+
+
+# -- la liaison d'une page, vue du serveur (6 décembre 2026) ----------------------------
+
+
+def _liaison(place: int, rtt: float, retransmis: float = 0.0, lecteur: float = 0.0) -> dict:
+    return {
+        "places": [{"salle": 1, "place": place}],
+        "rtt_ms": rtt,
+        "retransmis_kio_s": retransmis,
+        "lecteur_ms": lecteur,
+        "livre_mbit_s": 40.0 if rtt < 100 else 6.0,
+    }
+
+
+def test_un_moment_de_page_dit_la_liaison_de_sa_place_et_pas_celle_de_l_autre() -> None:
+    page_2 = {
+        **_mesure(110, "bbb", 600),
+        "vu": {**_mesure(110, "bbb", 600)["vu"], "manette": {"place": 2}},
+    }
+    (moment,) = c.moments_des_pages([_mesure(110, "aaa", 20), page_2], 1, [])
+    assert moment.place == 2
+    releves = [
+        _releve(t, liaisons=[_liaison(1, 9.0), _liaison(2, 25.0)]) for t in range(0, 100, 2)
+    ] + [
+        _releve(102, liaisons=[_liaison(1, 9.0), _liaison(2, 180.0, retransmis=50.0, lecteur=340)]),
+        _releve(104, liaisons=[_liaison(1, 9.0), _liaison(2, 120.0, retransmis=25.0)]),
+    ]
+
+    (dit,) = c.constats_de_liaison(moment, releves)
+    assert dit == (
+        "liaison de la place 2 vue du serveur : aller-retour TCP jusqu'à 180 ms "
+        "(d'habitude 25), 150 Kio retransmis, envoi freiné par la page 340 ms, "
+        "débit livré au plus bas 6,0 Mbit/s"
+    )
+    # Le jumeau: la même page à la place 1 lit la liaison de la place 1.
+    moment.place = 1
+    (dit,) = c.constats_de_liaison(moment, releves)
+    assert "jusqu'à 9 ms" in dit and "0 Kio retransmis" in dit
+
+
+def test_un_moment_de_la_salle_ou_une_place_inconnue_ne_dit_aucune_liaison() -> None:
+    releves = [_releve(12, liaisons=[_liaison(1, 180.0)])]
+    assert c.constats_de_liaison(_moment(10, 20), releves) == []
+    sans_place = c.Moment(1, _t(10), _t(20), 400, 0, 0, page="page 1")
+    assert c.constats_de_liaison(sans_place, releves) == []

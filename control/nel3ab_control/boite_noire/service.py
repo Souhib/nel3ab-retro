@@ -34,6 +34,7 @@ from typing import Any, Protocol
 from nel3ab_control.boite_noire.capture import Capteur
 from nel3ab_control.boite_noire.conservation import balayer_captures
 from nel3ab_control.boite_noire.declencheur import Chute, Declencheur, Suiveur
+from nel3ab_control.boite_noire.liaisons import Liaisons, Places
 from nel3ab_control.boite_noire.noyau import (
     Episode,
     Lecteur,
@@ -112,8 +113,10 @@ class BoiteNoire:
         resumeur: Resumeur | None = None,
         noyau: SuiveurNoyau | None = None,
         lecteur: Lecteur | None = None,
+        liaisons: Liaisons | None = None,
     ) -> None:
         self._reglages = reglages
+        self._liaisons = liaisons
         self._releveur = releveur
         self._capteur = capteur
         self._journal = journal
@@ -168,6 +171,7 @@ class BoiteNoire:
         if avec_allocateur:
             self._dernier_allocateur = t
         ligne = self._releveur.prendre(avec_allocateur=avec_allocateur)
+        self._relever_liaisons(ligne, maintenant)
         if self._noyau is not None:
             # Écrit à chaque relevé: un trou dans le suivi se voit sur la ligne
             # même qui en souffre, et son coût se lit à côté du sien.
@@ -181,6 +185,8 @@ class BoiteNoire:
 
         for lue in self._suiveur.nouvelles(maintenant):
             self._declencheur.lire(lue)
+            if self._liaisons is not None:
+                self._liaisons.lire(lue)
         moteurs = [moteur for moteur in ligne.get("moteurs") or [] if isinstance(moteur, dict)]
         self._suivre_parties(maintenant, ligne.get("noyau"), moteurs)
         self._lire_noyau(lues, maintenant, moteurs, ligne.get("voisins_gpu") or {})
@@ -243,6 +249,23 @@ class BoiteNoire:
         self._precedents = moteurs
         pas = self._reglages
         return pas.boite_noire_pas_partie_s if moteurs else pas.boite_noire_pas_repos_s
+
+    def _relever_liaisons(self, ligne: dict[str, Any], maintenant: datetime) -> None:
+        """La liaison de chaque joueur, dans le relevé qui la date, avec son coût.
+
+        Un échec s'écrit dans le relevé et ne le perd pas: le reste de la ligne
+        dit la machine, et une liaison illisible ne doit pas la faire taire.
+        """
+        if self._liaisons is None:
+            return
+        debut = self._horloge()
+        # Toute exception, comme la boucle du service: voir l'en-tête du module.
+        try:
+            ligne["liaisons"] = self._liaisons.prendre(maintenant)
+        except Exception as erreur:
+            ligne["liaisons_erreur"] = type(erreur).__name__
+        cout = round((self._horloge() - debut) * 1000, 1)
+        ligne.setdefault("boite_noire", {})["liaisons_ms"] = cout
 
     def _lire_noyau(
         self,
@@ -587,6 +610,7 @@ def declencheur_depuis(reglages: Settings) -> Declencheur:
         plafonds_console=reglages.boite_noire_plafonds_console,
         part_plafond=reglages.boite_noire_part_plafond,
         pause_gel=timedelta(seconds=reglages.boite_noire_pause_gel_s),
+        seuil_creux_ms=reglages.boite_noire_seuil_creux_ms,
     )
 
 
@@ -625,6 +649,9 @@ def main() -> None:  # pragma: no cover - la boucle réelle, prouvée par son un
         resumeur=Resumeur(reglages.boite_noire_dir / "parties", reglages.journal_dir, zone),
         noyau=(noyau := noyau_depuis(reglages)),
         lecteur=Lecteur(delais_du_module()),
+        liaisons=Liaisons(Places(), port=reglages.boite_noire_liaisons_port)
+        if reglages.boite_noire_liaisons
+        else None,
     )
     arret = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: arret.set())

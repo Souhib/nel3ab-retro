@@ -20,7 +20,7 @@ Comparer des phases refuse celles qui n'ont pas tourné sur le même noyau
 """
 
 import sys
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +30,7 @@ from nel3ab_control.boite_noire.chronologie import (
     carte_graphique,
     compilations_mesa,
     constats,
+    constats_de_liaison,
     evenements_worker,
     habitude_du_moteur,
     moments,
@@ -43,6 +44,8 @@ from nel3ab_control.boite_noire.lire import (
     comparer_phases,
     tranches,
 )
+from nel3ab_control.boite_noire.profil import captures_du_moment
+from nel3ab_control.boite_noire.profil import constat as constat_du_profil
 from nel3ab_control.boite_noire.resume import Fenetre, fenetres_capture, lire_commande
 from nel3ab_control.boite_noire.vue import page
 from nel3ab_control.journal import _zone
@@ -115,6 +118,30 @@ def _quand(ligne: dict[str, Any]) -> datetime | None:
     return quand if quand.tzinfo is not None else None
 
 
+def _profil_du_moment(
+    moment: Moment, reglages: Settings, releves: list[dict[str, Any]], zone: tzinfo
+) -> list[str]:
+    """Ce que le profil d'avant d'une capture dit du moment, s'il y en a un.
+
+    La seconde d'avant le moment en fait partie: ses fenêtres de 5 s se closent
+    sur la fin du trou, et l'émulateur s'arrête avant que la page le voie.
+    """
+    for dossier in captures_du_moment(
+        reglages.boite_noire_dir / "captures", moment.salle, moment.debut, moment.fin, zone
+    ):
+        dit = constat_du_profil(
+            dossier,
+            moment.debut - timedelta(seconds=1),
+            moment.fin,
+            releves,
+            zone,
+            lire_commande,
+        )
+        if dit is not None:
+            return [dit]
+    return []
+
+
 def _chronologie(restants: list[str], reglages: Settings) -> None:
     """Les moments difficiles d'une plage, et la page de ses courbes sur demande."""
     zone = _zone(reglages.journal_zone)
@@ -185,6 +212,9 @@ def _chronologie(restants: list[str], reglages: Settings) -> None:
         habitude = habitude_du_moteur(du_jour, salle)
         for moment in de_la_salle + moments_des_pages(pages, salle, de_la_salle):
             moment.constats.extend(constats(moment, releves, habitude, compilations, les_siens))
+            moment.constats.extend(constats_de_liaison(moment, releves))
+            if moment.page is None:
+                moment.constats.extend(_profil_du_moment(moment, reglages, releves, zone))
             tous.append(moment)
         perdues = sum(m.perdues for m in de_la_salle)
         print(

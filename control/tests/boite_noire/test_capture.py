@@ -3,6 +3,7 @@
 import json
 import os
 import threading
+import time
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
@@ -523,3 +524,13 @@ def test_la_capture_d_un_blocage_de_la_carte_prend_l_ecran(tmp_path: Path, engin
     assert len(ecrans(lanceur)) == 1
     assert any(argv[:2] == ["perf", "record"] for argv in lanceur.commandes)
     assert json.loads((dossier / "capture.json").read_text())["details"] == details
+
+
+def test_la_capture_note_l_horloge_monotone_a_cote_de_l_heure_murale(tmp_path: Path) -> None:
+    """Le couple qui remet le profil d'avant, daté en CLOCK_MONOTONIC, à l'heure des pages."""
+    avant = time.time() - time.monotonic()
+    dossier = _capteur(tmp_path, FauxLanceur()).capturer("chute", RYUJINX, QUAND, {})
+    apres = time.time() - time.monotonic()
+
+    ecart = json.loads((dossier / "capture.json").read_text())["murale_moins_monotone_s"]
+    assert min(avant, apres) - 0.01 <= ecart <= max(avant, apres) + 0.01

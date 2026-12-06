@@ -876,3 +876,69 @@ def test_un_changement_de_jeu_vu_dans_les_mesures_redemarre_aussi() -> None:
 
     (chute,) = declencheur.evaluer(DEBUT + timedelta(seconds=41))
     assert (chute.cause, chute.gel_ms) == ("démarrage", 28000.0)
+
+
+# -- le creux, vu par toutes les pages à la fois (6 décembre 2026) ----------------------
+
+
+def _creux(secondes: float, visite: str, pire: float, fini_il_y_a_ms: float) -> dict[str, Any]:
+    """Une mesure de page à 60 images par seconde dont le pire trou a fini il y a
+    `fini_il_y_a_ms` millisecondes."""
+    ligne = _mesure(secondes, 60, visite=visite, gel_ms=pire)
+    ligne["vu"]["écarts"] = {"plus100": 1, "pire": pire, "à": -fini_il_y_a_ms}
+    return ligne
+
+
+def test_deux_pages_qui_recoivent_le_meme_trou_font_un_creux_de_salle() -> None:
+    # Le 6 décembre 2026: 384 ms chez l'une, 389 chez l'autre, à la même seconde.
+    declencheur = _declencheur(
+        _creux(10, "aaaa", 384, fini_il_y_a_ms=7000), _creux(18, "bbbb", 389, fini_il_y_a_ms=15000)
+    )
+
+    (chute,) = declencheur.evaluer(DEBUT + timedelta(seconds=20))
+    assert (chute.cause, chute.portee, chute.gel_ms, chute.pages) == ("creux", "salle", 389.0, 2)
+
+
+def test_deux_trous_a_des_moments_differents_ne_sont_pas_un_creux() -> None:
+    """Le jumeau: les mêmes trous, à quatre secondes d'écart, sont deux liaisons."""
+    declencheur = _declencheur(
+        _creux(10, "aaaa", 384, fini_il_y_a_ms=7000), _creux(18, "bbbb", 389, fini_il_y_a_ms=11000)
+    )
+
+    assert declencheur.evaluer(DEBUT + timedelta(seconds=20)) == []
+
+
+def test_un_trou_de_page_seule_ou_sous_le_seuil_n_est_pas_un_creux() -> None:
+    seule = _declencheur(_creux(10, "aaaa", 450, fini_il_y_a_ms=7000))
+    court = _declencheur(
+        _creux(10, "aaaa", 250, fini_il_y_a_ms=7000), _creux(18, "bbbb", 260, fini_il_y_a_ms=15000)
+    )
+
+    assert seule.evaluer(DEBUT + timedelta(seconds=20)) == []
+    assert court.evaluer(DEBUT + timedelta(seconds=20)) == []
+
+
+def test_un_creux_pris_ne_reprend_pas_et_se_tait_une_minute() -> None:
+    declencheur = _declencheur(
+        _creux(10, "aaaa", 384, fini_il_y_a_ms=7000), _creux(18, "bbbb", 389, fini_il_y_a_ms=15000)
+    )
+    assert len(declencheur.evaluer(DEBUT + timedelta(seconds=20))) == 1
+    assert declencheur.evaluer(DEBUT + timedelta(seconds=22)) == []
+    # Un autre creux trente secondes plus tard tombe dans la minute de pause.
+    declencheur.lire(_creux(48, "aaaa", 400, fini_il_y_a_ms=5000))
+    declencheur.lire(_creux(50, "bbbb", 410, fini_il_y_a_ms=7000))
+    assert declencheur.evaluer(DEBUT + timedelta(seconds=52)) == []
+    # Et un creux après la minute est pris.
+    declencheur.lire(_creux(88, "aaaa", 400, fini_il_y_a_ms=5000))
+    declencheur.lire(_creux(90, "bbbb", 410, fini_il_y_a_ms=7000))
+    assert [c.cause for c in declencheur.evaluer(DEBUT + timedelta(seconds=92))] == ["creux"]
+
+
+def test_un_creux_deja_pris_ne_reprend_pas_meme_apres_une_pause_courte() -> None:
+    """Avec une pause plus courte que la fenêtre de trente secondes, le même creux est
+    encore dans la fenêtre quand la pause finit: il a déjà sa capture."""
+    declencheur = Declencheur(pause_gel=timedelta(seconds=5))
+    declencheur.lire(_creux(10, "aaaa", 384, fini_il_y_a_ms=7000))
+    declencheur.lire(_creux(18, "bbbb", 389, fini_il_y_a_ms=15000))
+    assert len(declencheur.evaluer(DEBUT + timedelta(seconds=20))) == 1
+    assert declencheur.evaluer(DEBUT + timedelta(seconds=30)) == []

@@ -132,6 +132,13 @@ class Roulant:
             "-F",
             str(self._frequence),
             "-g",
+            # L'horloge des échantillons: CLOCK_MONOTONIC, celle que la capture
+            # note à côté de l'heure murale. Sans elle, `perf` date par l'horloge
+            # interne du noyau, qui dérive de la monotone: le 6 décembre 2026, les
+            # quatre gels de Smash tombaient 0,22 à 0,30 s plus tard dans le profil
+            # que dans les pages, toujours dans le même sens.
+            "-k",
+            "CLOCK_MONOTONIC",
             "-m",
             str(PAGES),
             "--proc-map-timeout",

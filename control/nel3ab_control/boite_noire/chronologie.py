@@ -114,6 +114,9 @@ class Moment:
     constats: list[str] = field(default_factory=list)
     #: Le moment vient de la page (sa liaison), pas de la salle.
     page: str | None = None
+    #: La place que tenait cette page, quand ses mesures le disent: c'est par
+    #: elle qu'un moment de page retrouve sa liaison dans les relevés.
+    place: int | None = None
 
     @property
     def duree_s(self) -> float:
@@ -358,6 +361,10 @@ def moments_des_pages(
         if any(moment.debut - JOINDRE <= quand and debut <= moment.fin for moment in de_la_salle):
             continue
         nom = f"page {numero}"
+        place = (
+            (vu.get("manette") or {}).get("place") if isinstance(vu.get("manette"), dict) else None
+        )
+        place = place if isinstance(place, int) and not isinstance(place, bool) else None
         precedent = next((un for un in reversed(trouves) if un.page == nom), None)
         if precedent is not None and debut - precedent.fin <= JOINDRE:
             precedent.fin = quand
@@ -376,9 +383,68 @@ def moments_des_pages(
                     f"le trou est sur la liaison de la page {numero}"
                 ],
                 page=nom,
+                place=place,
             )
         )
     return trouves
+
+
+def constats_de_liaison(moment: Moment, releves: list[dict[str, Any]]) -> list[str]:
+    """Ce que le serveur a vu de la liaison d'une page pendant son moment.
+
+    Les relevés portent la liaison de chaque place depuis le 6 décembre 2026
+    (`liaisons.py`). L'habitude est la médiane de l'aller-retour de la même place
+    sur toute la plage: un aller-retour de 180 ms ne se lit qu'à côté de ses 25.
+    """
+    if moment.page is None or moment.place is None:
+        return []
+
+    def de_la_place(releve: dict[str, Any]) -> list[dict[str, Any]]:
+        return [
+            entree
+            for entree in releve.get("liaisons") or []
+            if isinstance(entree, dict)
+            and any(
+                isinstance(p, dict)
+                and p.get("salle") == moment.salle
+                and p.get("place") == moment.place
+                for p in entree.get("places") or []
+            )
+        ]
+
+    dedans = _releves_dans(releves, moment.debut, moment.fin)
+    pendant = [(releve, entree) for releve in dedans for entree in de_la_place(releve)]
+    if not pendant:
+        return []
+    habitude = median(
+        [
+            rtt
+            for releve in releves
+            if releve.get("quoi") == "relevé"
+            for entree in de_la_place(releve)
+            if (rtt := _nombre(entree.get("rtt_ms"))) is not None
+        ]
+        or [0.0]
+    )
+    rtt = _pire(_nombre(entree.get("rtt_ms")) for _, entree in pendant)
+    retransmis = _somme(
+        (_nombre(entree.get("retransmis_kio_s")) or 0.0)
+        * (_nombre(releve.get("intervalle_s")) or 2.0)
+        for releve, entree in pendant
+    )
+    lecteur = _somme(_nombre(entree.get("lecteur_ms")) for _, entree in pendant)
+    livre = min(
+        (v for _, entree in pendant if (v := _nombre(entree.get("livre_mbit_s"))) is not None),
+        default=None,
+    )
+    faits = []
+    if rtt is not None:
+        faits.append(f"aller-retour TCP jusqu'à {rtt:.0f} ms (d'habitude {habitude:.0f})")
+    faits.append(f"{retransmis or 0:.0f} Kio retransmis")
+    faits.append(f"envoi freiné par la page {lecteur or 0:.0f} ms")
+    if livre is not None:
+        faits.append(f"débit livré au plus bas {livre:.1f} Mbit/s".replace(".", ","))
+    return [f"liaison de la place {moment.place} vue du serveur : " + ", ".join(faits)]
 
 
 # -- ce qui accompagnait un moment ---------------------------------------------------

@@ -69,14 +69,23 @@ defaults:
 # qui disait le contraire. Elle tient toujours, et toujours dans la machine:
 #
 # - chaque tâche lance `just $RECETTES` et, seulement si `just` a réussi,
-#   publie cette liste en sortie (`outputs.recettes`);
+#   publie cette liste en sortie (`outputs.recettes`); chaque tranche de
+#   `vitest` lance de même `just $RECETTES_EN_TRANCHES` sur sa part
+#   (`outputs.recettes_en_tranches`). Le nom d'une recette ne compte que
+#   parce que `just` l'a lancée: jusqu'à la revue du 6 décembre 2026, le
+#   bilan déclarait `front-test` par un `echo` et les tranches lançaient
+#   Vitest sans la recette;
 # - `porte` attend toutes les autres et lit `toJSON(needs)`: elle refuse si
 #   une seule n'a pas fini `success` (sautée ou annulée n'est pas un succès),
-#   et si une recette de `check`, dépendances comprises jusqu'au bout, ne
-#   figure dans la sortie d'aucune. L'arbre vient de `just --dump`, jamais
-#   d'une liste recopiée (`tools/porte-ci.py`);
-# - `outils-test`, dans `check`, lit les lignes `RECETTES:` de ce fichier
-#   contre le même arbre: l'oubli rougit aussi la porte locale, avant l'envoi.
+#   si une recette de `check`, dépendances comprises jusqu'au bout, ne
+#   figure dans la sortie d'aucune, si une recette déclarée prend des
+#   paramètres (`just a b` donnerait `b` à `a`), et si une recette en
+#   tranches a une dépendance (chaque tranche la relancerait). L'arbre vient
+#   de `just --dump`, jamais d'une liste recopiée (`tools/porte-ci.py`);
+# - `outils-test`, dans `check`, lit les lignes `RECETTES:` et
+#   `RECETTES_EN_TRANCHES:` de ce fichier contre le même arbre, et refuse
+#   une étape qui en porte une sans lancer `just` dessus: l'oubli rougit
+#   aussi la porte locale, avant l'envoi.
 #
 # Une tâche ajoutée ici entre donc dans les `needs` de `porte`: hors de cette
 # liste, ni son échec ni ce qu'elle lance ne compteraient. `outils-test` refuse
@@ -257,10 +266,20 @@ jobs:
       matrix:
         tranche: [0, 1, 2]
     runs-on: ubuntu-latest
+    # Une sortie de matrice garde la dernière valeur écrite, et une valeur
+    # vide n'en efface pas une autre (documentation de GitHub, `jobs.<id>.
+    # outputs`). Chaque tranche écrit la même, après son `just`: la sortie
+    # dit qu'une tranche au moins l'a lancée, le résultat `success` de la
+    # matrice que toutes ont réussi, et le bilan que chacune a lancé sa part.
+    outputs:
+      recettes_en_tranches: ${{ steps.recettes.outputs.recettes_en_tranches }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - uses: taiki-e/install-action@v2   # pourquoi celle-ci: voir la tâche `rust`
+        with:
+          tool: just
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -288,24 +307,37 @@ jobs:
           key: bunpo-vitest-${{ env.BUNPO_VERSION }}-${{ github.sha }}
           restore-keys: bunpo-vitest-${{ env.BUNPO_VERSION }}-
 
-      # Le statut de Vitest est gardé et rendu en dernier: une tranche rouge
-      # écrit quand même ses durées, et le bilan voit ce qu'elle a lancé.
-      - name: Les fichiers de cette tranche
+      # La recette elle-même, `just front-test`, sur la part de cette
+      # tranche: `just` puis `npm test` passent `BUNPO_TESTS_FILE` à Vitest, et
+      # ce que `front-test` gagnerait (une ligne, un `pretest`) tourne ici
+      # comme en local. Une dépendance tournerait une fois par tranche:
+      # `porte-ci.py` la refuse.
+      #
+      # Le statut de `just` est gardé et rendu en dernier: une tranche rouge
+      # écrit quand même ses durées, et le bilan voit ce qu'elle a lancé. La
+      # sortie n'est écrite que si `just` a réussi.
+      - id: recettes
+        name: La part de cette tranche
         working-directory: front
         env:
           INDEX: ${{ strategy.job-index }}
           TOTAL: ${{ strategy.job-total }}
+          RECETTES_EN_TRANCHES: front-test
         run: |
           part="$RUNNER_TEMP/tranche.txt"
           npx vitest list --filesOnly | bunpo split --index "$INDEX" --total "$TOTAL" > "$part"
-          # Sans fichier, Vitest lancerait la suite entière.
+          # Une part vide veut dire moins de fichiers que de tranches: la
+          # tranche n'aurait rien lancé, et ne compte pas comme un succès.
           if [ ! -s "$part" ]; then
-            bunpo record --index "$INDEX"
-            exit 0
+            echo "::error::la tranche $INDEX ne reçoit aucun fichier: moins de fichiers que de tranches"
+            exit 1
           fi
           statut=0
-          BUNPO_TESTS_FILE="$part" npx vitest run || statut=$?
+          BUNPO_TESTS_FILE="$part" just $RECETTES_EN_TRANCHES || statut=$?
           bunpo record --index "$INDEX" --format lines bunpo-times.txt
+          if [ "$statut" -eq 0 ]; then
+            echo "recettes_en_tranches=$RECETTES_EN_TRANCHES" >> "$GITHUB_OUTPUT"
+          fi
           exit "$statut"
 
       - if: ${{ !cancelled() }}
@@ -322,16 +354,23 @@ jobs:
   #
   # Trois vérifications, parce qu'aucune ne suffit seule:
   # - `porte-ci.py tranches`: chaque tranche a lancé exactement les fichiers
-  #   qui lui étaient confiés. `bunpo verify` ne le voit pas: le 6 décembre
-  #   2026, sur les 198 vrais fichiers en trois tranches, un rapport privé
-  #   d'un fichier a passé `record`, `verify` et `merge` sur un simple
-  #   avertissement;
+  #   qui lui étaient confiés, et aucun n'a échoué. `bunpo verify` ne le voit
+  #   pas: le 6 décembre 2026, sur les 198 vrais fichiers en trois tranches,
+  #   un rapport privé d'un fichier a passé `record`, `verify` et `merge` sur
+  #   un simple avertissement. Et un fichier en échec y comptait comme lancé,
+  #   si bien qu'un statut de tranche perdu aurait laissé ce bilan vert;
   # - `bunpo verify`, sur une liste que cette tâche refait elle-même: chaque
-  #   fichier confié une fois, toutes les tranches parties de la même liste;
+  #   fichier confié une fois, toutes les tranches parties de la même liste
+  #   et des mêmes durées;
   # - le résultat des tranches, lu par `porte`.
   #
   # `!cancelled()` et non `success()`: le bilan tourne aussi quand une tranche
   # est rouge, pour que son verdict sur les autres reste lisible.
+  #
+  # `verify` peut refuser un passage de branche sain dans un cas: si `main`
+  # range de nouvelles durées entre le départ de deux tranches, elles ne
+  # répartissent pas à partir des mêmes. « Re-run all jobs » le règle (ADR
+  # D78, ce qui n'est pas prouvé).
   #
   # Les durées ne sont gardées que par un passage de main dont toutes les
   # tranches sont vertes: une branche les lit sans jamais les écrire.
@@ -339,8 +378,6 @@ jobs:
     needs: vitest
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    outputs:
-      recettes: ${{ steps.recettes.outputs.recettes }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -373,26 +410,28 @@ jobs:
           path: front/.bunpo
           merge-multiple: true
 
-      - name: Chaque tranche a lancé ce qui lui était confié
+      - name: Chaque tranche a lancé ce qui lui était confié, sans échec
         run: python3 tools/porte-ci.py tranches front/.bunpo
       - name: Chaque fichier confié une fois, à partir de la même liste
+        if: ${{ !cancelled() }}
         working-directory: front
         run: npx vitest list --filesOnly | bunpo verify
       - name: Les durées de ce passage
         working-directory: front
         run: bunpo merge
 
-      - id: recettes
-        env:
-          RECETTES: front-test
-        run: echo "recettes=$RECETTES" >> "$GITHUB_OUTPUT"
-
       # Les durées fusionnées, gardées sept jours pour les relire: c'est le
       # seul moyen de voir la répartition qu'une branche aurait eue avec elles.
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+      #
+      # Un nom hors du motif `bunpo-vitest-*` que l'étape de téléchargement
+      # lit plus haut. Il s'appelait `bunpo-vitest-durees` jusqu'au 6 décembre
+      # 2026: relancé seul, le bilan du run 47591281403 (essai 2) a repris
+      # ses propres durées de l'essai 1 avec les rapports des tranches, et
+      # Bunpō a compté le même passage deux fois (« run 2 »). Sur main, ces
+      # durées doublées seraient gardées (`test_porte_ci.py` le refuse).
+      - uses: actions/upload-artifact@v7
         with:
-          name: bunpo-vitest-durees
+          name: durees-bunpo
           path: front/.bunpo/timings.json
           include-hidden-files: true
           overwrite: true

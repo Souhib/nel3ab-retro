@@ -8,26 +8,31 @@ même garantie, lue dans le justfile et non dans une liste recopiée.
 
     python3 tools/porte-ci.py recettes
         Dans la dernière tâche de la CI. Lit `BESOINS`, le `toJSON(needs)` de
-        GitHub : le résultat de chaque tâche, et la sortie `recettes` que
-        chacune écrit APRÈS que `just` a réussi. Refuse si une tâche n'est pas
-        `success` (sautée ou annulée n'est pas un succès), ou si une recette de
-        `check`, dépendances comprises jusqu'au bout, n'a été lancée par
-        aucune tâche.
+        GitHub : le résultat de chaque tâche, et la sortie que chacune écrit
+        APRÈS que `just` a réussi, `recettes` ou, pour les tranches de la
+        matrice `vitest`, `recettes_en_tranches`. Refuse si une tâche n'est
+        pas `success` (sautée ou annulée n'est pas un succès), si une recette
+        de `check`, dépendances comprises jusqu'au bout, n'a été lancée par
+        aucune tâche, si une recette déclarée prend des paramètres (`just a
+        b` donnerait `b` à `a`), ou si une recette lancée en tranches a une
+        dépendance (chaque tranche la relancerait entière).
 
     python3 tools/porte-ci.py recettes --ci-yml .github/workflows/ci.yml
-        La même couverture lue dans les lignes `RECETTES:` du fichier de la
-        CI, et chaque tâche du fichier dans les `needs` de `porte`, pour que
-        la porte locale refuse l'oubli avant l'envoi (`test_porte_ci.py`,
+        La même couverture lue dans les lignes `RECETTES:` et
+        `RECETTES_EN_TRANCHES:` du fichier de la CI ; l'étape qui porte une
+        ligne doit lancer `just $RECETTES` (ou `just $RECETTES_EN_TRANCHES`),
+        et chaque tâche du fichier doit être dans les `needs` de `porte`. La
+        porte locale refuse ainsi l'oubli avant l'envoi (`test_porte_ci.py`,
         dans `outils-test`).
 
     python3 tools/porte-ci.py tranches DOSSIER
         Dans la tâche qui clôt les tranches de Vitest. Chaque
         `manifest-<i>.json` de Bunpō doit avoir son `report-<i>.json`, et ce
         rapport doit nommer exactement les fichiers que le manifeste a
-        confiés à la tranche. `bunpo verify` vérifie ce que chaque tranche a
-        reçu, pas ce qu'elle a lancé : le 6 décembre 2026, un rapport privé
-        d'un fichier sur 66 a passé `record`, `verify` et `merge` de la
-        v0.1.4 sur un simple avertissement.
+        confiés à la tranche, aucun en échec. `bunpo verify` vérifie ce que
+        chaque tranche a reçu, pas ce qu'elle a lancé : le 6 décembre 2026, un
+        rapport privé d'un fichier sur 66 a passé `record`, `verify` et
+        `merge` de la v0.1.4 sur un simple avertissement.
 
 L'arbre des recettes vient de `just --dump --dump-format json`. Sortie 0 :
 accepté ; 1 : refusé, chaque raison sur sa ligne ; 2 : entrée illisible.
@@ -48,11 +53,19 @@ DEPOT = Path(__file__).resolve().parents[1]
 #: format inconnu est refusé plutôt que lu de travers.
 VERSIONS_BUNPO = {1}
 
-#: Une déclaration de `ci.yml` : `RECETTES: fmt-check lint test`.
-LIGNE_RECETTES = re.compile(r"^\s*RECETTES:\s*(?P<noms>[^#\n]*)", re.MULTILINE)
+#: Une déclaration de `ci.yml` : `RECETTES: fmt-check lint test`, ou
+#: `RECETTES_EN_TRANCHES: front-test` dans la matrice des tranches.
+LIGNE_RECETTES = re.compile(
+    r"^\s*(?P<cle>RECETTES(?:_EN_TRANCHES)?):\s*(?P<noms>[^#\n]*)", re.MULTILINE
+)
 
-#: Une tâche de `ci.yml` : son nom, deux espaces sous `jobs:`.
-LIGNE_TACHE = re.compile(r"^  (?P<nom>[A-Za-z0-9_-]+):\s*$", re.MULTILINE)
+#: Une tâche de `ci.yml` : son nom, deux espaces sous `jobs:`, et peut-être
+#: un commentaire. Une autre ligne à ce niveau est illisible, pas ignorée : le
+#: 6 décembre 2026, `  lent:   # …` échappait à la lecture de `needs`.
+LIGNE_TACHE = re.compile(r"^  (?P<nom>[A-Za-z0-9_-]+):\s*(?:#.*)?$")
+
+#: Le début d'une étape d'une tâche : `      - uses: ...` ou `      - id: ...`.
+DEBUT_ETAPE = re.compile(r"^      - |^  [^ #]", re.MULTILINE)
 
 #: La liste d'attente de la tâche finale : `needs: [a, b]`, sous `  porte:`.
 BESOINS_PORTE = re.compile(
@@ -75,7 +88,11 @@ def refuser(refus: list[str]) -> int:
 
 
 def arbre(justfile: Path) -> dict[str, dict]:
-    """Les recettes du justfile, telles que `just` les comprend."""
+    """Les recettes du justfile, telles que `just` les comprend.
+
+    Un alias y pointe sur la recette qu'il nomme, dont le champ `name` porte
+    le vrai nom : c'est lui que la couverture compte.
+    """
     # `just` du PATH, comme chaque tâche de la CI le lance; arguments fixes.
     commande = ["just", "--justfile", str(justfile), "--dump", "--dump-format", "json"]
     try:
@@ -96,7 +113,7 @@ def fermeture(recettes: dict[str, dict], noms: set[str]) -> set[str]:
     vues: set[str] = set()
     pile = list(noms)
     while pile:
-        nom = pile.pop()
+        nom = recettes[pile.pop()]["name"]  # un alias compte pour sa cible
         if nom in vues:
             continue
         vues.add(nom)
@@ -104,22 +121,48 @@ def fermeture(recettes: dict[str, dict], noms: set[str]) -> set[str]:
     return vues
 
 
-def couverture(recettes: dict[str, dict], racine: str, lancees: dict[str, set[str]]) -> list[str]:
-    """Une recette inconnue, ou une recette de la racine que personne ne lance.
+def couverture(
+    recettes: dict[str, dict],
+    racine: str,
+    lancees: dict[str, set[str]],
+    en_tranches: dict[str, set[str]],
+) -> list[str]:
+    """Une recette inconnue, mal déclarée, ou de la racine sans personne pour la lancer.
 
     Seules comptent les recettes qui font quelque chose (un corps) : `check`
     ou `front` ne font que rassembler, et sont couvertes quand leurs
     dépendances le sont.
+
+    Une recette lancée en tranches tourne une fois par tranche, sur sa part :
+    une dépendance y tournerait aussi une fois par tranche, et entière. Elle
+    va dans une tâche sans tranches.
     """
     if racine not in recettes:
         raise IllisibleError(f"la recette `{racine}` n'existe pas dans le justfile")
+    toutes = sorted({**lancees, **en_tranches}.items())
     refus = [
         f"la tâche `{tache}` déclare `{nom}`, que le justfile ne connaît pas"
-        for tache, noms in sorted(lancees.items())
+        for tache, noms in toutes
         for nom in sorted(noms)
         if nom not in recettes
     ]
-    connues = {nom for noms in lancees.values() for nom in noms if nom in recettes}
+    refus += [
+        f"la tâche `{tache}` déclare `{nom}`, qui prend des paramètres : `just {nom} …` "
+        "lui donnerait en arguments les recettes qui la suivent"
+        for tache, noms in toutes
+        for nom in sorted(noms)
+        if nom in recettes and recettes[nom]["parameters"]
+    ]
+    refus += [
+        f"`{nom}` est lancée en tranches et dépend de `{dep['recipe']}` : chaque tranche la "
+        "relancerait ; la mettre dans une tâche sans tranches"
+        for _, noms in sorted(en_tranches.items())
+        for nom in sorted(noms)
+        if nom in recettes
+        for dep in recettes[nom]["dependencies"]
+    ]
+    listes = (*lancees.values(), *en_tranches.values())
+    connues = {nom for noms in listes for nom in noms if nom in recettes}
     couvertes = fermeture(recettes, connues)
     a_couvrir = {nom for nom in fermeture(recettes, {racine}) if recettes[nom]["body"]}
     refus += [
@@ -140,16 +183,54 @@ def besoins() -> dict[str, dict]:
     return lu
 
 
-def declarees(ci_yml: Path) -> dict[str, set[str]]:
-    """Les recettes que `ci.yml` déclare, ligne `RECETTES:` par ligne."""
+def declarees(ci_yml: Path) -> tuple[dict[str, set[str]], dict[str, set[str]], list[str]]:
+    """Les recettes que `ci.yml` déclare, ligne par ligne, et les étapes qui ne les lancent pas.
+
+    Une ligne ne compte que si son étape lance `just` sur elle : le 6 décembre
+    2026, le bilan des tranches déclarait `front-test` par un `echo`, et les
+    tranches lançaient Vitest sans la recette. Une ligne ajoutée à
+    `front-test`, une dépendance ou un `pretest` tournaient en local et
+    jamais en CI, sous une porte verte.
+    """
     texte = ci_yml.read_text(encoding="utf-8")
-    lignes = [m.group("noms").strip().strip("\"'") for m in LIGNE_RECETTES.finditer(texte)]
-    if not lignes:
+    debuts = [m.start() for m in DEBUT_ETAPE.finditer(texte)]
+    lancees: dict[str, set[str]] = {}
+    en_tranches: dict[str, set[str]] = {}
+    refus: list[str] = []
+    for i, m in enumerate(LIGNE_RECETTES.finditer(texte), 1):
+        cle = m.group("cle")
+        avant = [d for d in debuts if d < m.start()]
+        apres = [d for d in debuts if d > m.start()]
+        if not avant:
+            raise IllisibleError(f"{ci_yml.name} : la ligne {cle} n° {i} n'est dans aucune étape")
+        etape = texte[avant[-1] : apres[0] if apres else len(texte)]
+        if not re.search(rf"\bjust \${cle}\b", etape):
+            refus.append(
+                f"{ci_yml.name} : l'étape qui déclare {cle} n° {i} ne lance pas `just ${cle}` : "
+                "ses recettes compteraient sans tourner"
+            )
+        cible = en_tranches if cle == "RECETTES_EN_TRANCHES" else lancees
+        cible[f"{ci_yml.name}, ligne {cle} n° {i}"] = set(m.group("noms").strip("\"' ").split())
+    if not lancees and not en_tranches:
         raise IllisibleError(f"{ci_yml} ne déclare aucune ligne `RECETTES:`")
-    return {
-        f"{ci_yml.name}, ligne RECETTES n° {i}": set(noms.split())
-        for i, noms in enumerate(lignes, 1)
-    }
+    return lancees, en_tranches, refus
+
+
+def taches(ci_yml: Path, texte: str) -> set[str]:
+    """Les tâches de `ci.yml` : chaque ligne à deux espaces sous `jobs:`."""
+    if "\njobs:\n" not in texte:
+        raise IllisibleError(f"{ci_yml} n'a pas de bloc `jobs:`")
+    noms: set[str] = set()
+    for ligne in texte.split("\njobs:\n", 1)[1].splitlines():
+        if not ligne.strip() or ligne.lstrip().startswith("#") or ligne.startswith("   "):
+            continue
+        if not ligne.startswith("  "):
+            break  # la clé suivante du premier niveau : la fin de `jobs:`
+        trouve = LIGNE_TACHE.match(ligne)
+        if trouve is None:
+            raise IllisibleError(f"{ci_yml.name} : ligne de tâche illisible : {ligne!r}")
+        noms.add(trouve.group("nom"))
+    return noms
 
 
 def attente(ci_yml: Path) -> list[str]:
@@ -159,16 +240,14 @@ def attente(ci_yml: Path) -> list[str]:
     échouer, ou lancer une recette, sans que son verdict le sache.
     """
     texte = ci_yml.read_text(encoding="utf-8")
-    if "\njobs:\n" not in texte:
-        raise IllisibleError(f"{ci_yml} n'a pas de bloc `jobs:`")
-    taches = {m.group("nom") for m in LIGNE_TACHE.finditer(texte.split("\njobs:\n", 1)[1])}
+    noms = taches(ci_yml, texte)
     trouve = BESOINS_PORTE.search(texte)
     if trouve is None:
         raise IllisibleError(f"{ci_yml} n'a pas de tâche `porte` avec `needs: [...]`")
     attendues = {nom.strip() for nom in trouve.group("noms").split(",")}
     return [
         f"la tâche `{nom}` n'est pas dans les `needs` de `porte` : son verdict ne compterait pas"
-        for nom in sorted(taches - attendues - {"porte"})
+        for nom in sorted(noms - attendues - {"porte"})
     ]
 
 
@@ -176,18 +255,25 @@ def recettes_cmd(args: argparse.Namespace) -> int:
     recettes = arbre(args.justfile)
     refus: list[str] = []
     if args.ci_yml:
-        lancees = declarees(args.ci_yml)
+        lancees, en_tranches, refus = declarees(args.ci_yml)
         refus += attente(args.ci_yml)
     else:
-        lancees = {}
+        lancees, en_tranches = {}, {}
         for tache, etat in sorted(besoins().items()):
             resultat = etat.get("result")
             if resultat != "success":
                 refus.append(f"la tâche `{tache}` a fini `{resultat}`, pas `success`")
-            lancees[tache] = set((etat.get("outputs") or {}).get("recettes", "").split())
-    refus += couverture(recettes, args.racine, lancees)
+            sorties = etat.get("outputs") or {}
+            lancees[tache] = set(sorties.get("recettes", "").split())
+            if tranchees := set(sorties.get("recettes_en_tranches", "").split()):
+                en_tranches[tache] = tranchees
+    refus += couverture(recettes, args.racine, lancees, en_tranches)
     dire(
-        *(f"  {t}: {' '.join(sorted(n)) or '(aucune recette)'}" for t, n in sorted(lancees.items()))
+        *(
+            f"  {t}: {' '.join(sorted(n)) or '(aucune recette)'}"
+            for t, n in sorted(lancees.items())
+        ),
+        *(f"  {t}, en tranches: {' '.join(sorted(n))}" for t, n in sorted(en_tranches.items())),
     )
     if refus:
         return refuser(refus)
@@ -226,7 +312,17 @@ def tranches_cmd(args: argparse.Namespace) -> int:
             refus.append(f"la tranche {index} n'a pas de rapport : rien ne dit ce qu'elle a lancé")
             continue
         confies = set(manifeste["tests"])
-        rapportes = set(lire(rapport_chemin)["tests"])
+        lus = lire(rapport_chemin)["tests"]
+        rapportes = set(lus)
+        # « - » dans les durées de la tranche, que le rapporteur de
+        # `front/vitest.config.ts` écrit pour un fichier en échec : Bunpō le
+        # garde, `timed: false`, sans durée. Le statut de la tranche dit déjà
+        # l'échec ; ceci le redit, pour qu'un statut perdu (`|| true`,
+        # `continue-on-error`) ne rende pas verte une tranche rouge.
+        if echecs := sorted(nom for nom, essai in lus.items() if essai["timed"] is not True):
+            refus.append(
+                f"la tranche {index} a {len(echecs)} fichier(s) en échec : " + ", ".join(echecs)
+            )
         if manquants := sorted(confies - rapportes):
             refus.append(
                 f"la tranche {index} n'a pas lancé {len(manquants)} fichier(s) confié(s) : "

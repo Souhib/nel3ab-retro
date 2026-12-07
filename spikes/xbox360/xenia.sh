@@ -3,7 +3,9 @@
 #
 # Trois choses autour de l'émulateur, pour qu'un essai se relise après coup:
 #  - l'ordre des manettes: SDL les prend dans l'ordre de SDL_JOYSTICK_DEVICE,
-#    donc la place 1 de la salle reste le joueur 1 de la console;
+#    donc la place 1 de la salle reste le joueur 1 de la console quand les
+#    quatre sont branchées (avec D85, Xenia donne la première place libre à
+#    une manette qui arrive: lu dans sdl_input_driver.cc, non éprouvé);
 #  - le journal horodaté: Xenia n'écrit pas l'heure, mais une ligne par
 #    seconde porte son compteur d'images (f:...). horodate.py ajoute l'heure à
 #    chaque ligne, ce qui donne les images par seconde du jeu;
@@ -17,6 +19,16 @@
 # partagent sans verrou: le 21 novembre 2026, l'image de Sonic s'est figée au
 # bout de 40 secondes alors que le jeu tournait encore à 60 images par seconde.
 #
+# Et les manettes des places libres, débranchées pour le jeu (ADR D85): quand
+# la salle passe les nœuds sous /dev/nel3ab (NEL3AB_MANETTES_PAR_LIENS, que
+# `serve` pose avec cette forme des `--device`), le suiveur de la sonde pose
+# ou retire un lien par place dans le /dev/input du moteur. Sonic a fait
+# entrer 2P, puis une manette débranchée n'a plus agi, et de nouveau une fois
+# rebranchée (labo du 7 décembre 2026). Sans le suiveur, le /dev/input de
+# Xenia resterait vide: le départ est refusé, sur 150 (voir commun.sh des
+# lanceurs PlayStation pour le choix de ce code), et ses erreurs restent dans
+# l'emplacement.
+#
 # `exec` garde le numéro de processus: supervise.py ferme la fenêtre de CE
 # processus par Sway, et la boîte noire le reconnaît à son nom, xenia_edge.
 set -euo pipefail
@@ -26,6 +38,14 @@ xenia=${NEL3AB_XENIA:-/emulator/usr/bin/xenia_edge}
 here=$(cd "$(dirname "$0")" && pwd)
 : "${DISPLAY:?Xenia passe par Xwayland: DISPLAY doit venir de supervise.py (NEL3AB_SWAY_X11=1)}"
 
+mkdir -p "$run_data"
+if [ "${NEL3AB_MANETTES_PAR_LIENS:-0}" = 1 ]; then
+    if ! python3 "${NEL3AB_PROBE_DIR:-/probe}/manettes_branchees.py" liens --pid $$ \
+        --trace "$run_data/manettes-branchees.jsonl" >> "$run_data/manettes-branchees.err" 2>&1; then
+        echo "manettes branchées: les liens des places ne sont pas posés, la partie ne part pas (voir manettes-branchees.err)" >&2
+        exit 150
+    fi
+fi
 SDL_JOYSTICK_DEVICE=$(python3 -c 'import json, sys; print(":".join(json.load(open(sys.argv[1]))))' "$pads_dir/devices.json")
 export SDL_JOYSTICK_DEVICE
 export SDL_JOYSTICK_DISABLE_UDEV=1

@@ -17,12 +17,19 @@
 #  - un garde (garde.py) qui horodate la sortie et arrête un moteur qui ouvre
 #    une boîte qu'aucun joueur ne peut fermer. Il sort alors sur 154.
 #
+# Et une pour que le jeu ne compte que les joueurs assis: le suiveur des places
+# (manettes_branchees.py, dans le /probe de chaque salle) débranche pour le
+# moteur la manette d'une place libre (ADR D85), pour RPCS3 et shadPS4.
+#
 # `exec` garde le numéro de processus du lanceur pour le moteur: supervise.py
 # ferme la fenêtre de CE processus par Sway, et la boîte noire le reconnaît à
 # son nom.
 pads_dir=${NEL3AB_PADS_DIR:-/pads}
 run_data=${NEL3AB_RUN_DATA:-/run-data}
 ici=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# Les outils que `serve` monte dans chaque conteneur de salle externe (TOOLS de
+# moteurs/socle/lancement.py, spikes/switch-room).
+sonde=${NEL3AB_PROBE_DIR:-/probe}
 # Les journaux d'un moteur gardés dans l'emplacement: 0,4 à 2,4 Mo chacun au
 # labo (RPCS3.log 1,7 à 2,4 Mo, shad_log.txt 0,4 à 1,1 Mo), donc 20 Mo au plus.
 # Huit départs couvrent une soirée et ses relances. Le journal horodaté de PCSX2
@@ -72,6 +79,40 @@ captures() {
                     2>> "$run_data/captures/grim.log" || true
             done
         ) &
+    fi
+}
+
+# manettes_branchees <noeuds|liens> [options du suiveur]...
+# Le suiveur des places (ADR D85) rend la main quand il est en place, puis suit
+# la partie jusqu'à la fin de CE processus, que `exec` garde pour le moteur. Sa
+# trace est rangée comme les journaux du moteur; ses erreurs restent dans
+# l'emplacement, jamais dans /dev/null. Rend le code du suiveur: à l'appelant de
+# dire ce qu'un refus coûte.
+manettes_branchees() {
+    local mode=$1
+    shift
+    tourner "$run_data/manettes-branchees.jsonl"
+    python3 "$sonde/manettes_branchees.py" "$mode" --pid $$ \
+        --trace "$run_data/manettes-branchees.jsonl" "$@" \
+        >> "$run_data/manettes-branchees.err" 2>&1
+}
+
+# Les manettes d'un moteur SDL (shadPS4), débranchées par lien quand la salle
+# les a passées sous /dev/nel3ab (NEL3AB_MANETTES_PAR_LIENS, que `serve` pose
+# avec cette forme des `--device`). Sans le suiveur, le /dev/input du moteur
+# resterait vide et le jeu n'aurait aucune manette: le départ est refusé, sur
+# 150, un code qu'aucun moteur ni outil autour ne donne (shadPS4 0, 133 ou
+# 255, python3 1 ou 2, Docker 125 à 127, le garde 154, un arrêt forcé 137), et
+# qu'aucun signal ne donne non plus: 128 + 22 est SIGTTOU, qui suspend un
+# processus sans le terminer.
+MANETTES_REFUSEES=150
+manettes_par_liens() {
+    if [ "${NEL3AB_MANETTES_PAR_LIENS:-0}" != 1 ]; then
+        return 0
+    fi
+    if ! manettes_branchees liens; then
+        echo "manettes branchées: les liens des places ne sont pas posés, la partie ne part pas (voir manettes-branchees.err)" >&2
+        exit "$MANETTES_REFUSEES"
     fi
 }
 

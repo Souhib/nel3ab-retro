@@ -187,6 +187,8 @@ def launch(config: dict, rom: Path, slot: Path) -> room.EngineLaunch:
         command,
         4,
         "xbox",
+        # Les places libres débranchées pour Xenia, par lien (ADR D85).
+        manettes_par_liens=True,
     )
 
 

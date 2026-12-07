@@ -12,6 +12,33 @@ import unittest
 from pathlib import Path
 
 ICI = Path(__file__).resolve().parent
+#: Les outils de la salle, montés en /probe: le suiveur des places (ADR D85) y vit.
+SONDE = ICI.parent / "switch-room"
+
+
+def attendre(condition, quoi: str, delai: float = 15.0):
+    fin = time.monotonic() + delai
+    while time.monotonic() < fin:
+        valeur = condition()
+        if valeur:
+            return valeur
+        time.sleep(0.05)
+    raise AssertionError(f"pas vu en {delai:g} s: {quoi}")
+
+
+def suiveurs(racine: Path) -> list[str]:
+    """Les suiveurs des places encore vivants pour ce dossier jetable."""
+    trouves = []
+    for entree in Path("/proc").iterdir():
+        if not entree.name.isdigit():
+            continue
+        try:
+            ligne = (entree / "cmdline").read_bytes()
+        except OSError:
+            continue
+        if b"manettes_branchees.py" in ligne and str(racine).encode() in ligne:
+            trouves.append(entree.name)
+    return trouves
 
 
 class Lanceur(unittest.TestCase):
@@ -44,6 +71,7 @@ class Lanceur(unittest.TestCase):
         self.assertIsNotNone(self.bash)
 
     def tearDown(self):
+        attendre(lambda: not suiveurs(self.racine), "la fin des suiveurs")
         self.temporaire.cleanup()
 
     def lancer(self, environ):
@@ -131,6 +159,64 @@ class Lanceur(unittest.TestCase):
         dossier = self.captures("#!/bin/sh\necho 'jpeg support disabled' >&2\nexit 1\n")
         self.assertEqual(list(dossier.glob("*.png")), [])
         self.assertIn("jpeg support disabled", (dossier / "grim.log").read_text())
+
+    # --- Les manettes branchées, par lien (ADR D85) ----------------------------------
+
+    def par_liens(self, places: str, *, variable: bool = True):
+        """Une salle Xbox 360 de quatre places dont les nœuds sont sous /dev/nel3ab, avec
+        un faux Xenia qui écrit les liens de son /dev/input au départ puis vit 0,3 s."""
+        (self.racine / "pads/devices.json").write_text(
+            json.dumps([f"/dev/input/event{n}" for n in (12, 13, 9, 10)])
+        )
+        (self.racine / "pads/seats").write_text(places + "\n")
+        self.dev = self.racine / "dev"
+        (self.dev / "input").mkdir(parents=True)
+        (self.dev / "nel3ab").mkdir()
+        for place in range(1, 5):
+            (self.dev / f"nel3ab/p{place}").touch()
+        self.faux.write_text(
+            "#!/bin/sh\n"
+            "printf 'liens='\n"
+            'for lien in "$NEL3AB_DEV_RACINE"/dev/input/*; do\n'
+            '    [ -L "$lien" ] && printf \'%s>%s \' "${lien##*/}" "$(readlink "$lien")"\n'
+            "done\n"
+            "echo\n"
+            "sleep 0.3\n"
+        )
+        environ = dict(
+            self.environ, NEL3AB_PROBE_DIR=str(SONDE), NEL3AB_DEV_RACINE=str(self.racine)
+        )
+        if variable:
+            environ["NEL3AB_MANETTES_PAR_LIENS"] = "1"
+        return environ
+
+    def test_xenia_ne_voit_au_depart_que_les_places_prises(self):
+        """Sonic au labo: 2P entre par sa manette, puis une manette débranchée n'agit plus,
+        et de nouveau une fois rebranchée. Le moteur ne voit que les places de `seats`;
+        le suivi pendant la partie est celui des essais du suiveur."""
+        sortie = self.lancer(self.par_liens("2 4"))
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        p = self.dev / "nel3ab"
+        self.assertIn(f"liens=event10>{p}/p4 event13>{p}/p2 \n", sortie.stdout)
+        self.assertEqual((self.racine / "run-data/manettes-branchees.err").read_text(), "")
+
+    def test_le_jumeau_sans_la_variable_de_la_salle_aucun_suiveur(self):
+        sortie = self.lancer(self.par_liens("2 4", variable=False))
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        self.assertIn("liens=\n", sortie.stdout)
+        self.assertFalse((self.racine / "run-data/manettes-branchees.jsonl").exists())
+
+    def test_sans_liens_posables_xenia_ne_part_pas(self):
+        environ = self.par_liens("1")
+        (self.dev / "nel3ab/p3").unlink()
+        sortie = self.lancer(environ)
+        self.assertNotIn("liens=", sortie.stdout, "Xenia est parti sans liens")
+        self.assertEqual(sortie.returncode, 150)
+        self.assertIn("la partie ne part pas", sortie.stderr)
+        self.assertIn(
+            "nœuds absents du conteneur",
+            (self.racine / "run-data/manettes-branchees.err").read_text(),
+        )
 
 
 if __name__ == "__main__":

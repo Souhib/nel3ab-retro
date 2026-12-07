@@ -237,6 +237,8 @@ def preparer(contexte: Contexte) -> EngineLaunch:
         ["bash", "/playstation/shadps4.sh", "--fullscreen", "true", jeu],
         joueurs,
         contexte.fiche.pad_layout,
+        # Les places libres débranchées pour shadPS4, par lien (ADR D85).
+        manettes_par_liens=True,
     )
 
 

@@ -259,6 +259,9 @@ class MemeTexte(unittest.TestCase):
             "EngineLaunch",
             # Le 7 décembre 2026: le type du champ `porteur` d'EngineLaunch (ADR D81).
             "Porteur",
+            # Le 7 décembre 2026: les manettes d'un moteur SDL débranchées par lien
+            # (ADR D85), que la salle Xbox 360 en service demande par switch-room.py.
+            "controller_devices",
             # Le 27 novembre 2026: la règle des relances de capture (CAP-7), le
             # `docker wait` du moteur (MACH-2), et les orphelins de la salle
             # arrêtés sous son verrou.

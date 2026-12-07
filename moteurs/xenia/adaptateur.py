@@ -178,6 +178,8 @@ def launch(config: dict, rom: Path, slot: Path, lue: Fiche, joueurs: int) -> Eng
         command,
         joueurs,
         lue.pad_layout,
+        # Les places libres débranchées pour Xenia, par lien (ADR D85).
+        manettes_par_liens=True,
     )
 
 

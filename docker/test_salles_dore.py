@@ -199,7 +199,60 @@ def ecran_d_hier_garde(releve: dict) -> bool:
     return any(ligne.endswith("/neuve/display.json") for ligne in releve["arbre"])
 
 
+def manettes_par_liens(releve: dict) -> bool:
+    """Le moteur reçoit ses manettes par lien (ADR D85): /dev/nel3ab/pN, un /dev/input à
+    lui, et la variable que lit son lanceur."""
+    argv = docker_run(releve, assistant=False)
+    return (
+        "/dev/input/event0:/dev/nel3ab/p1" in argv
+        and "--tmpfs" in argv
+        and "NEL3AB_MANETTES_PAR_LIENS=1" in argv
+    )
+
+
+#: La ligne d'un plan qui demande les manettes par lien (ADR D85).
+PAR_LIENS = "        manettes_par_liens=True,\n"
+
+
 MUTANTS = (
+    Mutant(
+        "ps4: les manettes sans lien",
+        "moteurs/shadps4/adaptateur.py",
+        PAR_LIENS,
+        "",
+        "ps4-defaut",
+        "docker/ps4-room.py",
+        lambda releve: not manettes_par_liens(releve),
+    ),
+    Mutant(
+        "x360: les manettes sans lien",
+        "docker/xbox360-room.py",
+        PAR_LIENS,
+        "",
+        "x360-captures",
+        "docker/xbox360-room.py",
+        lambda releve: not manettes_par_liens(releve),
+    ),
+    Mutant(
+        "canari x360: les manettes sans lien dans le socle",
+        "moteurs/xenia/adaptateur.py",
+        PAR_LIENS,
+        "",
+        "x360-captures",
+        "docker/xbox360-room-socle.py",
+        lambda releve: not manettes_par_liens(releve),
+    ),
+    Mutant(
+        # Les liens dans le /dev/input de l'image: un dossier de root, où le suiveur
+        # ne pose rien et où la SDL ne verrait aucune manette.
+        "socle: le /dev/input du moteur n'est plus le sien",
+        "moteurs/socle/lancement.py",
+        '    args.extend(["--tmpfs", f"/dev/input:uid={uid},gid={gid},mode=0755"])\n',
+        "",
+        "ps4-defaut",
+        "docker/ps4-room.py",
+        lambda releve: "--tmpfs" not in docker_run(releve, assistant=False),
+    ),
     Mutant(
         "x360: deux variables du moteur dans l'autre ordre",
         "docker/xbox360-room.py",
@@ -259,8 +312,8 @@ MUTANTS = (
     Mutant(
         "x360: la disposition de la Switch",
         "docker/xbox360-room.py",
-        '        4,\n        "xbox",\n    )\n',
-        '        4,\n        "switch",\n    )\n',
+        '        4,\n        "xbox",\n',
+        '        4,\n        "switch",\n',
         "x360-captures",
         "docker/xbox360-room.py",
         lambda releve: "NEL3AB_PAD_LAYOUT=switch" in docker_run(releve, assistant=True),
@@ -711,28 +764,45 @@ class Dore(unittest.TestCase):
         self.assertEqual(set(scenarios.SCRIPTS), set(scenarios.TOUS))
 
     def test_chaque_console_lance_son_moteur_et_ses_manettes(self):
-        """Le doré n'est pas vide: le cas normal de chaque console va jusqu'à l'arrêt."""
-        for nom, moteur, manettes in (
-            ("switch-neuve", "/emulator/publish/Ryujinx", 4),
-            ("switch2-defaut", "/emulator/usr/bin/eden-cli", 1),
-            ("x360-captures", "/xbox360/xenia.sh", 4),
-            ("ps2-defaut", "/playstation/pcsx2.sh", 4),
-            ("ps3-defaut", "/playstation/rpcs3.sh", 4),
-            ("ps4-defaut", "/playstation/shadps4.sh", 4),
+        """Le doré n'est pas vide: le cas normal de chaque console va jusqu'à l'arrêt.
+
+        Les manettes de la Xbox 360 et de la PS4 entrent par lien (ADR D85): chaque nœud
+        sous /dev/nel3ab/pN, un /dev/input vide au compte du moteur, et la variable que
+        lit le lanceur. Le jumeau: aucune autre console ne les reçoit ainsi."""
+        for nom, moteur, manettes, par_liens in (
+            ("switch-neuve", "/emulator/publish/Ryujinx", 4, False),
+            ("switch2-defaut", "/emulator/usr/bin/eden-cli", 1, False),
+            ("x360-captures", "/xbox360/xenia.sh", 4, True),
+            ("ps2-defaut", "/playstation/pcsx2.sh", 4, False),
+            ("ps3-defaut", "/playstation/rpcs3.sh", 4, False),
+            ("ps4-defaut", "/playstation/shadps4.sh", 4, True),
         ):
-            with self.subTest(scenario=nom):
-                releve = RELEVES[nom, scenarios.SCRIPTS[nom][0]]
-                self.assertIsNone(releve["erreur"])
-                self.assertEqual(releve["sortie"], 0)
-                argv = docker_run(releve, assistant=False)
-                self.assertIn(moteur, argv)
-                appareils = [
-                    argv[position + 1]
-                    for position, valeur in enumerate(argv)
-                    if valeur == "--device" and argv[position + 1].startswith("/dev/input/")
-                ]
-                self.assertEqual(appareils, [f"/dev/input/event{n}" for n in range(manettes)])
-                self.assertEqual(len(arrets(releve)), 2)
+            for script in scenarios.SCRIPTS[nom]:
+                with self.subTest(scenario=nom, script=script):
+                    releve = RELEVES[nom, script]
+                    self.assertIsNone(releve["erreur"])
+                    self.assertEqual(releve["sortie"], 0)
+                    argv = docker_run(releve, assistant=False)
+                    self.assertIn(moteur, argv)
+                    appareils = [
+                        argv[position + 1]
+                        for position, valeur in enumerate(argv)
+                        if valeur == "--device" and argv[position + 1].startswith("/dev/input/")
+                    ]
+                    attendus = [f"/dev/input/event{n}" for n in range(manettes)]
+                    if par_liens:
+                        attendus = [f"{a}:/dev/nel3ab/p{n + 1}" for n, a in enumerate(attendus)]
+                    self.assertEqual(appareils, attendus)
+                    montages = [
+                        argv[position + 1]
+                        for position, valeur in enumerate(argv)
+                        if valeur == "--tmpfs"
+                    ]
+                    self.assertEqual(
+                        montages, ["/dev/input:uid=@UID@,gid=@GID@,mode=0755"] if par_liens else []
+                    )
+                    self.assertEqual("NEL3AB_MANETTES_PAR_LIENS=1" in argv, par_liens)
+                    self.assertEqual(len(arrets(releve)), 2)
 
     def test_un_refus_avant_conteneur_ne_lance_aucune_commande(self):
         refus = [nom for nom in scenarios.TOUS if "-refus-" in nom]

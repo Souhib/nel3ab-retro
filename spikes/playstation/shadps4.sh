@@ -6,11 +6,19 @@
 # (133, une assertion), et la salle ne pose jamais SHADPS4_ENABLE_IPC, avec
 # lequel il se figeait sans fenêtre (labo, essai h8). Un jeu qui demande à
 # redémarrer le fait sortir sur 0: la salle se termine (accepté).
+#
+# Les manettes des places libres sont débranchées pour le jeu (ADR D85), par un
+# lien que le suiveur de la sonde pose ou retire dans le /dev/input du moteur:
+# Cuphead a fait entrer Mugman, puis affiché « WIRELESS CONTROLLER
+# DISCONNECTED » quand sa place s'est vidée, et repris seul à son retour (labo
+# du 7 décembre 2026). Le suiveur est en place avant le moteur, ou la partie
+# ne part pas (`manettes_par_liens`).
 set -euo pipefail
 source "$(dirname "$0")/commun.sh"
 shadps4=${NEL3AB_SHADPS4:-/emulator/usr/bin/shadps4}
 utilisateur="${XDG_DATA_HOME:-$HOME/.local/share}/shadPS4"
 manettes_sdl
+manettes_par_liens
 tourner "$utilisateur/log/shad_log.txt"
 tourner "$utilisateur/log/shadps4.log"
 captures

@@ -50,6 +50,7 @@ from moteurs.socle.lancement import (
     CaptureRestarts,
     EngineLaunch,
     EngineWatch,
+    controller_devices,
     cpu_pinning,
     dans_le_porteur,
     lancer_le_porteur,
@@ -263,8 +264,7 @@ def serve(
         ]
         args.extend(launch.mounts)
         args.extend(cpu_pinning(config))
-        for device in devices[: launch.controllers]:
-            args.extend(["--device", device])
+        args.extend(controller_devices(devices, launch, uid, gid))
         args.extend(
             [
                 image,

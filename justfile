@@ -2381,15 +2381,18 @@ xbox360-test:
 # docker (ADR D76), le lecteur de disque du socle, la forme des titres tenue aux
 # vecteurs partagés, l'installation d'un moteur vérifiée par son empreinte, et
 # les lanceurs du conteneur avec de faux moteurs (ordre des manettes, garde qui
-# arrête une boîte de démarrage, journaux rangés, reçus, MangoHud sur demande).
+# arrête une boîte de démarrage, journaux rangés, reçus, MangoHud sur demande),
+# et le suiveur des places qui débranche pour RPCS3 et shadPS4 la manette d'une
+# place libre (ADR D85), seul puis par les lanceurs contre de faux moteurs.
 # Ce qui reste à prouver se voit au premier lancement réel: une partie, les
 # images reçues par la salle, les manettes dans le jeu.
 playstation-test:
     python3 -m unittest discover -s spikes/playstation -p 'test_*.py'
+    python3 -m unittest discover -s spikes/switch-room -p 'test_manettes_branchees.py'
     /usr/bin/python3 -B -m unittest moteurs.pcsx2.test_adaptateur moteurs.rpcs3.test_adaptateur moteurs.rpcs3.test_reglages_par_jeu moteurs.rpcs3.test_contenus moteurs.shadps4.test_adaptateur moteurs.socle.test_disque moteurs.socle.test_titres moteurs.socle.test_options moteurs.test_installer
-    cd control && uv run ruff check --config pyproject.toml ../spikes/playstation ../docker/ps2-room.py ../docker/ps3-room.py ../docker/ps4-room.py
+    cd control && uv run ruff check --config pyproject.toml ../spikes/playstation ../spikes/switch-room/manettes_branchees.py ../spikes/switch-room/test_manettes_branchees.py ../docker/ps2-room.py ../docker/ps3-room.py ../docker/ps4-room.py
     cd control && uv run ruff check --config pyproject.toml --extend-select PLC0415 ../moteurs/pcsx2 ../moteurs/rpcs3 ../moteurs/shadps4 ../moteurs/installer.py
-    cd control && uv run ruff format --check --config pyproject.toml ../spikes/playstation ../docker/ps2-room.py ../docker/ps3-room.py ../docker/ps4-room.py ../moteurs/pcsx2 ../moteurs/rpcs3 ../moteurs/shadps4 ../moteurs/installer.py
+    cd control && uv run ruff format --check --config pyproject.toml ../spikes/playstation ../spikes/switch-room/manettes_branchees.py ../spikes/switch-room/test_manettes_branchees.py ../docker/ps2-room.py ../docker/ps3-room.py ../docker/ps4-room.py ../moteurs/pcsx2 ../moteurs/rpcs3 ../moteurs/shadps4 ../moteurs/installer.py
 
 # Relit une partie Xbox 360 jouée: images par seconde du jeu, par fenêtre de
 # 5 s, depuis le journal horodaté que xenia.sh écrit dans l'emplacement, puis

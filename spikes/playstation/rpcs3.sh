@@ -9,6 +9,11 @@
 # ne se ferme jamais, labo j1) ou un démarrage raté (« Booting ... with cli
 # argument failed », essai d1). Il vérifie aussi le mode de shaders appliqué,
 # et les réglages du jeu que l'adaptateur a écrits (ADR D75).
+#
+# Les manettes des places libres sont débranchées pour le jeu (ADR D85): le
+# suiveur de la sonde passe leur nœud en 0000 une fois que RPCS3 les a liées,
+# et le rouvre dès que la place est prise. LittleBigPlanet 1 fait alors entrer
+# un Sackboy par joueur assis, et non quatre (labo du 7 décembre 2026).
 set -euo pipefail
 source "$(dirname "$0")/commun.sh"
 rpcs3=${NEL3AB_RPCS3:-/emulator/usr/bin/rpcs3}
@@ -16,6 +21,11 @@ reglages="${XDG_CONFIG_HOME:-$HOME/.config}/rpcs3"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/rpcs3"
 qt_x11
 tourner "$cache/RPCS3.log"
+# Après le rangement du journal d'hier: le suiveur lit les liaisons de CE départ.
+# S'il refuse (devices.json illisible, nœud absent), les quatre manettes restent
+# branchées, comme avant D85, et la partie part: sa raison est dans
+# manettes-branchees.err.
+manettes_branchees noeuds --journal-moteur "$cache/RPCS3.log" || true
 captures
 textes=(--texte config="$reglages/config.yml")
 # Le mode de shaders APPLIQUÉ, lu dans le journal sur toute la partie: l'adaptateur
@@ -25,6 +35,16 @@ textes=(--texte config="$reglages/config.yml")
 verifies=(--reglage "Shader Mode" '^  Shader Mode: (.*)$' "Async Recompiler (multi-threaded)"
     "risque de blocage de la carte graphique partagée (ADR D72)"
     "le mode de shaders appliqué n'est pas vérifié (ADR D72)")
+# « Keep pads connected: false », le défaut de RPCS3 (system_config.h:304 de la
+# 26c0f450), que la salle n'écrit pas: le débranchement de D85 n'existe que
+# par lui. Vrai, RPCS3 garde une manette « connectée » pour le jeu quand son
+# nœud devient illisible (PadHandler.cpp:883-894): les places libres resteraient
+# branchées, et LittleBigPlanet ferait entrer quatre Sackboy. Signalé sans
+# arrêter la partie, comme le mode de shaders: c'est ce qui se passait avant
+# D85, et la base des réglages par jeu du 30 novembre 2026 ne le nomme pas.
+verifies+=(--reglage "Keep pads connected" '^  Keep pads connected: (.*)$' "false"
+    "les manettes des places libres restent branchées pour le jeu (ADR D85)"
+    "le débranchement des places libres n'est pas vérifié (ADR D85)")
 # Les réglages du jeu, quand l'adaptateur en a écrit (D75): le reçu garde leur
 # texte, et le garde lit que RPCS3 applique CE fichier, au départ (« Applying
 # custom config: ») comme au passage à un autre programme (« Applying

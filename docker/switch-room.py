@@ -591,6 +591,35 @@ class EngineLaunch(NamedTuple):
     #: This copy never reads it: only the socle's `serve` starts a porter, and a
     #: Switch room never asks for one. test_differentiel.py keeps both copies equal.
     porteur: Porteur | None = None
+    #: True: an empty seat's controller is unplugged for the engine by a link that the
+    #: launcher's seat follower removes (`controller_devices`, ADR D85). The Xbox 360
+    #: room asks for it through this copy; a Switch room never does, Ryubing reads
+    #: `seats` itself.
+    manettes_par_liens: bool = False
+
+
+def controller_devices(devices: list[str], launch: EngineLaunch, uid: str, gid: str) -> list[str]:
+    """The engine's controllers as Docker arguments, in seat order.
+
+    By default each node keeps its host path. With `manettes_par_liens` (ADR D85) each
+    node enters as /dev/nel3ab/pN: the same node and the same device rule, under
+    another path. /dev/input becomes an empty tmpfs owned by the engine's account,
+    where the launcher's seat follower places a link to /dev/nel3ab/pN for each taken
+    seat and removes it when the seat empties: SDL drops a controller only when its
+    path disappears, and a mode change leaves an open one in place (Cuphead and Sonic
+    twins, lab of 2026-12-07). No capability and no device rule is added: a link can
+    only lead to a node the engine already holds. NEL3AB_MANETTES_PAR_LIENS tells the
+    launcher, from this same decision, so the two never disagree.
+    """
+    chosen = devices[: launch.controllers]
+    if not launch.manettes_par_liens:
+        return [argument for device in chosen for argument in ("--device", device)]
+    args = []
+    for seat, device in enumerate(chosen, start=1):
+        args.extend(["--device", f"{device}:/dev/nel3ab/p{seat}"])
+    args.extend(["--tmpfs", f"/dev/input:uid={uid},gid={gid},mode=0755"])
+    args.extend(["-e", "NEL3AB_MANETTES_PAR_LIENS=1"])
+    return args
 
 
 #: The engine settings the room owns, with the values Ryubing 475615f accepts.
@@ -849,8 +878,7 @@ def serve(
         ]
         args.extend(launch.mounts)
         args.extend(cpu_pinning(config))
-        for device in devices[: launch.controllers]:
-            args.extend(["--device", device])
+        args.extend(controller_devices(devices, launch, uid, gid))
         args.extend(
             [
                 image,

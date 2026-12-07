@@ -16,13 +16,153 @@ import unittest
 from pathlib import Path
 
 ICI = Path(__file__).resolve().parent
+#: Les outils de la salle, montés en /probe: le suiveur des places (ADR D85) y vit.
+SONDE = ICI.parent / "switch-room"
 #: Le code de sortie d'un moteur arrêté par le garde: 128 + SIGVTALRM (26).
 ARRETE_PAR_LE_GARDE = 154
+#: Le code d'un lanceur SDL dont le suiveur des liens n'est pas en place (commun.sh).
+MANETTES_REFUSEES = 150
+
+#: Un faux RPCS3 qui lie et suit ses manettes comme RPCS3 0.0.44-20683-26c0f450 au labo
+#: du mécanisme (7 décembre 2026). À son `Init`, chaque nœud lisible est lié; un nœud
+#: illisible ne l'est JAMAIS ensuite (« bindPadToDevice failed », jumeau rouge E0).
+#: Ensuite, une manette liée dont le nœud devient illisible se débranche, et se rebranche
+#: quand il redevient lisible (`access(R_OK)` à chaque passage, ici toutes les 20 ms).
+#: Ses lignes sont celles de RPCS3.log du labo. Les ordres du test arrivent par le
+#: fichier FAUX_ORDRES: « exitspawn » (`_sys_process_exit2(`, « Stopping emulator »,
+#: puis un nouvel `Init` 1,206 s plus tard, l'écart de Black Ops II en production), ou
+#: « fin ». Sans ordre de fin en 60 s, il sort sur 1.
+FAUX_RPCS3 = r"""
+import json, os, time
+from pathlib import Path
+
+journal = Path(os.environ["HOME"]) / ".cache/rpcs3/RPCS3.log"
+ordres = Path(os.environ["FAUX_ORDRES"])
+pads = Path(os.environ["NEL3AB_PADS_DIR"])
+racine = Path(os.environ["NEL3AB_DEV_RACINE"])
+noeuds = [racine / n.lstrip("/") for n in json.loads((pads / "devices.json").read_text())]
+debut = time.monotonic()
+
+
+def heure():
+    s = time.monotonic() - debut
+    return f"0:{int(s // 60):02d}:{s % 60:09.6f}"
+
+
+def ecrire(*lignes):
+    with journal.open("a", encoding="utf-8") as f:
+        for ligne in lignes:
+            f.write(ligne + "\n")
+
+
+def init():
+    ecrire(f"\u00b7! {heure()} {{Pad Thread}} Input: Using input configuration: "
+           "'' (override='salle')")
+    lies = {}
+    for i, n in enumerate(noeuds):
+        if os.access(n, os.R_OK):
+            lies[i] = True
+        else:
+            ecrire(f"\u00b7W {heure()} {{Pad Thread}} evdev: evdev add_device in bindPadToDevice "
+                   f"failed for device nel3ab essai P{i + 1}")
+    for i in lies:
+        ecrire(f"\u00b7S {heure()} {{Pad Thread}} Input: Evdev device {i} connected")
+    return lies
+
+
+journal.parent.mkdir(parents=True, exist_ok=True)
+journal.write_text("\ufeffRPCS3 v0.0.44-20683-26c0f450 Alpha | master\n", encoding="utf-8")
+ecrire(f"\u00b7! {heure()} SYS: Used configuration:", "Video:",
+       "  Shader Mode: Async Recompiler (multi-threaded)", "Input/Output:",
+       "  Keep pads connected: false")
+time.sleep(float(os.environ.get("FAUX_INIT_S", "0.3")))
+lies = init()
+while time.monotonic() - debut < 60:
+    ordre = ordres.read_text().strip() if ordres.exists() else ""
+    if ordre == "fin":
+        ecrire(f"\u00b7! {heure()} SYS: Stopping emulator...")
+        raise SystemExit(0)
+    if ordre == "exitspawn":
+        ordres.write_text("")
+        ecrire(f"\u00b7W {heure()} {{PPU[0x1000000] Thread (main_thread) [liblv2: 0x026d0dd4]}} "
+               "sys_process: _sys_process_exit2(status=0, arg=*0x10010390, arg_size=0x1080, "
+               "arg4=0x10000000)",
+               f"\u00b7! {heure()} SYS: Stopping emulator...")
+        time.sleep(1.206)
+        lies = init()
+    for i, branchee in list(lies.items()):
+        lisible = os.access(noeuds[i], os.R_OK)
+        if branchee and not lisible:
+            ecrire(f"\u00b7E {heure()} {{Pad Thread}} evdev: Joystick /dev/input/{noeuds[i].name} "
+                   "is not present or accessible anymore",
+                   f"\u00b7E {heure()} {{Pad Thread}} Input: Evdev device {i} disconnected")
+            lies[i] = False
+        elif lisible and not branchee:
+            ecrire(f"\u00b7S {heure()} {{Pad Thread}} evdev: Opened joystick: "
+                   f"'nel3ab essai P{i + 1}'",
+                   f"\u00b7S {heure()} {{Pad Thread}} Input: Evdev device {i} connected")
+            lies[i] = True
+    time.sleep(0.02)
+raise SystemExit(1)
+"""
+
+#: Un faux moteur SDL (shadPS4 ou Xenia): il écrit les liens qu'il trouve dans son
+#: /dev/input au départ, comme la SDL les verrait en s'ouvrant, puis attend « fin ».
+FAUX_SDL = """\
+printf 'liens='
+for lien in "$NEL3AB_DEV_RACINE"/dev/input/*; do
+    [ -L "$lien" ] && printf '%s>%s ' "${lien##*/}" "$(readlink "$lien")"
+done
+echo
+n=0
+while [ "$n" -lt 1200 ]; do
+    [ "$(cat "$FAUX_ORDRES" 2>/dev/null)" = fin ] && exit 0
+    sleep 0.05
+    n=$((n + 1))
+done
+exit 1
+"""
+
+
+def attendre(condition, quoi: str, delai: float = 15.0):
+    """`condition()` vraie dans le délai, ou l'échec qui dit ce qui manquait."""
+    fin = time.monotonic() + delai
+    while time.monotonic() < fin:
+        valeur = condition()
+        if valeur:
+            return valeur
+        time.sleep(0.05)
+    raise AssertionError(f"pas vu en {delai:g} s: {quoi}")
+
+
+def attendre_les_suiveurs(racine: Path, delai: float = 10.0) -> None:
+    """Le fils du suiveur vit jusqu'à la fin du moteur, puis rebranche tout et sort: le
+    dossier jetable ne s'efface qu'après lui."""
+    marque = str(racine).encode()
+
+    def vivants():
+        trouves = []
+        for entree in Path("/proc").iterdir():
+            if not entree.name.isdigit():
+                continue
+            try:
+                ligne = (entree / "cmdline").read_bytes()
+            except OSError:
+                continue
+            if b"manettes_branchees.py" in ligne and marque in ligne:
+                trouves.append(entree.name)
+        return trouves
+
+    attendre(lambda: not vivants(), "la fin des suiveurs", delai)
 
 
 class Lanceurs(unittest.TestCase):
     def setUp(self):
         self.temporaire = tempfile.TemporaryDirectory()
+        # Les nettoyages passent dans l'ordre inverse: le dossier jetable en dernier,
+        # après la fin des parties qu'un essai lance (« fin ») et de leurs suiveurs.
+        self.addCleanup(self.temporaire.cleanup)
+        self.addCleanup(self.fin_des_suiveurs)
         self.racine = Path(self.temporaire.name)
         (self.racine / "pads").mkdir()
         # Un ordre que les numéros d'événement ne donnent pas: P1 est event12.
@@ -40,9 +180,39 @@ class Lanceurs(unittest.TestCase):
         self.run_data.mkdir()
         self.bash = shutil.which("bash")
         self.assertIsNotNone(self.bash)
+        # Les nœuds des manettes, sous une racine jetable (NEL3AB_DEV_RACINE): le suiveur
+        # des places ne touche jamais au /dev de la machine. Leur nom est celui de
+        # devices.json; /dev/nel3ab porte ceux d'une salle par liens.
+        self.dev = self.racine / "dev"
+        (self.dev / "input").mkdir(parents=True)
+        (self.dev / "nel3ab").mkdir()
+        self.noeuds = [self.dev / "input" / f"event{n}" for n in (12, 13, 9, 10)]
+        for place, noeud in enumerate(self.noeuds, start=1):
+            noeud.touch(mode=0o600)
+            (self.dev / "nel3ab" / f"p{place}").touch(mode=0o600)
+        self.ordres = self.racine / "ordres"
+        self.places("1")
 
-    def tearDown(self):
-        self.temporaire.cleanup()
+    def fin_des_suiveurs(self):
+        if (self.racine / "dev/input").exists():
+            (self.racine / "dev/input").chmod(0o755)
+        attendre_les_suiveurs(self.racine)
+
+    def places(self, texte: str) -> None:
+        """`seats` réécrit comme le worker l'écrit (`write_seats`): un fichier préparé, puis
+        renommé."""
+        prepare = self.racine / "pads/seats.tmp"
+        prepare.write_text(texte + "\n")
+        prepare.rename(self.racine / "pads/seats")
+
+    def modes(self) -> list[int]:
+        return [noeud.stat().st_mode & 0o777 for noeud in self.noeuds]
+
+    def trace(self) -> list[dict]:
+        chemin = self.run_data / "manettes-branchees.jsonl"
+        if not chemin.exists():
+            return []
+        return [json.loads(ligne) for ligne in chemin.read_text().splitlines()]
 
     def faux(self, nom: str, corps: str) -> Path:
         chemin = self.racine / "moteurs" / nom
@@ -60,6 +230,9 @@ class Lanceurs(unittest.TestCase):
             "NEL3AB_RUN_DATA": str(self.run_data),
             "NEL3AB_BIOS_FICHIER": str(self.racine / "bios.bin"),
             "NEL3AB_CAPTURES_S": "0",
+            "NEL3AB_PROBE_DIR": str(SONDE),
+            "NEL3AB_DEV_RACINE": str(self.racine),
+            "FAUX_ORDRES": str(self.ordres),
             **plus,
         }
 
@@ -378,10 +551,18 @@ class Lanceurs(unittest.TestCase):
     #: 2 au 3 décembre 2026 (essai b1, 0,108674 s après le départ), réduites à la
     #: section Video. Les trois modes viennent des essais b1, a1-cube-wayland et
     #: s2-m2-r1.
-    def journal_rpcs3(self, *modes: str, attente: float = 0.0, avant: tuple[str, ...] = ()) -> str:
+    def journal_rpcs3(
+        self,
+        *modes: str,
+        attente: float = 0.0,
+        avant: tuple[str, ...] = (),
+        garder: str = "false",
+    ) -> str:
         """Un faux RPCS3 qui écrit les lignes `avant`, puis une configuration
         appliquée par mode, puis vit `attente` secondes: une partie relancée par
-        le jeu en écrit une autre."""
+        le jeu en écrit une autre. Chaque configuration porte « Keep pads connected »
+        dans sa section Input/Output, comme celle du vrai (ligne 323 de e1), à la
+        valeur `garder`."""
         corps = [
             'mkdir -p "$HOME/.cache/rpcs3"',
             'printf "\\357\\273\\277RPCS3 v0.0.44-20683-26c0f450 Alpha | master\\n" '
@@ -395,6 +576,8 @@ class Lanceurs(unittest.TestCase):
                 "printf '%s\\n' '\u00b7! 0:00:00.108674 SYS: Used configuration:' 'Video:' "
                 "'  Renderer: Vulkan' '  Resolution: 1280x720' "
                 f"'  Shader Mode: {mode}' '  Shader Precision: High' "
+                f"'Input/Output:' '  Pad handler mode: Single-threaded' "
+                f"'  Keep pads connected: {garder}' "
                 '>> "$HOME/.cache/rpcs3/RPCS3.log"',
             ]
         corps.append(f"sleep {attente + 0.4}")
@@ -403,6 +586,9 @@ class Lanceurs(unittest.TestCase):
     def garde(self) -> dict:
         chemin = self.run_data / "garde.json"
         return json.loads(chemin.read_text()) if chemin.exists() else {}
+
+    def avertissements(self, reglage: str) -> list[dict]:
+        return [a for a in self.garde()["avertissements"] if a.get("reglage") == reglage]
 
     def test_rpcs3_qui_applique_l_interpreteur_est_signale_sans_arreter_la_partie(self):
         """Le 2 décembre 2026, ce mode a bloqué la carte partagée six fois sur six
@@ -460,7 +646,8 @@ class Lanceurs(unittest.TestCase):
         environ["NEL3AB_RPCS3_MODE_S"] = "0.5"
         sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
         self.assertEqual(sortie.returncode, 0, sortie.stderr)
-        (avertissement,) = self.garde()["avertissements"]
+        # Sans configuration, « Keep pads connected » manque aussi (ADR D85).
+        (avertissement,) = self.avertissements("Shader Mode")
         self.assertEqual(avertissement["reglage"], "Shader Mode")
         self.assertIsNone(avertissement["lu"])
         self.assertEqual(avertissement["ligne"], "aucune ligne « Shader Mode » en 0.5 s")
@@ -477,7 +664,7 @@ class Lanceurs(unittest.TestCase):
         environ = self.rpcs3('echo "partie courte"\n')
         sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
         self.assertEqual(sortie.returncode, 0, sortie.stderr)
-        (avertissement,) = self.garde()["avertissements"]
+        (avertissement,) = self.avertissements("Shader Mode")
         self.assertEqual(
             avertissement["ligne"], "aucune ligne « Shader Mode » avant la fin du moteur"
         )
@@ -702,6 +889,160 @@ class Lanceurs(unittest.TestCase):
         self.assertEqual(sortie.returncode, 0, sortie.stderr)
         self.assertEqual(self.garde(), {})
 
+    # --- Les manettes branchées de RPCS3 (D85) ---------------------------------------
+
+    def partie_rpcs3(self, **plus):
+        """rpcs3.sh avec le faux RPCS3 qui lie ses manettes, lancé sans attendre sa fin."""
+        script = self.racine / "faux_rpcs3.py"
+        script.write_text(FAUX_RPCS3)
+        moteur = self.faux("rpcs3", f'exec python3 "{script}"\n')
+        config = self.run_data / "home/.config/rpcs3"
+        (config / "dev_flash/vsh/etc").mkdir(parents=True)
+        (config / "dev_flash/vsh/etc/version.txt").write_text("release:04.9300:\n")
+        sortie = (self.racine / "sortie.log").open("w")
+        self.addCleanup(sortie.close)
+        # Le script et ses arguments sont ceux du dépôt, pas une entrée extérieure.
+        lanceur = subprocess.Popen(  # noqa: S603
+            [self.bash, str(ICI / "rpcs3.sh"), "--no-gui", "/game/input.iso"],
+            env=self.environ(NEL3AB_RPCS3=str(moteur), **plus),
+            stdout=sortie,
+            stderr=subprocess.STDOUT,
+        )
+        self.addCleanup(lanceur.wait)
+        self.addCleanup(self.ordres.write_text, "fin")
+        return lanceur
+
+    def lignes_rpcs3(self) -> list[str]:
+        chemin = self.run_data / "home/.cache/rpcs3/RPCS3.log"
+        return chemin.read_text(encoding="utf-8").splitlines() if chemin.exists() else []
+
+    def compte(self, texte: str) -> int:
+        return sum(texte in ligne for ligne in self.lignes_rpcs3())
+
+    def finir(self, lanceur) -> None:
+        self.ordres.write_text("fin")
+        self.assertEqual(lanceur.wait(timeout=30), 0, (self.racine / "sortie.log").read_text())
+        attendre_les_suiveurs(self.racine)
+
+    def test_rpcs3_ne_garde_branchees_que_les_places_prises(self):
+        """Le cas de LittleBigPlanet du 7 décembre 2026: un joueur seul, et le jeu voit
+        une manette. Puis un 2P arrive, puis 1P part: aucune règle pour la place 1
+        (réponse du propriétaire), la manette 1 se débranche comme les autres."""
+        lanceur = self.partie_rpcs3()
+        attendre(lambda: self.compte("Evdev device 3 disconnected"), "la place 4 débranchée")
+        self.assertEqual(self.compte("bindPadToDevice failed"), 0)
+        self.assertEqual(self.compte("Evdev device 0 disconnected"), 0)
+        self.assertEqual(self.modes(), [0o600, 0, 0, 0])
+        self.places("1 2")
+        attendre(lambda: self.compte("Evdev device 1 connected") == 2, "la place 2 rebranchée")
+        self.places("2")
+        attendre(lambda: self.compte("Evdev device 0 disconnected"), "la place 1 débranchée")
+        self.assertEqual(self.modes(), [0, 0o600, 0, 0])
+        self.finir(lanceur)
+        # La fin du moteur rebranche tout; la trace dit chaque geste, dans l'ordre.
+        self.assertEqual(self.modes(), [0o600] * 4)
+        gestes = [
+            (ligne["evenement"], ligne.get("place"), ligne.get("places"))
+            for ligne in self.trace()
+            if ligne["evenement"] in ("places", "branchee", "debranchee")
+        ]
+        self.assertEqual(
+            gestes[:9],
+            [
+                ("places", None, [1]),
+                ("debranchee", 2, None),
+                ("debranchee", 3, None),
+                ("debranchee", 4, None),
+                ("places", None, [1, 2]),
+                ("branchee", 2, None),
+                ("places", None, [2]),
+                ("debranchee", 1, None),
+                ("branchee", 1, None),
+            ],
+        )
+        self.assertEqual((self.run_data / "manettes-branchees.err").read_text(), "")
+
+    def test_le_jumeau_quatre_places_prises_quatre_manettes(self):
+        """Le jumeau des quatre Sackboy (A1 et F0 sans suiveur): quatre joueurs assis,
+        aucune manette débranchée."""
+        self.places("1 2 3 4")
+        lanceur = self.partie_rpcs3()
+        attendre(lambda: [e for e in self.trace() if e["evenement"] == "places"], "les places lues")
+        self.assertEqual(self.compte("disconnected"), 0)
+        self.assertEqual(self.compte("Evdev device"), 4)
+        self.assertEqual(self.modes(), [0o600] * 4)
+        self.finir(lanceur)
+
+    def test_rpcs3_lie_ses_quatre_manettes_avant_tout_debranchement(self):
+        """Un nœud illisible au moment de l'`Init` n'est jamais lié: le suiveur attend les
+        quatre « connected ». L'`Init` vient ici une seconde après le départ (LBP1: le
+        fil des manettes 0,7 s après le départ de RPCS3, le 7 décembre 2026)."""
+        lanceur = self.partie_rpcs3(FAUX_INIT_S="1.0")
+        attendre(lambda: self.compte("Evdev device 3 disconnected"), "la place 4 débranchée")
+        self.assertEqual(self.compte("bindPadToDevice failed"), 0, self.lignes_rpcs3())
+        self.assertEqual(self.compte("Input: Evdev device 1 connected"), 1)
+        self.finir(lanceur)
+
+    def test_un_exitspawn_rouvre_tout_avant_le_nouvel_init(self):
+        """Le jumeau rouge E0 et le vert E1: Black Ops II change de programme, RPCS3
+        recommence son `Init` 1,2 s plus tard. Un nœud encore à 0000 à ce moment
+        perdrait sa place pour toute la suite; le suiveur rouvre tout dès l'arrêt, puis
+        réapplique `seats` une fois les quatre liées, et la place 2 se rebranche."""
+        lanceur = self.partie_rpcs3()
+        attendre(lambda: self.compte("Evdev device 3 disconnected"), "la place 4 débranchée")
+        self.ordres.write_text("exitspawn")
+        attendre(
+            lambda: self.compte("Evdev device 3 disconnected") == 2,
+            "la place 4 débranchée après le nouvel Init",
+        )
+        self.assertEqual(self.compte("Using input configuration"), 2)
+        self.assertEqual(self.compte("bindPadToDevice failed"), 0, self.lignes_rpcs3())
+        apres = self.lignes_rpcs3()[
+            [
+                i
+                for i, ligne in enumerate(self.lignes_rpcs3())
+                if "Using input configuration" in ligne
+            ][-1] :
+        ]
+        self.assertEqual(sum("connected" in ligne and "dis" not in ligne for ligne in apres), 4)
+        self.places("1 2")
+        attendre(lambda: self.compte("Evdev device 1 connected") == 3, "la place 2 rebranchée")
+        self.finir(lanceur)
+        self.assertIn("arret", [e["evenement"] for e in self.trace()])
+
+    def test_rpcs3_qui_garde_les_manettes_branchees_le_dit(self):
+        """« Keep pads connected: true » ferait garder aux places libres leur manette
+        pour le jeu: le garde le dit, la partie continue. Le jumeau « false » est la
+        ligne de chaque faux de ce fichier, que `test_rpcs3_qui_applique_le_bon_mode_ne_dit_rien`
+        laisse sans rien dire."""
+        environ = self.rpcs3(self.journal_rpcs3("Async Recompiler (multi-threaded)", garder="true"))
+        sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        (avertissement,) = self.garde()["avertissements"]
+        self.assertEqual(
+            (avertissement["reglage"], avertissement["lu"], avertissement["attendu"]),
+            ("Keep pads connected", "true", "false"),
+        )
+        self.assertIn(
+            "garde: RPCS3 applique « Keep pads connected: true » au lieu de « false »: les "
+            "manettes des places libres restent branchées pour le jeu (ADR D85)",
+            sortie.stdout,
+        )
+
+    def test_un_suiveur_qui_refuse_laisse_la_partie_et_les_quatre_manettes(self):
+        """Un devices.json de trois nœuds: le suiveur refuse, sa raison reste dans
+        l'emplacement, et RPCS3 part avec ses quatre manettes branchées, comme avant D85."""
+        (self.racine / "pads/devices.json").write_text(
+            json.dumps(["/dev/input/event12", "/dev/input/event13", "/dev/input/event9"])
+        )
+        environ = self.rpcs3(self.journal_rpcs3("Async Recompiler (multi-threaded)"))
+        sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        erreur = (self.run_data / "manettes-branchees.err").read_text()
+        self.assertIn("devices.json doit nommer 4 nœuds", erreur)
+        self.assertIn("suiveur sorti avant d'être en place", erreur)
+        self.assertEqual(self.modes(), [0o600] * 4)
+
     # --- MangoHud -------------------------------------------------------------------
 
     def test_mangohud_seulement_sur_demande_et_par_son_lanceur(self):
@@ -748,6 +1089,107 @@ class Lanceurs(unittest.TestCase):
         self.assertFalse(journal.exists())
         (garde,) = (self.run_data / "journaux").glob("*-shad_log.txt")
         self.assertEqual(garde.read_text(), "partie d'hier\n")
+
+    # --- Les manettes branchées de shadPS4, par lien (D85) ---------------------------
+
+    def partie_sdl(self, **plus):
+        moteur = self.faux("shadps4", FAUX_SDL)
+        sortie = (self.racine / "sortie.log").open("w")
+        self.addCleanup(sortie.close)
+        # Le script et ses arguments sont ceux du dépôt, pas une entrée extérieure.
+        lanceur = subprocess.Popen(  # noqa: S603
+            [self.bash, str(ICI / "shadps4.sh"), "/game/input"],
+            env=self.environ(
+                NEL3AB_SHADPS4=str(moteur), XDG_DATA_HOME=str(self.run_data / "xdg"), **plus
+            ),
+            stdout=sortie,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        self.addCleanup(lambda: lanceur.stderr.close())
+        self.addCleanup(lanceur.wait)
+        self.addCleanup(self.ordres.write_text, "fin")
+        return lanceur
+
+    def liens(self) -> dict[str, str]:
+        return {
+            lien.name: os.readlink(lien)
+            for lien in sorted((self.dev / "input").iterdir())
+            if lien.is_symlink()
+        }
+
+    def vu_au_depart(self) -> str:
+        return attendre(
+            lambda: next(
+                (
+                    ligne
+                    for ligne in (self.racine / "sortie.log").read_text().splitlines()
+                    if ligne.startswith("liens=")
+                ),
+                None,
+            ),
+            "le départ du faux moteur",
+        )
+
+    def test_shadps4_ne_voit_que_les_places_prises_dans_les_deux_sens(self):
+        """Cuphead au labo: une place prise apparaît, une place quittée disparaît, et
+        revient. Le moteur ne voit au départ que les liens des places prises: une
+        manette ouverte au départ ne se retire plus par son mode (jumeaux du labo)."""
+        self.places("1 3")
+        lanceur = self.partie_sdl(NEL3AB_MANETTES_PAR_LIENS="1")
+        p = self.dev / "nel3ab"
+        self.assertEqual(self.vu_au_depart(), f"liens=event12>{p}/p1 event9>{p}/p3 ")
+        self.places("1")
+        attendre(lambda: self.liens() == {"event12": f"{p}/p1"}, "la place 3 débranchée")
+        self.places("1 3 4")
+        attendre(
+            lambda: (
+                self.liens() == {"event12": f"{p}/p1", "event9": f"{p}/p3", "event10": f"{p}/p4"}
+            ),
+            "les places 3 et 4 branchées",
+        )
+        self.ordres.write_text("fin")
+        self.assertEqual(lanceur.wait(timeout=30), 0, lanceur.stderr.read())
+        self.assertEqual((self.run_data / "manettes-branchees.err").read_text(), "")
+
+    def test_le_jumeau_sans_la_variable_de_la_salle_rien_ne_change(self):
+        """Une salle qui passe ses nœuds sous leur chemin d'hôte (`--device` simple): le
+        lanceur ne lance aucun suiveur."""
+        self.places("1 3")
+        lanceur = self.partie_sdl()
+        self.assertEqual(self.vu_au_depart(), "liens=")
+        self.ordres.write_text("fin")
+        self.assertEqual(lanceur.wait(timeout=30), 0, lanceur.stderr.read())
+        self.assertFalse((self.run_data / "manettes-branchees.jsonl").exists())
+        self.assertFalse((self.run_data / "manettes-branchees.err").exists())
+
+    def test_shadps4_sans_liens_posables_ne_part_pas(self):
+        """Un /dev/input où le suiveur ne pose rien (la salle ne l'a pas monté), ou un
+        nœud absent de /dev/nel3ab: le moteur n'aurait aucune manette, la partie ne part
+        pas, et la raison reste dans l'emplacement."""
+        for cas, preparer, raison in (
+            ("dossier", lambda: (self.dev / "input").chmod(0o555), "Permission denied"),
+            ("noeud", lambda: (self.dev / "nel3ab/p2").unlink(), "nœuds absents du conteneur"),
+        ):
+            with self.subTest(cas=cas):
+                preparer()
+                if cas == "dossier":
+                    self.assertFalse(os.access(self.dev / "input", os.W_OK))
+                lanceur = self.partie_sdl(NEL3AB_MANETTES_PAR_LIENS="1")
+                sortie = self.racine / "sortie.log"
+                attendre(
+                    lambda lanceur=lanceur, sortie=sortie: (
+                        lanceur.poll() is not None or "liens=" in sortie.read_text()
+                    ),
+                    "la fin du lanceur ou le départ du moteur",
+                )
+                self.assertNotIn("liens=", sortie.read_text(), "le moteur est parti sans liens")
+                self.assertEqual(lanceur.wait(timeout=30), MANETTES_REFUSEES)
+                self.assertIn("la partie ne part pas", lanceur.stderr.read())
+                self.assertIn(raison, (self.run_data / "manettes-branchees.err").read_text())
+                (self.dev / "input").chmod(0o755)
+                (self.dev / "nel3ab/p2").touch()
+                (self.run_data / "manettes-branchees.err").unlink()
 
 
 if __name__ == "__main__":

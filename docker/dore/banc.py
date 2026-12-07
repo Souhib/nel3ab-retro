@@ -301,6 +301,9 @@ def normaliser(
             return "@GID@"
         if valeur == f"HOST_UID={uid}":
             return "HOST_UID=@UID@"
+        # Le /dev/input d'un moteur SDL, au compte de la machine (ADR D85).
+        if precedent == "--tmpfs" and valeur == f"/dev/input:uid={uid},gid={gid},mode=0755":
+            return "/dev/input:uid=@UID@,gid=@GID@,mode=0755"
         return valeur
 
     def commande(argv: list[str]) -> list[str]:

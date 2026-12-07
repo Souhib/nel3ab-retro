@@ -74,6 +74,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import fcntl
 import hashlib
 import ipaddress
 import json
@@ -86,6 +87,8 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, NamedTuple
+
+from moteurs.rpcs3.lbp import signaux
 
 #: La racine du dépôt: la synchronisation des comptes s'y lance avec `-m`.
 DEPOT = Path(__file__).resolve().parents[3]
@@ -807,6 +810,48 @@ def copier_la_base(r: Racines, lancer: Executer, quand: float) -> Path:
 
 # --- Démarrer et arrêter --------------------------------------------------------------------
 
+#: Le verrou commun de chaque commande qui lance, arrête ou retire un conteneur ou un réseau
+#: des services ou de l'import, et de la copie de la base: tenu du premier contrôle à la
+#: dernière commande Docker. Sans lui, `demarrer` et `import-demarrer` partis ensemble lisaient
+#: chacun `docker ps` avant que l'autre ait lancé son PostgreSQL, et deux PostgreSQL
+#: démarraient sur le même dossier de données (relecture du 7 décembre 2026). Ouvert avec
+#: O_CLOEXEC: un programme lancé pendant qu'il est tenu ne le garde pas après son exec.
+VERROU = "services.verrou"
+#: Ce qu'une commande attend qu'une autre rende le verrou, avant de refuser: plus qu'un
+#: redémarrage du Refresh de l'import ou qu'un arrêt, moins qu'un départ entier. Un plafond.
+ATTENTE_VERROU_S = 30
+
+
+@contextlib.contextmanager
+def verrou(
+    r: Racines,
+    attente: float | None = None,
+    attendre: Callable[[float], None] = time.sleep,
+    horloge: Callable[[], float] = time.monotonic,
+) -> Iterator[None]:
+    """Le verrou commun (VERROU), pris sans attendre plus que `attente`, ou un refus."""
+    attente = ATTENTE_VERROU_S if attente is None else attente
+    chemin = r.etat / VERROU
+    try:
+        fd = os.open(chemin, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    except OSError as erreur:
+        raise RefusError(f"verrou {chemin} impossible ({erreur.strerror})") from erreur
+    try:
+        fin = horloge() + attente
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if horloge() >= fin:
+                    raise RefusError(
+                        f"un autre départ, arrêt ou import tient {chemin} depuis {attente:.0f} s"
+                    ) from None
+                attendre(1)
+        yield
+    finally:
+        os.close(fd)
+
 
 def attendre_postgres(
     lancer: Executer,
@@ -831,7 +876,53 @@ def demarrer(
     horloge: Callable[[], float] = time.monotonic,
     maintenant: Callable[[], float] = time.time,
 ) -> int:
+    """Le départ de l'unité: contrôles et lancements sous le verrou commun, puis la
+    synchronisation des comptes, qui ne lance ni n'arrête aucun service, hors du verrou (la
+    copie de la base de chaque heure n'attend pas ses 300 s). Un SIGTERM (`systemctl stop`
+    pendant le départ), SIGHUP ou SIGINT arrête ce qui a été lancé au lieu de le laisser
+    tourner sous dockerd: systemd ne lance pas ExecStop après un départ qui n'a pas abouti."""
     utilisateur = utilisateur or compte()
+    code: int | None = None
+    with signaux.interruptible():
+        try:
+            with verrou(r, attendre=attendre, horloge=horloge):
+                code = _demarrer(r, lancer, utilisateur, attendre, horloge, maintenant)
+            if code != 0:
+                return code
+            fini = lancer(argv_synchroniser(), SYNCHRONISATION_S, herite=True, dossier=DEPOT)
+        except RefusError as refus:
+            dire({"refus": str(refus)})
+            return REFUS
+        except signaux.Interrompu as interruption:
+            if code != 0:
+                dire({"refus": str(interruption)})
+                return REFUS
+            # Les services tournent déjà: ils s'arrêtent comme à l'arrêt de l'unité, copie de
+            # la base et retrait du réseau du jeu compris.
+            dire({"echec": f"départ {interruption} pendant la synchronisation des comptes"})
+            arreter(r, lancer, maintenant)
+            return ECHEC
+    if fini.returncode != 0:
+        dire(
+            {
+                "comptes": f"synchronisation échouée ({fini.returncode}): les comptes déjà créés "
+                f"se connectent; la relancer avec `python3 -m {MODULE_COMPTES} synchroniser`"
+            }
+        )
+        return SANS_COMPTES
+    dire({"services": "en marche"})
+    return 0
+
+
+def _demarrer(
+    r: Racines,
+    lancer: Executer,
+    utilisateur: str,
+    attendre: Callable[[float], None],
+    horloge: Callable[[], float],
+    maintenant: Callable[[], float],
+) -> int:
+    """Les contrôles puis les trois lancements et la sonde; 0 quand les services répondent."""
     try:
         verifier_preparation(r)
         docker_repond(lancer)
@@ -847,7 +938,7 @@ def demarrer(
         for nom in sorted(presents):
             retirer(r, lancer, nom, maintenant())
             dire({"retire": nom, "etat": presents[nom]})
-    except (RefusError, EchecError, OSError) as refus:
+    except (RefusError, EchecError, OSError, signaux.Interrompu) as refus:
         dire({"refus": str(refus)})
         return REFUS
     lances: list[Service] = []
@@ -857,8 +948,10 @@ def demarrer(
             (REFRESH, argv_refresh(r, utilisateur)),
             (RPCN, argv_rpcn(r, utilisateur)),
         ):
-            lancer_un(lancer, service, argv)
+            # Avant son `docker run`: un client tué au bout de son délai (124) ou par un
+            # signal n'empêche pas dockerd de finir de créer le conteneur.
             lances.append(service)
+            lancer_un(lancer, service, argv)
             if service is POSTGRES:
                 attendre_postgres(lancer, attendre, horloge)
                 dire({"repond": POSTGRES.nom})
@@ -869,19 +962,9 @@ def demarrer(
                 f"{(fini.stdout + fini.stderr).strip()}"
             )
         dire({"repondent": [REFRESH.nom, RPCN.nom]})
-    except EchecError as echec:
+    except (EchecError, signaux.Interrompu) as echec:
         defaire(r, lancer, lances, echec, maintenant)
         return ECHEC
-    fini = lancer(argv_synchroniser(), SYNCHRONISATION_S, herite=True, dossier=DEPOT)
-    if fini.returncode != 0:
-        dire(
-            {
-                "comptes": f"synchronisation échouée ({fini.returncode}): les comptes déjà créés "
-                f"se connectent; la relancer avec `python3 -m {MODULE_COMPTES} synchroniser`"
-            }
-        )
-        return SANS_COMPTES
-    dire({"services": "en marche"})
     return 0
 
 
@@ -908,12 +991,21 @@ def defaire(
     r: Racines,
     lancer: Executer,
     lances: list[Service],
-    echec: EchecError,
+    echec: BaseException,
     maintenant: Callable[[], float],
+    role: str = UNITE,
 ) -> None:
-    """Un départ raté: ce qui a été lancé est arrêté puis retiré, journal gardé."""
+    """Un départ raté ou interrompu: chaque service dont le `docker run` a été tenté est
+    arrêté puis retiré, journal gardé, s'il existe. Celui dont le run a échoué sans rien
+    créer n'est pas cherché plus loin."""
     dire({"echec": str(echec)})
+    try:
+        presents: dict[str, str] | None = conteneurs(lancer, role)
+    except RefusError:
+        presents = None
     for service in reversed(lances):
+        if presents is not None and service.nom not in presents:
+            continue
         with contextlib.suppress(EchecError):
             arreter_un(lancer, service)
         try:
@@ -925,8 +1017,18 @@ def defaire(
 def arreter(
     r: Racines, lancer: Executer = executer, maintenant: Callable[[], float] = time.time
 ) -> int:
-    """Refresh, RPCN, la copie de la base, puis PostgreSQL. Chaque étape est tentée même si une
-    autre a échoué: la copie compte plus que l'arrêt propre de RPCN."""
+    """Refresh, RPCN, la copie de la base, puis PostgreSQL, sous le verrou commun. Chaque
+    étape est tentée même si une autre a échoué: la copie compte plus que l'arrêt propre de
+    RPCN."""
+    try:
+        with verrou(r):
+            return _arreter(r, lancer, maintenant)
+    except RefusError as refus:
+        dire({"echec": str(refus)})
+        return ECHEC
+
+
+def _arreter(r: Racines, lancer: Executer, maintenant: Callable[[], float]) -> int:
     try:
         docker_repond(lancer)
         presents = conteneurs(lancer)
@@ -963,24 +1065,55 @@ def arreter(
     return ECHEC if fautes else 0
 
 
+def nettoyer(
+    r: Racines, lancer: Executer = executer, maintenant: Callable[[], float] = time.time
+) -> int:
+    """L'ExecStopPost de l'unité: ce qu'un départ raté, interrompu ou tué a pu laisser.
+
+    systemd le lance après chaque arrêt de l'unité, et aussi après un départ qui n'a pas
+    abouti, où ExecStop ne tourne pas. Chaque conteneur de l'unité encore là est arrêté et
+    retiré, journal gardé, puis le réseau du jeu est retiré. Après un arrêt normal, rien ne
+    reste: aucune commande qui change quelque chose, aucune ligne, et 0. Les conteneurs de
+    l'import ne sont pas les siens. Aucune copie de la base: celle d'un départ raté n'a rien
+    de neuf, et l'arrêt normal l'a déjà faite."""
+    try:
+        with verrou(r):
+            docker_repond(lancer)
+            presents = conteneurs(lancer)
+            fautes = []
+            for service in (REFRESH, RPCN, POSTGRES):
+                if service.nom not in presents:
+                    continue
+                try:
+                    if presents[service.nom] not in ARRETES:
+                        arreter_un(lancer, service)
+                    retirer(r, lancer, service.nom, maintenant())
+                    dire({"nettoye": service.nom, "etat": presents[service.nom]})
+                except (EchecError, OSError) as faute:
+                    fautes.append(str(faute))
+            retirer_le_reseau_du_jeu(lancer)
+    except RefusError as refus:
+        dire({"echec": str(refus)})
+        return ECHEC
+    for faute in fautes:
+        dire({"echec": faute})
+    return ECHEC if fautes else 0
+
+
 def sauvegarder(
     r: Racines, lancer: Executer = executer, maintenant: Callable[[], float] = time.time
 ) -> int:
     """Une copie `pg_dump` de la base de l'unité qui tourne, sans rien arrêter: les contrôles
-    et la rétention de l'arrêt (`copier_la_base`). PostgreSQL de l'unité arrêté (unité
-    arrêtée, ou l'import qui a les siens): aucune copie, et un échec."""
+    et la rétention de l'arrêt (`copier_la_base`), sous le verrou commun. PostgreSQL de
+    l'unité arrêté (unité arrêtée, ou l'import qui a les siens): aucune copie, et un échec."""
     try:
-        docker_repond(lancer)
-        presents = conteneurs(lancer)
-    except RefusError as refus:
-        dire({"echec": str(refus)})
-        return ECHEC
-    if presents.get(POSTGRES.nom) != "running":
-        dire({"echec": f"{POSTGRES.nom} ne tourne pas: aucune copie de la base"})
-        return ECHEC
-    try:
-        dire({"copie": str(copier_la_base(r, lancer, maintenant()))})
-    except (EchecError, OSError) as faute:
+        with verrou(r):
+            docker_repond(lancer)
+            presents = conteneurs(lancer)
+            if presents.get(POSTGRES.nom) != "running":
+                raise EchecError(f"{POSTGRES.nom} ne tourne pas: aucune copie de la base")
+            dire({"copie": str(copier_la_base(r, lancer, maintenant()))})
+    except (RefusError, EchecError, OSError) as faute:
         dire({"echec": str(faute)})
         return ECHEC
     return 0
@@ -1020,7 +1153,8 @@ def retirer_le_reseau_du_jeu(lancer: Executer) -> None:
 
 def sans_l_unite(lancer: Executer) -> dict[str, str]:
     """Les conteneurs de l'import, après avoir vérifié qu'aucun service de l'unité ne tourne:
-    deux PostgreSQL sur le même dossier de données abîmeraient la base."""
+    deux PostgreSQL sur le même dossier de données abîmeraient la base. Appelée sous le
+    verrou commun: l'unité ne peut pas partir entre ce contrôle et le `docker run`."""
     docker_repond(lancer)
     if en_marche := tournent(conteneurs(lancer)):
         raise RefusError(
@@ -1038,8 +1172,26 @@ def import_demarrer(
     horloge: Callable[[], float] = time.monotonic,
     maintenant: Callable[[], float] = time.time,
 ) -> int:
-    """PostgreSQL puis Refresh de l'import, comme `demarrer` les lance, sous leurs noms."""
+    """PostgreSQL puis Refresh de l'import, comme `demarrer` les lance, sous leurs noms, sous
+    le verrou commun; un signal d'arrêt arrête ce qui a été lancé."""
     utilisateur = utilisateur or compte()
+    with signaux.interruptible():
+        try:
+            with verrou(r, attendre=attendre, horloge=horloge):
+                return _import_demarrer(r, lancer, utilisateur, attendre, horloge, maintenant)
+        except (RefusError, signaux.Interrompu) as refus:
+            dire({"refus": str(refus)})
+            return REFUS
+
+
+def _import_demarrer(
+    r: Racines,
+    lancer: Executer,
+    utilisateur: str,
+    attendre: Callable[[float], None],
+    horloge: Callable[[], float],
+    maintenant: Callable[[], float],
+) -> int:
     try:
         verifier_preparation(r)
         presents = sans_l_unite(lancer)
@@ -1051,38 +1203,39 @@ def import_demarrer(
         for nom in sorted(presents):
             retirer(r, lancer, nom, maintenant())
             dire({"retire": nom, "etat": presents[nom]})
-    except (RefusError, EchecError, OSError) as refus:
+    except (RefusError, EchecError, OSError, signaux.Interrompu) as refus:
         dire({"refus": str(refus)})
         return REFUS
     lances: list[Service] = []
     try:
-        lancer_un(lancer, IMPORT_POSTGRES, argv_postgres(r, utilisateur, IMPORT_POSTGRES, IMPORT))
         lances.append(IMPORT_POSTGRES)
+        lancer_un(lancer, IMPORT_POSTGRES, argv_postgres(r, utilisateur, IMPORT_POSTGRES, IMPORT))
         attendre_postgres(lancer, attendre, horloge, IMPORT_POSTGRES.nom)
         dire({"repond": IMPORT_POSTGRES.nom})
-        lancer_un(lancer, IMPORT_REFRESH, argv_refresh(r, utilisateur, IMPORT_REFRESH, IMPORT))
         lances.append(IMPORT_REFRESH)
-    except EchecError as echec:
-        defaire(r, lancer, lances, echec, maintenant)
+        lancer_un(lancer, IMPORT_REFRESH, argv_refresh(r, utilisateur, IMPORT_REFRESH, IMPORT))
+    except (EchecError, signaux.Interrompu) as echec:
+        defaire(r, lancer, lances, echec, maintenant, IMPORT)
         return ECHEC
     dire({"import": "en marche"})
     return 0
 
 
-def import_redemarrer_refresh(lancer: Executer = executer) -> int:
+def import_redemarrer_refresh(r: Racines, lancer: Executer = executer) -> int:
     """Le Refresh de l'import redémarré: son limiteur de publications vit en mémoire
     (`PublishEndpoints.cs:27-31`), la base reste. Le même conteneur, donc les mêmes options."""
     try:
-        presents = sans_l_unite(lancer)
-        if presents.get(IMPORT_POSTGRES.nom) != "running" or IMPORT_REFRESH.nom not in presents:
-            raise RefusError("l'import ne tourne pas, `import-demarrer` d'abord")
+        with verrou(r):
+            presents = sans_l_unite(lancer)
+            if presents.get(IMPORT_POSTGRES.nom) != "running" or IMPORT_REFRESH.nom not in presents:
+                raise RefusError("l'import ne tourne pas, `import-demarrer` d'abord")
+            fini = lancer(
+                ["docker", "restart", f"--timeout={IMPORT_REFRESH.arret_s}", IMPORT_REFRESH.nom],
+                IMPORT_REFRESH.arret_s + 60,
+            )
     except RefusError as refus:
         dire({"refus": str(refus)})
         return REFUS
-    fini = lancer(
-        ["docker", "restart", f"--timeout={IMPORT_REFRESH.arret_s}", IMPORT_REFRESH.nom],
-        IMPORT_REFRESH.arret_s + 60,
-    )
     if fini.returncode != 0:
         raison = f"({fini.returncode}): {fini.stderr.strip()}"
         dire({"echec": f"{IMPORT_REFRESH.nom} non redémarré {raison}"})
@@ -1094,26 +1247,27 @@ def import_redemarrer_refresh(lancer: Executer = executer) -> int:
 def import_arreter(
     r: Racines, lancer: Executer = executer, maintenant: Callable[[], float] = time.time
 ) -> int:
-    """Refresh puis PostgreSQL de l'import, arrêtés et retirés, journaux gardés. Chaque étape
-    est tentée même si l'autre a échoué."""
+    """Refresh puis PostgreSQL de l'import, arrêtés et retirés, journaux gardés, sous le verrou
+    commun. Chaque étape est tentée même si l'autre a échoué."""
     try:
-        docker_repond(lancer)
-        presents = conteneurs(lancer, IMPORT)
+        with verrou(r):
+            docker_repond(lancer)
+            presents = conteneurs(lancer, IMPORT)
+            fautes = []
+            for service in (IMPORT_REFRESH, IMPORT_POSTGRES):
+                if service.nom not in presents:
+                    continue
+                try:
+                    arreter_un(lancer, service)
+                    retirer(r, lancer, service.nom, maintenant())
+                    dire({"arrete": service.nom})
+                except (EchecError, OSError) as faute:
+                    fautes.append(str(faute))
+            # Comme après `arreter`: une salle qui part avant l'unité manque la condition 4.
+            retirer_le_reseau_du_jeu(lancer)
     except RefusError as refus:
         dire({"echec": str(refus)})
         return ECHEC
-    fautes = []
-    for service in (IMPORT_REFRESH, IMPORT_POSTGRES):
-        if service.nom not in presents:
-            continue
-        try:
-            arreter_un(lancer, service)
-            retirer(r, lancer, service.nom, maintenant())
-            dire({"arrete": service.nom})
-        except (EchecError, OSError) as faute:
-            fautes.append(str(faute))
-    # Comme après `arreter`: une salle qui part avant l'unité manque la condition 4.
-    retirer_le_reseau_du_jeu(lancer)
     for faute in fautes:
         dire({"echec": faute})
     return ECHEC if fautes else 0
@@ -1122,6 +1276,7 @@ def import_arreter(
 ACTIONS = (
     "demarrer",
     "arreter",
+    "nettoyer",
     "sauvegarder",
     "import-demarrer",
     "import-redemarrer-refresh",
@@ -1138,12 +1293,14 @@ def principal(arguments: list[str], maison: Path | None = None) -> int:
         return demarrer(r)
     if action == "arreter":
         return arreter(r)
+    if action == "nettoyer":
+        return nettoyer(r)
     if action == "sauvegarder":
         return sauvegarder(r)
     if action == "import-demarrer":
         return import_demarrer(r)
     if action == "import-redemarrer-refresh":
-        return import_redemarrer_refresh()
+        return import_redemarrer_refresh(r)
     return import_arreter(r)
 
 

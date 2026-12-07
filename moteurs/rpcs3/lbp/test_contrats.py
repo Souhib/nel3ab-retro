@@ -535,6 +535,7 @@ class ImportCommeLOutil(unittest.TestCase):
             "moteurs/rpcs3/__init__.py",
             "moteurs/rpcs3/lbp/__init__.py",
             "moteurs/rpcs3/lbp/services.py",
+            "moteurs/rpcs3/lbp/signaux.py",
         ):
             (self.depot / relatif).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(DEPOT / relatif, self.depot / relatif)

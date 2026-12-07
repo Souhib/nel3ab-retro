@@ -57,19 +57,28 @@ WorkingDirectory=/home/souhib/nel3ab-retro
 Environment=HOME=/home/souhib
 ExecStart=/usr/bin/python3 -B -m moteurs.rpcs3.lbp.services demarrer
 ExecStop=/usr/bin/python3 -B -m moteurs.rpcs3.lbp.services arreter
+# Après chaque arrêt, ET après un départ qui n'a pas abouti (raté, dépassé ou
+# interrompu par `systemctl stop`), où systemd ne lance pas ExecStop: arrête et
+# retire les conteneurs de l'unité encore là, journaux gardés, puis le réseau du
+# jeu. Après un arrêt normal, il ne trouve rien et ne fait rien. `demarrer`
+# arrête déjà lui-même ce qu'il a lancé sur un SIGTERM: celui-ci rattrape un
+# départ tué (SIGKILL au bout de TimeoutStopSec) ou un `docker run` dont le
+# conteneur est né après son délai (relecture du 7 décembre 2026).
+ExecStopPost=/usr/bin/python3 -B -m moteurs.rpcs3.lbp.services nettoyer
 # 12: les services tournent, mais la synchronisation des comptes a échoué. Les
 # comptes déjà créés se connectent: l'unité reste active, et `systemctl status`
 # montre le 12 à côté de la ligne qui dit quoi relancer.
 SuccessExitStatus=12
-# Les étapes de `demarrer` qui attendent vraiment: PostgreSQL 60 s, la sonde
-# 150 s (ses 90 s et son conteneur), trois `docker run` de 120 s au plus et la
-# synchronisation 300 s, soit 870 s. Un départ normal prend quelques secondes:
-# au labo du 6 décembre 2026, PostgreSQL a répondu en 2,2 s et Refresh en 2 s.
-TimeoutStartSec=900
-# `arreter`: les délais de `docker stop` (Refresh 30 s, RPCN 30 s, PostgreSQL
-# 60 s), de la copie (120 s) et du retrait du réseau (60 s) font 300 s; le reste
-# laisse passer les journaux et les retraits. Un arrêt de la machine attend au
-# plus 600 s.
+# Les étapes de `demarrer` qui attendent vraiment: le verrou commun 30 s,
+# PostgreSQL 60 s, la sonde 150 s (ses 90 s et son conteneur), trois `docker run`
+# de 120 s au plus et la synchronisation 300 s, soit 900 s. Un départ normal
+# prend quelques secondes: au labo du 6 décembre 2026, PostgreSQL a répondu en
+# 2,2 s et Refresh en 2 s.
+TimeoutStartSec=960
+# `arreter`: le verrou commun (30 s), les délais de `docker stop` (Refresh 30 s,
+# RPCN 30 s, PostgreSQL 60 s), de la copie (120 s) et du retrait du réseau (60 s)
+# font 330 s; le reste laisse passer les journaux et les retraits. Le même délai
+# borne `nettoyer`. Un arrêt de la machine attend au plus 600 s.
 TimeoutStopSec=600
 
 [Install]

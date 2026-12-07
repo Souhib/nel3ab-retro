@@ -20,12 +20,15 @@ réseaux. C'est le labo final (proposition, section 7).
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import hashlib
 import http.server
 import io
 import ipaddress
 import json
+import os
 import shutil
+import signal
 import socket
 import stat
 import subprocess
@@ -360,6 +363,214 @@ class Demarrer(Essai):
         self.assertEqual(self.demarrer(docker), services.REFUS)
         self.assertNotIn(["docker", "rm", "nel3ab-lbp-postgres"], docker.appels[avant:])
         self.assertIn("nel3ab-lbp-postgres", docker.etat["conteneurs"])
+
+
+class Interruption(Essai):
+    """Un départ qui n'aboutit pas ne laisse aucun conteneur en marche: systemd ne lance pas
+    ExecStop après lui (relecture du 7 décembre 2026)."""
+
+    def test_un_run_qui_depasse_son_delai_mais_cree_son_conteneur_est_arrete_aussi(self):
+        """Le client tué à 120 s (124), dockerd finit quand même de créer et de lancer."""
+        for nom, demarrer, attendus in (
+            ("unité", self.demarrer, ["nel3ab-lbp-refresh", "nel3ab-lbp-postgres"]),
+            (
+                "import",
+                self.import_demarrer,
+                ["nel3ab-lbp-import-refresh", "nel3ab-lbp-import-postgres"],
+            ),
+        ):
+            with self.subTest(depart=nom):
+                docker = faux_docker(delai_run=[attendus[0]])
+                self.assertEqual(demarrer(docker), services.ECHEC)
+                self.assertEqual(docker.etat["conteneurs"], {})
+                self.assertEqual([a[-1] for a in docker.appels if a[1] == "stop"], attendus)
+
+    def import_demarrer(self, docker: FauxDocker) -> int:
+        horloge = Horloge()
+        return services.import_demarrer(
+            self.r, docker, "1000:1000", horloge.attendre, horloge, lambda: 1_796_600_000.0
+        )
+
+    def test_un_signal_pendant_les_lancements_arrete_ce_qui_a_ete_lance(self):
+        for numero in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            with self.subTest(signal=numero.name):
+                avant = signal.getsignal(numero)
+                docker = DockerSignale(lambda a: "--name=nel3ab-lbp-rpcn" in a, numero)
+                self.assertEqual(self.demarrer(docker), services.ECHEC)
+                self.assertEqual(docker.envoyes, [numero])
+                self.assertEqual(docker.etat["conteneurs"], {})
+                self.assertEqual(
+                    [a[-1] for a in docker.appels if a[1] == "stop"],
+                    ["nel3ab-lbp-rpcn", "nel3ab-lbp-refresh", "nel3ab-lbp-postgres"],
+                )
+                self.assertIn(f"interrompu par {numero.name}", self.sortie.getvalue())
+                self.assertEqual(signal.getsignal(numero), avant)
+
+    def test_un_signal_pendant_la_synchronisation_arrete_les_services_avec_leur_copie(self):
+        docker = DockerSignale(lambda a: a[1:3] == ["-B", "-m"], signal.SIGTERM)
+        self.assertEqual(self.demarrer(docker), services.ECHEC)
+        self.assertEqual(docker.etat["conteneurs"], {})
+        self.assertEqual(len(list((self.r.etat / "sauvegarde").iterdir())), 1)
+        self.assertNotIn("nel3ab-lbp-jeu", docker.etat["reseaux"])
+        self.assertIn("pendant la synchronisation des comptes", self.sortie.getvalue())
+
+    def test_un_signal_pendant_le_depart_de_l_import_arrete_ce_qui_a_ete_lance(self):
+        docker = DockerSignale(lambda a: "--name=nel3ab-lbp-import-refresh" in a, signal.SIGTERM)
+        self.assertEqual(self.import_demarrer(docker), services.ECHEC)
+        self.assertEqual(docker.etat["conteneurs"], {})
+
+    def test_nettoyer_apres_un_arret_normal_ne_fait_rien(self):
+        """L'ExecStopPost tourne aussi après chaque arrêt normal: sans effet, sans ligne."""
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), 0)
+        self.assertEqual(services.arreter(self.r, docker, lambda: 1_796_700_000.0), 0)
+        avant, sortie = len(docker.appels), len(self.sortie.getvalue())
+        self.assertEqual(services.nettoyer(self.r, docker, lambda: 1_796_700_100.0), 0)
+        self.assertEqual(
+            [a[1:3] for a in docker.appels[avant:]],
+            [["version", "--format"], ["ps", "--all"], ["network", "ls"]],
+        )
+        self.assertEqual(self.sortie.getvalue()[sortie:], "")
+
+    def test_nettoyer_apres_un_depart_tue_arrete_et_retire_les_conteneurs_de_l_unite(self):
+        """Un départ tué sans nettoyage (SIGKILL au bout de TimeoutStopSec): ses conteneurs
+        tournent, l'unité est inactive. Ceux de l'import ne sont pas les siens."""
+        docker = faux_docker()
+        self.assertEqual(self.import_demarrer(docker), 0)
+        self.assertEqual(services.import_arreter(self.r, docker), 0)
+        self.assertEqual(self.demarrer(docker), 0)
+        docker.etat["conteneurs"]["nel3ab-lbp-rpcn"]["etat"] = "exited"
+        docker.etat["conteneurs"]["nel3ab-lbp-import-refresh"] = {
+            "etat": "running",
+            "etiquettes": {"nel3ab.lbp": "import"},
+            "argv": [],
+            "adresses": {},
+            "volumes": {},
+            "journal": "",
+        }
+        self.assertEqual(services.nettoyer(self.r, docker, lambda: 1_796_700_000.0), 0)
+        self.assertEqual(sorted(docker.etat["conteneurs"]), ["nel3ab-lbp-import-refresh"])
+        self.assertEqual(
+            [a[-1] for a in docker.appels if a[1] == "stop"][-2:],
+            ["nel3ab-lbp-refresh", "nel3ab-lbp-postgres"],
+        )
+        self.assertNotIn("nel3ab-lbp-jeu", docker.etat["reseaux"])
+        noms = {p.name.rsplit("-", 1)[0] for p in (self.r.etat / "journaux").iterdir()}
+        self.assertLessEqual({"nel3ab-lbp-refresh", "nel3ab-lbp-rpcn", "nel3ab-lbp-postgres"}, noms)
+
+
+class DockerSignale(FauxDocker):
+    """Le faux docker qui envoie une fois un signal au processus de l'essai juste après un
+    appel donné: le signal arrive comme celui de systemd, pendant que le module attend."""
+
+    def __init__(self, declencheur, numero: int):
+        etat = essai.etat_neuf()
+        etat["images"] = list(services.IMAGES.values())
+        super().__init__(etat)
+        self.declencheur = declencheur
+        self.numero = numero
+        self.envoyes: list[int] = []
+
+    def __call__(self, argv, *arguments, **options):
+        fini = super().__call__(argv, *arguments, **options)
+        if not self.envoyes and self.declencheur([str(m) for m in argv]):
+            self.envoyes.append(self.numero)
+            os.kill(os.getpid(), self.numero)
+        return fini
+
+
+class Verrou(Essai):
+    """Un verrou commun entre le départ, l'arrêt, l'import et la copie de la base: aucun
+    contrôle puis action sans lui."""
+
+    def tenir(self) -> int:
+        fd = os.open(self.r.etat / services.VERROU, os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return fd
+
+    def test_chaque_commande_refuse_sans_rien_lancer_tant_qu_un_autre_tient_le_verrou(self):
+        self.tenir()
+        horloge = Horloge()
+        commandes = (
+            ("demarrer", lambda d: self.demarrer(d, horloge), services.REFUS),
+            (
+                "import-demarrer",
+                lambda d: services.import_demarrer(
+                    self.r, d, "1000:1000", horloge.attendre, horloge
+                ),
+                services.REFUS,
+            ),
+            (
+                "import-redemarrer-refresh",
+                lambda d: services.import_redemarrer_refresh(self.r, d),
+                services.REFUS,
+            ),
+            ("import-arreter", lambda d: services.import_arreter(self.r, d), services.ECHEC),
+            ("arreter", lambda d: services.arreter(self.r, d), services.ECHEC),
+            ("nettoyer", lambda d: services.nettoyer(self.r, d), services.ECHEC),
+            ("sauvegarder", lambda d: services.sauvegarder(self.r, d), services.ECHEC),
+        )
+        with mock.patch.object(services, "ATTENTE_VERROU_S", 0):
+            for nom, appel, code in commandes:
+                with self.subTest(commande=nom):
+                    docker = faux_docker()
+                    self.assertEqual(appel(docker), code)
+                    self.assertEqual(docker.appels, [], "aucune commande Docker")
+        self.assertIn("tient", self.sortie.getvalue())
+        # Le départ de l'unité attend le verrou, au plus ATTENTE_VERROU_S.
+        self.assertEqual(horloge.t, 0)
+
+    def test_l_attente_du_verrou_est_bornee(self):
+        self.tenir()
+        horloge = Horloge()
+        self.assertEqual(self.demarrer(faux_docker(), horloge), services.REFUS)
+        self.assertGreaterEqual(horloge.t, services.ATTENTE_VERROU_S)
+
+    def test_les_controles_et_les_lancements_se_font_sous_le_verrou(self):
+        docker = VerrouObserve(self.r)
+        self.assertEqual(self.demarrer(docker), 0)
+        self.assertEqual(services.arreter(self.r, docker), 0)
+        horloge = Horloge()
+        self.assertEqual(
+            services.import_demarrer(self.r, docker, "1000:1000", horloge.attendre, horloge), 0
+        )
+        self.assertGreater(len(docker.vus), 10)
+        self.assertEqual(
+            [a for a, tenu in docker.vus if not tenu and a[1] != "-B"], [], "hors du verrou"
+        )
+        # La synchronisation des comptes ne lance ni n'arrête aucun service: hors du verrou,
+        # la copie de la base de chaque heure ne l'attend pas.
+        self.assertEqual([tenu for a, tenu in docker.vus if a[1] == "-B"], [False])
+        # Le jumeau: entre deux commandes, le verrou est libre.
+        fd = os.open(self.r.etat / services.VERROU, os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            os.close(fd)
+
+
+class VerrouObserve(FauxDocker):
+    """Le faux docker qui note, à chaque commande, si le verrou commun est tenu par un autre."""
+
+    def __init__(self, r: services.Racines):
+        etat = essai.etat_neuf()
+        etat["images"] = list(services.IMAGES.values())
+        super().__init__(etat)
+        self.chemin = r.etat / services.VERROU
+        self.vus: list[tuple[list[str], bool]] = []
+
+    def __call__(self, argv, *arguments, **options):
+        fd = os.open(self.chemin, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            tenu = False
+        except BlockingIOError:
+            tenu = True
+        finally:
+            os.close(fd)
+        self.vus.append(([str(m) for m in argv], tenu))
+        return super().__call__(argv, *arguments, **options)
 
 
 class Reseaux(Essai):
@@ -731,7 +942,10 @@ class Import(Essai):
         avant = len(docker.lances())
         for nom, appel in (
             ("import-demarrer", lambda: self.import_demarrer(docker)),
-            ("import-redemarrer-refresh", lambda: services.import_redemarrer_refresh(docker)),
+            (
+                "import-redemarrer-refresh",
+                lambda: services.import_redemarrer_refresh(self.r, docker),
+            ),
         ):
             with self.subTest(commande=nom):
                 self.assertEqual(appel(), services.REFUS)
@@ -757,10 +971,10 @@ class Import(Essai):
 
     def test_redemarrer_le_refresh_de_l_import_garde_le_conteneur_et_sa_base(self):
         docker = faux_docker()
-        self.assertEqual(services.import_redemarrer_refresh(docker), services.REFUS)
+        self.assertEqual(services.import_redemarrer_refresh(self.r, docker), services.REFUS)
         self.assertIn("l'import ne tourne pas", self.sortie.getvalue())
         self.assertEqual(self.import_demarrer(docker), 0)
-        self.assertEqual(services.import_redemarrer_refresh(docker), 0)
+        self.assertEqual(services.import_redemarrer_refresh(self.r, docker), 0)
         self.assertEqual(docker.etat["redemarrages"], ["nel3ab-lbp-import-refresh"])
         self.assertEqual(docker.etat["conteneurs"]["nel3ab-lbp-import-postgres"]["etat"], "running")
 
@@ -938,7 +1152,11 @@ class Unite(unittest.TestCase):
             self.valeur("Service", "WorkingDirectory"),
             str(Path(self.salle["WorkingDirectory"]).parent),
         )
-        for cle, action in (("ExecStart", "demarrer"), ("ExecStop", "arreter")):
+        for cle, action in (
+            ("ExecStart", "demarrer"),
+            ("ExecStop", "arreter"),
+            ("ExecStopPost", "nettoyer"),
+        ):
             self.assertEqual(
                 self.valeur("Service", cle).split(),
                 ["/usr/bin/python3", "-B", "-m", "moteurs.rpcs3.lbp.services", action],
@@ -957,7 +1175,8 @@ class Unite(unittest.TestCase):
 
     def test_les_delais_de_l_unite_couvrent_ceux_du_module(self):
         depart = (
-            services.ATTENTE_POSTGRES_S
+            services.ATTENTE_VERROU_S
+            + services.ATTENTE_POSTGRES_S
             + services.ATTENTE_SONDE_S
             + 60
             + 3 * 120
@@ -965,7 +1184,10 @@ class Unite(unittest.TestCase):
         )
         self.assertGreater(int(self.valeur("Service", "TimeoutStartSec")), depart)
         arret = (
-            sum(s.arret_s for s in services.SERVICES) + services.COPIE_S + services.RETRAIT_RESEAU_S
+            services.ATTENTE_VERROU_S
+            + sum(s.arret_s for s in services.SERVICES)
+            + services.COPIE_S
+            + services.RETRAIT_RESEAU_S
         )
         self.assertGreater(int(self.valeur("Service", "TimeoutStopSec")), arret)
 
@@ -982,6 +1204,7 @@ class CommeLUnite(unittest.TestCase):
             "moteurs/rpcs3/__init__.py",
             "moteurs/rpcs3/lbp/__init__.py",
             "moteurs/rpcs3/lbp/services.py",
+            "moteurs/rpcs3/lbp/signaux.py",
         ):
             (self.depot / relatif).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(DEPOT / relatif, self.depot / relatif)

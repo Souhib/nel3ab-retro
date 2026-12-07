@@ -74,6 +74,9 @@ def etat_neuf() -> dict:
         "copie": "ok",
         "meurt": [],
         "echec_run": [],
+        #: Un `docker run --detach` dont le client dépasse son délai (124, comme `executer`)
+        #: pendant que dockerd finit de créer et de lancer le conteneur.
+        "delai_run": [],
         "journal_illisible": [],
         "comptes_code": 0,
         "appels": [],
@@ -415,6 +418,8 @@ class FauxDocker:
             if nom in self.etat["meurt"]:
                 conteneur["etat"] = "exited"
             self.etat["conteneurs"][nom] = conteneur
+            if nom in self.etat.get("delai_run", []):
+                return 124, b"", "délai de 120 s dépassé"
             return 0, hashlib.sha256(nom.encode()).hexdigest().encode() + b"\n", ""
         if "--rm" not in drapeaux:
             raise ValueError("run au premier plan sans --rm")

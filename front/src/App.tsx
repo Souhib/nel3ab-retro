@@ -806,21 +806,25 @@ function Room({
    * relancerait le flux à chaque changement d'étape. */
   const bootingNow = useRef(booting);
   bootingNow.current = booting;
+  /** Cette page connaît-elle son adresse, lu depuis l'effet des annonces sans
+   * l'y mettre en dépendance, comme `bootingNow`. Une relance après « nouvelle
+   * partie » en dépend (`sauvegardeRelancee`). */
+  const identifieeNow = useRef(login !== null);
+  identifieeNow.current = login !== null;
   /** Un jeu tourne et a fini de démarrer: la partie, au sens de la page. */
   const enPartie = playing === true && booting === null;
   /** L'instant de lancement du jeu en cours, d'après l'âge que le salon
    * publie (`Room.partie.depuis_s`, ADR D43) : le temps de jeu du panneau. */
   const lancement = useLancement(room?.partie, enPartie);
-  /** L'emplacement sur lequel CETTE page a lancé le jeu en cours.
+  /** L'emplacement qu'une relance du jeu en cours demande, depuis CETTE page.
    *
-   * Sert à une seule chose: relancer pour changer de manette ne doit pas
-   * annoncer « partie neuve » aux autres. Le worker garde son choix et repart au
-   * bon endroit de toute façon; c'est l'ANNONCE qui envoyait zéro en dur, donc
-   * qui affichait le mauvais nom de sauvegarde sur l'écran de chargement des
-   * autres pages. Un chiffre faux sur l'écran de quelqu'un d'autre est le genre
-   * de défaut que personne ne signale et que tout le monde remarque.
+   * Sert à relancer pour changer d'appareil Wii. L'annonce envoyait zéro en
+   * dur, donc affichait le mauvais nom de sauvegarde sur l'écran de chargement
+   * des autres pages. Après une « nouvelle partie » de cette page avec une
+   * identité, c'est « ma sauvegarde » : la partie qu'elle vient de créer
+   * (`sauvegardeRelancee`, 7 décembre 2026).
    *
-   * `null` quand ce n'est pas nous qui avons lancé: on ne devine pas.
+   * `null` quand la page ne sait pas quoi relancer: on ne devine pas.
    */
   const [ranWith, setRanWith] = useState<Slot | null>(null);
 
@@ -1239,7 +1243,11 @@ function Room({
       (told) => {
         if (told.solo === true) session?.input.prepareSoloPlayer();
         else if (told.solo === false) session?.input.watchOnly();
-        const relance = sauvegardeRelancee(told, session?.input.attribution());
+        const relance = sauvegardeRelancee(
+          told,
+          session?.input.attribution(),
+          identifieeNow.current,
+        );
         if (relance !== undefined) setRanWith(relance);
         const chosen = told.pads?.[session?.input.attribution() ?? ""];
         if (chosen !== undefined && [0, 1, 2, 3].includes(chosen)) {

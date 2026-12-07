@@ -1914,6 +1914,68 @@ const ETAPES = {
     await page.close();
   },
 
+  /** Défaut 1.8 b (lu le 6 décembre 2026, corrigé le 7) : après une
+   * « nouvelle partie » lancée par cette page avec une identité, changer
+   * d'appareil Wii relance « ma sauvegarde » (2), la partie qu'elle vient de
+   * créer. La page d'avant relançait 0 : le worker rangeait cette partie dans
+   * l'historique et repartait à vide. Les jumeaux : sans identité, la partie
+   * neuve commune (0) ; lancée par Bo, une page identifiée ne relance rien et
+   * le dit. Le câblage est celui d'`App.tsx` : l'annonce du salon, l'identité
+   * de `/api/me`, le choix d'appareil du menu et le `begin` envoyé. */
+  async "relance-nouvelle-partie"() {
+    const CAS = [
+      { nom: "identifiée", identite: true, starter: MOI, attendu: 2 },
+      { nom: "sans identité", identite: false, starter: MOI, attendu: 0 },
+      { nom: "lancée par Bo", identite: true, starter: BO, attendu: null },
+    ];
+    for (const cas of CAS) {
+      const page = await nouvelle(PC, {
+        salle: { jeu: 2, identite: cas.identite, bo: cas.starter === BO },
+        stockage: { "nel3ab:name": "Ami" },
+      });
+      await entrer(page);
+      await imageEnPlace(page);
+      // Le salon annonce la nouvelle partie, cette page sur la Wiimote.
+      banc.annoncer({
+        game: "Mario Kart Wii",
+        save: "nouvelle partie",
+        saveSlot: 0,
+        starter: cas.starter,
+        pads: { [MOI]: 1 },
+      });
+      if (!(await jusqua(() => page.$("#booting").then(Boolean), 3000)))
+        throw new Precondition(`${cas.nom} : l'annonce ne montre pas l'écran de chargement`);
+      banc.redemarrer();
+      if (!(await jusqua(() => page.$("#booting").then((b) => !b), 15000)))
+        throw new Precondition(`${cas.nom} : l'écran de chargement ne s'en va pas après le redémarrage`);
+      await imageEnPlace(page);
+      await menu(page, "manettes");
+      const coche = await page.evaluate(() => document.querySelector("#pick-pad-1")?.checked ?? null);
+      if (coche !== true) throw new Precondition(`${cas.nom} : la Wiimote annoncée n'est pas l'appareil coché (${coche})`);
+      const avant = banc.journal.evenements.length;
+      await cliquer(page, "label:has(#pick-pad-0)");
+      const begin = () =>
+        banc.journal.evenements
+          .slice(avant)
+          .map((e) => e.quoi)
+          .find((q) => Array.isArray(q) && q[0] === "preparation" && q[1]?.action === "begin");
+      const refus = () =>
+        page.evaluate(() => document.querySelector(".n3-preparation-error")?.textContent ?? "");
+      await jusqua(async () => begin() !== undefined || (await refus()) !== "", 4000);
+      const envoye = begin();
+      if (cas.attendu === null) {
+        if (envoye) throw new Defaut(`${cas.nom} : la page relance ${JSON.stringify(envoye[1])}`);
+        if (!/bibliothèque/.test(await refus()))
+          throw new Defaut(`${cas.nom} : la page ne dit pas de passer par la bibliothèque (« ${await refus()} »)`);
+      } else {
+        if (!envoye) throw new Precondition(`${cas.nom} : aucun begin envoyé (« ${await refus()} »)`);
+        if (envoye[1].save !== cas.attendu || envoye[1].key !== "mkw.rvz")
+          throw new Defaut(`${cas.nom} : la relance demande ${JSON.stringify(envoye[1])}, pas la sauvegarde ${cas.attendu}`);
+      }
+      await page.close();
+    }
+  },
+
   /** C10 (chantier menus) : entrer dans une salle où un jeu tourne ne montre
    * jamais l'écran de chargement ; une annonce de démarrage le montre. */
   async "arrivee-sans-chargement"() {
@@ -2205,6 +2267,7 @@ const SORTES = {
   // La bande d'un téléphone.
   "preparation-telephone": "tenu",
   "lanceur-ma-sauvegarde": "bureau",
+  "relance-nouvelle-partie": "bureau",
   "arrivee-sans-chargement": "bureau",
   // Au doigt, 44 px.
   "cibles-tactiles": "tenu",

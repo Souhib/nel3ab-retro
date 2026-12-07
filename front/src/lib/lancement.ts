@@ -123,16 +123,34 @@ export function sauvegardeDuLancement(
  * « Ma sauvegarde » (2) est celle de qui lance: le salon la résout par la
  * session qui envoie `begin`. Elle n'est donc la bonne que si cette page a
  * lancé; depuis une autre page, relancer 2 ouvrirait la sauvegarde d'une autre
- * personne. `null`: la page ne sait pas, et demande de passer par la
- * bibliothèque. `undefined`: l'annonce n'en dit rien, la page garde ce qu'elle
- * savait. */
+ * personne.
+ *
+ * « Nouvelle partie » (0) dépend de l'identité (`identifiee`, la page connaît
+ * son adresse). Avec une identité, le worker crée la sauvegarde de qui lance
+ * (`folder_for` rend `joueur-…` pour 0 comme pour 2) : la relance qui suit la
+ * nouvelle partie de CETTE page reprend cette sauvegarde (2). Relancer 0 la
+ * rangeait dans l'historique et repartait à vide (défaut 1.8 b, corrigé le
+ * 7 décembre 2026). Sans identité, 0 est la partie neuve commune de la salle,
+ * `neuve`, que rien ne remet à zéro : la relancer reprend la même partie.
+ * Lancée par une autre page, une page identifiée ne sait pas si la partie en
+ * cours est la sauvegarde de qui a lancé ou la partie commune, et 0 en
+ * commencerait une à son propre nom.
+ *
+ * `null`: la page ne sait pas, et demande de passer par la bibliothèque.
+ * `undefined`: l'annonce n'en dit rien, la page garde ce qu'elle savait. */
 export function sauvegardeRelancee(
   annonce: { saveSlot?: number; starter?: string },
   moi: string | null | undefined,
+  identifiee: boolean,
 ): Slot | null | undefined {
-  if (annonce.saveSlot === 0 || annonce.saveSlot === 1) return annonce.saveSlot;
+  const parMoi = moi != null && annonce.starter === moi;
+  if (annonce.saveSlot === 1) return 1;
+  if (annonce.saveSlot === 0) {
+    if (!identifiee) return 0;
+    return parMoi ? 2 : null;
+  }
   if (annonce.saveSlot !== 2) return undefined;
-  return moi != null && annonce.starter === moi ? 2 : null;
+  return parMoi ? 2 : null;
 }
 
 /** Ce qu'un salon d'avant le 22 novembre 2026 répond à un chef qui lance sans

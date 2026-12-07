@@ -85,6 +85,10 @@ const DEPART = {
    * du 7 décembre 2026) ; il répond comme le vrai, la liste sans elle, ou 503
    * qui nomme les consoles quand la page la demande stricte. */
   sauvegardes: [0],
+  /** Le proxy donne-t-il l'adresse d'Ami (`GET /api/me`) ? Sans, le salon
+   * répond `login: null`, comme sans proxy, et la page prend le prénom gardé
+   * dans le navigateur (7 décembre 2026, relance Wii). */
+  identite: true,
 };
 
 export async function demarrerParcours({ port: demande, page, flux }) {
@@ -173,7 +177,13 @@ export async function demarrerParcours({ port: demande, page, flux }) {
       return json(res, [
         { numero: 1, ouverte: true, redemarre: false, chemin: "/r/1/", jeu: room().game?.name ?? null },
       ]);
-    if (path === "/api/me") return json(res, { name: "Ami", login: "ami@exemple.invalid", publishes: false });
+    if (path === "/api/me")
+      return json(
+        res,
+        state.identite
+          ? { name: "Ami", login: "ami@exemple.invalid", publishes: false }
+          : { name: "", display: "", login: null, publishes: false },
+      );
     if (path === "/api/room") return json(res, room());
     if (path === "/api/room/bindings") return json(res, { pads: {}, keys: {} });
     if (path === "/api/me/bindings") return json(res, { pads: {}, keys: {}, setups: {} });
@@ -368,6 +378,11 @@ export async function demarrerParcours({ port: demande, page, flux }) {
     /** Un démarrage annoncé par le salon, comme après un lancement. */
     annoncer(booting) {
       for (const ws of lobbies) ws.send(`42["booting",${JSON.stringify(booting)}]`);
+    },
+    /** Le worker redémarre sur le jeu annoncé : sa socket d'image tombe, la
+     * page la rouvre et repeint, et l'écran de chargement s'en va. */
+    redemarrer() {
+      for (const ws of videos) ws.terminate();
     },
     fermer: () =>
       new Promise((fini) => {

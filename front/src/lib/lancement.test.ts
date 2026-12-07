@@ -212,20 +212,43 @@ describe("la sauvegarde d'une relance", () => {
   // changement d'appareil Wii sur l'emplacement du lancement d'AVANT, une
   // partie neuve si c'en était une (vérification finale du 22 novembre 2026).
   it("retient « ma sauvegarde » quand cette page a lancé", () => {
-    expect(sauvegardeRelancee({ saveSlot: 2, starter: AMI }, AMI)).toBe(2);
+    expect(sauvegardeRelancee({ saveSlot: 2, starter: AMI }, AMI, true)).toBe(2);
   });
 
   it("ne relance pas sa propre sauvegarde pour celle d'un autre", () => {
     // `save: 2` désigne la sauvegarde de qui lance: depuis la page de Bo, il
     // ouvrirait celle de Bo et pas celle d'Ami. La page ne sait plus, et le dit.
-    expect(sauvegardeRelancee({ saveSlot: 2, starter: AMI }, BO)).toBeNull();
-    expect(sauvegardeRelancee({ saveSlot: 2 }, AMI)).toBeNull();
+    expect(sauvegardeRelancee({ saveSlot: 2, starter: AMI }, BO, true)).toBeNull();
+    expect(sauvegardeRelancee({ saveSlot: 2 }, AMI, true)).toBeNull();
   });
 
-  it("garde les deux emplacements de la salle, et rien sans annonce", () => {
-    expect(sauvegardeRelancee({ saveSlot: 0, starter: AMI }, BO)).toBe(0);
-    expect(sauvegardeRelancee({ saveSlot: 1 }, null)).toBe(1);
-    expect(sauvegardeRelancee({}, AMI)).toBeUndefined();
+  // Défaut 1.8 b, lu le 6 décembre 2026 et corrigé le 7 : avec une identité,
+  // « nouvelle partie » (0) crée la sauvegarde de qui lance (`folder_for`
+  // rend `joueur-…` pour 0 comme pour 2). Relancer avec 0 rangeait dans
+  // l'historique la partie qu'on venait de commencer, et repartait à vide.
+  it("après sa nouvelle partie, une page identifiée reprend la sauvegarde créée", () => {
+    expect(sauvegardeRelancee({ saveSlot: 0, starter: AMI }, AMI, true)).toBe(2);
+  });
+
+  it("sans identité, la partie neuve commune continue", () => {
+    // `folder_for(0, personne absente)` est `neuve`, que rien ne remet à zéro :
+    // relancer avec 0 reprend la même partie.
+    expect(sauvegardeRelancee({ saveSlot: 0, starter: AMI }, AMI, false)).toBe(0);
+    expect(sauvegardeRelancee({ saveSlot: 0, starter: AMI }, BO, false)).toBe(0);
+  });
+
+  it("la nouvelle partie d'un autre ne se relance pas depuis une page identifiée", () => {
+    // 0 depuis cette page commencerait une partie au nom de CETTE personne, et
+    // rangerait la sienne dans l'historique : la partie en cours est celle
+    // de qui a lancé, ou la partie commune. La page ne sait pas laquelle.
+    expect(sauvegardeRelancee({ saveSlot: 0, starter: AMI }, BO, true)).toBeNull();
+    expect(sauvegardeRelancee({ saveSlot: 0 }, AMI, true)).toBeNull();
+  });
+
+  it("garde l'emplacement débloqué, et rien sans annonce", () => {
+    expect(sauvegardeRelancee({ saveSlot: 1 }, null, false)).toBe(1);
+    expect(sauvegardeRelancee({ saveSlot: 1, starter: BO }, AMI, true)).toBe(1);
+    expect(sauvegardeRelancee({}, AMI, true)).toBeUndefined();
   });
 });
 

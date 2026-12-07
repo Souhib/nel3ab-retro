@@ -1302,6 +1302,13 @@ parcours-navigateur-rouge *args:
     git show 122d382:core/crates/worker/src/page/index.html > "$dossier/sans-strict.html"
     node parcours.mjs --page "$dossier/sans-strict.html" --flux "$dossier/flux.h264" \
         --etapes fiche-ma-sauvegarde --rouge-attendu fiche-ma-sauvegarde {{args}}
+    # 74ec223, la page de main du 7 décembre 2026 au soir : après une
+    # « nouvelle partie » d'une page identifiée, changer d'appareil Wii
+    # relançait 0, et le worker rangeait la partie commencée dans
+    # l'historique (défaut 1.8 b).
+    git show 74ec223:core/crates/worker/src/page/index.html > "$dossier/relance-74ec223.html"
+    node parcours.mjs --page "$dossier/relance-74ec223.html" --flux "$dossier/flux.h264" \
+        --etapes relance-nouvelle-partie --rouge-attendu relance-nouvelle-partie {{args}}
 
 # Le focus, le clavier et les menus de la salle, dans un vrai navigateur.
 #

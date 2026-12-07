@@ -47,17 +47,22 @@ fi
 # nôtre (jumeau n3). Le groupe lu est un texte fixe: aucun nom de compte ne passe
 # par ce que le garde peut noter. « rpcn: You are now logged in RPCN » est venu
 # dans 46 salles: 42 entre 9,4 et 21,7 s, puis 54,5 s, 1:48, 4:01 et 4:21, des
-# premiers départs qui compilaient. Au-delà du délai (60 s), la ligne « aucune »
-# peut donc venir d'un départ lent, et elle le dit. Un échec dit son nom tout de
-# suite: « RPCN login attempt failed » (le même compte dans une autre salle, d2)
-# ou « Failed to discover ethernet or ip address » (pas de route, n4).
+# premiers départs qui compilaient; au labo final du 7 décembre 2026, 1:08 et 3:08
+# aux premiers départs de deux emplacements qui compilaient ensemble. La connexion
+# a donc son propre délai, 300 s (NEL3AB_RPCS3_RPCN_S), et non les 60 s du mode de
+# shaders: au-delà, la ligne « aucune » peut encore venir d'un départ très lent, et
+# elle le dit. Un échec dit son nom tout de suite: « RPCN login attempt failed » (le
+# même compte dans une autre salle, d2), « Failed to discover ethernet or ip
+# address » (pas de route, n4) ou « Connection to RPCN Failed! » (RPCN ne répond pas:
+# services arrêtés pendant que le réseau du jeu reste, y1 du labo final).
 if [ "${NEL3AB_RPCS3_EN_LIGNE:-0}" = 1 ]; then
     verifies+=(--reglage "Correctif" "PAT: (Applied patch) \(hash='PPU-[0-9a-f]+', description='(?!Patchwork Combined Patch')" "Applied patch"
         "le correctif du serveur local n'est pas vérifié (ADR D81)"
         "le correctif du serveur local n'est pas appliqué: le jeu ne joindra pas le serveur local (ADR D81)")
-    verifies+=(--reglage "RPCN" '(?:rpcn|NPHandler): (You are now logged in RPCN|RPCN login attempt failed|Failed to discover ethernet or ip address)' "You are now logged in RPCN"
+    verifies+=(--reglage "RPCN" '(?:rpcn|NPHandler): (You are now logged in RPCN|RPCN login attempt failed|Failed to discover ethernet or ip address|Connection to RPCN Failed)' "You are now logged in RPCN"
         "la connexion à RPCN a échoué: la salle joue hors ligne (ADR D81)"
         "aucune connexion à RPCN lue: la salle joue hors ligne, ou son premier départ compile encore (ADR D81)")
+    verifies+=(--reglage-delai-de "RPCN" "${NEL3AB_RPCS3_RPCN_S:-300}")
 fi
 recu rpcs3 "$rpcs3" "${textes[@]}" \
     --ligne firmware="$reglages/dev_flash/vsh/etc/version.txt" \

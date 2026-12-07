@@ -589,8 +589,19 @@ class Lanceurs(unittest.TestCase):
         "LR:0x000f364c]} rpcn: RPCN login attempt failed!"
     )
     SANS_ROUTE = "\u00b7E 0:00:00.336929 NPHandler: Failed to discover ethernet or ip address!"
+    #: Services arrêtés, réseau du jeu resté (y1 du labo final, 7 décembre 2026).
+    INJOIGNABLE = (
+        "\u00b7E 0:01:35.961590 {PPU[0x1000001] Thread (bringup) [HLE:0x00985f44, "
+        "LR:0x000f364c]} rpcn: Connection to RPCN Failed!"
+    )
 
-    def salle_lbp(self, lignes: tuple[str, ...], en_ligne: bool = True, delai: str | None = "0.5"):
+    def salle_lbp(
+        self,
+        lignes: tuple[str, ...],
+        en_ligne: bool = True,
+        delai: str | None = "0.5",
+        delai_rpcn: str | None = "0.5",
+    ):
         """Un faux RPCS3 qui écrit son en-tête, `lignes`, puis le bon mode de shaders, et vit
         une seconde. Les lignes passent par un fichier: elles portent des apostrophes."""
         environ = self.rpcs3("true\n")
@@ -603,6 +614,8 @@ class Lanceurs(unittest.TestCase):
             environ["NEL3AB_RPCS3_EN_LIGNE"] = "1"
         if delai is not None:
             environ["NEL3AB_RPCS3_MODE_S"] = delai
+        if delai_rpcn is not None:
+            environ["NEL3AB_RPCS3_RPCN_S"] = delai_rpcn
         return environ
 
     def test_une_salle_en_ligne_corrigee_et_connectee_ne_dit_rien(self):
@@ -637,12 +650,15 @@ class Lanceurs(unittest.TestCase):
         for ligne, lu in (
             (self.REFUSE, "RPCN login attempt failed"),
             (self.SANS_ROUTE, "Failed to discover ethernet or ip address"),
+            (self.INJOIGNABLE, "Connection to RPCN Failed"),
         ):
             with self.subTest(lu=lu):
                 # Un emplacement neuf par cas: le faux RPCS3 et son firmware s'y recréent.
                 shutil.rmtree(self.run_data)
                 self.run_data.mkdir()
-                environ = self.salle_lbp((self.COMBINE, self.SERVEUR, ligne), delai=None)
+                environ = self.salle_lbp(
+                    (self.COMBINE, self.SERVEUR, ligne), delai=None, delai_rpcn=None
+                )
                 sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
                 self.assertEqual(sortie.returncode, 0, sortie.stderr)
                 (avertissement,) = self.garde()["avertissements"]
@@ -665,6 +681,18 @@ class Lanceurs(unittest.TestCase):
             "lue: la salle joue hors ligne, ou son premier départ compile encore (ADR D81)",
             sortie.stdout,
         )
+
+    def test_la_connexion_a_rpcn_a_son_propre_delai(self):
+        """Au premier départ d'un emplacement qui compile, la connexion vient à 1:08 ou 3:08
+        (labo final): elle n'est pas comptée au délai commun. Le jumeau: le correctif, lui,
+        l'est toujours. Sans NEL3AB_RPCS3_RPCN_S, le lanceur donne 300 s."""
+        environ = self.salle_lbp((self.COMBINE,), delai="0.5", delai_rpcn=None)
+        sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        self.assertIn("aucune ligne « Correctif » en 0.5 s", sortie.stdout)
+        self.assertNotIn("aucune ligne « RPCN » en 0.5 s", sortie.stdout)
+        self.assertIn("aucune ligne « RPCN » avant la fin du moteur", sortie.stdout)
+        self.assertIn('"${NEL3AB_RPCS3_RPCN_S:-300}"', (ICI / "rpcs3.sh").read_text())
 
     def test_le_jumeau_une_salle_hors_ligne_ne_verifie_ni_correctif_ni_rpcn(self):
         """Sans NEL3AB_RPCS3_EN_LIGNE (toute salle PS3 sauf LittleBigPlanet en ligne), rien

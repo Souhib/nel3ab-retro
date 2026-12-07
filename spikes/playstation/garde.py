@@ -3,6 +3,7 @@
 
     python3 garde.py --journal F --pid N --etat F [--motif RE]... [--avertir RE]...
         [--suivre F] [--reglage NOM RE ATTENDU ECART MANQUE]... [--reglage-delai S]
+        [--reglage-delai-de NOM S]...
 
 Lit la sortie du moteur sur l'entrée standard. Chaque ligne repart telle quelle
 vers la sortie (le journal du conteneur, que `keep_crash` garde quand le moteur
@@ -57,6 +58,10 @@ PS3 tombait sous un autre mode que le sien. Depuis le 4 décembre 2026 (ADR
 D75), rpcs3.sh vérifie de la même façon le fichier de réglages du jeu que
 RPCS3 dit appliquer, quand la salle en a écrit un: un autre chemin, ou aucune
 ligne, est dit, et la partie continue avec ce que RPCS3 a choisi.
+`--reglage-delai-de NOM S` donne à un seul réglage son propre délai: la
+connexion à RPCN d'une salle LittleBigPlanet en ligne vient bien après la
+configuration au premier départ d'un emplacement, qui compile (1:08 et 3:08 au
+labo final du 7 décembre 2026), quand le mode de shaders se lit en 0,1 s.
 
 `--etat` n'existe que si le garde a quelque chose à dire. `avertissements`
 liste les lignes notées (heure UTC, ligne entière, source); `signal`, `ligne`,
@@ -181,11 +186,14 @@ class Garde:
         if self.noter(f"{nom}: {lu}", ligne, source, reglage=nom, lu=lu, attendu=attendu):
             self.dire(f"garde: RPCS3 applique « {nom}: {lu} » au lieu de « {attendu} »: {ecart}")
 
-    def reglages_manquants(self, quand: str) -> None:
-        """Les réglages dont aucune ligne n'a dit la valeur appliquée `quand`."""
+    def reglages_manquants(self, quand: str, noms: frozenset[str] | None = None) -> None:
+        """Les réglages (tous, ou ceux de `noms`) dont aucune ligne n'a dit la valeur
+        appliquée `quand`."""
         if self.declenche:
             return
         for nom, _motif, attendu, _ecart, manque in self.reglages:
+            if noms is not None and nom not in noms:
+                continue
             with self.verrou:
                 lu = nom in self.reglages_lus
             ligne = f"aucune ligne « {nom} » {quand}"
@@ -280,7 +288,16 @@ def principal() -> int:
         metavar=("NOM", "RE", "ATTENDU", "ECART", "MANQUE"),
     )
     analyse.add_argument("--reglage-delai", type=float, default=60.0)
+    analyse.add_argument(
+        "--reglage-delai-de", nargs=2, action="append", default=[], metavar=("NOM", "S")
+    )
     options = analyse.parse_args()
+    noms = {nom for nom, *_ in options.reglage}
+    delais = dict.fromkeys(noms, options.reglage_delai)
+    for nom, secondes in options.reglage_delai_de:
+        if nom not in noms:
+            analyse.error(f"--reglage-delai-de {nom}: aucun --reglage de ce nom")
+        delais[nom] = float(secondes)
     garde = Garde(
         options.pid,
         options.etat,
@@ -295,11 +312,15 @@ def principal() -> int:
     if options.suivre is not None:
         suiveur = threading.Thread(target=suivre, args=(garde, options.suivre), daemon=True)
         suiveur.start()
-    if garde.reglages:
-        delai = options.reglage_delai
-        minuterie = threading.Timer(delai, garde.reglages_manquants, args=(f"en {delai:g} s",))
+    minuteries = []
+    for delai in sorted(set(delais.values())):
+        concernes = frozenset(nom for nom, son_delai in delais.items() if son_delai == delai)
+        minuterie = threading.Timer(
+            delai, garde.reglages_manquants, args=(f"en {delai:g} s", concernes)
+        )
         minuterie.daemon = True
         minuterie.start()
+        minuteries.append(minuterie)
     try:
         journal = options.journal.open("a", buffering=1, encoding="utf-8", errors="replace")
     except OSError as erreur:
@@ -323,8 +344,9 @@ def principal() -> int:
     # quand le processus a disparu; on lui laisse lire ses dernières lignes.
     if suiveur is not None:
         suiveur.join(timeout=DELAI_AVANT_KILL)
-    if garde.reglages:
+    for minuterie in minuteries:
         minuterie.cancel()
+    if garde.reglages:
         garde.reglages_manquants("avant la fin du moteur")
     return 0
 

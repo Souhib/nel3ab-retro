@@ -630,6 +630,12 @@ machine".
   wiring is run, not read: on 2026-12-07 the test of `local`'s Chrome switch
   checked that its body named the rule and the proofs, and a `case` that
   always skipped stayed green. It now runs that body under the real `just`.
+  The same day, the eleven C# mutants of our Refresh all touched pure code:
+  every test brought its own database provider, so the server's default
+  provider, the variable it reads and its exit on a refused file ran in no
+  test. When the wiring lives in a program's start, start the real program
+  as a child process (`ArchiveStartupTests`), and keep the twin that shows
+  the observation can see the event.
 - **The dev server and the built page differ both ways.** Vite sends no CSP,
   so `data:` fonts loaded there and the worker refused them; a stale `close`
   event under React StrictMode broke dialogs only in development. Verify under
@@ -1182,6 +1188,7 @@ Markdown alone does not update the site.
 | `just navigateur-hors-porte` | what the gate left out: each driver with `--hors-porte` (phone, tablet, touch and mascot steps), then `manette-garde` and `planche-garde` whole |
 | `just abri-test` | the encrypted NAS copy of the saves, restored from a throwaway repository (needs restic) |
 | `just playstation-test` | the PS2, PS3 and PS4 rooms without an emulator or a GPU: the three engine modules, the disc reader, the title shapes tied to the shared vectors, the engine installer, and the in-container launchers against fake engines (in `local`, not in CI) |
+| `just refresh-essais` | our Refresh's C# tests and their sixteen mutants in the pinned .NET SDK container, against a test PostgreSQL with no network (ADR D84); outside `local`: it needs Docker and network for the NuGet restore; run it with any change to the patch, its tests, the shared vectors or the runner |
 | `just check` | Rust + Python + page, with `salles-dore`, `moteurs-test` and `outils-test` (the Switch shader-compilation counter's own test, since 2026-11-27, the CI gate's own test, since 2026-12-06, and the local gate's Chrome rule with the drivers' step choice, since 2026-12-07): the shared code-quality recipe, run by CI in parallel jobs that `porte` checks against this recipe's whole tree (ADR D78) |
 | `just front-static`, `just front-test` | the two halves of `front` (types, lint and format; Vitest), split on 2026-12-06 so CI runs the second in Bunpō shards; `just front` runs both, in that order |
 | `just salles-dore` | every external room script run as the worker runs it, under the machine's account, under another account and on a copy, compared with `docker/dore/*.json` (in `check`) |

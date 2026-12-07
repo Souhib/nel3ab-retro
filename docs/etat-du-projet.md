@@ -162,6 +162,23 @@ s'étaient arrêtées sur des essais de minutage sans rapport, pendant que des
 salles PS3 du propriétaire chargeaient la machine. Les six contrôles rouges
 des pilotes touchés, rouges comme attendu. `save-options-test` vert.
 
+**Au 7 décembre, le soir : notre version de Refresh, relue et corrigée sur
+la branche `chantier/refresh-archive`, pas encore fusionnée ni mise en
+service.** (Carnet : « 7 décembre 2026, le soir : ce que la relecture de
+notre Refresh a fait corriger ». ADR D84, « After the review ».) Un second
+labo a vu les classements de l'archive à l'écran dans LBP1, LBP2 et LBP3. La
+relecture a fait ajouter des essais qui lancent le vrai serveur (la
+variable, le fournisseur par défaut, l'arrêt sur un fichier refusé) et une
+recette qui les relance avec seize mutants, `just refresh-essais`, hors de
+`local`. L'image est reconstruite avec le mode des fichiers officiels :
+`sha256:49188038…` remplace `43c0c21d…`. Le contrôle avant Docker applique
+les règles du code C#, tenues par 59 vecteurs partagés ; `verifier.py
+--chiffres` exige des cœurs et des pouces égaux à l'archive. L'ordre de mise
+en service change : le fichier des chiffres avant la fusion, puis la fusion
+et le redémarrage enchaînés, `outils.json` après. La licence AGPL demande une
+décision du propriétaire avant la mise en service (ADR D84, « To decide
+before going live »).
+
 **Au 7 décembre, l'après-midi : notre version de Refresh est construite et
 éprouvée sur la branche `chantier/refresh-archive`, pas encore fusionnée ni
 mise en service.** (Carnet : « 7 décembre 2026, l'après-midi : notre version de
@@ -171,7 +188,8 @@ niveau les chiffres de l'archive 2023 (cœurs, parties, parties uniques, fins
 de niveau, pouces, et le karma qui en découle), lus dans
 `~/.local/share/nel3ab/lbp/chiffres-archive.json`, qu'écrit
 `importer.py chiffres` ; LBP1 montre les étoiles de l'archive. L'image
-`nel3ab/refresh:v3.7.2-archive.1` (`sha256:43c0c21d…`) est l'officielle avec
+`nel3ab/refresh:v3.7.2-archive.1` (`sha256:43c0c21d…`, reconstruite le soir
+en `sha256:49188038…`) est l'officielle avec
 trois assemblages recompilés par-dessus ; la recette, la retouche et le
 manifeste sont dans `moteurs/rpcs3/lbp/refresh/`. La révision non retouchée,
 recompilée par la même recette, égale l'image officielle octet pour octet

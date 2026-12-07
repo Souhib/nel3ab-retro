@@ -1114,7 +1114,11 @@ mkdir -m 700 ~/.local/share/nel3ab/lbp/import
     --source-lbp3 "$LABO/final/salles/sources/lbp3/BCES01663_USER1"
 ```
 
-Puis les chiffres de l'archive (ADR D84), que l'unité exige au départ :
+Puis les chiffres de l'archive (ADR D84), que l'unité exige au départ. Lors
+d'une mise à jour du code qui les demande pour la première fois, ils
+s'écrivent avant la fusion, depuis le worktree (ADR D84, « Going live ») ;
+l'unité refuse, avant Docker et avec la cause, un fichier que Refresh
+refuserait :
 
 ```
 /usr/bin/python3 -B -m moteurs.rpcs3.lbp.importer chiffres \
@@ -1125,7 +1129,10 @@ Puis les chiffres de l'archive (ADR D84), que l'unité exige au départ :
 
 Puis l'unité (tableau plus haut), qui crée les comptes en démarrant, et la
 vérification, l'unité en marche, six minutes après son départ (le travail de
-fond de Refresh ajoute les chiffres à 500 niveaux par minute) :
+fond de Refresh ajoute les chiffres à 500 niveaux par minute). Elle exige
+des cœurs et des pouces égaux à ceux du fichier (personne n'en donne en
+lecture seule), des joueurs uniques et des parties au moins égaux, et ne lit
+pas les fins de niveau :
 
 ```
 /usr/bin/python3 -B -m moteurs.rpcs3.lbp.verifier \
@@ -1136,13 +1143,18 @@ fond de Refresh ajoute les chiffres à 500 niveaux par minute) :
 
 Enfin la clé `lbp` dans `ps3.json`, et `just deploy-check`.
 
-- **Notre Refresh** se construit sur la machine, aucun registre ne le sert :
+- **Notre Refresh** se construit sur la machine, aucun registre ne le sert,
+  depuis un worktree (la recette refuse l'arbre principal, où elle
+  réécrirait son manifeste hors d'une fusion) :
   `/usr/bin/python3 -B -m moteurs.rpcs3.lbp.refresh.construire --archive
   <archive GitHub de 4060ec45> --travail <dossier>` (son en-tête dit où la
   prendre). Une image reconstruite a un autre identifiant : le reporter de
-  `manifeste.json` dans `IMAGES["refresh"]` de `services.py`. Le départ de
-  l'unité et celui de l'import refusent une image absente ou sans nos
-  étiquettes, et nomment cette commande.
+  `manifeste.json` dans `IMAGES["refresh"]` de `services.py`, commiter les
+  deux et fusionner. Le départ de l'unité et celui de l'import refusent une
+  image absente ou sans nos étiquettes, et disent ce remède entier. Elle
+  n'existe que dans le Docker de la machine. Ses essais C# et leurs mutants :
+  `just refresh-essais`, à chaque changement de la retouche (hors de
+  `local`, il demande Docker et le réseau pour NuGet).
 - **La préparation** vérifie tout sans rien écrire, puis ne fait que ce qui
   manque, dossiers en 700 et secrets en 600. Un produit déjà là mais
   différent est refusé, jamais écrasé. Une image Docker absente est nommée

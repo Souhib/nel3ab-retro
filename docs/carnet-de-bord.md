@@ -40534,9 +40534,172 @@ version modifiée que des gens utilisent à travers le réseau, de leur offrir
 le code source de cette version. Le nôtre est dans le dépôt : la retouche,
 la recette et l'empreinte de la source de départ.
 
-**Pas encore vu :** une vraie partie de LittleBigPlanet qui affiche ces
-classements à l'écran, et la mise en service elle-même (ADR D84, « Going
-live », qui demande `sudo` pour relancer l'unité).
+**Pas encore vu, cet après-midi-là :** une vraie partie de LittleBigPlanet
+qui affiche ces classements à l'écran, et la mise en service elle-même (ADR
+D84, « Going live », qui demande `sudo` pour relancer l'unité). Les
+classements ont été vus à l'écran le soir même, dans les trois jeux (entrée
+suivante) ; la mise en service reste à faire.
+
+### 7 décembre 2026, le soir : ce que la relecture de notre Refresh a fait corriger
+
+Deux regards ont suivi l'après-midi. Un second labo a éprouvé l'image dans de
+vraies salles, et une relecture indépendante a lu tout le chantier. Le labo
+n'a trouvé aucun écart au code. La relecture en a trouvé deux moyens et neuf
+faibles. Voici ce qu'ils ont appris, et ce qui a changé sur la branche, qui
+n'est toujours ni fusionnée ni en service.
+
+**Vu dans le jeu.** Trois salles en ligne, par le vrai adaptateur, sur une
+copie de la base. Dans LittleBigPlanet 1, « Most Hearted » et « Highest
+Rated » ; dans LittleBigPlanet 2, « Most Hearted », « Highest Rated » et
+« Most Played » ; dans LittleBigPlanet 3, « Community's Favorites ».
+Chaque liste montre les niveaux de l'archive dans son ordre, avec ses
+chiffres : Bora Bora Island Water Sports en tête, 266 665 cœurs. Avec l'image
+officielle, ou la nôtre sans le fichier, LittleBigPlanet 2 répond « Sorry, no
+results were found ». Les captures ont été lues une à une.
+
+**Le câblage que personne n'éprouvait.** Pour parler à sa base, Refresh passe
+par un « fournisseur », l'objet qui ouvre chaque connexion. Les essais de
+Refresh fabriquent le leur, un fournisseur d'essai qui remplace celui du
+serveur. Or c'est dans le fournisseur du serveur, et dans les lignes qui le
+construisent, que vivait l'essentiel de la retouche : lire la variable, donner
+l'archive au fournisseur, et s'arrêter net sur un fichier refusé. Aucun essai
+ne passait par là, et les onze mutants de l'après-midi ne touchaient que les
+calculs. La relecture l'a montré sans rien lancer : retirer l'archive du
+fournisseur, ou l'arrêt sur un fichier refusé, aurait laissé les sept essais
+verts.
+
+La réponse est un essai qui lance le vrai programme, celui que l'image
+démarre, comme un processus enfant, contre une base à lui. Avec le fichier,
+le travail de fond du serveur doit recalculer de lui-même un niveau resté à
+la version de l'original. Sans la variable, la même observation doit voir le
+recalcul de l'original : c'est la preuve qu'elle sait voir. Avec un fichier
+absent ou une racine « ABC », le serveur doit sortir avec le code 1 en moins
+de 30 secondes, dire pourquoi, et n'avoir jamais créé sa base. Cinq nouveaux
+mutants sont tous rouges. Sans l'arrêt, par exemple, l'essai dit « absent:
+still running after 00:00:30 » : le serveur continuait sans l'archive.
+D'autres essais sont venus avec : une note donnée après l'archive garde ses
+pouces (sinon un vote les effaçait jusqu'au recalcul suivant), les Cool
+Levels plus bas, et les vecteurs partagés.
+
+**Une recette au lieu d'un dossier de labo.** Ces essais ne vivaient que dans
+le dossier du labo, que le propriétaire peut supprimer. `just refresh-essais`
+les relance : la source, les deux retouches, la restauration NuGet (la seule
+étape qui a le réseau), un PostgreSQL d'essai sans réseau, la suite entière
+de Refresh, puis chacun des seize mutants, qui doit rougir les essais qu'il
+nomme. Le verdict est lu dans le rapport TRX, pas dans ce que la console
+affiche. La recette reste hors de la porte `local`, comme les contrôles
+`-rouge` : elle demande Docker et le réseau, et se lance à chaque changement
+de la retouche. Son premier passage complet a duré 19 min 18 s : la suite
+entière de Refresh, 583 essais, 581 réussis et les 2 que l'original saute
+lui-même ; les 14 essais nel3ab verts ; les 16 mutants tués, chacun sur
+l'essai qui le nomme.
+
+**Un mode de fichier mal recopié.** Le Dockerfile recopiait les six fichiers
+en mode 0744, « comme l'amont », disait le commentaire. C'était faux : dans
+l'image officielle, ces fichiers sont en 0644. Le mode 0744 est celui des 54
+bibliothèques NuGet, et le commentaire avait pris l'un pour l'autre. Cela ne
+change rien au fonctionnement, mais un texte faux dans une recette est un
+piège pour la suivante. L'image a été reconstruite en 0644 : nouvel
+identifiant `sha256:49188038…`, mêmes octets pour les six fichiers. Relue
+couche par couche contre l'officielle, elle ne diffère plus que par le
+contenu de ces six fichiers et par ses étiquettes, sans écart de mode ni de
+propriétaire.
+
+**Quatre mutants Python survivants.** La relecture en avait rejoué dix, et
+quatre passaient les essais : la borne de 1 à 5 des étoiles de LBP1 retirée,
+un reçu d'import sans sa liste d'échecs accepté, deux niveaux de même racine
+non refusés (le second aurait pris en silence les chiffres du premier), et la
+preuve de la source aveugle à un fichier officiel que la recompilation
+n'aurait pas produit. Chacun a maintenant son essai, vu rouge.
+
+**Les mêmes règles des deux côtés.** Avant de lancer Docker, l'unité
+vérifiait la forme du fichier, pas son contenu. Un fichier que Refresh
+refuse, une racine en majuscules par exemple, passait ce contrôle, et le
+départ échouait au bout de 100 secondes sur « refresh ne répond pas »,
+avec la cause enfouie dans le journal de Refresh. Les fichiers d'essai du
+côté Python étaient d'ailleurs eux-mêmes refusés par le vrai Refresh : il
+leur manquait trois champs. La vérification reprend maintenant toutes les
+règles du code C#. Pour qu'elles ne divergent pas, 59 « vecteurs partagés »
+(des fichiers d'exemple avec la réponse attendue) sont jugés par les deux
+côtés, chacun dans ses essais. Le code C# a tranché les cas douteux : il
+accepte une clé en double à l'intérieur de « source » et huit niveaux
+d'imbrication, et il refuse une marque d'ordre UTF-8 en tête de fichier, un
+nombre écrit `1.0` ou `1e2` et neuf niveaux. Le Python dit pareil. L'outil
+qui écrit le fichier relit aussi ses propres octets avec ces règles avant
+d'écrire.
+
+**Une vérification qui ne voyait qu'un plancher.** `verifier.py --chiffres`
+demandait seulement que chaque compteur atteigne au moins celui de l'archive.
+Une archive comptée deux fois serait passée. Comme le serveur est en lecture
+seule, personne ne peut y donner un cœur ni une note : les cœurs et les
+pouces doivent maintenant être égaux à ceux de l'archive. Les joueurs
+uniques et les parties restent « au moins », car une partie reste permise.
+L'API ne donne pas les parties, alors l'outil les lit dans la liste « newest »
+de LBP3, connecté comme `archive`. Les fins de niveau ne sont pas lues :
+seule la page de chaque niveau les porte, 2 534 demandes que les limites de
+Refresh étaleraient sur des dizaines de minutes. Le rapport le dit, au lieu
+de compter un chiffre qu'il n'a pas lu.
+
+**Ce que l'archive change aussi : les Cool Levels.** Toutes les dix minutes,
+Refresh calcule un score « cool » pour chaque niveau. Il compte les cœurs,
+les pouces et les joueurs uniques, avec un poids différent selon le jeu,
+puis multiplie le total par un facteur qui baisse avec l'âge du niveau. Ces
+compteurs portent maintenant l'archive. Avant, les 2 534 niveaux de l'archive,
+publiés par l'import en un quart d'heure, avaient tous le même score. Ils
+sont désormais rangés par leurs chiffres de 2023, et la recherche par texte,
+qui trie sur ce même score, aussi. Un niveau qu'un joueur publiera plus tard
+partira loin derrière : après cinq mois, un niveau de l'archive avec quelque
+370 cœurs le dépasse encore. Un essai C# le montre (égalité sans l'archive,
+ordre avec), mais personne n'a encore regardé ces listes dans une salle.
+
+**Le remède entier.** Une image reconstruite a un autre identifiant, et
+l'unité désigne l'image par cet identifiant. Le refus d'une image absente
+disait « la construire », ce qui ne suffisait pas : il dit maintenant de la
+reconstruire depuis un worktree, de reporter le nouvel identifiant dans
+`services.py`, de commiter et de fusionner. La recette, elle, réécrivait son
+manifeste à côté d'elle, donc dans l'arbre principal si on la lançait de
+là, alors que cet arbre ne change que par une fusion. Elle refuse
+maintenant de tourner dans l'arbre principal d'un dépôt. L'image n'existe
+que dans le Docker de la machine : perdue, il faudrait la reconstruire,
+avec le réseau, avant que LittleBigPlanet reparte.
+
+**Une fenêtre de panne dans la mise en service.** L'ordre prévu fusionnait,
+puis écrivait le fichier des chiffres. Entre les deux, tout départ de l'unité
+aurait été refusé, par exemple au redémarrage de la machine ou de Docker,
+et LittleBigPlanet serait resté arrêté. Le fichier s'écrit maintenant avant
+la fusion, depuis le worktree : l'ancien code ne le lit pas. Puis la fusion
+et le redémarrage s'enchaînent. `outils.json` ne peut pas venir avant : il
+porte le chemin du code, et écrit depuis le worktree il pointerait là. Il
+vient donc après, depuis l'arbre principal. D'ici là, les outils lancent la
+ligne de commande de Refresh sur l'image officielle, qui fait la même chose,
+et qu'il faut garder sur la machine jusqu'à cette étape.
+
+**La licence, à décider.** L'AGPL demande d'offrir le code de la version
+modifiée aux joueurs. Le dépôt est public, mais rien n'est poussé, aucune
+offre n'est faite aux joueurs, et le serveur nomme le dépôt de l'original.
+C'est au propriétaire de choisir avant la mise en service. Une piste :
+pousser `main`, et mettre son adresse dans le texte que LittleBigPlanet 2
+affiche à chaque connexion, les conditions du serveur.
+
+**Trois choses que le second labo a apprises.**
+
+- Une partie de LittleBigPlanet 1 compte deux parties. Le jeu envoie
+  `enterLevel` puis `play`, et Refresh compte les deux. C'est l'original,
+  pas la retouche : il touche la production telle qu'elle est.
+- Refresh limite les listes par adresse. Un client du labo avait lu 60 pages
+  depuis l'adresse que Docker a ensuite donnée à une salle. LittleBigPlanet 1
+  y a reçu des refus pendant trois minutes, affichés « Sorry, no results were
+  found ». Une salle a sa propre adresse ; on n'a pas mesuré si quelqu'un qui
+  parcourt vite les listes peut atteindre la limite.
+- Après un plantage de RPCS3, le fichier `capture.pid` d'une salle était
+  resté, et le départ suivant du même emplacement a échoué, parce que le
+  nouveau conteneur avait donné ce numéro à un autre processus. C'est hors du
+  champ de ce chantier, noté seulement.
+
+**Pas encore vu :** une vraie partie jouée dans RPCS3 qui fait bouger les
+compteurs (les parties du labo étaient des requêtes envoyées comme le jeu
+les envoie), les Cool Levels et la recherche dans une salle, et la mise en
+service elle-même.
 
 ### 7 décembre 2026, le soir : un Sackboy que personne n'a habillé
 
@@ -44011,6 +44174,17 @@ autres : le Refresh qui tourne arrête alors le sien, jusqu'à son redémarrage.
 **Cool Levels** : une catégorie de LittleBigPlanet, les niveaux en vue du
 moment. Refresh la recalcule toutes les dix minutes, par son travailleur de
 fond.
+
+**Fournisseur de base (Refresh)** : l'objet par lequel Refresh ouvre chaque
+connexion à sa base ; notre version lui donne les chiffres de l'archive, qu'il
+passe à chaque connexion.
+
+**Processus enfant** : un programme qu'un autre lance et attend ; un essai
+peut ainsi démarrer le vrai serveur, lire ce qu'il écrit et son code de
+sortie, puis l'arrêter.
+
+**Rapport TRX** : le fichier XML où `dotnet test` écrit le résultat de chaque
+essai (réussi, échoué, sauté), plus sûr à lire que ce que la console affiche.
 
 **Étiquette Docker (label)** : une paire nom et valeur posée sur un conteneur
 à sa création (`--label nom=valeur`). Docker la garde tant que le conteneur

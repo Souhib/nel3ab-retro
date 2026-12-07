@@ -40,6 +40,7 @@ RPCN reçus au lancement : une demande ne choisit qu'un chemin.
 import argparse
 import base64
 import contextlib
+import functools
 import hashlib
 import json
 import os
@@ -374,6 +375,16 @@ def rpcn_connexion(hote: str, port: int, npid: str, mot_de_passe: str) -> dict:
 # --- HTTP ----------------------------------------------------------------------------------------
 
 
+@functools.cache
+def _ouvreur() -> urllib.request.OpenerDirector:
+    """Sans mandataire : un `http_proxy` de l'environnement enverrait ailleurs ce qui va à Refresh.
+
+    Fait une fois : `build_opener` prépare aussi un contexte TLS, 16 ms à chaque appel
+    (mesuré le 7 décembre 2026), soit l'essentiel du temps d'une demande au relais.
+    """
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def http_direct(
     base: str,
     methode: str,
@@ -390,10 +401,8 @@ def http_direct(
     demande = urllib.request.Request(  # noqa: S310 -- schéma vérifié juste au-dessus
         base.rstrip("/") + chemin, data=corps, method=methode, headers=entetes or {}
     )
-    # Sans mandataire : un `http_proxy` de l'environnement enverrait ailleurs ce qui va à Refresh.
-    ouvreur = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with ouvreur.open(demande, timeout=delai) as reponse:
+        with _ouvreur().open(demande, timeout=delai) as reponse:
             return Reponse(reponse.status, reponse.read())
     except urllib.error.HTTPError as erreur:
         return Reponse(erreur.code, erreur.read())

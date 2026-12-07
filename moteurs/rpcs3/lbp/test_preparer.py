@@ -61,6 +61,11 @@ RPCN = {
     "server_redirs.cfg": b"redirs\n",
 }
 RESSOURCES = [b"niveau A, LVLb", b"plan B, PLNb", b"texture C, TEX "]
+#: Le texte d'accueil que la préparation de D81 a écrit en production le 7 décembre 2026.
+ANCIENNE_LICENCE = (
+    "Serveur LittleBigPlanet de nel3ab, local et hors ligne. "
+    "Niveaux de l'archive dry23 (fevrier 2023), sans publication."
+)
 
 
 def sha256(octets: bytes) -> str:
@@ -101,6 +106,15 @@ def magasin(racine: Path, ressources: list[bytes]) -> tuple[Path, Path]:
     index = racine / "ressources.jsonl"
     index.write_text("\n".join(lignes) + "\n", encoding="utf-8")
     return source, index
+
+
+def contenus(racine: Path) -> dict[str, tuple[bytes, int]]:
+    """Chaque fichier sous `racine`, son contenu et son mode."""
+    return {
+        str(chemin.relative_to(racine)): (chemin.read_bytes(), stat.S_IMODE(chemin.stat().st_mode))
+        for chemin in sorted(racine.rglob("*"))
+        if chemin.is_file() and not chemin.is_symlink()
+    }
 
 
 def modes(racine: Path) -> dict[str, int]:
@@ -404,6 +418,48 @@ class Preparation(Essai):
         # Le jumeau: une clé que Refresh ajoute de lui-même ne gêne pas.
         chemin.write_text(json.dumps({**reglages, "MaintenanceMode": False}))
         self.preparer()
+
+    def test_le_texte_d_accueil_dit_la_licence_et_l_adresse_du_code(self):
+        """ADR D84, décision du propriétaire du 7 décembre 2026: LBP2 montre `LicenseText` en tête
+        de son EULA; sa dernière ligne dit que ce Refresh est modifié et où est son code."""
+        self.preparer()
+        chemin = self.r.etat / "refresh" / "refreshGameServer.json"
+        texte = json.loads(chemin.read_text(encoding="utf-8"))["LicenseText"]
+        self.assertEqual(
+            texte.splitlines(),
+            [
+                ANCIENNE_LICENCE,
+                "Ce serveur est une version modifiee de Refresh (licence AGPL-3.0), dont le code "
+                "est sur https://github.com/Souhib/nel3ab-retro",
+            ],
+        )
+        self.assertTrue(texte.isascii())
+
+    def test_jumeau_le_texte_d_accueil_d_avant_est_refuse_puis_reecrit_une_fois_retire(self):
+        """La production a le fichier que D81 a écrit, sans la ligne. La préparation refuse en
+        nommant la clé et ne le touche pas, avant `outils.json`; retirés tous deux, elle les
+        réécrit, et le reste est « déjà là », octet pour octet (étape de mise en service de D84)."""
+        with mock.patch.object(preparer, "LICENCE", ANCIENNE_LICENCE):
+            self.preparer()
+        chemin = self.r.etat / "refresh" / "refreshGameServer.json"
+        outils = self.r.config / preparer.OUTILS
+        avant = contenus(self.dossier / "maison")
+        with self.assertRaisesRegex(RefusError, "d'autres valeurs pour LicenseText$"):
+            self.preparer()
+        self.assertEqual(contenus(self.dossier / "maison"), avant)
+        chemin.unlink()
+        outils.unlink()
+        self.preparer()
+        apres = contenus(self.dossier / "maison")
+        relatifs = {str(p.relative_to(self.dossier / "maison")) for p in (chemin, outils)}
+        self.assertEqual(
+            {c: v for c, v in apres.items() if c not in relatifs},
+            {c: v for c, v in avant.items() if c not in relatifs},
+        )
+        reglages = json.loads(chemin.read_text(encoding="utf-8"))
+        self.assertEqual(reglages["LicenseText"], preparer.LICENCE)
+        self.assertIn(preparer.DEPOT_PUBLIC, reglages["LicenseText"])
+        self.assertEqual(stat.S_IMODE(chemin.stat().st_mode), 0o600)
 
 
 class Correctif(Essai):

@@ -101,10 +101,19 @@ COMMANDES_IMPORT = {
     "redemarrer_refresh": "import-redemarrer-refresh",
     "arreter": "import-arreter",
 }
-#: Le texte que Refresh montre au jeu. En ASCII, comme au labo, qui n'a pas essayé d'accent.
+#: Le dépôt public où est le code de la version de Refresh qui tourne (ADR D84): `main` y est
+#: poussé avant le redémarrage qui met une version en service. En https et sans identifiant.
+DEPOT_PUBLIC = "https://github.com/Souhib/nel3ab-retro"
+#: Le texte que Refresh montre au jeu: LBP2 l'affiche en tête de son EULA à la connexion, avant
+#: l'avis AGPL de Refresh (`WelcomeEndpoints.cs:36`). En ASCII, comme au labo, qui n'a pas essayé
+#: d'accent. La seconde ligne, décidée par le propriétaire le 7 décembre 2026 (ADR D84), dit que
+#: ce Refresh est modifié et où est son code. Le saut de ligne est un de plus dans un texte que
+#: Refresh coupe déjà lui-même par des sauts de ligne, et que le labo a vu s'afficher ainsi.
 LICENCE = (
     "Serveur LittleBigPlanet de nel3ab, local et hors ligne. "
-    "Niveaux de l'archive dry23 (fevrier 2023), sans publication."
+    "Niveaux de l'archive dry23 (fevrier 2023), sans publication.\n"
+    "Ce serveur est une version modifiee de Refresh (licence AGPL-3.0), "
+    f"dont le code est sur {DEPOT_PUBLIC}"
 )
 #: Les fichiers de l'archive de RPCN et leur place: le binaire figé, les .cfg dans l'état.
 FICHIERS_RPCN_ETAT = services.FICHIERS_RPCN_ETAT

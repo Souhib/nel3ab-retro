@@ -167,7 +167,6 @@ class Preparation(Essai):
         self.assertEqual(set(lbp.values()), {0o700}, lbp)
         for relatif, mode in (
             (".config/nel3ab/lbp/postgres-mot-de-passe", 0o600),
-            (".config/nel3ab/lbp/administration.json", 0o600),
             (".config/nel3ab/lbp/lbp.json", 0o600),
             (".local/state/nel3ab/lbp/refresh/db.json", 0o600),
             (".local/state/nel3ab/lbp/refresh/refreshGameServer.json", 0o600),
@@ -190,10 +189,6 @@ class Preparation(Essai):
         self.preparer()
         mot_de_passe = (self.r.config / services.MOT_DE_PASSE_POSTGRES).read_text()
         self.assertRegex(mot_de_passe, r"^[0-9a-f]{64}$")
-        acces = json.loads((self.r.config / preparer.ADMINISTRATION).read_text())
-        self.assertEqual(set(acces), {"nom", "courriel", "mot_de_passe"})
-        self.assertRegex(acces["nom"], r"^[a-zA-Z0-9_-]{3,16}$")
-        self.assertGreaterEqual(len(acces["mot_de_passe"]), 40)
         chaine = json.loads((self.r.etat / "refresh/db.json").read_text())["ConnectionString"]
         self.assertEqual(
             chaine,
@@ -201,8 +196,7 @@ class Preparation(Essai):
         )
         self.assertEqual(len(self.docker.appels), 5)
         for argv in self.docker.appels:
-            for secret in (mot_de_passe, acces["mot_de_passe"]):
-                self.assertFalse(any(secret in mot for mot in argv))
+            self.assertFalse(any(mot_de_passe in mot for mot in argv))
         self.assertNotIn(mot_de_passe, self.sortie.getvalue())
         # Le jumeau: une autre préparation tire d'autres secrets.
         autre = services.racines(self.dossier / "autre")
@@ -245,6 +239,19 @@ class Preparation(Essai):
             "--pull=never",
         ):
             self.assertIn(option, argv)
+
+    def test_aucun_acces_d_administration_n_est_ecrit(self):
+        """Une seule identité privilégiée, `nel3ab-import`, le temps de l'import: aucun
+        fichier de la configuration ne porte un autre accès à Refresh. Le 7 décembre 2026,
+        la préparation écrivait `administration.json`, que rien ne lisait."""
+        self.preparer()
+        self.assertEqual(
+            sorted(p.name for p in self.r.config.iterdir()),
+            ["comptes", "lbp.json", services.MOT_DE_PASSE_POSTGRES],
+        )
+        for chemin in (self.dossier / "maison").rglob("*.json"):
+            with self.subTest(fichier=chemin.name):
+                self.assertNotRegex(chemin.read_text(), "(?i)admin")
 
     def test_rejouer_ne_change_rien_et_ne_refait_aucun_secret(self):
         self.preparer()

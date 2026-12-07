@@ -124,6 +124,50 @@ class Verifier(unittest.TestCase):
         self.assertEqual(rapport["roles"]["archive"], essai.TRUSTED)
         self.assertFalse(rapport["bon"])
 
+    def test_tout_utilisateur_au_role_non_nul_rend_la_verification_fausse(self):
+        """Pas seulement `archive` et `nel3ab-import`: avec les tickets non vérifiés, un
+        moteur peut se présenter sous n'importe quel nom, et un administrateur passe la
+        lecture seule. Un joueur Trusted, un administrateur posé à la main: chacun est nommé."""
+        for nom, option, role in (
+            ("Joueur", "--set-trusted", essai.TRUSTED),
+            ("nel3ab-admin", "--set-admin", essai.ADMIN),
+            ("Curieux", "--set-curator", essai.CURATEUR),
+        ):
+            with self.subTest(utilisateur=nom):
+                self.banc.refresh.cli(["--new-user", "-u", nom, "-e", f"{nom}@nel3ab.invalid"])
+                self.banc.refresh.cli([option, "-u", nom])
+                rapport = self.verifier()
+                self.assertEqual(rapport["roles_non_nuls"], {nom: role})
+                self.assertEqual(rapport["roles"], {"archive": 0, "nel3ab-import": 0})
+                self.assertFalse(rapport["bon"])
+                self.banc.refresh.cli(["--set-default", "-u", nom])
+        # Le jumeau: les mêmes utilisateurs revenus au rôle ordinaire.
+        rapport = self.verifier()
+        self.assertEqual(rapport["roles_non_nuls"], {})
+        self.assertTrue(rapport["bon"], rapport)
+
+    def test_un_role_non_nul_sur_la_seconde_page_est_vu(self):
+        """La liste se lit page par page: 120 joueurs, le privilégié est le plus ancien."""
+        self.banc.refresh.utilisateurs.clear()
+        self.banc.refresh.cli(["--new-user", "-u", "Ancien", "-e", "ancien@nel3ab.invalid"])
+        self.banc.refresh.cli(["--set-trusted", "-u", "Ancien"])
+        for i in range(118):
+            self.banc.refresh.cli(["--new-user", "-u", f"joueur{i}", "-e", f"j{i}@nel3ab.invalid"])
+        remplir(self.banc.refresh, [])
+        rapport = self.verifier()
+        self.assertEqual(rapport["utilisateurs"], {"lus": 121, "annonces": 121})
+        self.assertEqual(rapport["roles_non_nuls"], {"Ancien": essai.TRUSTED})
+        self.assertFalse(rapport["bon"])
+        # Le jumeau: le même nombre de joueurs, aucun privilégié.
+        self.banc.refresh.cli(["--set-default", "-u", "Ancien"])
+        self.assertEqual(self.verifier()["roles_non_nuls"], {})
+
+    def test_une_liste_des_utilisateurs_fermee_arrete_la_verification(self):
+        """`PermitShowingOnlineUsers` à faux: 404. Une liste vide ne prouve aucun rôle."""
+        self.banc.refresh.montrer_les_utilisateurs = False
+        with self.assertRaisesRegex(importer.ImportRateError, "liste des utilisateurs: 404"):
+            self.verifier()
+
     def test_un_429_fait_attendre_puis_reprendre(self):
         t = self.banc.horloge()
         self.banc.refresh.limiteur.seaux[("level-list", "127.0.0.1")] = {

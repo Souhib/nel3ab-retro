@@ -230,9 +230,41 @@ class Import(unittest.TestCase):
                 self.lancer()
         finally:
             commun.ticket_np = refuse
-        self.assertEqual(self.banc.refresh.utilisateur("archive")["role"], essai.UTILISATEUR)
+        self.assertEqual(self.roles(), {"archive": 0, "nel3ab-import": 0})
         self.assertEqual(self.lanceur.etapes[-1], "arreter")
         self.assertFalse(self.recu.exists())
+
+    def roles(self) -> dict[str, int]:
+        return {u["nom"]: u["role"] for u in self.banc.refresh.utilisateurs.values()}
+
+    def test_chaque_echec_apres_les_roles_les_rend_tous_les_deux(self):
+        """Une seule identité privilégiée, le temps de l'import: Curator pour `nel3ab-import`,
+        Trusted pour `archive`. Le 7 décembre 2026, un échec après la publication (le mot de
+        passe de l'API refusé) laissait `nel3ab-import` Curator, donc capable d'écrire en
+        lecture seule, sous un nom qu'un moteur peut prendre avec un ticket non vérifié."""
+        vrai = self.banc.refresh.cli
+        for nom, panne in (
+            ("rôle Trusted refusé", lambda a: (1, "non") if "--set-trusted" in a else vrai(a)),
+            ("connexion à l'API refusée", None),
+        ):
+            with self.subTest(panne=nom):
+                self.banc.refresh.utilisateurs.clear()
+                if panne is None:
+                    self.banc.refresh.cli = vrai
+                    commun.dossier_prive(self.secrets)
+                    garde = json.dumps({"sha512": "0" * 128}).encode()
+                    commun.ecrire_prive(self.secrets, importer.SECRET_API, garde)
+                    self.banc.refresh.cli(
+                        ["--new-user", "-u", "nel3ab-import", "-e", "import@nel3ab.invalid"]
+                    )
+                    self.banc.refresh.utilisateur("nel3ab-import")["sha512"] = "1" * 128
+                else:
+                    self.banc.refresh.cli = panne
+                with self.assertRaises(importer.ImportRateError):
+                    self.lancer()
+                self.assertEqual(self.roles(), {"archive": 0, "nel3ab-import": 0})
+                self.assertEqual(self.lanceur.etapes[-1], "arreter")
+        self.banc.refresh.cli = vrai
 
     def test_un_second_import_pendant_le_premier_est_refuse_avant_tout_conteneur(self):
         commun.dossier_prive(self.secrets)

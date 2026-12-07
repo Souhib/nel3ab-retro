@@ -20,8 +20,11 @@ refusé, jamais écrasé (un mot de passe refait couperait Refresh de sa base):
 
 - les dossiers et leurs modes (spec 3.4): tout en 700, sous le compte de la machine, que les
   conteneurs prennent aussi; les secrets en 600;
-- les secrets, tirés au hasard, jamais sur une ligne de commande: le mot de passe de
-  PostgreSQL et l'accès d'administration de Refresh;
+- le secret, tiré au hasard, jamais sur une ligne de commande: le mot de passe de
+  PostgreSQL. Aucun accès d'administration de Refresh: la seule identité privilégiée est
+  `nel3ab-import`, que l'import crée, fait Curator le temps de l'import et rend au rôle
+  ordinaire (`importer.py`). Un administrateur passerait la lecture seule, et avec les
+  tickets non vérifiés n'importe quel moteur peut se présenter sous n'importe quel nom;
 - RPCN: le binaire et ses fichiers de configuration tirés de l'archive vérifiée, chacun à son
   empreinte; le binaire dans le dossier figé, les `.cfg` dans son dossier d'état; puis sa clé
   TLS par `rpcn --cert-gen`, dans un conteneur sans réseau, comme au labo;
@@ -71,11 +74,6 @@ if len(ADRESSE_LABO) != len(services.ADRESSE_REFRESH):
     raise ImportError("l'adresse de production n'a pas la longueur de celle du labo")
 
 NOMS_CORRECTIF = ("imported_patch.yml", "patch_config.yml")
-ADMINISTRATION = "administration.json"
-#: Le nom de l'administrateur de Refresh. Il ne protège rien: `api/v3/users` liste les
-#: utilisateurs sans authentification (`CategoryApiEndpoints.cs:85`). Les noms permis:
-#: `^[a-zA-Z0-9_-]{3,16}$` (`CommonPatterns.cs:18`).
-NOM_ADMINISTRATEUR = "nel3ab-admin"
 #: Le texte que Refresh montre au jeu. En ASCII, comme au labo, qui n'a pas essayé d'accent.
 LICENCE = (
     "Serveur LittleBigPlanet de nel3ab, local et hors ligne. "
@@ -390,28 +388,15 @@ def dossiers(r: Racines) -> None:
         dossier(chemin)
 
 
-def ecrire_secrets(r: Racines) -> tuple[str, str]:
-    """Le mot de passe de PostgreSQL et l'accès d'administration de Refresh, tirés une fois."""
+def ecrire_secrets(r: Racines) -> str:
+    """Le mot de passe de PostgreSQL, tiré une fois."""
     chemin = r.config / services.MOT_DE_PASSE_POSTGRES
-    etat_mdp = "déjà là"
     if lire_fichier(chemin) is None:
         ecrire(chemin, secrets.token_hex(32).encode())
-        etat_mdp = "écrit"
-    elif stat.S_IMODE(os.lstat(chemin).st_mode) != 0o600:
+        return "écrit"
+    if stat.S_IMODE(os.lstat(chemin).st_mode) != 0o600:
         raise RefusError(f"{chemin} n'est pas en 600")
-    acces = r.config / ADMINISTRATION
-    etat_acces = "déjà là"
-    if lire_fichier(acces) is None:
-        contenu = {
-            "nom": NOM_ADMINISTRATEUR,
-            "courriel": f"{NOM_ADMINISTRATEUR}@nel3ab.invalid",
-            "mot_de_passe": secrets.token_urlsafe(32),
-        }
-        ecrire(acces, (json.dumps(contenu, indent=2) + "\n").encode())
-        etat_acces = "écrit"
-    elif stat.S_IMODE(os.lstat(acces).st_mode) != 0o600:
-        raise RefusError(f"{acces} n'est pas en 600")
-    return etat_mdp, etat_acces
+    return "déjà là"
 
 
 def rpcn(r: Racines, lus: dict[str, bytes], empreintes: dict[str, str]) -> None:
@@ -627,8 +612,7 @@ def preparer(
             + "; ".join(f"docker pull {image}" for image in absentes)
         )
     dossiers(r)
-    etat_mdp, etat_acces = ecrire_secrets(r)
-    dire({"secrets": {"postgres": etat_mdp, "administration": etat_acces}})
+    dire({"secrets": {"postgres": ecrire_secrets(r)}})
     rpcn(r, entrees.rpcn, entrees.empreintes_rpcn)
     dire({"rpcn": "vérifié", "certificat": certificat(r, lancer, utilisateur or services.compte())})
     empreintes = correctif(r, entrees.correctif, entrees.config)

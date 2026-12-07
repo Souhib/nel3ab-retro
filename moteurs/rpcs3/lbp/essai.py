@@ -332,6 +332,9 @@ class FauxRefresh:
         self.global_max = 380
         #: Appelé quand un mot de passe est posé par `resetPassword`, avant qu'il le soit.
         self.observateur_reset = None
+        #: `PermitShowingOnlineUsers` (vrai par défaut, `GameServerConfig.cs:128`): faux, la
+        #: liste des utilisateurs répond 404 (`CategoryApiEndpoints.cs:132`).
+        self.montrer_les_utilisateurs = True
         self.demandes: list[tuple[str, str, int]] = []
         self.cli_appels: list[list[str]] = []
         self._verrou = threading.RLock()
@@ -572,6 +575,26 @@ class FauxRefresh:
                 return self._erreur(404, "The user could not be found.")
             return self._json(
                 200, {"success": True, "data": {"username": cible["nom"], "role": cible["role"]}}
+            )
+        if methode == "GET" and route == "users/newest":
+            # `NewestUsersCategory`: tous les utilisateurs, du plus récent au plus ancien
+            # (`GetUsers`, `OrderByDescending(JoinDate)`), sans connexion; `UserListEndpointLimits`:
+            # 30 demandes par 240 s, puis 180 s de blocage.
+            if self.limiteur.viole("user-list", qui_api or adresse, 240, 30, 180):
+                return 429, "text/plain", b"You have been rate-limited."
+            if not self.montrer_les_utilisateurs:
+                return self._erreur(404, "The requested resource was not found.")
+            tous = list(self.utilisateurs.values())[::-1]
+            debut = max(0, int(requete["skip"][0]) - 1) if "skip" in requete else 0
+            nombre = max(0, min(100, int(requete["count"][0]))) if "count" in requete else 20
+            page = tous[debut : debut + nombre]
+            return self._json(
+                200,
+                {
+                    "success": True,
+                    "data": [{"username": u["nom"], "role": u["role"]} for u in page],
+                    "listInfo": {"nextPageIndex": debut + nombre + 1, "totalItems": len(tous)},
+                },
             )
         if methode == "GET" and route in ("levels/byUser", "levels/newest"):
             if self.limiteur.viole("level-list", qui_api or adresse, 240, 50, 180):

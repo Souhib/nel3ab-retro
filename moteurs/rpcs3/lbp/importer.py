@@ -28,10 +28,12 @@ Refresh refuse une racine déjà publiée.
 1. Les conteneurs propres à l'import démarrent (commandes `import` de la
    configuration, celles des services) : Refresh n'y est pas celui de l'unité.
 2. `archive` (qui publie) et `nel3ab-import` (qui complète, rôle Curator) sont
-   créés s'ils manquent. `archive` reçoit le rôle Trusted pour la durée de
-   l'import, et le perd à la fin, même sur une erreur : en lecture seule, seul
-   Trusted publie, et avec des tickets non vérifiés, un moteur compromis
-   pourrait se présenter comme `archive`.
+   créés s'ils manquent. `archive` reçoit le rôle Trusted pour la publication,
+   `nel3ab-import` le rôle Curator pour l'import ; tous deux reviennent au rôle
+   ordinaire à la fin, quelle que soit l'étape qui l'arrête (`rendre_les_roles`) :
+   en lecture seule, Trusted et au-dessus écrivent, et avec des tickets non
+   vérifiés, un moteur compromis pourrait se présenter sous l'un de ces noms.
+   C'est la seule identité privilégiée de l'atelier : aucun administrateur.
 3. La liste du serveur est lue d'abord (`levels/newest`, page par page) : toute
    racine déjà présente est sautée. Un second passage ne publie donc rien.
 4. Publication par l'API du jeu, sous `archive`, avec un ticket NP non signé.
@@ -55,6 +57,7 @@ import math
 import re
 import secrets
 import sqlite3
+import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -440,6 +443,21 @@ class Import:
         if self.demander("GET", chemin).status != 200:
             raise ImportRateError(f"l'utilisateur {nom} n'existe pas après sa création")
 
+    def rendre_les_roles(self) -> None:
+        """`nel3ab-import` et `archive` au rôle ordinaire, chacun tenté même si l'autre
+        échoue, quelle que soit l'étape qui a arrêté l'import. Avec les tickets non
+        vérifiés, n'importe quel moteur peut se présenter sous l'un de ces noms, et un rôle
+        Trusted ou au-dessus écrit en lecture seule. Un rôle qui n'a pas pu être rendu
+        arrête l'outil en le nommant; la vérification d'après (`verifier.py`) le voit aussi."""
+        restes = []
+        for nom in (IMPORT, ARCHIVE):
+            try:
+                self.cli(["--set-default", "-u", nom])
+            except (ImportRateError, OSError, subprocess.SubprocessError) as erreur:
+                restes.append(f"{nom} ({erreur})")
+        if restes:
+            raise ImportRateError(f"rôle non rendu, à retirer à la main: {'; '.join(restes)}")
+
     def connexion_api(self) -> None:
         """Le jeton de `nel3ab-import`, mot de passe gardé avant d'être posé."""
         try:
@@ -574,28 +592,29 @@ class Import:
                 pret(reseau, self.dormir, self.horloge)
                 self.utilisateur(ARCHIVE, EMAIL_ARCHIVE)
                 self.utilisateur(IMPORT, EMAIL_IMPORT)
-                self.cli(["--set-curator", "-u", IMPORT])
-                self.cli(["--set-trusted", "-u", ARCHIVE])
                 try:
-                    presents = self.racines_du_serveur()
-                    a_publier = [
-                        n
-                        for n in self.plan
-                        if n["meme_racine_que"] is None and n["racine"] not in presents
-                    ]
-                    bilan["deja_presents"] = sum(
-                        1
-                        for n in self.plan
-                        if n["meme_racine_que"] is None and n["racine"] in presents
-                    )
-                    bilan["publies"] = len(self.publier(a_publier, bilan))
-                finally:
-                    self.cli(["--set-default", "-u", ARCHIVE])
-                self.connexion_api()
-                try:
+                    self.cli(["--set-curator", "-u", IMPORT])
+                    self.cli(["--set-trusted", "-u", ARCHIVE])
+                    try:
+                        presents = self.racines_du_serveur()
+                        a_publier = [
+                            n
+                            for n in self.plan
+                            if n["meme_racine_que"] is None and n["racine"] not in presents
+                        ]
+                        bilan["deja_presents"] = sum(
+                            1
+                            for n in self.plan
+                            if n["meme_racine_que"] is None and n["racine"] in presents
+                        )
+                        bilan["publies"] = len(self.publier(a_publier, bilan))
+                    finally:
+                        # `archive` ne publie plus: Trusted lui est retiré dès maintenant.
+                        self.cli(["--set-default", "-u", ARCHIVE])
+                    self.connexion_api()
                     self.completer(bilan)
                 finally:
-                    self.cli(["--set-default", "-u", IMPORT])
+                    self.rendre_les_roles()
         finally:
             self.reseau = None
             self.lanceur.arreter()

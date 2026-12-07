@@ -111,6 +111,35 @@ for salle in $(systemctl list-units --no-legend --state=active 'nel3ab-worker@*.
     perime "$salle" "$(stat -c '%Y %n' "$binaire")"
 done
 
+# Le serveur LittleBigPlanet, s'il est installé (deploy/unites-optionnelles: absent, il
+# n'est pas dit ici). L'unité `oneshot` lance ses conteneurs dans son ExecStart, avec
+# `--restart=no` (moteurs/rpcs3/lbp/services.py): rien d'autre ne les relance, et ils
+# sont nés juste avant l'heure où l'unité est devenue active. Leurs commandes, images et
+# options viennent de `services.py` seul, lu dans le WorkingDirectory de l'unité: un
+# changement de ce fichier après cette heure veut dire des conteneurs lancés avec un
+# code plus ancien. Les autres modules de l'atelier (comptes, import, vérification)
+# tournent et s'arrêtent; ils ne laissent rien qui tourne. Aucune commande Docker ici:
+# l'unité dit l'heure. Installée mais arrêtée (l'import des niveaux l'exige), elle est
+# dite sans rougir: aucun conteneur ne tourne, rien n'est périmé, mais les salles
+# LittleBigPlanet partent hors ligne.
+lbp=nel3ab-lbp.service
+if [ "$(systemctl show "$lbp" -p LoadState --value)" = loaded ]; then
+    if ! actif "$lbp"; then
+        echo "  $lbp: installée et arrêtée, les salles LittleBigPlanet partent hors ligne"
+    else
+        dossier=$(systemctl show "$lbp" -p WorkingDirectory --value)
+        code="$dossier/moteurs/rpcs3/lbp/services.py"
+        if [ -z "$dossier" ] || [ ! -f "$code" ]; then
+            echo "  $lbp: $code absent, le code qui a lancé ses conteneurs est introuvable"
+            faux=1
+        else
+            dossier=$(cd "$dossier" && pwd -P)
+            perime "$lbp" "$(stat -c '%Y %n' "$dossier/moteurs/rpcs3/lbp/services.py")"
+            [ "$dossier" = "$depot" ] || ailleurs="$dossier"
+        fi
+    fi
+fi
+
 # Vert depuis un worktree veut dire « ce qui tourne a le code de main », pas
 # « cette branche tourne » : elle ne comptera qu'après la fusion et la mise en
 # service (deploy/mettre-en-service.sh, qui finit par ce contrôle).

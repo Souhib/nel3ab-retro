@@ -307,12 +307,14 @@ EN_2021 = 1_609_459_200.0
 # Aussi strict que le vrai pour les deux appels du contrôle, et rien d'autre :
 # un appel changé dans le script sort ici en 64 au lieu de recevoir une réponse
 # inventée. Une propriété absente rend ce que rend systemd pour une unité
-# inconnue (« inactive », sinon une ligne vide), lu le 25 novembre 2026.
+# inconnue (« inactive », sinon une ligne vide), lu le 25 novembre 2026, et
+# « not-found » pour LoadState, lu le 7 décembre 2026 sur nel3ab-lbp.service.
 FAUX_SYSTEMCTL = """#!/bin/sh
 racine="$(dirname "$0")/../systemd"
 if [ "$#" -eq 5 ] && [ "$1" = show ] && [ "$3" = -p ] && [ "$5" = --value ]; then
     if [ -f "$racine/$2/$4" ]; then cat "$racine/$2/$4"; echo
     elif [ "$4" = ActiveState ]; then echo inactive
+    elif [ "$4" = LoadState ]; then echo not-found
     else echo
     fi
     exit 0
@@ -580,3 +582,95 @@ def test_depuis_l_arbre_servi_rien_n_est_dit(tmp_path: Path) -> None:
 
     assert fini.returncode == 0, fini.stdout + fini.stderr
     assert fini.stdout == ""
+
+
+# --- Le serveur LittleBigPlanet ------------------------------------------------------
+#
+# Installé, ses conteneurs sont nés dans l'ExecStart de son unité, de `services.py`
+# lu dans son WorkingDirectory. Absent (unité optionnelle tant que le propriétaire
+# n'a pas donné le go), rien n'est dit.
+
+LBP = "nel3ab-lbp.service"
+
+
+def lbp_servi(racine: Path, quand: float) -> Path:
+    """L'arbre qu'exécute l'unité LBP: `services.py` et un autre module de l'atelier."""
+    for fichier in ("moteurs/rpcs3/lbp/services.py", "moteurs/rpcs3/lbp/importer.py"):
+        chemin = racine / fichier
+        chemin.parent.mkdir(parents=True, exist_ok=True)
+        chemin.write_text("", encoding="utf-8")
+        dater(chemin, quand)
+    return racine
+
+
+def lbp_installe(depuis: float, dossier: Path, etat: str = "active") -> dict[str, dict[str, str]]:
+    return {
+        LBP: {
+            "LoadState": "loaded",
+            "ActiveState": etat,
+            "ActiveEnterTimestamp": horodatage(depuis),
+            "WorkingDirectory": str(dossier),
+        }
+    }
+
+
+def test_lbp_absent_de_la_machine_n_est_pas_dit(tmp_path: Path) -> None:
+    """LoadState « not-found », comme systemd le rend pour une unité inconnue: rien, même si
+    l'arbre courant a un `services.py` plus récent que tout."""
+    fini = services(tmp_path / "faux", {})
+
+    assert fini.returncode == 0, fini.stdout + fini.stderr
+    assert fini.stdout == ""
+
+
+def test_lbp_aux_conteneurs_lances_avant_le_code_est_rouge(tmp_path: Path) -> None:
+    maintenant = time.time()
+    servi = lbp_servi(tmp_path / "servi", maintenant + 20 * JOUR)
+
+    fini = services(tmp_path / "faux", lbp_installe(maintenant + 10 * JOUR, servi))
+
+    assert fini.returncode == 1, fini.stdout + fini.stderr
+    assert (
+        f"  tourne avec un code plus ancien que celui qu'elle exécute: {LBP} "
+        f"(démarrée {date_lue(maintenant + 10 * JOUR)}, "
+        f"{(servi / 'moteurs/rpcs3/lbp/services.py').resolve()} du "
+        f"{date_lue(maintenant + 20 * JOUR)})\n"
+    ) in fini.stdout
+
+
+def test_jumeaux_lbp_lance_avec_le_code_courant_et_un_autre_module_plus_recent(
+    tmp_path: Path,
+) -> None:
+    """Le code qui a lancé les conteneurs est plus ancien que leur départ: vert, même si un
+    autre module de l'atelier (l'import, qui tourne puis s'arrête) a changé depuis."""
+    servi = lbp_servi(tmp_path / "servi", EN_2020)
+    dater(servi / "moteurs/rpcs3/lbp/importer.py", time.time())
+
+    fini = services(tmp_path / "faux", lbp_installe(EN_2021, servi))
+
+    assert fini.returncode == 0, fini.stdout + fini.stderr
+    assert "plus ancien" not in fini.stdout
+    assert f"n'est pas celui que les services exécutent ({servi.resolve()})" in fini.stdout
+
+
+def test_lbp_installe_et_arrete_est_dit_sans_rougir(tmp_path: Path) -> None:
+    """L'import des niveaux demande l'unité arrêtée: aucun conteneur, rien de périmé."""
+    servi = lbp_servi(tmp_path / "servi", time.time() + 20 * JOUR)
+
+    fini = services(tmp_path / "faux", lbp_installe(EN_2021, servi, etat="inactive"))
+
+    assert fini.returncode == 0, fini.stdout + fini.stderr
+    assert (
+        fini.stdout
+        == f"  {LBP}: installée et arrêtée, les salles LittleBigPlanet partent hors ligne\n"
+    )
+
+
+def test_lbp_dont_l_arbre_n_a_pas_le_code_est_rouge(tmp_path: Path) -> None:
+    vide = tmp_path / "vide"
+    vide.mkdir()
+
+    fini = services(tmp_path / "faux", lbp_installe(time.time(), vide))
+
+    assert fini.returncode == 1, fini.stdout + fini.stderr
+    assert f"{LBP}: {vide}/moteurs/rpcs3/lbp/services.py absent" in fini.stdout

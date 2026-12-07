@@ -40157,8 +40157,8 @@ mutant, vu rouge sur l'essai qui la nomme.
 ### 7 décembre 2026, l'après-midi : « ma sauvegarde » dit si tu as une sauvegarde du jeu
 
 Le propriétaire, en regardant la fiche d'un jeu : « on peut choisir "ma
-sauvegarde" alors qu'on a pas de sauvegarde ». Il avait raison, et c'était
-pire qu'une ligne de trop. La page proposait « ma sauvegarde » à toute
+sauvegarde" alors qu'on a pas de sauvegarde ». Le constat était juste, et
+c'était pire qu'une ligne de trop. La page proposait « ma sauvegarde » à toute
 personne dont le salon connaissait le compte, sans jamais demander si une
 sauvegarde existait. Choisie sans sauvegarde, la ligne partait au worker avec
 le code 2, et le worker, qui ne trouvait pas de dossier, en créait un vide.
@@ -40218,7 +40218,9 @@ bibliothèque) ne compte pour aucune fiche. C'est juste : le worker ne la
 reprendrait pour aucun jeu de la salle. Ce serait faux dans un cas dégradé,
 lu dans le code et pas reproduit : si aucune salle n'avait de catalogue
 lisible, aucune sauvegarde ne serait reliée, et chaque fiche dirait « pas
-encore » d'un jeu qui en a une.
+encore » d'un jeu qui en a une. (Le soir même, la relecture a trouvé un cas
+plus probable du même genre, et la liste stricte refuse les deux : voir
+l'entrée suivante.)
 
 **Le salon refuse une reprise sans sauvegarde.** Une page ouverte avant ce
 changement propose encore « ma sauvegarde » à tout le monde. Le salon, quand
@@ -40330,6 +40332,105 @@ octet par octet à ceux du labo. Une sauvegarde qui a déjà son profil le
 garde ; pour repartir du nouveau modèle, on choisit « nouvelle partie »,
 qui range l'ancienne partie dans l'historique.
 
+### 7 décembre 2026, le soir : ce que la relecture de « ma sauvegarde » a trouvé
+
+Une relecture indépendante de la branche a trouvé sept défauts. Le plus
+sérieux était le même repli muet que celui qu'elle corrigeait, un étage
+plus bas.
+
+**Le salon qui ne regarde pas.** Pour trouver les sauvegardes Switch, Xbox
+360 ou PlayStation, le salon lit la configuration de l'adaptateur de chaque
+console, qui lui dit dans quel dossier elles sont (la « racine »). Si cette
+configuration manque au salon, ne se lit pas, ou donne un chemin relatif,
+le salon saute cette console sans rien dire. Le worker, lui, a sa propre
+configuration et reprend la sauvegarde. La liste répondait donc sans la
+partie Switch, la fiche lisait « pas encore de sauvegarde de ce jeu :
+« nouvelle partie » la crée », et « nouvelle partie » range la vraie dans
+l'historique. Le relecteur l'a reproduit avec une partie Switch sur le
+disque et une configuration absente : la liste est vide, et `begin` aurait
+laissé passer la reprise.
+
+La correction : la fiche demande la liste **stricte**
+(`/api/me/sauvegardes?strict=1`). Dans ce mode, le salon répond une erreur
+(503, « service indisponible ») qui nomme la console quand il ne lit pas la
+racine d'une console dont la bibliothèque a des jeux, ou quand aucune salle
+n'a de catalogue lisible, le cas dégradé de l'entrée d'avant. La fiche
+traite ce refus comme une liste qui ne répond pas : pas de ligne, la note
+« Tes sauvegardes ne se lisent pas pour l'instant », et les autres choix.
+Un dossier qui n'existe pas encore n'est pas une racine illisible : c'est
+une console où personne n'a encore joué. Le carnet de jeu ne change pas :
+il ne demande pas la liste stricte et montre ce qu'il trouve. Ce contrôle
+coûte 0,037 ms (médiane sur 200 essais, dossiers jetables). Une limite
+reste : le salon répond de ce qu'il lit, pas de la configuration du worker.
+S'il lisait un autre dossier existant que celui du worker, la liste
+répondrait encore sans la sauvegarde. Et une seule console mal lue par le
+salon retire « ma sauvegarde » de tous les jeux, même GameCube : c'est le
+prix d'un salon mal configuré, que la note dit sur chaque fiche.
+
+Une page face à un salon d'avant ce changement envoie `strict=1`, que ce
+salon ignore : elle se comporte alors comme la page d'avant la relecture,
+jusqu'à ce que le salon redémarre. C'est pour ça que le salon passe en
+service d'abord.
+
+**Une clé ne suffit pas.** La fiche reliait une sauvegarde à un jeu par sa
+clé, le nom de fichier. Le salon apprend les clés dans le catalogue et dans
+le journal des parties. Si quelqu'un a lancé un « Game.iso » en GameCube il
+y a des mois, et qu'un « Game.iso » est aujourd'hui un disque PS2, la
+sauvegarde Dolphin portait « Game.iso », et la fiche PS2 proposait « ma
+sauvegarde, écrite hier soir », que `begin` refusait. La fiche relie
+maintenant par la clé et par le dossier de la console : la GameCube et la
+Wii partagent celui de Dolphin, et chaque console d'adaptateur a le sien.
+Comparer les codes de console tels quels aurait cassé un autre cas : deux
+fichiers, l'un GameCube, l'autre Wii, qui mènent au même dossier, que le
+salon dit Wii. Les deux cas sont dans la réponse du vrai salon que lisent
+les essais de la page.
+
+**Trois gardes qu'aucun essai ne tenait.** Dans `presence`, un lien posé à
+la place du dossier du jeu (et pas de celui de la personne) : l'essai du
+lien ne le posait que sur le dossier de la personne. Dans `begin`, la
+console du titre : un catalogue ne porte jamais deux fois la même clé, mais
+le salon lit le plus frais, qui peut venir d'une autre salle, balayée après
+qu'un fichier est passé du dossier Switch au dossier Switch 2. Lu par la
+clé seule, le titre Switch 2 composait un chemin Switch vide, et le salon
+refusait une vraie reprise. Et la clé de lecture de la liste, qui porte
+l'identité : dans la page, l'identité ne change qu'à la réponse d'un
+changement de pseudo, qui porte l'adresse que le proxy donne à ce moment.
+Un essai change d'identité sans recharger, et la liste de la précédente ne
+compte plus. Chaque garde a été cassée exprès, et son essai a rougi.
+
+**Les petits.** Un jeu publié sans nom de fichier (un worker d'avant le
+21 novembre) disait « Tes sauvegardes ne se lisent pas », alors que la
+liste avait répondu ; il dit maintenant « La salle ne donne pas le nom de
+fichier de ce jeu ». Pendant la lecture, la ligne promettait « ta
+progression, dans cette salle comme dans une autre » ; elle dit « on
+regarde si tu as une sauvegarde de ce jeu ». Et « nouvelle partie » disait
+« la précédente reste conservée » à tout compte, même sans sauvegarde
+d'avant, un défaut déjà là avant la branche : la phrase ne vient plus que
+si la liste en a une, et ces phrases vivent dans `lib/mots.ts` avec les
+autres.
+
+**La doc.** Le mutant de `begin` sans le contrôle rougit cinq cas, pas
+quatre : rejoué, les trois refus GameCube, le refus Switch et le refus sans
+compte. Le commentaire de la marge de l'image disait que la porte avait
+rougi ; c'était la suite Vitest entière, lancée à la main.
+
+**Dans Chrome.** Le banc des parcours sait maintenant jouer un salon qui ne
+lit pas la racine de Dolphin, et l'étape `fiche-ma-sauvegarde` exige qu'on
+n'y voie ni ligne grisée ni conseil. La première page de la branche
+(082b80e), qui lisait la liste sans `strict`, y rougit : « la fiche de
+Mario Party 4 grise « ma sauvegarde » ».
+
+**La porte.** Entière, `just --timestamp local`, verte du premier coup :
+34 min 20 s, de 18h09 à 18h43 UTC, dont 4 min 34 s hors de Chrome et
+29 min 46 s pour les sept épreuves (111 étapes, aucune sur un défaut ni une
+précondition). Jellyfin transcodait pendant toute la porte, et un RPCS3
+d'un autre chantier est passé quatre fois dans les relevés ; la pression du
+processeur est montée à 35 % pendant les essais Vitest de la porte
+elle-même, et elle est restée sous 16 % dans Chrome. Le contrôle rouge des
+parcours, le seul dont le pilote a changé, a rougi sur ses 22 pages comme
+attendu, la page 082b80e comprise, en 2 min 20 s. Les options de
+sauvegarde, sur un vrai worker au repos, sont vertes.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -40362,6 +40463,11 @@ ni Tab ni les flèches du clavier ne s'y posent.
 **Lecteur d'écran** : le programme qui lit la page à voix haute, ou en
 braille, pour qui ne la voit pas. Il annonce le nom d'un élément et son état
 (coché, indisponible).
+
+**503 Service Unavailable** : la réponse d'un service qui ne peut pas
+répondre maintenant. La liste stricte des sauvegardes la rend quand le
+salon ne lit pas toutes les sauvegardes de la bibliothèque, plutôt que de
+répondre une liste où il en manque.
 
 **Wikimedia Commons** : la banque d'images libres de Wikipédia. Chaque fichier
 y porte sa licence ; les photos de manettes y ont servi de mesure, sans être

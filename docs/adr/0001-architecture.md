@@ -10296,7 +10296,22 @@ make it, but its data path is a list per game, not a boolean.
    others are (each opening of the menu, each card of the idle shelf). It
    is read only with a known identity (the lobby answers 401 without one).
    `readMine` (`lib/saves.ts`) bounds it at 5 s (`LISTE_DELAI_MS`): a list
-   that never answered left the card grey for good.
+   that never answered left the card grey for good. The card asks for the
+   **strict** list, `GET /api/me/sauvegardes?strict=1` (`MA_LISTE`, added
+   after the review below): there the lobby answers 503, with a detail that
+   names the consoles, when it cannot vouch for the list, that is when it
+   does not read the save root of a console the freshest catalogue has games
+   of (its adapter configuration missing, unreadable, or naming a relative
+   `state`; a root that exists and does not open), or when no room has a
+   readable catalogue (`sauvegardes.liste_incomplete`). `trouver` skips such
+   a root without a word, which the carnet can live with: it shows what it
+   finds. The card cannot: it would read « no save » of a game that has one.
+   The carnet (`/profil`) and the route without `strict` do not change. A
+   root that does not exist yet is a console where nobody has a save (the
+   adapter creates it on the first launch), not an unreadable one. One
+   console the lobby cannot read mutes the line for every game, Dolphin
+   ones included: the cost of a lobby misconfigured against its workers,
+   which the note says on every card.
 2. **A game is linked to a save by its key.** The page's `Game.key` is the
    worker's `rom.file`, the file name it publishes in `/roms` (D23). The
    lobby's key comes from the freshest `catalogue.json`, written by the same
@@ -10314,7 +10329,19 @@ make it, but its data path is a list per game, not a boolean.
    The page files each save under each of its `cles`, or under `cle` from a
    lobby that does not send `cles`. A malformed entry rejects the whole list
    (`emplacementLu`), rather than keeping half and saying « no save » of a
-   game that has one.
+   game that has one. **A key is not enough** (review below): the carnet's
+   catalogue adds the journal's games, so an old GameCube launch of
+   `Game.iso` puts `Game.iso` in the `cles` of the Dolphin save `game-iso`,
+   even when `Game.iso` is today a registered PS2 disc. The page therefore
+   links a save to a game by its key **and** the folder its console uses,
+   `familleDeSauvegarde` (`lib/consoles.ts`): the engine's root for an
+   internal console (GameCube and Wii share Dolphin's, so a save the lobby
+   calls Wii is the GameCube disc's when a key leads there), the console
+   itself for an adapter console. The lobby files its saves the same way
+   (`Trouvee.famille`, `presence`). `Emplacement.console.code` and the page's
+   `Game.console` are the same codes, the manifest's; comparing them
+   directly would have broken the GameCube and Wii case, since the lobby
+   names a Dolphin save after the last game that reaches its folder.
 3. **What the card shows**, identity known (`launchPicks(perso, unlocked,
    now)`, `MA_SAUVEGARDE` in `lib/mots.ts`):
    - the list has a save of this game: « ma sauvegarde », choosable, with
@@ -10329,11 +10356,26 @@ make it, but its data path is a list per game, not a boolean.
      the reason a screen reader reads; the keyboard's arrows skip it
      natively, the menu's pad skips `:disabled` (`Menu.tsx`), the card never
      opens checked on it (`premierChoix`), and `onAgir` refuses it;
-   - the list does not answer, in time or as a list, or the game has no key:
-     no line, and under the choices « Tes sauvegardes ne se lisent pas pour
-     l'instant : « ma sauvegarde » n'est pas proposée. ». The other choices
-     stay. While the list is being read the card is busy, like `/saves`
-     (B6a).
+   - the list does not answer, in time or as a list, or the lobby refuses
+     the strict list: no line, and under the choices « Tes sauvegardes ne
+     se lisent pas pour l'instant : « ma sauvegarde » n'est pas proposée. ».
+     The other choices stay;
+   - the game has no key (a worker from before 2026-11-21): no line, and
+     its own reason, « La salle ne donne pas le nom de fichier de ce jeu :
+     « ma sauvegarde » ne peut pas s'y relier. » (`MA_SAUVEGARDE.sansCle`);
+     until the review it said that the saves did not read, while the list
+     had answered;
+   - while the list is being read the card is busy, like `/saves` (B6a),
+     and the line says « on regarde si tu as une sauvegarde de ce jeu »
+     (`MA_SAUVEGARDE.lecture`): until the review it kept « ta progression,
+     dans cette salle comme dans une autre », a promise made before the
+     answer.
+   « nouvelle partie » says « nouvelle partie pour ton compte ; la
+   précédente reste conservée » only when the list has a save of this game;
+   with none, « nouvelle partie pour ton compte »; when the page does not
+   know (reading, mute, no key), « … ; si tu en avais une, elle reste
+   conservée » (`NOUVELLE_PARTIE` in `lib/mots.ts`). Until the review the
+   first sentence showed to every identity, written in `lib/saves.ts`.
    Without an identity nothing changes.
 4. **The lobby refuses a resume with no save.** A page from before this
    change still offers code 2 to everyone. `begin` (`api/ws/handlers.py`)
@@ -10361,7 +10403,31 @@ make it, but its data path is a list per game, not a boolean.
    one. The lobby, which composes the worker's path directly, would still
    let a resume pass for Dolphin; for an adapter console it reads
    `inconnue` and lets it pass too. The carnet already shows such saves as
-   « pas relié ».
+   « pas relié ». Since the review, the strict list refuses that case (no
+   readable catalogue) and the card says the saves do not read; the carnet
+   still lists such saves as « pas relié ».
+
+**Review, 2026-12-07 evening.** An independent review of 082b80e found
+seven defects; each is fixed above or below, or said not fixed.
+
+1. (Medium) A console whose root the lobby does not read vanished from the
+   list without a word, and the card greyed « ma sauvegarde » and advised
+   « nouvelle partie » for a game whose save the worker would resume. Fixed
+   by the strict list (point 1). The page treats the refusal as a mute
+   list: no line, the note, the other choices.
+2. (Low) A save was linked to a game by its key alone. Fixed: key and
+   console folder (point 2).
+3. (Low) Three guards no test held: `presence`'s `_dossier(jeu)`, the
+   console in `reprise_refusee`'s title lookup, and the login in the read
+   key of `useLectureDesSauvegardes`. Each has a test now (Proof).
+4. (Low) Documentation: the `begin` mutant counted four red cases, there
+   are five; `marge.test.ts` said the gate went red, it was the whole
+   Vitest suite run by hand; the logbook used a pronoun for the owner.
+5. (Low) A keyless game said the saves did not read. Fixed (point 3).
+6. (Trifle) The line promised « ta progression » while the list was read.
+   Fixed (point 3).
+7. (Before this branch) « la précédente reste conservée » showed with no
+   previous save, written outside `lib/mots.ts`. Fixed (point 3).
 
 **Proof.**
 
@@ -10372,29 +10438,67 @@ make it, but its data path is a list per game, not a boolean.
   with only another person's save in this game's folder, refused with the
   reason and nothing reaches the worker, then « nouvelle partie » on the
   same page launches; without identity refused; a title missing from the
-  catalogue and a keyless game let it pass. `tests/test_sauvegardes.py`
-  pins `presence` on ten inputs and a link in place of the save.
+  catalogue and a keyless game let it pass; since the review,
+  `test_le_titre_de_la_reprise_vient_de_la_console_du_jeu`: a catalogue can
+  never hold one key twice (`catalogue.read_one` rejects it), but the
+  freshest may come from another room, scanned after the file moved from
+  the Switch folder to the Switch 2 one; the page's room still says Switch,
+  both consoles have sixteen-digit titles, and read by key alone the Switch
+  2 title composed a Switch path where the person has nothing: a real
+  resume refused. `tests/test_sauvegardes.py` pins `presence` on ten inputs
+  and a link in place of the save; since the review, a link in place of the
+  GAME's folder (`<root>/<key>`), for Dolphin and Switch, with its ordinary
+  twin.
   `tests/api/test_profil.py`: `cles` for a Switch title in two formats and
   two Dolphin names, the twins of another game and of an unlinked save; and
   `test_la_page_lit_la_reponse_du_vrai_salon` writes the real route's answer
   into `front/src/test/emplacements-salon.json`
-  (`N3_EMPLACEMENTS_ECRIRE=1`) and fails when the file no longer matches.
+  (`N3_EMPLACEMENTS_ECRIRE=1`) and fails when the file no longer matches;
+  since the review it holds the `Game.iso` collision (a GameCube launch in
+  the journal, a registered PS2 disc in the catalogue) and two files, one
+  GameCube and one Wii, that clean alike. The strict list,
+  `test_la_liste_stricte_*`: the reviewer's case (a Switch save on disk, the
+  lobby's Switch configuration absent, not JSON, naming a relative `state`,
+  or naming a file), 503 naming « Switch », and the same request without
+  `strict` still `[]`; its twin with the root read, the save listed; a
+  library of GameCube games only with no adapter configuration at all and
+  no Dolphin root yet, 200; a file in place of the Dolphin root, « GameCube,
+  Wii »; no catalogue, 503.
 - Page, Vitest: `lib/saves.test.ts` serves that file to `readMine` (the two
   formats under both keys, the empty folder, another game with no save, the
   unlinked one under none, an older lobby without `cles`; a 401, a 502, a
   non-list, a malformed entry, an HTML page, a network error and the 5 s
   bound, each mute), and pins the three states, the notes and the no-identity
-  case. `components/menu/rubriques.test.tsx` pins `ficheDuJeu`.
+  case. Since the review: the strict address; the PS2 `Game.iso` gets no
+  save while the GameCube one does; the Wii-named Dolphin save serves the
+  GameCube disc, not a Switch 2 game of the same key; a 503 naming Switch
+  is mute; an entry without a console code rejects the list; a keyless game
+  is `sansCle`; the reading line and the three « nouvelle partie » notes. `components/menu/rubriques.test.tsx` pins `ficheDuJeu`.
   `components/menu/ma-sauvegarde.test.tsx` mounts the real chain, the hook,
   `ficheDuJeu`, `Rayonnage` and `Fiche`, with only `fetch` replaced. Fiche
-  and Menu tests pin the disabled radio and the pad.
+  and Menu tests pin the disabled radio and the pad. Since the review, the
+  chain test serves a lobby that behaves like the real one when it does not
+  read the Switch root (503 with `strict`, the list without the save
+  otherwise): Tennis's card shows no greyed line, no « nouvelle partie la
+  crée », the note, and « nouvelle partie » in the conditional; its twin,
+  the root read, offers the line. Another changes the identity without a
+  reload: the list read for Alice no longer counts for Benoît. In the page
+  the known identity changes only through a rename's answer (`useRename`,
+  which carries the address the proxy gives at that moment), so the case is
+  rare; the hook's rule holds anyway.
 - Browser: `parcours.mjs fiche-ma-sauvegarde` (desk, in the gate): on Mario
   Kart Wii, which has no save, the greyed line says why, a real click at its
   hit-tested centre does not check it, five arrow presses never land on it,
   and « Lancer » sends `save: 0`; on Mario Party 4 the dated line is checked
   by a real click and sends `save: 2`; with the list mute, no line and the
   note. Red on the page of 60f43c3 (« « ma sauvegarde » se propose sans
-  sauvegarde de ce jeu »), added to `parcours-navigateur-rouge`.
+  sauvegarde de ce jeu »), added to `parcours-navigateur-rouge`. Since the
+  review, the bench's « sans-racine » state answers like a lobby that does
+  not read the Dolphin root, and the step requires no line and the note on
+  Mario Party 4's card. The page of 082b80e, which read the list without
+  `strict`, is red there (« le salon ne lit pas la racine GameCube, et la
+  fiche de Mario Party 4 grise « ma sauvegarde » »), and joined
+  `parcours-navigateur-rouge`.
   `save-options.mjs` (real idle worker, four consoles) checks the line per
   console against the list it serves, and the mute case
   (`just save-options-test`, green).
@@ -10415,15 +10519,19 @@ make it, but its data path is a list per game, not a boolean.
   their key, as every worker since 2026-11-21: without it they linked to
   nothing.
 - Mutants, each applied in place and seen red on its named test, then
-  restored. Lobby: `begin` without the check (four refusal cases red); the
+  restored. Lobby: `begin` without the check (five cases red, replayed
+  after the review: the three GameCube refusals, the Switch refusal and
+  `refus-compte`; the first text said four); the
   game's folder read instead of the person's; `inconnue` read as absent (the
   two pass cases red); no identity let through; `presence` without the
   title's shape; an unknown console read as Dolphin; a followed link; `cles`
   keeping the last key (Switch, Dolphin), keyed by title without console,
   or filled for an unlinked save. Page: the no-save line not disabled; a
   mute list offering the line; the game linked without its key; `cles`
-  ignored; the list read without the login in the key (and without an
-  identity); the list never handed on; the card free while reading;
+  ignored; the list read without the login in the key and without the
+  identity guard (the combined mutant: red; the login removed from the key
+  alone, guard kept, stayed green until the review's identity-change
+  test); the list never handed on; the card free while reading;
   `onAgir` launching a greyed pick; `Fiche` without `disabled`; the pad
   landing on it; the card opening on a greyed choice; no note; no 5 s
   bound; the identity ignored. Wiring in `App.tsx`, built into throwaway
@@ -10431,6 +10539,24 @@ make it, but its data path is a list per game, not a boolean.
   the login, and `miennes: null` in `entreeJeux`, both red (« la fiche du
   jeu 2 reste grisée »). `save-options.mjs` red on a page whose no-save
   line is not disabled (line 229, the Wii fixture).
+- Mutants of the review, each seen red, then restored. Lobby: the route
+  ignoring `strict` (six of the eight strict tests); no catalogue read as
+  complete (`test_la_liste_stricte_refuse_sans_bibliotheque`); a root that
+  does not open read as readable (the file cases); every manifest console
+  judged instead of the library's (seven red); a missing root read as
+  unreadable (`…ne_juge_que_les_consoles_de_la_bibliotheque`); a `None`
+  root skipped (the three configuration cases); `presence` without
+  `_dossier(jeu)` (both link cases, `test_sauvegardes.py:232`); the title
+  looked up by key alone (`test_le_titre_de_la_reprise_vient_de_la_console_du_jeu`,
+  « Tu n'as pas encore de sauvegarde de ce jeu »). Page: the list read
+  without `strict` (the address pin and the chain test, « expected <input
+  id="ficheJeu-2"> to be null »); the console ignored (the collision and the
+  Switch 2 twin); the console code compared as is (the GameCube and Wii
+  test, and `rubriques.test.tsx`); a keyless game read as mute (two tests);
+  the reading line's old promise; « la précédente » always; the login
+  removed from the read key, guard kept (« expected false to be true » in
+  the identity test); an entry without a console code accepted; the keyless
+  note dropped.
 
 **Measured** (synthetic folders, never the machine's saves; a PS3 room ran
 on the machine, `rpcs3` at 350 to 660 % of a core).
@@ -10460,6 +10586,22 @@ on the machine, `rpcs3` at 350 to 660 % of a core).
   `reglage-navigateur` 54 s, `salon-navigateur` 55 s, `cadre-navigateur`
   517 s). No room ran, Jellyfin had no transcoder, and the processor's
   pressure stayed under 33 % (read every 30 s).
+- After the review: `liste_incomplete`, the strict check, 0.037 ms median
+  (max 0.070 ms) over 200 runs, eight consoles and a library of 400 games,
+  throwaway folders. The gate, `just --timestamp local` on 6dd64d2 with the
+  documentation still unwritten, **green** at the first run, 18:09:31 to
+  18:43:51 UTC: **34 min 20 s**, 4 min 34 s outside Chrome, 29 min 46 s for
+  the seven proofs (`focus-navigateur` 184 s, `etats-navigateur` 714 s,
+  `parcours-navigateur` 112 s, `salle-telephone` 159 s,
+  `reglage-navigateur` 53 s, `salon-navigateur` 52 s, `cadre-navigateur`
+  512 s), 111 steps ok and none on a defect or a precondition. Jellyfin
+  transcoded during the whole run (three `jellyfin-ffmpeg` processes); an
+  RPCS3 process of another work site showed in 4 of 69 readings; the
+  processor's pressure (`some`, 10 s) peaked at 35 % during the gate's own
+  Vitest and stayed under 16 % in Chrome. `parcours-navigateur-rouge`,
+  the only control whose driver changed, 18:44:15 to 18:46:35: 22 runs,
+  each « rouge comme attendu », none missing, none on a precondition, the
+  082b80e page included. `just save-options-test`: green.
 
 **Also.** `front/src/media/marge.test.ts`: its five replays of 2 × 120
 simulated seconds took 5.3 to 6.2 s in the whole Vitest suite while the PS3
@@ -10474,8 +10616,14 @@ assertion is on the instant the page gives up.
   tests use throwaway folders, the drivers simulated lobbies and the idle
   worker of `save-options`. The words were read in a browser, not by a
   player or a screen reader.
-- The degraded case of point 5 (no readable catalogue) was read in the
-  code, not reproduced.
+- The degraded case of point 5 (no readable catalogue) is reproduced in a
+  lobby test since the review, not on the machine.
+- The strict list vouches for what the lobby reads, not for the worker's
+  configuration: a lobby whose configuration names another existing folder
+  than the worker's would still answer a list without the save. The
+  reviewer's cases (absent, unreadable, relative) are refused.
+- One console the lobby does not read mutes « ma sauvegarde » for every
+  game of the room, Dolphin ones included. No room was seen in that state.
 - `POST /api/salles` with `sauvegarde: 2` (D17) is not checked: no page
   calls it.
 - The 5 s bound and the costs are floors on synthetic data; the real list's
@@ -10486,4 +10634,6 @@ lobby first, then the worker, which carries the page. An old page facing
 the new lobby still offers « ma sauvegarde » everywhere; chosen without a
 save, the launch is refused and the page shows the lobby's sentence. The
 new page facing an old lobby reads `cle` (no `cles`) and gets no refusal
-from `begin`: it works, short of the two-files case.
+from `begin`: it works, short of the two-files case. An old lobby ignores
+`strict` and answers the plain list: the new page then keeps the behaviour
+of 082b80e, the review's first defect included, until the lobby restarts.

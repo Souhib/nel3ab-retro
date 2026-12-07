@@ -6,6 +6,22 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 7 décembre, le soir : la relecture de « ma sauvegarde » corrigée, sur la
+branche `chantier/ma-sauvegarde`, ni fusionnée ni en service.** (Carnet :
+« 7 décembre 2026, le soir : ce que la relecture de « ma sauvegarde » a
+trouvé ». ADR D83, « Review ».) La fiche demande la liste stricte
+(`/api/me/sauvegardes?strict=1`) : un salon qui ne lit pas la racine d'une
+console de la bibliothèque, ou aucun catalogue, répond 503 en nommant la
+console, et la fiche dit que tes sauvegardes ne se lisent pas au lieu de
+griser « ma sauvegarde » et de conseiller « nouvelle partie ». Une sauvegarde
+se relie à un jeu par sa clé et le dossier de sa console. Un jeu sans clé dit
+sa raison, la lecture ne promet plus rien, et « la précédente reste
+conservée » ne se dit qu'avec une sauvegarde d'avant. Les gardes sans essai
+en ont un. Un salon d'avant ignore `strict` : le salon passe en service
+d'abord. La porte entière, verte du premier coup : 34 min 20 s (18h09 à
+18h43 UTC), Jellyfin en transcodage ; le contrôle rouge des parcours,
+22 pages rouges comme attendu ; `save-options-test` vert.
+
 **Au 7 décembre, le soir : des modèles LittleBigPlanet vierges en service
 depuis 18h21 UTC.** (Carnet : « 7 décembre 2026, le soir : un Sackboy que
 personne n'a habillé ». ADR D81, « Templates from untouched profiles ».) Les

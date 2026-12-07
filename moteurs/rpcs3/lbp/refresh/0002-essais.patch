@@ -187,15 +187,361 @@ index 9bd2a68..314520d 100644
      }
  
      public override void Initialize()
+diff --git a/RefreshTests.GameServer/Tests/Nel3ab/ArchiveStartupTests.cs b/RefreshTests.GameServer/Tests/Nel3ab/ArchiveStartupTests.cs
+new file mode 100644
+index 0000000..1034d40
+--- /dev/null
++++ b/RefreshTests.GameServer/Tests/Nel3ab/ArchiveStartupTests.cs
+@@ -0,0 +1,339 @@
++using System.Diagnostics;
++using System.Net;
++using System.Net.Sockets;
++using System.Text;
++using Npgsql;
++using NotEnoughLogs;
++using Refresh.Database;
++using Refresh.Database.Models.Authentication;
++using Refresh.Database.Models.Levels;
++using Refresh.Database.Models.Statistics;
++using Refresh.Database.Models.Users;
++using Refresh.Database.Nel3ab;
++using Refresh.Interfaces.Game.Endpoints.DataTypes.Request;
++using RefreshTests.GameServer.GameServer;
++using RefreshTests.GameServer.Logging;
++using static RefreshTests.GameServer.Tests.Nel3ab.ArchiveStatisticsTests;
++
++namespace RefreshTests.GameServer.Tests.Nel3ab;
++
++/// <summary>
++/// nel3ab: the wiring the other tests cannot reach. They give the server their own provider
++/// (TestGameDatabaseProvider replaces GetContext), so the default provider that RefreshGameServer
++/// builds, the variable it reads and its exit on a refused file run only here: GameDatabaseProvider
++/// itself, and the real server (the Refresh.GameServer program the image starts) in a child process,
++/// against a database of its own.
++/// </summary>
++public class ArchiveStartupTests
++{
++    private static readonly Logger Logger = new([new NUnitSink()]);
++
++    /// <summary>A refused file stopped Refresh in 1.2 s on the database copy (ADR D84).</summary>
++    private static readonly TimeSpan ExitBound = TimeSpan.FromSeconds(30);
++
++    /// <summary>
++    /// The statistics job runs about half a second after the start, then every 60 s: the bound
++    /// covers a second run, and the wait ends as soon as the level is seen.
++    /// </summary>
++    private static readonly TimeSpan JobBound = TimeSpan.FromSeconds(90);
++
++    [Test]
++    public void TheDefaultProviderGivesTheArchiveToEveryContext()
++    {
++        ArchiveLevelStatistics archive = Archive();
++        using FreshDatabase database = new();
++        GameDatabaseProvider ours = new(Logger, database.Config, archive);
++        ours.Initialize();
++        int levelId;
++        using (GameDatabaseContext context = ours.GetContext())
++        {
++            Assert.That(context.CurrentLevelStatisticsVersion, Is.EqualTo(archive.StatisticsVersion));
++            GameUser publisher = context.CreateUser("nel3ab", "nel3ab@nel3ab.local");
++            GameLevel level = context.AddLevel(new GameLevelRequest { Title = "essai", RootResource = Popular }, TokenGame.LittleBigPlanet2, publisher);
++            levelId = level.LevelId;
++            context.RecalculateLevelStatistics(level);
++        }
++
++        using (GameDatabaseContext context = ours.GetContext())
++        {
++            GameLevelStatistics statistics = context.GetLevelById(levelId)!.Statistics!;
++            AssertArchiveCounts(statistics, PopularCounts);
++            Assert.That(statistics.Version, Is.EqualTo(archive.StatisticsVersion));
++            Assert.That(context.CalculateAverageStarRating(context.GetLevelById(levelId)!), Is.EqualTo(PopularCounts.Lbp1StarRating));
++        }
++
++        // Upstream's constructor, on the same database: no archive in its contexts.
++        GameDatabaseProvider upstream = new(Logger, database.Config);
++        using (GameDatabaseContext context = upstream.GetContext())
++        {
++            Assert.That(context.CurrentLevelStatisticsVersion, Is.EqualTo(GameDatabaseContext.LevelStatisticsVersion));
++            context.RecalculateLevelStatistics(context.GetLevelById(levelId)!);
++            GameLevelStatistics statistics = context.GetLevelById(levelId)!.Statistics!;
++            AssertNoCounts(statistics);
++            Assert.That(statistics.Version, Is.EqualTo(GameDatabaseContext.LevelStatisticsVersion));
++        }
++    }
++
++    [Test]
++    public void TheRealServerReadsTheVariableAndGivesTheArchiveToItsJob()
++    {
++        // As after the import: a level recalculated by upstream (version 4), nothing dirty. Our
++        // Refresh started with the file must recalculate it by itself, through its default provider.
++        ArchiveLevelStatistics archive = Archive();
++        using FreshDatabase database = new();
++        int levelId = database.SeedOneLevel(Popular, dirty: false);
++        Assert.That(database.Exists(), Is.True);
++
++        using ServerFolder folder = new();
++        string file = folder.Write("chiffres-archive.json", ValidText);
++        using RealServer server = RealServer.Start(folder, database.ConnectionString, file);
++
++        GameLevelStatistics statistics = database.WaitFor(levelId, s => s.Version == archive.StatisticsVersion, JobBound, server);
++        AssertArchiveCounts(statistics, PopularCounts);
++        Assert.Multiple(() =>
++        {
++            Assert.That(server.HasExited, Is.False, server.Output);
++            Assert.That(server.Output, Does.Contain($"nel3ab: chiffres de l'archive pour 3 niveaux, {file}, sha256 {archive.Sha256}"));
++        });
++    }
++
++    [Test]
++    public void WithoutTheVariableTheRealServerIsUpstream()
++    {
++        // The twin: the same observation, without the variable, sees upstream's recalculation.
++        using FreshDatabase database = new();
++        int levelId = database.SeedOneLevel(Popular, dirty: true);
++
++        using ServerFolder folder = new();
++        using RealServer server = RealServer.Start(folder, database.ConnectionString, archiveFile: null);
++
++        GameLevelStatistics statistics = database.WaitFor(levelId, s => s.RecalculateAt == null, JobBound, server);
++        AssertNoCounts(statistics);
++        Assert.Multiple(() =>
++        {
++            Assert.That(statistics.Version, Is.EqualTo(GameDatabaseContext.LevelStatisticsVersion));
++            Assert.That(server.HasExited, Is.False, server.Output);
++            Assert.That(server.Output, Does.Not.Contain("nel3ab:"));
++        });
++    }
++
++    [Test]
++    public void AFileTheRealServerRefusesStopsItBeforeItsDatabase()
++    {
++        string invalid = FileText(Entry("ABC", PopularCounts));
++        (string Name, string? Text, string Cause)[] cases =
++        [
++            ("absent", null, "n'existe pas"),
++            ("invalid", invalid, "la racine « ABC » n'est pas un SHA-1 en hexadécimal minuscule"),
++        ];
++        foreach ((string name, string? text, string cause) in cases)
++        {
++            using FreshDatabase database = new();
++            using ServerFolder folder = new();
++            string file = text == null ? Path.Combine(folder.Path, "absent.json") : folder.Write($"{name}.json", text);
++            using RealServer server = RealServer.Start(folder, database.ConnectionString, file);
++
++            Assert.That(server.WaitForExit(ExitBound), Is.True, $"{name}: still running after {ExitBound}:\n{server.Output}");
++            Assert.Multiple(() =>
++            {
++                Assert.That(server.ExitCode, Is.EqualTo(1), $"{name}:\n{server.Output}");
++                Assert.That(server.Output, Does.Contain("nel3ab: chiffres de l'archive refusés, Refresh ne démarre pas: " + file), name);
++                Assert.That(server.Output, Does.Contain(cause), name);
++                // Before its database: Refresh creates it on its first start (Migrate).
++                Assert.That(database.Exists(), Is.False, $"{name}: the database was created:\n{server.Output}");
++            });
++        }
++    }
++
++    /// <summary>A database of its own, on the test server, created by Refresh's migrations or not at all.</summary>
++    private sealed class FreshDatabase : IDisposable
++    {
++        private readonly TestDatabase _pooled = ContainerPool.Instance.Take();
++        private readonly string _name = "nel3ab_" + Guid.NewGuid().ToString("N");
++
++        public FreshDatabase()
++        {
++            this.ConnectionString = new NpgsqlConnectionStringBuilder(this._pooled.ConnectionString) { Database = this._name }.ConnectionString;
++            this.Config = new TestDatabaseConfig(new TestDatabase(this.ConnectionString, null));
++        }
++
++        public string ConnectionString { get; }
++        public TestDatabaseConfig Config { get; }
++
++        private NpgsqlConnection Administration()
++        {
++            NpgsqlConnection connection = new(new NpgsqlConnectionStringBuilder(this._pooled.ConnectionString) { Database = "postgres", Pooling = false }.ConnectionString);
++            connection.Open();
++            return connection;
++        }
++
++        public bool Exists()
++        {
++            using NpgsqlConnection connection = this.Administration();
++            using NpgsqlCommand command = new("SELECT count(*) FROM pg_database WHERE datname = @name", connection);
++            command.Parameters.AddWithValue("name", this._name);
++            return (long)command.ExecuteScalar()! == 1;
++        }
++
++        /// <summary>One level, recalculated by upstream's provider (version 4, no counter).</summary>
++        public int SeedOneLevel(string root, bool dirty)
++        {
++            GameDatabaseProvider upstream = new(Logger, this.Config);
++            upstream.Initialize();
++            using GameDatabaseContext context = upstream.GetContext();
++            GameUser publisher = context.CreateUser("nel3ab", "nel3ab@nel3ab.local");
++            GameLevel level = context.AddLevel(new GameLevelRequest { Title = "essai", RootResource = root }, TokenGame.LittleBigPlanet2, publisher);
++            context.RecalculateLevelStatistics(level);
++            level = context.GetLevelById(level.LevelId)!;
++            AssertNoCounts(level.Statistics!);
++            Assert.That(level.Statistics!.Version, Is.EqualTo(GameDatabaseContext.LevelStatisticsVersion));
++            Assert.That(level.Statistics.RecalculateAt, Is.Null);
++            if (dirty)
++            {
++                level.Statistics.RecalculateAt = DateTimeOffset.UnixEpoch;
++                context.SaveChanges();
++            }
++
++            return level.LevelId;
++        }
++
++        public GameLevelStatistics WaitFor(int levelId, Func<GameLevelStatistics, bool> condition, TimeSpan bound, RealServer server)
++        {
++            GameDatabaseProvider reader = new(Logger, this.Config);
++            Stopwatch clock = Stopwatch.StartNew();
++            while (true)
++            {
++                using (GameDatabaseContext context = reader.GetContext())
++                {
++                    GameLevelStatistics statistics = context.GetLevelById(levelId)!.Statistics!;
++                    if (condition(statistics)) return statistics;
++                }
++
++                Assert.That(server.HasExited, Is.False, $"the server stopped ({(server.HasExited ? server.ExitCode : 0)}):\n{server.Output}");
++                Assert.That(clock.Elapsed, Is.LessThan(bound), $"not seen after {bound}:\n{server.Output}");
++                Thread.Sleep(250);
++            }
++        }
++
++        public void Dispose()
++        {
++            try
++            {
++                using NpgsqlConnection connection = this.Administration();
++                using NpgsqlCommand command = new($"DROP DATABASE IF EXISTS \"{this._name}\" WITH (FORCE)", connection);
++                command.ExecuteNonQuery();
++            }
++            finally
++            {
++                ContainerPool.Instance.Return(this._pooled);
++            }
++        }
++    }
++
++    /// <summary>The data folder of a real server (BUNKUM_DATA_FOLDER): its settings, written on first start.</summary>
++    private sealed class ServerFolder : IDisposable
++    {
++        public string Path { get; } = Directory.CreateTempSubdirectory("nel3ab-refresh-").FullName;
++
++        public string Write(string name, string text)
++        {
++            string path = System.IO.Path.Combine(this.Path, name);
++            File.WriteAllText(path, text);
++            return path;
++        }
++
++        public void Dispose() => Directory.Delete(this.Path, true);
++    }
++
++    /// <summary>
++    /// Refresh.GameServer as the image starts it (/refresh/app/Refresh.GameServer, no argument), from
++    /// this test's output folder, where the project reference puts the program.
++    /// </summary>
++    private sealed class RealServer : IDisposable
++    {
++        private readonly Process _process;
++        private readonly StringBuilder _output = new();
++
++        private RealServer(Process process)
++        {
++            this._process = process;
++        }
++
++        public static RealServer Start(ServerFolder folder, string connectionString, string? archiveFile)
++        {
++            string program = Path.Combine(AppContext.BaseDirectory, "Refresh.GameServer");
++            Assert.That(File.Exists(program), Is.True, $"{program} is missing");
++
++            int port = FreePort();
++            File.WriteAllText(Path.Combine(folder.Path, "bunkum.json"),
++                $"{{\"Version\": 4, \"ExternalUrl\": \"http://127.0.0.1:{port}\", \"ListenHost\": \"127.0.0.1\", " +
++                $"\"ListenPort\": {port}, \"ThreadCount\": 2, \"UseForwardedIp\": false}}");
++
++            ProcessStartInfo start = new(program)
++            {
++                WorkingDirectory = folder.Path,
++                RedirectStandardOutput = true,
++                RedirectStandardError = true,
++                UseShellExecute = false,
++            };
++            start.Environment["BUNKUM_DATA_FOLDER"] = folder.Path;
++            start.Environment["POSTGRES_CONNECTION_STRING"] = connectionString;
++            start.Environment.Remove(ArchiveLevelStatistics.EnvironmentVariable);
++            if (archiveFile != null)
++                start.Environment[ArchiveLevelStatistics.EnvironmentVariable] = archiveFile;
++
++            Process process = new() { StartInfo = start };
++            RealServer server = new(process);
++            process.OutputDataReceived += (_, e) => server.Append(e.Data);
++            process.ErrorDataReceived += (_, e) => server.Append(e.Data);
++            Assert.That(process.Start(), Is.True);
++            process.BeginOutputReadLine();
++            process.BeginErrorReadLine();
++            return server;
++        }
++
++        private static int FreePort()
++        {
++            TcpListener listener = new(IPAddress.Loopback, 0);
++            listener.Start();
++            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
++            listener.Stop();
++            return port;
++        }
++
++        private void Append(string? line)
++        {
++            if (line == null) return;
++            lock (this._output) this._output.AppendLine(line);
++        }
++
++        public string Output
++        {
++            get
++            {
++                lock (this._output) return this._output.ToString();
++            }
++        }
++
++        public bool HasExited => this._process.HasExited;
++        public int ExitCode => this._process.ExitCode;
++
++        public bool WaitForExit(TimeSpan bound)
++        {
++            if (!this._process.WaitForExit(bound)) return false;
++            this._process.WaitForExit(); // the last lines of output
++            return true;
++        }
++
++        public void Dispose()
++        {
++            if (!this._process.HasExited)
++            {
++                this._process.Kill(entireProcessTree: true);
++                this._process.WaitForExit();
++            }
++
++            this._process.Dispose();
++        }
++    }
++}
 diff --git a/RefreshTests.GameServer/Tests/Nel3ab/ArchiveStatisticsTests.cs b/RefreshTests.GameServer/Tests/Nel3ab/ArchiveStatisticsTests.cs
 new file mode 100644
-index 0000000..36920e0
+index 0000000..6a34b6c
 --- /dev/null
 +++ b/RefreshTests.GameServer/Tests/Nel3ab/ArchiveStatisticsTests.cs
-@@ -0,0 +1,312 @@
+@@ -0,0 +1,447 @@
 +using System.Text;
 +using Refresh.Database;
 +using Refresh.Database.Models.Authentication;
++using Refresh.Database.Models.Comments;
 +using Refresh.Database.Models.Levels;
 +using Refresh.Database.Models.Statistics;
 +using Refresh.Database.Models.Users;
@@ -215,28 +561,28 @@ index 0000000..36920e0
 +/// </summary>
 +public class ArchiveStatisticsTests : GameServerTest
 +{
-+    private const string Popular = "1111111111111111111111111111111111111111";
-+    private const string LessPopular = "2222222222222222222222222222222222222222";
-+    private const string NotRated = "3333333333333333333333333333333333333333";
-+    private const string Absent = "4444444444444444444444444444444444444444";
++    internal const string Popular = "1111111111111111111111111111111111111111";
++    internal const string LessPopular = "2222222222222222222222222222222222222222";
++    internal const string NotRated = "3333333333333333333333333333333333333333";
++    internal const string Absent = "4444444444444444444444444444444444444444";
 +
-+    private static readonly ArchiveLevelCounts PopularCounts = new(7769, 129862, 6194, 45270, 744, 46, 4.25);
-+    private static readonly ArchiveLevelCounts LessPopularCounts = new(555, 12201, 591, 21, 67, 3, 2.875);
-+    private static readonly ArchiveLevelCounts NotRatedCounts = new(881, 3534, 16, 0, 81, 9, null);
++    internal static readonly ArchiveLevelCounts PopularCounts = new(7769, 129862, 6194, 45270, 744, 46, 4.25);
++    internal static readonly ArchiveLevelCounts LessPopularCounts = new(555, 12201, 591, 21, 67, 3, 2.875);
++    internal static readonly ArchiveLevelCounts NotRatedCounts = new(881, 3534, 16, 0, 81, 9, null);
 +
-+    private static string Entry(string root, ArchiveLevelCounts c) =>
++    internal static string Entry(string root, ArchiveLevelCounts c) =>
 +        $"\"{root}\": {{\"hearts\": {c.Hearts}, \"plays\": {c.Plays}, \"uniquePlays\": {c.UniquePlays}, " +
 +        $"\"completions\": {c.Completions}, \"yay\": {c.Yay}, \"boo\": {c.Boo}, " +
 +        $"\"lbp1StarRating\": {(c.Lbp1StarRating == null ? "null" : c.Lbp1StarRating.Value.ToString(System.Globalization.CultureInfo.InvariantCulture))}}}";
 +
-+    private static string FileText(string levels) =>
++    internal static string FileText(string levels) =>
 +        "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, " +
 +        $"\"levels\": {{{levels}}}}}";
 +
-+    private static readonly string ValidText = FileText(string.Join(", ",
++    internal static readonly string ValidText = FileText(string.Join(", ",
 +        Entry(Popular, PopularCounts), Entry(LessPopular, LessPopularCounts), Entry(NotRated, NotRatedCounts)));
 +
-+    private static ArchiveLevelStatistics Archive() => ArchiveLevelStatistics.Parse(Encoding.UTF8.GetBytes(ValidText), "essai");
++    internal static ArchiveLevelStatistics Archive() => ArchiveLevelStatistics.Parse(Encoding.UTF8.GetBytes(ValidText), "essai");
 +
 +    private static GameLevel Publish(TestContext context, GameUser author, string root, TokenGame game = TokenGame.LittleBigPlanet2)
 +        => context.Database.AddLevel(new GameLevelRequest { Title = root[..4], RootResource = root }, game, author);
@@ -244,7 +590,7 @@ index 0000000..36920e0
 +    private static GameLevelStatistics Reload(TestContext context, GameLevel level)
 +        => context.Database.GetLevelById(level.LevelId)!.Statistics!;
 +
-+    private static void AssertArchiveCounts(GameLevelStatistics s, ArchiveLevelCounts c, int livePlays = 0)
++    internal static void AssertArchiveCounts(GameLevelStatistics s, ArchiveLevelCounts c, int livePlays = 0)
 +    {
 +        Assert.Multiple(() =>
 +        {
@@ -262,7 +608,7 @@ index 0000000..36920e0
 +        });
 +    }
 +
-+    private static void AssertNoCounts(GameLevelStatistics s, int livePlays = 0)
++    internal static void AssertNoCounts(GameLevelStatistics s, int livePlays = 0)
 +    {
 +        Assert.Multiple(() =>
 +        {
@@ -503,5 +849,139 @@ index 0000000..36920e0
 +        {
 +            Directory.Delete(folder, true);
 +        }
++    }
++
++    [Test]
++    public void ARatingAfterTheArchiveKeepsTheArchiveThumbs()
++    {
++        // RateLevel recalculates the thumbs at once (RecalculateLevelRatingStatisticsInternal),
++        // without the statistics job: the archive's thumbs must be added there too.
++        ArchiveLevelStatistics archive = Archive();
++        using TestContext context = this.GetServer(archive: archive);
++        GameUser publisher = context.CreateUser();
++        GameUser first = context.CreateUser();
++        GameUser second = context.CreateUser();
++        GameLevel level = Publish(context, publisher, Popular);
++        context.Database.RecalculateLevelStatistics(level);
++        AssertArchiveCounts(Reload(context, level), PopularCounts);
++
++        level = context.Database.GetLevelById(level.LevelId)!;
++        Assert.That(context.Database.RateLevel(level, first, RatingType.Yay), Is.True);
++        GameLevelStatistics rated = Reload(context, level);
++        Assert.Multiple(() =>
++        {
++            // Refresh counts the saved ratings when it recalculates: the new one may or may not be in.
++            Assert.That(rated.YayCount, Is.InRange(PopularCounts.Yay, PopularCounts.Yay + 1));
++            Assert.That(rated.YayCountExcludingPublisher, Is.InRange(PopularCounts.Yay, PopularCounts.Yay + 1));
++            Assert.That(rated.BooCount, Is.EqualTo(PopularCounts.Boo));
++            Assert.That(rated.BooCountExcludingPublisher, Is.EqualTo(PopularCounts.Boo));
++            Assert.That(rated.Karma, Is.EqualTo(rated.YayCount - rated.BooCount));
++            Assert.That(rated.FavouriteCount, Is.EqualTo(PopularCounts.Hearts));
++        });
++
++        // The job's recalculation: the archive once, the live rating once.
++        context.Database.RecalculateLevelStatistics(context.Database.GetLevelById(level.LevelId)!);
++        GameLevelStatistics recalculated = Reload(context, level);
++        Assert.Multiple(() =>
++        {
++            Assert.That(recalculated.YayCount, Is.EqualTo(PopularCounts.Yay + 1));
++            Assert.That(recalculated.BooCount, Is.EqualTo(PopularCounts.Boo));
++            Assert.That(recalculated.Karma, Is.EqualTo(PopularCounts.Yay + 1 - PopularCounts.Boo));
++        });
++
++        // A second rating, a boo: the first yay is saved, so it is counted with the archive's.
++        level = context.Database.GetLevelById(level.LevelId)!;
++        Assert.That(context.Database.RateLevel(level, second, RatingType.Boo), Is.True);
++        GameLevelStatistics booed = Reload(context, level);
++        Assert.Multiple(() =>
++        {
++            Assert.That(booed.YayCount, Is.EqualTo(PopularCounts.Yay + 1));
++            Assert.That(booed.BooCount, Is.InRange(PopularCounts.Boo, PopularCounts.Boo + 1));
++            Assert.That(booed.Karma, Is.EqualTo(booed.YayCount - booed.BooCount));
++        });
++    }
++
++    [Test]
++    public void CoolLevelsFollowTheArchive()
++    {
++        // CoolLevelsJob scores a level from YayCountExcludingPublisher, BooCountExcludingPublisher,
++        // UniquePlayCountExcludingPublisher and FavouriteCountExcludingPublisher, which carry the
++        // archive: « Cool Levels », and the text search that sorts on the same score, follow it.
++        float[] Scores(ArchiveLevelStatistics? archive)
++        {
++            using TestContext context = this.GetServer(archive: archive);
++            GameUser publisher = context.CreateUser();
++            GameLevel absent = Publish(context, publisher, Absent);
++            GameLevel lessPopular = Publish(context, publisher, LessPopular);
++            GameLevel popular = Publish(context, publisher, Popular);
++            GameLevel[] levels = [popular, lessPopular, absent];
++            foreach (GameLevel level in levels)
++                context.Database.RecalculateLevelStatistics(level);
++
++            new CoolLevelsJob().ExecuteJob(Work(context, context.Database));
++            float[] scores = levels.Select(l => context.Database.GetLevelById(l.LevelId)!.CoolRating).ToArray();
++
++            using HttpClient client = context.GetAuthenticatedClient(TokenType.Game, publisher);
++            HttpResponseMessage message = client.GetAsync("/lbp/slots/cool").Result;
++            Assert.That(message.StatusCode, Is.EqualTo(OK));
++            List<int> listed = message.Content.ReadAsXML<SerializedMinimalLevelList>().Items.Select(l => l.LevelId).ToList();
++            if (archive != null)
++                Assert.That(listed, Is.EqualTo(new[] { popular.LevelId, lessPopular.LevelId, absent.LevelId }));
++            else
++                Assert.That(listed, Is.EquivalentTo(new[] { popular.LevelId, lessPopular.LevelId, absent.LevelId }));
++            return scores;
++        }
++
++        float[] upstream = Scores(null);
++        float[] ours = Scores(Archive());
++        Assert.Multiple(() =>
++        {
++            // Without the archive, three new levels with no relation tie.
++            Assert.That(upstream.Distinct().Count(), Is.EqualTo(1), $"upstream: {string.Join(", ", upstream)}");
++            // With it, the archive's counters order them, and a level absent from the file keeps upstream's score.
++            Assert.That(ours[0], Is.GreaterThan(ours[1]), $"ours: {string.Join(", ", ours)}");
++            Assert.That(ours[1], Is.GreaterThan(ours[2]), $"ours: {string.Join(", ", ours)}");
++            Assert.That(ours[2], Is.EqualTo(upstream[2]));
++        });
++    }
++
++    /// <summary>The variable naming the vectors that nel3ab's own check reads too (`services.verifier_chiffres`).</summary>
++    public const string VectorsVariable = "NEL3AB_VECTEURS_CHIFFRES";
++
++    [Test]
++    public void TheSharedVectorsGetTheAnswerNel3abExpects()
++    {
++        // Each vector says whether this parser accepts it; nel3ab's Python check before Docker
++        // reads the same file and must give the same answer (moteurs/rpcs3/lbp/test_services.py).
++        string? path = Environment.GetEnvironmentVariable(VectorsVariable);
++        Assert.That(path, Is.Not.Null.And.Not.Empty, $"{VectorsVariable} is not set: the nel3ab runner sets it");
++        Assert.That(File.Exists(path), Is.True, $"{path} does not exist");
++
++        using System.Text.Json.JsonDocument document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path!));
++        List<(string Name, string Text, bool Accepted)> vectors = document.RootElement.GetProperty("vecteurs").EnumerateArray()
++            .Select(v => (v.GetProperty("nom").GetString()!, v.GetProperty("texte").GetString()!, v.GetProperty("accepte").GetBoolean()))
++            .ToList();
++        Assert.That(vectors.Count(v => v.Accepted), Is.Positive);
++        Assert.That(vectors.Count(v => !v.Accepted), Is.Positive);
++        Assert.That(vectors.Select(v => v.Name).Distinct().Count(), Is.EqualTo(vectors.Count));
++
++        List<string> disagreements = [];
++        foreach ((string name, string text, bool accepted) in vectors)
++        {
++            string? refusal = null;
++            try
++            {
++                ArchiveLevelStatistics.Parse(Encoding.UTF8.GetBytes(text), name);
++            }
++            catch (ArchiveStatisticsException ex)
++            {
++                refusal = ex.Message;
++            }
++
++            if ((refusal == null) != accepted)
++                disagreements.Add($"{name}: expected {(accepted ? "accepted" : "refused")}, got {refusal ?? "accepted"}");
++        }
++
++        Assert.That(disagreements, Is.Empty);
 +    }
 +}

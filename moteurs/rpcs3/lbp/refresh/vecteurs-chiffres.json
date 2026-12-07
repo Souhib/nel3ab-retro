@@ -1,0 +1,300 @@
+{
+ "commentaire": "Les fichiers des chiffres de l'archive que Refresh (ArchiveLevelStatistics.Parse, retouche 0001) accepte ou refuse, et que services.lire_chiffres doit juger pareil (ADR D84). Lus par test_services.py et par l'essai C# TheSharedVectorsGetTheAnswerNel3abExpects (refresh/essais.py les monte). Un vecteur ajouté vaut pour les deux.",
+ "vecteurs": [
+  {
+   "nom": "complet",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": true
+  },
+  {
+   "nom": "deux-niveaux",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}, \"2222222222222222222222222222222222222222\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": null}}}",
+   "accepte": true
+  },
+  {
+   "nom": "sans-source",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": true
+  },
+  {
+   "nom": "source-vide",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": true
+  },
+  {
+   "nom": "source-avec-doublon",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"a\": 1, \"a\": 2}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": true
+  },
+  {
+   "nom": "cles-dans-un-autre-ordre",
+   "texte": "{\"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}, \"source\": {}, \"format\": \"nel3ab-refresh-archive-statistics/1\"}",
+   "accepte": true
+  },
+  {
+   "nom": "etoile-nulle",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": null}}}",
+   "accepte": true
+  },
+  {
+   "nom": "etoile-1-entiere",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 1}}}",
+   "accepte": true
+  },
+  {
+   "nom": "etoile-5",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 5}}}",
+   "accepte": true
+  },
+  {
+   "nom": "etoile-5.0",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 5.0}}}",
+   "accepte": true
+  },
+  {
+   "nom": "etoile-1e0",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 1e0}}}",
+   "accepte": true
+  },
+  {
+   "nom": "comptes-a-zero",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 0, \"plays\": 0, \"uniquePlays\": 0, \"completions\": 0, \"yay\": 0, \"boo\": 0, \"lbp1StarRating\": 4.25}}}",
+   "accepte": true
+  },
+  {
+   "nom": "compte-max",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 2147483647, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": true
+  },
+  {
+   "nom": "compte-moins-zero",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": -0, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": true
+  },
+  {
+   "nom": "espaces-autour",
+   "texte": "\n\t {\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}} \n",
+   "accepte": true
+  },
+  {
+   "nom": "racine-echappee",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\\u0031\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": true
+  },
+  {
+   "nom": "profondeur-8",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"a\": {\"b\": {\"c\": {\"d\": {\"e\": {\"f\": {}}}}}}}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": true
+  },
+  {
+   "nom": "vide",
+   "texte": "",
+   "accepte": false
+  },
+  {
+   "nom": "liste",
+   "texte": "[]",
+   "accepte": false
+  },
+  {
+   "nom": "tronque",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}",
+   "accepte": false
+  },
+  {
+   "nom": "autre-format",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/2\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "sans-format",
+   "texte": "{\"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "format-nombre",
+   "texte": "{\"format\": 1, \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "format-en-double",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "sans-niveaux",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\"}",
+   "accepte": false
+  },
+  {
+   "nom": "cle-inconnue",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"autre\": {}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "source-liste",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": [], \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "aucun-niveau",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {}}",
+   "accepte": false
+  },
+  {
+   "nom": "niveaux-liste",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"levels\": []}",
+   "accepte": false
+  },
+  {
+   "nom": "racine-majuscule",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"ABCDEF0123456789ABCDEF0123456789ABCDEF01\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "racine-39",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "racine-41",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"11111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "racine-non-hexa",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"gggggggggggggggggggggggggggggggggggggggg\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "racine-en-double",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}, \"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "niveau-liste",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": []}}",
+   "accepte": false
+  },
+  {
+   "nom": "champ-manquant",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "etoile-manquante",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46}}}",
+   "accepte": false
+  },
+  {
+   "nom": "champ-inconnu",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25, \"comments\": 3}}}",
+   "accepte": false
+  },
+  {
+   "nom": "champ-en-double",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25, \"boo\": 46}}}",
+   "accepte": false
+  },
+  {
+   "nom": "compte-negatif",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": -1, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "compte-decimal",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 1.5, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "compte-1.0",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 1.0, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "compte-1e2",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 1e2, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "compte-trop-grand",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 2147483648, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "compte-texte",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": \"7769\", \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "compte-vrai",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": true, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "compte-nul",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": null, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "etoile-0",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 0}}}",
+   "accepte": false
+  },
+  {
+   "nom": "etoile-0.5",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 0.5}}}",
+   "accepte": false
+  },
+  {
+   "nom": "etoile-5.5",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 5.5}}}",
+   "accepte": false
+  },
+  {
+   "nom": "etoile-texte",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": \"4.25\"}}}",
+   "accepte": false
+  },
+  {
+   "nom": "etoile-vrai",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": true}}}",
+   "accepte": false
+  },
+  {
+   "nom": "etoile-nan",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": NaN}}}",
+   "accepte": false
+  },
+  {
+   "nom": "etoile-infini",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": Infinity}}}",
+   "accepte": false
+  },
+  {
+   "nom": "contenu-apres",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}} {}",
+   "accepte": false
+  },
+  {
+   "nom": "virgule-finale",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25,}}}",
+   "accepte": false
+  },
+  {
+   "nom": "commentaire",
+   "texte": "// chiffres\n{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "marque-d-ordre-utf8",
+   "texte": "﻿{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "profondeur-9",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"a\": {\"b\": {\"c\": {\"d\": {\"e\": {\"f\": {\"g\": {}}}}}}}}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  }
+ ]
+}

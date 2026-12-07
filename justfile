@@ -2394,6 +2394,27 @@ playstation-test:
     cd control && uv run ruff check --config pyproject.toml --extend-select PLC0415 ../moteurs/pcsx2 ../moteurs/rpcs3 ../moteurs/shadps4 ../moteurs/installer.py
     cd control && uv run ruff format --check --config pyproject.toml ../spikes/playstation ../spikes/switch-room/manettes_branchees.py ../spikes/switch-room/test_manettes_branchees.py ../docker/ps2-room.py ../docker/ps3-room.py ../docker/ps4-room.py ../moteurs/pcsx2 ../moteurs/rpcs3 ../moteurs/shadps4 ../moteurs/installer.py
 
+# Les essais C# de notre Refresh et leurs mutants (ADR D84,
+# `moteurs/rpcs3/lbp/refresh/essais.py`) : la source de la révision 4060ec45 et
+# ses deux retouches, la restauration NuGet dans le conteneur du SDK (la seule
+# étape qui a le réseau), un PostgreSQL d'essai sans réseau, la suite entière
+# de Refresh, puis chaque mutant de la retouche, qui doit rougir les essais
+# qu'il nomme, lus dans le rapport TRX. Hors de `local`, comme les contrôles
+# `-rouge` : il demande Docker, le SDK et PostgreSQL par empreinte déjà sur la
+# machine, et le réseau pour NuGet. Il se lance avec chaque changement de la
+# retouche, de ses essais, des vecteurs partagés ou du lanceur. Avant la
+# relecture du 7 décembre 2026, ces essais ne vivaient que dans un dossier de
+# labo, et le câblage de la retouche (le fournisseur par défaut, la variable,
+# la sortie sur un fichier refusé) n'en avait aucun. Mesuré ce soir-là :
+# 19 min 18 s, dont 2 min 10 s pour la suite entière (583 essais) et de 13 s à
+# 2 min 16 s par mutant.
+#
+#   just refresh-essais                                   tout
+#   just refresh-essais --mutants M12,M13 --sans-suite    deux mutants
+#   just refresh-essais --archive refresh-4060ec45.tar.gz sans téléchargement
+refresh-essais *args:
+    /usr/bin/python3 -B -m moteurs.rpcs3.lbp.refresh.essais {{args}}
+
 # Relit une partie Xbox 360 jouée: images par seconde du jeu, par fenêtre de
 # 5 s, depuis le journal horodaté que xenia.sh écrit dans l'emplacement, puis
 # ce que la capture de la salle a reçu pendant la même partie (journal du

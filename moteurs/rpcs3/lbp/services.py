@@ -1,0 +1,850 @@
+"""Les services LittleBigPlanet de la machine: PostgreSQL, Refresh et RPCN, deux réseaux internes.
+
+    /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services demarrer
+    /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services arreter
+
+Lancé par l'unité `deploy/nel3ab-lbp.service`, au démarrage de la machine (décision 2 du
+propriétaire, 7 décembre 2026), jamais par une salle: des conteneurs partagés survivraient à la
+salle qui les a lancés, et `stop_orphans` les arrêterait au départ suivant.
+
+`demarrer`, dans cet ordre:
+
+1. Vérifie la préparation, avant toute commande Docker: les dossiers et fichiers que
+   `preparer.py` écrit, le binaire de RPCN à son empreinte, et les réglages de Refresh qui
+   portent une décision (lecture seule, Dive In coupé, inscription fermée...). Un réglage
+   changé à la main refuse le départ au lieu d'ouvrir le serveur.
+2. Refuse si un des trois services tourne déjà: `arreter` d'abord.
+3. Vérifie ou crée les deux réseaux, `--internal` avec la passerelle en mode `isolated`
+   (spec 3.4), et refuse un réseau qui existe avec d'autres options, ou un sous-réseau que
+   l'hôte route déjà (`ip route`, toutes les tables). Sans adresse côté hôte, un réseau isolé
+   n'a aucune route: une route vers ces sous-réseaux est donc étrangère.
+4. Retire les conteneurs arrêtés d'un départ précédent, après avoir gardé leur journal.
+5. Lance PostgreSQL et attend qu'il réponde, puis Refresh (sur les deux réseaux), puis RPCN,
+   puis attend que Refresh réponde en HTTP et que RPCN accepte une connexion, depuis une
+   sonde posée sur le réseau du jeu: c'est le chemin qu'un moteur prendra.
+6. Lance la synchronisation des comptes (`python3 -m moteurs.rpcs3.lbp.comptes
+   synchroniser`, chantier Outils), en sous-processus, depuis la racine du dépôt.
+
+Un service qui ne part pas ou ne répond pas arrête ce qui a été lancé, en gardant les journaux.
+
+`arreter` arrête Refresh puis RPCN, écrit une copie `pg_dump` de la base dans `sauvegarde/`
+(décision 9: la copie NAS prend cette copie, jamais les fichiers vivants de PostgreSQL), puis
+arrête PostgreSQL. Chaque conteneur arrêté laisse son journal dans `journaux/` avant d'être
+retiré: ce qu'un service a dit doit survivre au départ suivant.
+
+Chaque conteneur: `--cap-drop=ALL`, `no-new-privileges`, le compte de la machine, une limite
+de processus et de mémoire, aucun port publié, l'image par empreinte et `--pull=never`: le
+démarrage de la machine ne tire rien d'Internet. Aucun secret sur une ligne de commande: le mot
+de passe de PostgreSQL passe par un fichier monté (`POSTGRES_PASSWORD_FILE`), et Refresh le lit
+dans son `db.json`, écrit par la préparation.
+
+Codes de sortie: 0 en marche; 10 refusé avant tout conteneur (le message dit pourquoi); 11 un
+service n'a pas démarré ou n'a pas répondu (ce qui était lancé est arrêté), ou une étape de
+l'arrêt a échoué; 12 les services tournent mais la synchronisation des comptes a échoué (l'unité
+le compte comme un succès, `SuccessExitStatus=12`: les comptes déjà créés se connectent). Aucun
+ne recouvre le 1 d'une exception de python3, ni le 2 d'une erreur d'arguments.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import hashlib
+import ipaddress
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import IO, NamedTuple
+
+#: La racine du dépôt: la synchronisation des comptes s'y lance avec `-m`.
+DEPOT = Path(__file__).resolve().parents[3]
+
+REFUS, ECHEC, SANS_COMPTES = 10, 11, 12
+
+#: Les images, par empreinte (labo serveur du 6 décembre 2026, `serveur/plans/images.txt`,
+#: tirées par empreinte à 07:35 UTC). RPCN tourne dans l'image python: son binaire de la
+#: release n'est lié qu'à la libc (`serveur/rapport.md:48`).
+IMAGES = {
+    "postgres": "postgres@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b",
+    "refresh": "ghcr.io/littlebigrefresh/refresh@sha256:"
+    "ffa399f3829981b314e61a9fb4f1882d502cfe495ec98ae118a3fc6a97bb66c4",
+    "python": "python@sha256:51dafde81dbdb6ebde285137a295cf18a47ca95234fe388a343719cb97305b3d",
+    "busybox": "busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616",
+}
+
+#: RPCN 1.12.1: l'archive de la release (empreinte publiée par GitHub, égale à celle du labo,
+#: `serveur/sources/rpcn-linux.tar.gz.sha256`) et chacun de ses fichiers, mesurés le
+#: 6 décembre 2026 en lisant l'archive. Les copies du labo serveur sont identiques.
+RPCN_ARCHIVE_SHA256 = "73073d186f6a8597b7112e168712b578afcc1ed69906ffba948bb0743d4b2bb6"
+RPCN_FICHIERS = {
+    "rpcn": "e18fef271a44c8e92dacfa97b784c91c3e17b263786130d969bd6bcd84336b87",
+    "rpcn.cfg": "60d008b9064c674583cb3a26372aae8d80c3f657261c157907854b12992614cb",
+    "servers.cfg": "d11961554cd35dee374a6af2ecfbe5b0601e5da98f4beac535971b27c05d3d8a",
+    "scoreboards.cfg": "f759d9b055ee6e9e668a51f4a7b472e1e28ebdf767f7598b675cc28736eae26b",
+    "server_redirs.cfg": "147e747507ad8b6b37fa4d14428634a66e52c417bd0dc94c85434fcc388ea9e7",
+}
+
+
+class Reseau(NamedTuple):
+    nom: str
+    sous_reseau: str
+    #: Les adresses que Docker donne lui-même (les porteurs des salles, la sonde): la moitié
+    #: haute, pour qu'aucune ne prenne l'adresse fixe d'un service.
+    plage: str | None
+
+
+#: Spec 3.4. Les labos gardent 10.213.61.0/24: le correctif y écrit l'adresse du labo.
+JEU = Reseau("nel3ab-lbp-jeu", "10.213.62.0/24", "10.213.62.128/25")
+#: PostgreSQL et Refresh seulement: un moteur compromis n'a pas à joindre la base.
+BASE = Reseau("nel3ab-lbp-base", "10.213.63.0/24", None)
+RESEAUX = (JEU, BASE)
+#: La seule option de pilote: la passerelle sans adresse côté hôte. Avec `--internal`, c'est
+#: ce qui a prouvé au labo qu'aucun paquet ne sort (`serveur/rapport.md:72-94`).
+OPTIONS_RESEAU = {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"}
+
+ADRESSE_REFRESH = "10.213.62.11"
+ADRESSE_RPCN = "10.213.62.12"
+ADRESSE_POSTGRES = "10.213.63.10"
+ADRESSE_REFRESH_BASE = "10.213.63.11"
+PORT_REFRESH = 10061
+PORT_RPCN = 31313
+PORT_POSTGRES = 5432
+URL_REFRESH = f"http://{ADRESSE_REFRESH}:{PORT_REFRESH}"
+BASE_SQL = "refresh"
+
+#: L'étiquette de nos conteneurs: `service` pour les trois que `arreter` arrête, `sonde` et
+#: `preparation` pour les conteneurs d'un moment, qui partent avec `--rm`.
+ETIQUETTE = "nel3ab.lbp"
+#: Les états d'un conteneur qui ne tourne plus: retiré au départ suivant, journal gardé.
+ARRETES = frozenset({"created", "exited", "dead"})
+
+
+class Service(NamedTuple):
+    nom: str
+    #: Les limites du labo serveur (`serveur/outils/service.py:55-108`). Ce sont des plafonds:
+    #: la mémoire réellement prise n'a été mesurée par aucun labo (`menus/rapport.md:28`).
+    memoire: str
+    processus: int
+    #: Le délai de `docker stop` avant SIGKILL. Les durées d'arrêt n'ont pas été mesurées.
+    arret_s: int
+
+
+POSTGRES = Service("nel3ab-lbp-postgres", "1g", 256, 60)
+REFRESH = Service("nel3ab-lbp-refresh", "3g", 512, 30)
+RPCN = Service("nel3ab-lbp-rpcn", "512m", 256, 30)
+SERVICES = (POSTGRES, REFRESH, RPCN)
+
+#: Au labo, PostgreSQL a répondu 2,2 s après son `docker run`, initdb compris sur un dossier
+#: vide (`serveur/journaux/services.jsonl` 07:40:21.165, `pg-complet.log:59` 07:40:23.379).
+ATTENTE_POSTGRES_S = 60
+#: Refresh écoutait 2 s après son `docker run` (`refresh-complet.log:3`), et 3 s après chacun
+#: de ses quatre redémarrages (`redemarrages-refresh.log`). Le départ de RPCN n'est pas daté
+#: (son journal n'a pas d'heure): ses comptes ont été créés 38 s après son lancement.
+ATTENTE_SONDE_S = 90
+#: La taille d'une copie de la base n'est pas mesurée: un plafond, pas une mesure.
+COPIE_S = 120
+#: La durée de la synchronisation des comptes n'est pas connue (chantier Outils): elle borne
+#: seulement le départ de l'unité.
+SYNCHRONISATION_S = 300
+#: Les copies gardées ici; la copie NAS garde l'historique (`tools/abri.sh`, sa rétention).
+COPIES_GARDEES = 5
+#: Le journal de Refresh a fait 139 312 octets en 80 minutes de labo, import de 62 niveaux et
+#: 14 salles compris (`serveur/journaux/refresh-complet.log`): 3 fichiers de 10 Mo le bornent
+#: sans rien perdre d'une soirée.
+JOURNAL_DOCKER = ("--log-driver=json-file", "--log-opt=max-size=10m", "--log-opt=max-file=3")
+
+MODULE_COMPTES = "moteurs.rpcs3.lbp.comptes"
+
+#: Les réglages de Refresh qui portent une décision, vérifiés à chaque départ.
+#: Les noms sont ceux de `GameServerConfig.cs` (Refresh v3.7.2): `ReadOnlyMode` (:100) et
+#: `ReadonlyModeForTrustedUsers` (:102), lus par `GameUserExtensions.IsWriteBlocked` (:8-13);
+#: `EnableDiveIn` (:129), lu par `FindRoomMethod.cs:21` et donné au jeu par
+#: `MetadataEndpoints.cs:106`.
+REGLAGES_REFRESH = {
+    # Décision 3: aucune publication. Un administrateur passe toujours (IsWriteBlocked:10).
+    "ReadOnlyMode": True,
+    # Un utilisateur Trusted écrit encore: c'est le rôle que l'import donne à `archive`
+    # pendant l'import, puis lui retire (proposition 3.9).
+    "ReadonlyModeForTrustedUsers": False,
+    # Décision 10.
+    "EnableDiveIn": False,
+    "RegistrationEnabled": False,
+    "UseTicketVerification": False,
+    "PermitPsnLogin": True,
+    "EnforcePatchwork": True,
+    "RequiredPatchworkMajorVersion": 2,
+    "AllowUsersToUseIpAuthentication": False,
+    # Sinon Refresh écrit les jetons et l'adresse de chaque connexion dans son journal.
+    "PrintAuthenticationData": False,
+}
+
+#: Ce que la préparation écrit et que le départ exige.
+FICHIERS_REFRESH = ("bunkum.json", "refreshGameServer.json", "dry.json", "db.json")
+FICHIERS_RPCN_ETAT = ("rpcn.cfg", "servers.cfg", "scoreboards.cfg", "server_redirs.cfg")
+CERTIFICAT_RPCN = ("cert.pem", "key.pem")
+MOT_DE_PASSE_POSTGRES = "postgres-mot-de-passe"
+
+#: La sonde, posée sur le réseau du jeu: Refresh doit répondre `{"success": true}` à
+#: `/api/v3/instance` (sans authentification, `InstanceApiEndpoints.cs:44`), puis RPCN accepter
+#: une connexion TCP. La bibliothèque standard seulement: elle tourne dans l'image python de RPCN.
+SONDE = """
+import json, socket, sys, time, urllib.request
+url, hote, port, delai = sys.argv[1], sys.argv[2], int(sys.argv[3]), float(sys.argv[4])
+fin = time.monotonic() + delai
+
+
+def refresh():
+    with urllib.request.urlopen(url, timeout=2) as reponse:
+        return reponse.status == 200 and json.load(reponse).get("success") is True
+
+
+def rpcn():
+    socket.create_connection((hote, port), timeout=2).close()
+    return True
+
+
+for nom, essai, code in (("refresh", refresh, 3), ("rpcn", rpcn, 4)):
+    while True:
+        try:
+            if essai():
+                break
+        except (OSError, ValueError):
+            pass
+        if time.monotonic() >= fin:
+            print(nom, "ne répond pas", flush=True)
+            sys.exit(code)
+        time.sleep(1)
+    print(nom, "répond", flush=True)
+"""
+
+
+class Racines(NamedTuple):
+    #: `~/.local/state/nel3ab/lbp`: postgres, refresh, rpcn, niveaux, sauvegarde, journaux.
+    etat: Path
+    #: `~/.config/nel3ab/lbp`: les secrets (700, fichiers 600), `lbp.json`, les comptes.
+    config: Path
+    #: `~/.local/share/nel3ab/lbp`: le binaire de RPCN, le correctif et les modèles, figés.
+    figes: Path
+
+
+def racines(maison: Path) -> Racines:
+    return Racines(
+        maison / ".local/state/nel3ab/lbp",
+        maison / ".config/nel3ab/lbp",
+        maison / ".local/share/nel3ab/lbp",
+    )
+
+
+class RefusError(Exception):
+    """Un départ refusé avant tout conteneur."""
+
+
+class EchecError(Exception):
+    """Un service qui n'a pas démarré ou n'a pas répondu."""
+
+
+Executer = Callable[..., subprocess.CompletedProcess]
+
+
+def executer(
+    argv: list[str],
+    delai: float | None = None,
+    *,
+    vers: IO | None = None,
+    melange: bool = False,
+    herite: bool = False,
+    dossier: Path | None = None,
+) -> subprocess.CompletedProcess:
+    """Un programme, sans shell. `vers`: la sortie dans ce fichier (`melange`: les erreurs
+    aussi); `herite`: les sorties de ce processus, pour que le journal de l'unité les garde.
+    Un programme introuvable rend 127, comme un shell, au lieu d'une exception."""
+    if herite:
+        sorties: dict = {}
+    elif vers is not None:
+        sorties = {"stdout": vers, "stderr": subprocess.STDOUT if melange else subprocess.PIPE}
+    else:
+        sorties = {"capture_output": True}
+    try:
+        return subprocess.run(  # noqa: S603 -- programme fixe, tableau d'arguments, aucun shell
+            argv, text=True, check=False, timeout=delai, cwd=dossier, **sorties
+        )
+    except OSError as erreur:
+        return subprocess.CompletedProcess(argv, 127, "", str(erreur))
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(argv, 124, "", f"délai de {delai} s dépassé")
+
+
+def dire(ligne: dict) -> None:
+    """Une ligne JSON sur la sortie, que le journal de l'unité garde."""
+    sys.stdout.write(json.dumps(ligne, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def empreinte(chemin: Path) -> str:
+    somme = hashlib.sha256()
+    with open(chemin, "rb") as fichier:
+        while bloc := fichier.read(1 << 20):
+            somme.update(bloc)
+    return somme.hexdigest()
+
+
+def compte() -> str:
+    return f"{os.getuid()}:{os.getgid()}"
+
+
+# --- La préparation ------------------------------------------------------------------------
+
+
+def verifier_preparation(r: Racines) -> None:
+    """Tout ce que `preparer.py` écrit et que ce départ lit, avant toute commande Docker."""
+    manque = [
+        str(chemin)
+        for chemin in (
+            *(r.etat / dossier for dossier in ("postgres", "niveaux", "sauvegarde", "journaux")),
+            *(r.etat / "refresh" / nom for nom in FICHIERS_REFRESH),
+            *(r.etat / "rpcn" / nom for nom in (*FICHIERS_RPCN_ETAT, *CERTIFICAT_RPCN)),
+            r.figes / "rpcn" / "rpcn",
+            r.config / MOT_DE_PASSE_POSTGRES,
+        )
+        if not chemin.exists() or chemin.is_symlink()
+    ]
+    if manque:
+        raise RefusError(f"préparation incomplète, lancer preparer.py: {', '.join(manque)}")
+    secret = r.config / MOT_DE_PASSE_POSTGRES
+    if stat.S_IMODE(secret.stat().st_mode) != 0o600:
+        raise RefusError(f"{secret} doit être en 600")
+    binaire = r.figes / "rpcn" / "rpcn"
+    if empreinte(binaire) != RPCN_FICHIERS["rpcn"]:
+        raise RefusError(f"{binaire} n'est pas le binaire de RPCN 1.12.1")
+    if ecarts := ecarts_refresh(r.etat / "refresh" / "refreshGameServer.json"):
+        raise RefusError(f"réglages de Refresh changés: {', '.join(ecarts)}")
+
+
+def ecarts_refresh(chemin: Path) -> list[str]:
+    """Les réglages décidés que ce fichier ne porte pas: un nom par écart, jamais la valeur."""
+    try:
+        lus = json.loads(chemin.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as erreur:
+        return [f"{chemin.name} illisible ({erreur.__class__.__name__})"]
+    if not isinstance(lus, dict):
+        return [f"{chemin.name} n'est pas un objet JSON"]
+    return [cle for cle, voulu in REGLAGES_REFRESH.items() if lus.get(cle, None) != voulu]
+
+
+# --- Docker et les réseaux ------------------------------------------------------------------
+
+
+def docker_repond(lancer: Executer) -> None:
+    fini = lancer(["docker", "version", "--format", "{{.Server.Version}}"], 30)
+    if fini.returncode != 0:
+        raise RefusError(f"dockerd ne répond pas ({fini.returncode}): {fini.stderr.strip()}")
+
+
+def conteneurs(lancer: Executer) -> dict[str, str]:
+    """Nos trois services, présents ou non, et leur état (`running`, `exited`...)."""
+    fini = lancer(
+        [
+            "docker",
+            "ps",
+            "--all",
+            "--filter",
+            f"label={ETIQUETTE}=service",
+            "--format",
+            "{{.Names}}\t{{.State}}",
+        ],
+        30,
+    )
+    if fini.returncode != 0:
+        raise RefusError(f"docker ps a échoué ({fini.returncode}): {fini.stderr.strip()}")
+    vus = {}
+    for ligne in fini.stdout.splitlines():
+        nom, _, etat = ligne.partition("\t")
+        if nom:
+            vus[nom] = etat
+    return vus
+
+
+def premiere_adresse(sous_reseau: str) -> str:
+    return str(next(ipaddress.ip_network(sous_reseau).hosts()))
+
+
+def ecarts_reseau(inspecte: dict, reseau: Reseau) -> list[str]:
+    """Ce qui sépare un réseau existant de celui que la spec 3.4 décrit, rien si c'est lui.
+
+    Docker peut noter seul la passerelle qu'il a choisie: elle est admise si c'est la première
+    adresse du sous-réseau, son choix par défaut. Toute autre clé de l'IPAM est un écart."""
+    ecarts = []
+    attendu = {
+        "Driver": "bridge",
+        "Scope": "local",
+        "Internal": True,
+        "EnableIPv6": False,
+        "Ingress": False,
+        "ConfigOnly": False,
+        "Options": OPTIONS_RESEAU,
+    }
+    for cle, voulu in attendu.items():
+        lu = inspecte.get(cle, False if voulu is False else None)
+        if lu != voulu:
+            ecarts.append(f"{cle} vaut {lu!r} au lieu de {voulu!r}")
+    ipam = inspecte.get("IPAM") or {}
+    if ipam.get("Driver", "default") != "default" or (ipam.get("Options") or {}):
+        ecarts.append(f"IPAM {ipam.get('Driver')!r} avec options {ipam.get('Options')!r}")
+    voulu_ipam = {"Subnet": reseau.sous_reseau}
+    if reseau.plage is not None:
+        voulu_ipam["IPRange"] = reseau.plage
+    lus = []
+    for entree in ipam.get("Config") or []:
+        entree = dict(entree)
+        if entree.get("Gateway") == premiere_adresse(reseau.sous_reseau):
+            del entree["Gateway"]
+        lus.append(entree)
+    if lus != [voulu_ipam]:
+        ecarts.append(f"IPAM.Config vaut {lus!r} au lieu de {[voulu_ipam]!r}")
+    return ecarts
+
+
+def creer_reseau(reseau: Reseau) -> list[str]:
+    argv = ["docker", "network", "create", "--driver=bridge", "--internal"]
+    argv.append(f"--subnet={reseau.sous_reseau}")
+    if reseau.plage is not None:
+        argv.append(f"--ip-range={reseau.plage}")
+    argv += [f"--opt={cle}={valeur}" for cle, valeur in OPTIONS_RESEAU.items()]
+    return [*argv, reseau.nom]
+
+
+def inspecter_reseau(lancer: Executer, reseau: Reseau) -> dict:
+    fini = lancer(["docker", "network", "inspect", reseau.nom], 30)
+    if fini.returncode != 0:
+        raise RefusError(f"{reseau.nom} illisible ({fini.returncode}): {fini.stderr.strip()}")
+    try:
+        lu = json.loads(fini.stdout)
+    except ValueError as erreur:
+        raise RefusError(f"{reseau.nom}: réponse de docker illisible") from erreur
+    if not isinstance(lu, list) or len(lu) != 1 or not isinstance(lu[0], dict):
+        raise RefusError(f"{reseau.nom}: docker décrit {len(lu)} réseaux")
+    return lu[0]
+
+
+def routes_vers(lancer: Executer, reseau: Reseau) -> list[str]:
+    """Les routes de l'hôte, toutes tables, qui couvrent une partie du sous-réseau.
+
+    La route par défaut ne compte pas: elle couvre tout, et ne dit pas qu'un réseau de la
+    maison ou un tunnel utilise déjà ces adresses. Une destination illisible refuse le départ
+    au lieu d'être sautée: une route qu'on ne sait pas lire peut être celle qui gêne."""
+    fini = lancer(["ip", "-json", "-4", "route", "show", "table", "all"], 30)
+    if fini.returncode != 0:
+        raise RefusError(f"routes de l'hôte illisibles ({fini.returncode}): {fini.stderr.strip()}")
+    try:
+        routes = json.loads(fini.stdout)
+    except ValueError as erreur:
+        raise RefusError("routes de l'hôte illisibles: réponse de ip illisible") from erreur
+    cible = ipaddress.ip_network(reseau.sous_reseau)
+    trouvees = []
+    for route in routes:
+        destination = route.get("dst", "")
+        if destination == "default":
+            continue
+        try:
+            couverte = ipaddress.ip_network(destination, strict=False)
+        except ValueError as erreur:
+            raise RefusError(f"route de l'hôte illisible: {destination!r}") from erreur
+        if couverte.overlaps(cible):
+            trouvees.append(
+                f"{destination} ({route.get('dev', '?')}, table {route.get('table', 'main')})"
+            )
+    return trouvees
+
+
+def assurer_reseau(lancer: Executer, reseau: Reseau, existants: set[str]) -> str:
+    """Le réseau tel que la spec 3.4 le décrit: vérifié s'il existe, créé sinon."""
+    if reseau.nom in existants:
+        if ecarts := ecarts_reseau(inspecter_reseau(lancer, reseau), reseau):
+            raise RefusError(f"{reseau.nom} existe avec d'autres options: {'; '.join(ecarts)}")
+        return "vérifié"
+    if routes := routes_vers(lancer, reseau):
+        raise RefusError(f"{reseau.sous_reseau} est déjà routé par l'hôte: {', '.join(routes)}")
+    fini = lancer(creer_reseau(reseau), 60)
+    if fini.returncode != 0:
+        raise RefusError(f"{reseau.nom} non créé ({fini.returncode}): {fini.stderr.strip()}")
+    if ecarts := ecarts_reseau(inspecter_reseau(lancer, reseau), reseau):
+        raise RefusError(f"{reseau.nom} créé avec d'autres options: {'; '.join(ecarts)}")
+    return "créé"
+
+
+def reseaux_existants(lancer: Executer) -> set[str]:
+    fini = lancer(["docker", "network", "ls", "--format", "{{.Name}}"], 30)
+    if fini.returncode != 0:
+        raise RefusError(f"docker network ls a échoué ({fini.returncode}): {fini.stderr.strip()}")
+    return {nom for nom in fini.stdout.split() if nom}
+
+
+# --- Les conteneurs -------------------------------------------------------------------------
+
+
+def commun(service: Service, utilisateur: str) -> list[str]:
+    """Les options de chacun des trois services."""
+    return [
+        "docker",
+        "run",
+        "--detach",
+        f"--name={service.nom}",
+        f"--label={ETIQUETTE}=service",
+        "--init",
+        "--pull=never",
+        "--restart=no",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        f"--user={utilisateur}",
+        f"--pids-limit={service.processus}",
+        f"--memory={service.memoire}",
+        *JOURNAL_DOCKER,
+    ]
+
+
+def argv_postgres(r: Racines, utilisateur: str) -> list[str]:
+    return [
+        *commun(POSTGRES, utilisateur),
+        f"--network={BASE.nom}",
+        f"--ip={ADRESSE_POSTGRES}",
+        f"--env=POSTGRES_USER={BASE_SQL}",
+        f"--env=POSTGRES_DB={BASE_SQL}",
+        "--env=POSTGRES_PASSWORD_FILE=/run/secrets/postgres-mot-de-passe",
+        "--env=PGDATA=/var/lib/postgresql/data/pgdata",
+        f"--volume={r.etat / 'postgres'}:/var/lib/postgresql/data",
+        f"--volume={r.config / MOT_DE_PASSE_POSTGRES}:/run/secrets/postgres-mot-de-passe:ro",
+        IMAGES["postgres"],
+    ]
+
+
+def argv_refresh(r: Racines, utilisateur: str) -> list[str]:
+    """Refresh rejoint les deux réseaux dès sa création (forme longue de `--network`).
+
+    Son point d'entrée est le serveur lui-même: celui de l'image fait `chown` puis `gosu`,
+    impossibles sans droits (`serveur/rapport.md:44`). Les niveaux en lecture seule."""
+    return [
+        *commun(REFRESH, utilisateur),
+        f"--network=name={JEU.nom},ip={ADRESSE_REFRESH}",
+        f"--network=name={BASE.nom},ip={ADRESSE_REFRESH_BASE}",
+        "--env=BUNKUM_DATA_FOLDER=/refresh/data",
+        "--env=HOME=/refresh/data",
+        "--env=DOTNET_CLI_TELEMETRY_OPTOUT=1",
+        "--workdir=/refresh/data",
+        f"--volume={r.etat / 'refresh'}:/refresh/data",
+        f"--volume={r.etat / 'niveaux'}:/var/dry:ro",
+        "--entrypoint=/refresh/app/Refresh.GameServer",
+        IMAGES["refresh"],
+    ]
+
+
+def argv_rpcn(r: Racines, utilisateur: str) -> list[str]:
+    """RPCN travaille dans son dossier d'état (sa base, sa clé TLS, ses .cfg); son binaire
+    vient du dossier figé, en lecture seule."""
+    return [
+        *commun(RPCN, utilisateur),
+        f"--network={JEU.nom}",
+        f"--ip={ADRESSE_RPCN}",
+        "--workdir=/rpcn",
+        f"--volume={r.etat / 'rpcn'}:/rpcn",
+        f"--volume={r.figes / 'rpcn' / 'rpcn'}:/opt/rpcn/rpcn:ro",
+        "--entrypoint=/opt/rpcn/rpcn",
+        IMAGES["python"],
+    ]
+
+
+def argv_sonde(utilisateur: str) -> list[str]:
+    return [
+        "docker",
+        "run",
+        "--rm",
+        f"--name=nel3ab-lbp-sonde-{os.getpid()}",
+        f"--label={ETIQUETTE}=sonde",
+        "--pull=never",
+        f"--network={JEU.nom}",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        f"--user={utilisateur}",
+        "--pids-limit=16",
+        "--memory=64m",
+        IMAGES["python"],
+        "python3",
+        "-I",
+        "-c",
+        SONDE,
+        f"{URL_REFRESH}/api/v3/instance",
+        ADRESSE_RPCN,
+        str(PORT_RPCN),
+        str(ATTENTE_SONDE_S),
+    ]
+
+
+def argv_pret_postgres() -> list[str]:
+    return [
+        "docker",
+        "exec",
+        POSTGRES.nom,
+        "pg_isready",
+        "--host=127.0.0.1",
+        f"--port={PORT_POSTGRES}",
+        f"--username={BASE_SQL}",
+        f"--dbname={BASE_SQL}",
+    ]
+
+
+def argv_copie() -> list[str]:
+    """Par la prise locale du conteneur, où l'image laisse `trust` (`pg-complet.log:22`): aucun
+    mot de passe. `--username`: le compte du conteneur n'a pas de nom dans son /etc/passwd."""
+    return [
+        "docker",
+        "exec",
+        POSTGRES.nom,
+        "pg_dump",
+        f"--username={BASE_SQL}",
+        f"--dbname={BASE_SQL}",
+        "--format=custom",
+    ]
+
+
+def argv_synchroniser() -> list[str]:
+    return [sys.executable, "-B", "-m", MODULE_COMPTES, "synchroniser"]
+
+
+# --- Les fichiers que ce module écrit -------------------------------------------------------
+
+
+@contextlib.contextmanager
+def ouvrir_neuf(dossier: Path, nom: str, mode: int = 0o600) -> Iterator[IO[bytes]]:
+    """`dossier/nom`, créé neuf (un fichier ou un lien déjà là est refusé), sans suivre de lien."""
+    fd_dossier = os.open(dossier, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        drapeaux = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+        fd = os.open(nom, drapeaux, mode, dir_fd=fd_dossier)
+    finally:
+        os.close(fd_dossier)
+    try:
+        os.fchmod(fd, mode)
+    except OSError:
+        os.close(fd)
+        raise
+    with open(fd, "wb") as fichier:
+        yield fichier
+
+
+def horodatage(quand: float) -> str:
+    return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(quand))
+
+
+def garder_journal(r: Racines, lancer: Executer, nom: str, quand: float) -> Path:
+    """`docker logs` du conteneur dans `journaux/<nom>-<heure>.log`, avant de le retirer.
+
+    Deux retraits du même conteneur dans la même seconde (un départ raté puis relancé)
+    prennent `-1`, `-2`...: un journal déjà gardé n'est jamais réécrit, et un nom pris ne doit
+    pas empêcher de garder le suivant."""
+    dossier = r.etat / "journaux"
+    base = f"{nom}-{horodatage(quand)}"
+    for rang in range(100):
+        fichier_nom = f"{base}.log" if rang == 0 else f"{base}-{rang}.log"
+        try:
+            with ouvrir_neuf(dossier, fichier_nom) as fichier:
+                fini = lancer(["docker", "logs", nom], 60, vers=fichier, melange=True)
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise EchecError(f"journal de {nom} non gardé: cent noms déjà pris pour {base}")
+    if fini.returncode != 0:
+        raise EchecError(f"journal de {nom} non gardé ({fini.returncode})")
+    return dossier / fichier_nom
+
+
+def retirer(r: Racines, lancer: Executer, nom: str, quand: float) -> None:
+    """Le conteneur arrêté, retiré après que son journal est gardé, jamais avant."""
+    garder_journal(r, lancer, nom, quand)
+    fini = lancer(["docker", "rm", nom], 60)
+    if fini.returncode != 0:
+        raise EchecError(f"{nom} non retiré ({fini.returncode}): {fini.stderr.strip()}")
+
+
+def arreter_un(lancer: Executer, service: Service) -> None:
+    fini = lancer(
+        ["docker", "stop", f"--timeout={service.arret_s}", service.nom], service.arret_s + 30
+    )
+    if fini.returncode != 0:
+        raise EchecError(f"{service.nom} non arrêté ({fini.returncode}): {fini.stderr.strip()}")
+
+
+COPIE = re.compile(r"refresh-\d{8}T\d{6}Z\.dump")
+
+
+def copier_la_base(r: Racines, lancer: Executer, quand: float) -> Path:
+    """Une copie `pg_dump` complète, ou rien: écrite sous un nom provisoire, gardée seulement si
+    pg_dump a fini sur 0 et que le fichier commence par la signature du format custom."""
+    dossier = r.etat / "sauvegarde"
+    final = f"refresh-{horodatage(quand)}.dump"
+    provisoire = final + ".partiel"
+    try:
+        with ouvrir_neuf(dossier, provisoire) as fichier:
+            fini = lancer(argv_copie(), COPIE_S, vers=fichier)
+        with open(dossier / provisoire, "rb") as lu:
+            signature = lu.read(5)
+        if fini.returncode != 0:
+            raise EchecError(f"pg_dump a échoué ({fini.returncode}): {(fini.stderr or '').strip()}")
+        if signature != b"PGDMP":
+            raise EchecError("pg_dump n'a pas écrit une copie au format custom")
+        os.rename(dossier / provisoire, dossier / final)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(dossier / provisoire)
+    copies = sorted(
+        p.name for p in dossier.iterdir() if COPIE.fullmatch(p.name) and not p.is_symlink()
+    )
+    for ancienne in copies[:-COPIES_GARDEES]:
+        os.unlink(dossier / ancienne)
+    return dossier / final
+
+
+# --- Démarrer et arrêter --------------------------------------------------------------------
+
+
+def attendre_postgres(
+    lancer: Executer, attendre: Callable[[float], None], horloge: Callable[[], float]
+) -> None:
+    fin = horloge() + ATTENTE_POSTGRES_S
+    while True:
+        if lancer(argv_pret_postgres(), 10).returncode == 0:
+            return
+        if horloge() >= fin:
+            raise EchecError(f"PostgreSQL ne répond pas après {ATTENTE_POSTGRES_S} s")
+        attendre(1)
+
+
+def demarrer(
+    r: Racines,
+    lancer: Executer = executer,
+    utilisateur: str | None = None,
+    attendre: Callable[[float], None] = time.sleep,
+    horloge: Callable[[], float] = time.monotonic,
+    maintenant: Callable[[], float] = time.time,
+) -> int:
+    utilisateur = utilisateur or compte()
+    try:
+        verifier_preparation(r)
+        docker_repond(lancer)
+        presents = conteneurs(lancer)
+        if en_marche := sorted(n for n, etat in presents.items() if etat not in ARRETES):
+            raise RefusError(f"déjà en marche, lancer `arreter` d'abord: {', '.join(en_marche)}")
+        existants = reseaux_existants(lancer)
+        for reseau in RESEAUX:
+            dire({"reseau": reseau.nom, "etat": assurer_reseau(lancer, reseau, existants)})
+        for reseau in RESEAUX:
+            if routes := routes_vers(lancer, reseau):
+                raise RefusError(f"{reseau.sous_reseau} est routé par l'hôte: {', '.join(routes)}")
+        for nom in sorted(presents):
+            retirer(r, lancer, nom, maintenant())
+            dire({"retire": nom, "etat": presents[nom]})
+    except (RefusError, EchecError, OSError) as refus:
+        dire({"refus": str(refus)})
+        return REFUS
+    lances: list[Service] = []
+    try:
+        for service, argv in (
+            (POSTGRES, argv_postgres(r, utilisateur)),
+            (REFRESH, argv_refresh(r, utilisateur)),
+            (RPCN, argv_rpcn(r, utilisateur)),
+        ):
+            fini = lancer(argv, 120)
+            if fini.returncode != 0:
+                raise EchecError(
+                    f"{service.nom} n'a pas démarré ({fini.returncode}): {fini.stderr.strip()}"
+                )
+            lances.append(service)
+            dire({"lance": service.nom})
+            if service is POSTGRES:
+                attendre_postgres(lancer, attendre, horloge)
+                dire({"repond": POSTGRES.nom})
+        fini = lancer(argv_sonde(utilisateur), ATTENTE_SONDE_S + 60)
+        if fini.returncode != 0:
+            raise EchecError(
+                f"la sonde du réseau du jeu a échoué ({fini.returncode}): "
+                f"{(fini.stdout + fini.stderr).strip()}"
+            )
+        dire({"repondent": [REFRESH.nom, RPCN.nom]})
+    except EchecError as echec:
+        dire({"echec": str(echec)})
+        for service in reversed(lances):
+            with contextlib.suppress(EchecError):
+                arreter_un(lancer, service)
+            try:
+                retirer(r, lancer, service.nom, maintenant())
+            except (EchecError, OSError) as autre:
+                dire({"echec": str(autre)})
+        return ECHEC
+    fini = lancer(argv_synchroniser(), SYNCHRONISATION_S, herite=True, dossier=DEPOT)
+    if fini.returncode != 0:
+        dire(
+            {
+                "comptes": f"synchronisation échouée ({fini.returncode}): les comptes déjà créés "
+                f"se connectent; la relancer avec `python3 -m {MODULE_COMPTES} synchroniser`"
+            }
+        )
+        return SANS_COMPTES
+    dire({"services": "en marche"})
+    return 0
+
+
+def arreter(
+    r: Racines, lancer: Executer = executer, maintenant: Callable[[], float] = time.time
+) -> int:
+    """Refresh, RPCN, la copie de la base, puis PostgreSQL. Chaque étape est tentée même si une
+    autre a échoué: la copie compte plus que l'arrêt propre de RPCN."""
+    try:
+        docker_repond(lancer)
+        presents = conteneurs(lancer)
+    except RefusError as refus:
+        dire({"echec": str(refus)})
+        return ECHEC
+    fautes = []
+    for service in (REFRESH, RPCN):
+        if service.nom not in presents:
+            continue
+        try:
+            arreter_un(lancer, service)
+            retirer(r, lancer, service.nom, maintenant())
+            dire({"arrete": service.nom})
+        except (EchecError, OSError) as faute:
+            fautes.append(str(faute))
+    if presents.get(POSTGRES.nom) == "running":
+        try:
+            dire({"copie": str(copier_la_base(r, lancer, maintenant()))})
+        except (EchecError, OSError) as faute:
+            fautes.append(str(faute))
+    else:
+        fautes.append(f"{POSTGRES.nom} ne tournait pas: aucune copie de la base")
+    if POSTGRES.nom in presents:
+        try:
+            arreter_un(lancer, POSTGRES)
+            retirer(r, lancer, POSTGRES.nom, maintenant())
+            dire({"arrete": POSTGRES.nom})
+        except (EchecError, OSError) as faute:
+            fautes.append(str(faute))
+    for faute in fautes:
+        dire({"echec": faute})
+    return ECHEC if fautes else 0
+
+
+def principal(arguments: list[str], maison: Path | None = None) -> int:
+    lecteur = argparse.ArgumentParser(prog="python3 -m moteurs.rpcs3.lbp.services")
+    lecteur.add_argument("action", choices=("demarrer", "arreter"))
+    action = lecteur.parse_args(arguments).action
+    r = racines(maison or Path.home())
+    return demarrer(r) if action == "demarrer" else arreter(r)
+
+
+if __name__ == "__main__":
+    sys.exit(principal(sys.argv[1:]))

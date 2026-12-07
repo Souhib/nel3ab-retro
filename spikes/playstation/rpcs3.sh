@@ -53,8 +53,16 @@ fi
 # shaders: au-delà, la ligne « aucune » peut encore venir d'un départ très lent, et
 # elle le dit. Un échec dit son nom tout de suite: « RPCN login attempt failed » (le
 # même compte dans une autre salle, d2), « Failed to discover ethernet or ip
-# address » (pas de route, n4) ou « Connection to RPCN Failed! » (RPCN ne répond pas:
-# services arrêtés pendant que le réseau du jeu reste, y1 du labo final).
+# address » (pas de route, n4) ou « Connection to RPCN Failed! » (RPCN arrêté,
+# connexion refusée: services arrêtés pendant que le réseau du jeu reste, y1 du
+# labo final; au labo final bis du 7 décembre 2026, la ligne est venue 3,06 s
+# après la tentative, et la garde l'a lue dans la même seconde, C1).
+# Un RPCN joignable mais muet (`docker pause`, C3 du labo final bis) ne donne
+# aucune de ces lignes: la connexion TCP réussit, la poignée de main ne vient
+# jamais, et RPCS3 se fige tout entier, 3 fois sur 3. Le socle arrête ensuite la
+# salle sur « Capture failed three times » environ 210 s après le gel, plus 30 s
+# d'arrêt. La ligne « aucune » de 300 s n'apparaît donc que si le gel vient après
+# environ 60 s de partie.
 if [ "${NEL3AB_RPCS3_EN_LIGNE:-0}" = 1 ]; then
     verifies+=(--reglage "Correctif" "PAT: (Applied patch) \(hash='PPU-[0-9a-f]+', description='(?!Patchwork Combined Patch')" "Applied patch"
         "le correctif du serveur local n'est pas vérifié (ADR D81)"

@@ -1292,11 +1292,14 @@ parcours-navigateur-rouge *args:
     git show 60f43c3:core/crates/worker/src/page/index.html > "$dossier/avant-d83.html"
     node parcours.mjs --page "$dossier/avant-d83.html" --flux "$dossier/flux.h264" \
         --etapes fiche-ma-sauvegarde --rouge-attendu fiche-ma-sauvegarde {{args}}
-    # 082b80e, la première page de D83 : elle lisait la liste sans `strict`.
+    # 122d382, la première page de D83 : elle lisait la liste sans `strict`.
     # Un salon qui ne lit pas la racine Dolphin répondait sans la sauvegarde
     # de Mario Party 4, et la fiche grisait la ligne en conseillant « nouvelle
-    # partie » (relecture du 7 décembre 2026).
-    git show 082b80e:core/crates/worker/src/page/index.html > "$dossier/sans-strict.html"
+    # partie » (relecture du 7 décembre 2026). Ce commit s'appelait 082b80e
+    # avant que la branche soit remise sur main (32d6b82), le même soir : la
+    # page est la même, octet pour octet. Une autre remise de la branche
+    # avant sa fusion changerait encore ce nom.
+    git show 122d382:core/crates/worker/src/page/index.html > "$dossier/sans-strict.html"
     node parcours.mjs --page "$dossier/sans-strict.html" --flux "$dossier/flux.h264" \
         --etapes fiche-ma-sauvegarde --rouge-attendu fiche-ma-sauvegarde {{args}}
 

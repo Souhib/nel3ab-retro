@@ -95,24 +95,37 @@ DELAI_EN_PLACE = 10.0
 #: (sdl_input_driver.cc:760-775; SDL_joystick.c:2399 de la SDL 3.4.8, :2466 de celle de
 #: shadPS4, d5af35e). Mais à son départ, la SDL ouvre d'abord les chemins de
 #: SDL_JOYSTICK_DEVICE, dans l'ordre des places (SDL_sysjoystick.c:1008-1023, le même
-#: fichier dans les deux SDL): une place prise avant ce passage, 0,44 à 0,55 s après la
-#: mise en place au labo de la branche (x2 et c1, 7 décembre 2026), entre dans l'ordre
-#: des places quel que soit l'ordre d'arrivée. Une place 1 prise APRÈS ce passage,
-#: derrière une place 2 déjà vue, serait le joueur 2. Pendant DEPART_S, une place qui
-#: arrive sous une place plus haute déjà branchée fait donc retirer et reposer les liens
-#: des places plus hautes après le sien (`Liens.appliquer`). Ensuite, plus rien ne bouge:
-#: en pleine partie, une manette qui arrive prend la première case libre, comme sur une
-#: vraie console. Mesures: au lancement d'un jeu, le worker repart et les pages déjà là
-#: reprennent leur place de 0,10 à 1,43 s après son départ (journal du worker de la
-#: salle 1, 20 novembre au 7 décembre 2026); le suiveur se met en place 1,6 à 3,5 s après
-#: le départ du worker (labo de la branche, d1 à d6). Cinq secondes couvrent une page qui
-#: revient jusqu'à 6,6 s au moins après le départ du worker, plus de quatre fois la plus
-#: lente vue, et finissent bien avant que Cuphead n'ouvre sa première manette
-#: (scePadOpen, 11,3 s après la mise en place, c1). Labo de l'ordre (7 décembre 2026,
-#: nel3ab-labo/manettes-branchees/labo-ordre): une place 1 arrivée 1,2 s après la mise en
-#: place, derrière la place 2, était le joueur 2 sans la fenêtre, le joueur 1 avec. Ce que ça
-#: coûte: une place plus haute retirée puis reposée dans les premières secondes, pendant
-#: les logos; quand Sonic lit ses manettes pour la première fois n'est pas mesuré.
+#: fichier dans les deux SDL): une place prise avant ce passage entre dans l'ordre des
+#: places quel que soit l'ordre d'arrivée. Une place 1 prise APRÈS ce passage, derrière
+#: une place 2 déjà vue, serait le joueur 2. Pendant DEPART_S, une place qui arrive sous
+#: une place plus haute déjà branchée fait donc retirer et reposer les liens des places
+#: plus hautes après le sien (`Liens.appliquer`). Ensuite, plus rien ne bouge: en pleine
+#: partie, une manette qui arrive prend la première case libre, comme sur une vraie
+#: console.
+#: Mesures, recomptées le 7 décembre 2026 sur la deuxième relecture:
+#: - au lancement d'un jeu, le worker repart, et les pages déjà là reprennent leur place
+#:   0,10 à 2,22 s après sa ligne « nel3ab worker starting »: 44 reprises de places
+#:   tenues, sur les 37 relances qui suivent un « booting another game » dans le journal
+#:   du worker de la salle 1, du 20 novembre au 7 décembre 2026. La plus lente, la place 2
+#:   le 30 novembre: départ à 11:20:06.711, reprise à 11:20:08.929;
+#: - au labo de l'ordre (nel3ab-labo/manettes-branchees/labo-ordre, runs c1, c2, x1, x2),
+#:   le suiveur se met en place 1,51 à 1,68 s après cette ligne du worker (worker.log,
+#:   puis le « debut » de la trace);
+#: - la première ligne de manette du moteur, trace du premier passage de la SDL, vient
+#:   0,27 à 0,55 s après la mise en place (Xenia 0,27 à 0,41 s, shadPS4 0,45 à 0,55 s,
+#:   huit départs des labos de la branche et de l'ordre), soit 1,81 à 2,14 s après le
+#:   départ du worker dans les quatre runs ci-dessus.
+#: Une page peut donc revenir après ce passage: une sur 44, aux temps du labo (le journal
+#: est celui d'une salle Switch, sans suiveur). C'était une place 2, sans dommage; une
+#: place 1 aussi lente aurait été le joueur 2: la fenêtre est nécessaire.
+#: Cinq secondes couvrent une page qui revient jusqu'à 6,5 s au moins après le départ du
+#: worker, environ trois fois la plus lente vue, et finissent bien avant que Cuphead
+#: n'ouvre sa première manette (scePadOpen, 10,3 à 11,3 s après la mise en place: labo de
+#: la branche c1, labo de l'ordre c1 à c3). Au labo de l'ordre, une place 1 arrivée 0,8 à
+#: 1,2 s après la mise en place, derrière la place 2, était le joueur 2 sans la fenêtre
+#: (c1, x1), le joueur 1 avec (c2, x2). Ce que ça coûte: une place plus haute retirée puis
+#: reposée dans les premières secondes, pendant les logos; quand Sonic lit ses manettes
+#: pour la première fois n'est pas mesuré.
 DEPART_S = 5.0
 #: Les places d'une salle, et les modes d'un nœud branché ou débranché pour RPCS3.
 PLACES = (1, 2, 3, 4)

@@ -40437,14 +40437,19 @@ deux moteurs et de leur SDL, la bibliothèque qui leur donne les manettes, à
 la version exacte installée. Au départ, la SDL ouvre d'abord les chemins
 qu'on lui nomme, dans l'ordre des places ; ensuite seulement, elle surveille
 le dossier et prend chaque nouvelle manette dans l'ordre d'arrivée. Une place
-prise avant ce premier passage, une demi-seconde après la mise en place du
-suiveur, entre donc dans l'ordre des places, même si le joueur 2 est arrivé
-avant le joueur 1. La relecture craignait qu'un changement de jeu, où le
-worker repart et où les pages reprennent leur place dans un ordre au hasard,
-mélange les joueurs. Le journal du worker dit le contraire : les pages
-reprennent leur place 0,10 à 1,43 seconde après son départ, et le suiveur
-n'arrive qu'à 1,6 à 3,5 secondes. Le mélange n'arrive que pour une page plus
-lente que le premier passage de la SDL.
+prise avant ce premier passage, qui vient un quart à une demi-seconde après
+la mise en place du suiveur, entre donc dans l'ordre des places, même si le
+joueur 2 est arrivé avant le joueur 1. La relecture craignait qu'un
+changement de jeu, où le worker repart et où les pages reprennent leur place
+dans un ordre au hasard, mélange les joueurs. Elle avait raison. Dans le
+journal du worker de la salle 1, depuis le 20 novembre, les pages reprennent
+leur place 0,10 à 2,22 secondes après son départ (44 reprises). Au labo de
+l'ordre, le suiveur se met en place 1,5 à 1,7 seconde après le départ du
+worker, et la SDL fait son premier passage 1,8 à 2,1 secondes après ce
+départ. La page la plus lente, le 30 novembre dans une partie Switch, serait
+donc revenue après ce passage. C'était une place 2, sans dommage ; une place
+1 aussi lente aurait été le joueur 2. (La première version de ce paragraphe disait le contraire,
+sur des chiffres faux : voir l'entrée suivante.)
 
 La correction tient en une fenêtre de 5 secondes après la mise en place du
 suiveur. Pendant ce temps, si la place 1 arrive alors que la place 2 est déjà
@@ -40511,6 +40516,65 @@ une partie restée en vie au bout de 30 secondes.
 fois, face à la fenêtre de 5 secondes. Un suiveur tué dans la salle Xbox 360
 ne laisse aucune trace : la garde ne couvre que les lanceurs PlayStation.
 ADR D85.
+
+### 7 décembre 2026, tard le soir : la deuxième relecture, des chiffres recomptés et quatre mutants
+
+Une deuxième relecture a repris les corrections du soir. Elle n'a trouvé
+aucun défaut dans le code. Elle a trouvé des chiffres faux, et quatre
+mutants qui restaient verts : quatre lignes que l'on pouvait casser sans
+qu'aucun essai ne rougisse.
+
+**Trois chiffres faux, chacun à sa façon.** La fenêtre de 5 secondes du
+départ se justifiait par trois mesures, et aucune ne disait ce que
+montraient les données.
+
+- « Les pages reprennent leur place 0,10 à 1,43 seconde après le départ du
+  worker. » Le compte avait manqué une reprise : le 30 novembre, la place 2
+  est revenue 2,22 secondes après (départ du worker à 11:20:06.711, reprise
+  à 11:20:08.929). Recompté dans le journal du worker de la salle 1, du 20
+  novembre au 7 décembre : 44 reprises sur les 37 relances qui suivent un
+  changement de jeu, de 0,10 à 2,22 secondes.
+- « Le suiveur se met en place 1,6 à 3,5 secondes après le départ du
+  worker. » Ces chiffres lisaient une autre heure : celle du reçu que
+  `rpcs3.sh` écrit juste avant de lancer RPCS3, après le suiveur, sur six
+  départs PS3 dont trois tournaient sans suiveur. Le labo de l'ordre a la
+  vraie mesure, du départ du worker à la première ligne de la trace du
+  suiveur : 1,51 à 1,68 seconde.
+- « Le premier passage de la SDL vient 0,44 à 0,55 seconde après la mise en
+  place. » Aucun départ de Xenia n'est dans cet intervalle. Recompté sur la
+  première ligne de manette du moteur, huit départs des deux labos : 0,27 à
+  0,41 seconde pour Xenia, 0,45 à 0,55 pour shadPS4.
+
+Les chiffres faux disaient que la fenêtre était surtout une précaution. Les
+vrais disent qu'elle est nécessaire : une page peut revenir après le premier
+passage de la SDL. La marge tombe de « plus de quatre fois la plus lente
+vue » à environ trois fois. La leçon : un chiffre qui justifie un seuil se
+recompte depuis sa source, en nommant le champ qu'on lit. Une heure de reçu
+n'est pas l'heure de l'événement qu'il raconte.
+
+**Quatre mutants, quatre essais.**
+
+- Le suiveur PS3 rouvre les quatre manettes quand il voit un nouvel `Init`
+  de RPCS3 qu'aucune ligne d'arrêt n'annonçait, et aucun essai ne le
+  vérifiait. Fallait-il le retirer ? Ce geste arrive souvent trop tard :
+  RPCS3 cherche ses manettes 4 à 117 millisecondes après la ligne, et le
+  suiveur relit le journal toutes les 100 millisecondes. Il reste, parce
+  qu'il tient la règle du suiveur : tant que RPCS3 n'a pas lié les quatre
+  manettes, les quatre restent lisibles. Il a maintenant son essai, et sa
+  raison est écrite dans le code.
+- Deux cas de la fenêtre du départ n'avaient pas d'essai : deux places qui
+  arrivent dans le même passage, et une place qui part pendant qu'une plus
+  basse arrive. Dans le premier, la place déjà là doit se reposer sous la
+  plus basse des deux ; dans le second, la place qui part ne doit pas
+  revenir. Chacun a le sien.
+- La garde reconnaît le suiveur à son numéro de processus et à son heure de
+  départ, parce que Linux peut redonner un numéro libéré à un autre
+  processus. Rien ne vérifiait l'heure. L'essai lance la garde comme le
+  lanceur la lance, avec un processus vivant mais une autre heure : elle
+  doit le dire parti. Son jumeau donne la vraie heure : rien tant que le
+  processus vit, l'alerte à sa mort.
+
+Chaque mutant a été vu rouge sur son nouvel essai. ADR D85.
 
 ### 7 décembre 2026, le soir : un Sackboy que personne n'a habillé
 

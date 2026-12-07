@@ -10805,7 +10805,9 @@ line holds D84 for the same reason as D83 above, and leaves at the merge.
 after the review of the same evening, 5f7b249 (the review's weak points),
 48b40c3 (the PS3 golden files) and 62e2c9b (the players' order at start),
 with the documents in the two commits that follow them (the second also
-corrects a comment of the follower). Tried by three labs on
+corrects a comment of the follower); then, after the second review, 5c835f9
+(the tests of four surviving mutants) and the commit that follows it (the
+start window's measures, recounted). Tried by three labs on
 frozen copies: the implementation lab (549c266), the branch lab (07b4665,
 real worker and real pages) and the order lab (48b40c3 against 62e2c9b).
 Not merged, not in service: the order of going live is at the end.
@@ -10887,7 +10889,12 @@ engines and images, no production room running):
    four « Evdev device N connected » that follow an « Input: Using input
    configuration », then sets 0000 for an empty seat and 0600 for a taken
    one. At `_sys_process_exit2(` or « SYS: Stopping emulator » it reopens all
-   four at once, and waits for the next `Init`. Every exitspawn writes both
+   four at once, and waits for the next `Init`. An `Init` that no stop line
+   announced reopens all four too: only a chance for a seat RPCS3 has not yet
+   searched (in E0 an `Init` searched P1 to P4 62 to 117 ms after its line at
+   the start, 4 to 35 ms after the exitspawn, and the follower reads every
+   100 ms), but it keeps the rule that the four nodes stay readable until the
+   four are bound since the last `Init`. Every exitspawn writes both
    lines, whether liblv2 runs LLE (the default, the system call at
    `sys_process.cpp:397`) or HLE (`exitspawn` ends in `_sys_process_exit2`,
    `sys_game_.cpp:143`). The lab's third pattern, `exitspawn(`, was removed
@@ -10927,23 +10934,35 @@ engines and images, no production room running):
    `SDL_joystick.c:2399` of SDL 3.4.8, `:2466` of the SDL shadPS4 builds,
    d5af35e). At its own start, SDL opens the paths of `SDL_JOYSTICK_DEVICE`
    first, in seat order (`SDL_sysjoystick.c:1008-1023`, the same file in both
-   SDLs): a seat taken before that pass, 0.44 to 0.55 s after the follower is
-   in place, enters in seat order whatever the order of arrival. A seat 1
-   taken after that pass, behind a seat 2 the engine already saw, became the
-   console's player 2. For `DEPART_S` (5 s) after the follower is in place,
-   a seat that arrives below a higher plugged seat makes the follower remove
-   and replace the higher seats' links after its own; in every pass, links
-   leave first and arrive by rising seat, the order SDL reads from inotify.
-   After those 5 s nothing moves: a pad that arrives mid-game takes the first
-   free slot, like a real console. Five seconds cover a page coming back at
-   least 6.6 s after the worker's start, over four times the slowest seen (at
-   a game change the worker restarts, and pages already in the room take
-   their seat back 0.10 to 1.43 s after its start, worker journal of room 1,
-   2026-11-20 to 12-07; the follower is in place 1.6 to 3.5 s after the
-   worker's start, branch lab d1 to d6), and end
-   well before Cuphead opens its first pad (`scePadOpen`, 11.3 s after the
-   follower, branch lab c1). The cost: a higher seat removed and replaced
-   during the logos. When Sonic first reads its pads is not measured.
+   SDLs): a seat taken before that pass enters in seat order whatever the
+   order of arrival. A seat 1 taken after that pass, behind a seat 2 the
+   engine already saw, became the console's player 2. For `DEPART_S` (5 s)
+   after the follower is in place, a seat that arrives below a higher
+   plugged seat makes the follower remove and replace the higher seats'
+   links after its own; in every pass, links leave first and arrive by
+   rising seat, the order SDL reads from inotify. After those 5 s nothing
+   moves: a pad that arrives mid-game takes the first free slot, like a real
+   console. A page can come back after SDL's first pass (one in 44 at the
+   lab's timings, below), so the window is needed. Five seconds cover a page coming back at least 6.5 s after the
+   worker's start, about three times the slowest seen, and end well before
+   Cuphead opens its first pad (`scePadOpen`, 10.3 to 11.3 s after the
+   follower: branch lab c1, order lab c1 to c3). The cost: a higher seat
+   removed and replaced during the logos. When Sonic first reads its pads is
+   not measured. The measures, recounted on the second review (2026-12-07).
+   At a game change the worker restarts, and pages already in the room take
+   their seat back 0.10 to 2.22 s after its « nel3ab worker starting » line:
+   44 held seats taken back over the 37 restarts that follow a « booting
+   another game » in room 1's worker journal, 2026-11-20 to 12-07 (room 2: 6,
+   from 0.35 to 0.78 s). The slowest is seat 2 on 2026-11-30, start at
+   11:20:06.711, back at 11:20:08.929: a seat 2, harmless, but a seat 1 as
+   slow would have been player 2 (room 1 played Switch games then, without a
+   follower: the page's timing is the worker's, the SDL's is the lab's). In the order lab (runs c1, c2, x1, x2) the
+   follower is in place 1.51 to 1.68 s after that worker line (`worker.log`,
+   then the trace's `debut`). The engine's first pad line, the trace of SDL's
+   first pass, comes 0.27 to 0.55 s after the follower is in place (Xenia
+   0.27 to 0.41 s, shadPS4 0.45 to 0.55 s, eight starts of the branch and
+   order labs), so 1.81 to 2.14 s after the worker's start in those four
+   runs.
 6. **An SDL engine never starts without its links.** `shadps4.sh` (through
    `commun.sh`) and `xenia.sh` exit 150 when the follower is not in place.
    150 is 128 + SIGTTOU, a signal that stops a process without ending it, and
@@ -11066,6 +11085,19 @@ then restored):
   (red in `test_switch_room.py`, and on `test_differentiel.py` for the
   socle's copy); the start window (ignored, inverted, the reorder disabled,
   links laid in descending order, links added before removals: each red).
+- Added after the second review (31 follower tests, 45 launcher tests), the
+  four mutants it found green, each now red on its new test: the plug-all at
+  an `Init` no stop line announced removed (`== "arret"`, red on the second
+  pass: seats 2 to 4 still 0000 where all four should be 0600);
+  the higher seats compared with the highest arrival instead of the lowest
+  (`a_poser[-1]`, red when seat 2 is laid and « 1 2 3 » arrive at once: seat
+  2 kept slot 0); the higher seats taken among all laid seats instead of
+  those staying plugged (red when seat 3 leaves as seat 1 arrives: seat 3
+  laid again); the guard comparing only the follower's number
+  (`is None` for `!= depart`, red in 5 s on a live process whose start time
+  differs, the case of a reused pid). The twin of the last one, the same
+  process at its true start time, says nothing while it lives and alerts
+  when it dies; a guard that always alerts is red on it.
 
 **Implementation lab** (`nel3ab-labo/manettes-branchees/labo-mise-en-service/`,
 16:32 to 16:43 UTC, frozen copy of 549c266 (`depot-549c266/`, 1,671 files),
@@ -11294,7 +11326,7 @@ choose; this branch keeps `manettes_par_liens` for both consoles:
    joining and leaving; read `manettes-branchees.jsonl` and RPCS3.log in the
    slot. Then Cuphead and Sonic, each with a player leaving for more than
    5 s.
-4. Rollback: `git revert` of the work site's nine commits (`git log
+4. Rollback: `git revert` of the work site's eleven commits (`git log
    --oneline 60f43c3..chantier/manettes-branchees`); no state to undo. The
    PS3 slots' `config.yml` is rewritten at each start.
 5. Before Xbox 360 evenings: the owner's choice among the three options in

@@ -306,7 +306,12 @@ class Regle(unittest.TestCase):
         et chaque copie qui aurait dû partir est dite."""
         with emplacement_jetable() as (_racine, slot):
             poser(slot, *(copie(jour) for jour in range(1, 23)))
-            with patch.object(shutil, "_use_fd_functions", False):
+            # Le refus que rend un `shutil` sans retrait par descripteur, simulé sur
+            # `rmtree` lui-même: changer `shutil._use_fd_functions` ne suffit qu'avant
+            # Python 3.13; à partir de 3.14, `shutil` choisit sa façon de retirer à son
+            # import (vu le 7 décembre 2026: la CI rouge, 3.14.7 rouge ici, 3.12 et 3.13 verts).
+            refuse = NotImplementedError("dir_fd unavailable on this platform")
+            with patch.object(shutil, "rmtree", side_effect=refuse):
                 retirees, flux = elaguer(slot, (copie(22),))
             self.assertEqual(retirees, [])
             self.assertEqual(len(restantes(slot)), 22)

@@ -1590,6 +1590,27 @@ const ETAPES = {
       throw new Defaut(`liste muette, la fiche ne le dit pas (« ${note} »)`);
     if (!(await page.$("#ficheJeu-0"))) throw new Defaut("liste muette, « nouvelle partie » a disparu aussi");
     await capture(page, "fiche-ma-sauvegarde-muette");
+
+    // Le salon ne lit pas la racine des sauvegardes Dolphin (relecture du
+    // 7 décembre 2026) : sans `strict`, sa liste répond sans la sauvegarde
+    // de Mario Party 4, et la fiche grisait la ligne en conseillant
+    // « nouvelle partie », qui range la vraie dans l'historique. La page
+    // demande la liste stricte : le salon refuse, la fiche le dit.
+    const avant = banc.journal.listes;
+    banc.regler({ sauvegardes: "sans-racine" });
+    await page.keyboard.press("Escape");
+    await sleep(200);
+    await ouvrir(0);
+    if (banc.journal.listes <= avant) throw new Precondition("rouvrir la fiche n'a pas relu la liste du salon");
+    const sansRacine = await ligne();
+    if (sansRacine !== null)
+      throw new Defaut(
+        `le salon ne lit pas la racine GameCube, et la fiche de Mario Party 4 ${sansRacine.grise ? "grise" : "propose"} « ma sauvegarde » (« ${sansRacine.texte} »)`,
+      );
+    const dit = await page.$eval("#ficheJeuNote", (n) => n.textContent).catch(() => null);
+    if (dit !== "Tes sauvegardes ne se lisent pas pour l'instant : « ma sauvegarde » n'est pas proposée.")
+      throw new Defaut(`le salon ne lit pas la racine GameCube, et la fiche ne le dit pas (« ${dit} »)`);
+    await capture(page, "fiche-ma-sauvegarde-sans-racine");
     await page.close();
   },
 

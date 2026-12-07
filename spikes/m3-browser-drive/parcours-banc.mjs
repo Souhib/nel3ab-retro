@@ -80,7 +80,10 @@ const DEPART = {
   /** Les sauvegardes d'Ami que le salon liste (`GET /api/me/sauvegardes`,
    * ADR D83) : les index des jeux qui en ont une, écrite le 6 décembre au
    * soir. Mario Party 4 seulement, comme un joueur qui n'a repris qu'un jeu.
-   * « muettes » : la liste répond 503. */
+   * « muettes » : la liste répond 503. « sans-racine » : le salon ne lit pas
+   * la racine des sauvegardes Dolphin, où est celle de Mario Party 4 (relecture
+   * du 7 décembre 2026) ; il répond comme le vrai, la liste sans elle, ou 503
+   * qui nomme les consoles quand la page la demande stricte. */
   sauvegardes: [0],
 };
 
@@ -178,6 +181,17 @@ export async function demarrerParcours({ port: demande, page, flux }) {
     if (path === "/api/me/sauvegardes") {
       journal.listes += 1;
       if (state.sauvegardes === "muettes") return json(res, { detail: "le salon se tait" }, 503);
+      if (state.sauvegardes === "sans-racine")
+        return url.searchParams.get("strict") === "1"
+          ? json(
+              res,
+              {
+                detail:
+                  "le salon ne lit pas le dossier des sauvegardes de: GameCube, Wii. La liste dirait « aucune sauvegarde » de jeux qui en ont une",
+              },
+              503,
+            )
+          : json(res, []);
       return json(
         res,
         state.sauvegardes.map((index) => emplacement(BIBLIOTHEQUE[index], ECRITE)),

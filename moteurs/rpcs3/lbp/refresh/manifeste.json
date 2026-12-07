@@ -19,15 +19,15 @@
  },
  "correctif": {
   "fichier": "0001-chiffres-de-l-archive.patch",
-  "sha256": "19a9c37c83c82801a3adcaff76704dcf293a111bf8f459c1663c1a233de769c6"
+  "sha256": "5dd57ba121176d261999036171a3a7ecc261e6680ecc7ce0d6cf98db3d25e5a6"
  },
  "assemblages": {
   "Refresh.Database.dll": "4d3351b1415b03b75e695c26dea375afad5c3e49f7647a3e8b7a74eab141f44a",
   "Refresh.Database.pdb": "81ba34833e280bc0fcb6c18ff6ef75f169d21b5ebbff7a8c7e8e81cb97562f9f",
   "Refresh.GameServer.dll": "f03ba60a44d3ce7a92076204684d2e734db8f2ac3ec0df3cd3ce28780c127386",
   "Refresh.GameServer.pdb": "64fe59aa9b6ae1b6d48c181d0fd7e22259ebccd83ed9ce7ca33d54346f4eb843",
-  "Refresh.Interfaces.Game.dll": "421af0cac5dcdbe2000d00295ae20c91ef73f9f3f25582f83d0309bc0fe7444c",
-  "Refresh.Interfaces.Game.pdb": "27a9eccaf24c5f76dd1b19610e7f3ee9ed277085b801eed5087aa4da1482e64d"
+  "Refresh.Interfaces.Game.dll": "a334bc8370ab16d95f8cb9d3f9987ae7fa547662b5b42a270809e663147bd085",
+  "Refresh.Interfaces.Game.pdb": "a27f1438bd11f8c1617506adca7bebfab7bc8884c0fde9daf4b4b812852f1418"
  },
  "nuget": [
   {
@@ -597,9 +597,9 @@
   }
  ],
  "image": {
-  "etiquette": "nel3ab/refresh:v3.7.2-archive.1",
-  "id": "sha256:49188038e61af403a044352cf5f6a3d8c6297a1a80fd0f052ee239bc05d47cc4",
-  "construite_utc": "2026-12-07T18:39:54Z"
+  "etiquette": "nel3ab/refresh:v3.7.2-archive.1-20261207T204234Z",
+  "id": "sha256:6effa4f86126fb134a5f52f269f5887e803c17b2c4d964edd3dc932ff9f7980c",
+  "construite_utc": "2026-12-07T20:42:34Z"
  },
  "reseau": "le SDK et l'image officielle tirés par empreinte avant la construction; pendant elle, la seule restauration NuGet a le réseau"
 }

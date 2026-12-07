@@ -437,6 +437,25 @@ index a78ba4c..5ad3a89 100644
          
          this._databaseProvider = databaseProvider.Invoke();
          this._databaseProvider.Initialize();
+diff --git a/Refresh.Interfaces.Game/Endpoints/Handshake/WelcomeEndpoints.cs b/Refresh.Interfaces.Game/Endpoints/Handshake/WelcomeEndpoints.cs
+index 75a61dc..772d3c8 100644
+--- a/Refresh.Interfaces.Game/Endpoints/Handshake/WelcomeEndpoints.cs
++++ b/Refresh.Interfaces.Game/Endpoints/Handshake/WelcomeEndpoints.cs
+@@ -35,8 +35,12 @@ public class WelcomeEndpoints : EndpointGroup
+         
+         builder.AppendLine(config.LicenseText);
+ 
+-        builder.AppendLine();
+-        builder.AppendLine($"{config.InstanceName} is operated by {contact.AdminName}, who you can email at {contact.EmailAddress}.");
++        // nel3ab: upstream's « {InstanceName} is operated by {AdminName}, who you can email at
++        // {EmailAddress}. » and the empty line before it are removed: the owner's decision of
++        // 2026-12-07 (ADR D84). contactInfo.json can change the values, not remove the line, and
++        // nel3ab writes none: the line showed Refresh's defaults, « Administrator » and
++        // « refresh@example.com ». The Discord lines stay as upstream wrote them; both values are
++        // null here, so they show nothing.
+         if (contact.AdminDiscordUsername != null)
+             builder.AppendLine($"Alternatively, you can also contact {contact.AdminDiscordUsername} on Discord.");
+ 
 diff --git a/Refresh.Interfaces.Game/Types/Levels/GameMinimalLevelResponse.cs b/Refresh.Interfaces.Game/Types/Levels/GameMinimalLevelResponse.cs
 index 9e7b46b..8115eef 100644
 --- a/Refresh.Interfaces.Game/Types/Levels/GameMinimalLevelResponse.cs

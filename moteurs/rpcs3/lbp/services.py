@@ -127,7 +127,7 @@ REFUS, ECHEC, SANS_COMPTES = 10, 11, 12
 #: note: aucun registre ne le sert.
 IMAGES = {
     "postgres": "postgres@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b",
-    "refresh": "sha256:49188038e61af403a044352cf5f6a3d8c6297a1a80fd0f052ee239bc05d47cc4",
+    "refresh": "sha256:6effa4f86126fb134a5f52f269f5887e803c17b2c4d964edd3dc932ff9f7980c",
     "python": "python@sha256:51dafde81dbdb6ebde285137a295cf18a47ca95234fe388a343719cb97305b3d",
     "busybox": "busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616",
 }
@@ -150,7 +150,7 @@ RPCN_FICHIERS = {
 #: celles du manifeste et du fichier de la retouche.
 ETIQUETTES_REFRESH = {
     "nel3ab.refresh.recette": "v3.7.2-archive.1",
-    "nel3ab.refresh.correctif": "19a9c37c83c82801a3adcaff76704dcf293a111bf8f459c1663c1a233de769c6",
+    "nel3ab.refresh.correctif": "5dd57ba121176d261999036171a3a7ecc261e6680ecc7ce0d6cf98db3d25e5a6",
     "nel3ab.refresh.source": "7ce940cdab7c2d25184dbdad72bee34b113f777248742df55fb81e025220697a",
 }
 #: Le remède entier, dit par chaque refus: une image reconstruite a un autre identifiant, que

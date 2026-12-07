@@ -104,11 +104,14 @@ COMMANDES_IMPORT = {
 #: Le dépôt public où est le code de la version de Refresh qui tourne (ADR D84): `main` y est
 #: poussé avant le redémarrage qui met une version en service. En https et sans identifiant.
 DEPOT_PUBLIC = "https://github.com/Souhib/nel3ab-retro"
-#: Le texte que Refresh montre au jeu: LBP2 l'affiche en tête de son EULA à la connexion, avant
-#: l'avis AGPL de Refresh (`WelcomeEndpoints.cs:36`). En ASCII, comme au labo, qui n'a pas essayé
-#: d'accent. La seconde ligne, décidée par le propriétaire le 7 décembre 2026 (ADR D84), dit que
-#: ce Refresh est modifié et où est son code. Le saut de ligne est un de plus dans un texte que
-#: Refresh coupe déjà lui-même par des sauts de ligne, et que le labo a vu s'afficher ainsi.
+#: Le texte que Refresh montre au jeu: LBP2 l'affiche en tête de son EULA à la connexion, suivi du
+#: copyright et de l'avis AGPL de Refresh (`WelcomeEndpoints.cs:36`). Notre Refresh n'y met plus
+#: la ligne « … is operated by Administrator, who you can email at refresh@example.com », retirée
+#: par sa retouche sur décision du propriétaire du 7 décembre 2026 (ADR D84; le C#
+#: `WelcomeTextTests` compose l'EULA entier à partir de ce texte-ci). En ASCII, comme au labo, qui
+#: n'a pas essayé d'accent. La seconde ligne, décidée par le propriétaire le 7 décembre 2026 (ADR
+#: D84), dit que ce Refresh est modifié et où est son code. Le saut de ligne est un de plus dans un
+#: texte que Refresh coupe déjà lui-même par des sauts de ligne, et que le labo a vu s'afficher.
 LICENCE = (
     "Serveur LittleBigPlanet de nel3ab, local et hors ligne. "
     "Niveaux de l'archive dry23 (fevrier 2023), sans publication.\n"

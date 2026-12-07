@@ -18,7 +18,9 @@ fait taire le travail de fond attend la borne de 90 s de son essai).
 3. Un PostgreSQL d'essai (l'image de l'atelier), en `--network none`. Les essais tournent dans le
    SDK, dans l'espace réseau de ce PostgreSQL (`--network container:`): aucun réseau Docker, aucune
    sortie. `NEL3AB_ESSAI_PG` dit le serveur aux essais (`ContainerPool` de `0002-essais.patch`),
-   `NEL3AB_VECTEURS_CHIFFRES` les vecteurs partagés avec `services.lire_chiffres`.
+   `NEL3AB_VECTEURS_CHIFFRES` les vecteurs partagés avec `services.lire_chiffres`,
+   `NEL3AB_LICENCE` un fichier qui tient le `LicenseText` que `preparer.py` écrit (`LICENCE`), que
+   les essais du texte d'accueil lisent.
 4. La suite entière de Refresh (`--sans-suite` la saute): verte, et chacun des essais nel3ab
    (ESSAIS_NEL3AB) lu « Passed » dans le rapport TRX.
 5. Chaque mutant de MUTANTS (`--sans-mutants` les saute), un à la fois sur la même source: les
@@ -55,6 +57,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
+from moteurs.rpcs3.lbp import preparer
 from moteurs.rpcs3.lbp.refresh import construire
 
 ICI = Path(__file__).resolve().parent
@@ -89,6 +92,8 @@ ESSAIS_NEL3AB = (
     "TheRealServerReadsTheVariableAndGivesTheArchiveToItsJob",
     "WithoutTheVariableTheRealServerIsUpstream",
     "AFileTheRealServerRefusesStopsItBeforeItsDatabase",
+    "TheEulaIsOurLicenseTextThenRefreshNotices",
+    "TheEulaKeepsTheDiscordLinesWhenSet",
 )
 
 STATISTIQUES = "Refresh.Database/GameDatabaseContext.Statistics.cs"
@@ -96,6 +101,25 @@ ARCHIVE_CS = "Refresh.Database/Nel3ab/ArchiveLevelStatistics.cs"
 FOURNISSEUR = "Refresh.Database/GameDatabaseProvider.cs"
 SERVEUR = "Refresh.GameServer/RefreshGameServer.cs"
 REPONSE = "Refresh.Interfaces.Game/Types/Levels/GameMinimalLevelResponse.cs"
+ACCUEIL = "Refresh.Interfaces.Game/Endpoints/Handshake/WelcomeEndpoints.cs"
+#: La ligne de l'exploitant et la ligne vide avant elle, telles que l'amont les écrit: la retouche
+#: les retire (décision du propriétaire du 7 décembre 2026, ADR D84), M17 les remet.
+EXPLOITANT_CS = (
+    "        builder.AppendLine();\n"
+    '        builder.AppendLine($"{config.InstanceName} is operated by {contact.AdminName}, who '
+    'you can email at {contact.EmailAddress}.");\n'
+)
+#: La première ligne du commentaire que la retouche met à leur place.
+EXPLOITANT_NEL3AB = (
+    "        // nel3ab: upstream's « {InstanceName} is operated by {AdminName}, "
+    "who you can email at\n"
+)
+#: La ligne Discord de l'exploitant, que la retouche garde: M18 la retire avec l'autre.
+DISCORD_CS = (
+    "        if (contact.AdminDiscordUsername != null)\n"
+    '            builder.AppendLine($"Alternatively, you can also contact '
+    '{contact.AdminDiscordUsername} on Discord.");\n'
+)
 REFUS_CS = (
     "            this.Logger.LogCritical(RefreshContext.Startup, \"nel3ab: chiffres de l'archive "
     'refusés, Refresh ne démarre pas: " + ex.Message);\n'
@@ -116,7 +140,8 @@ class Mutant(NamedTuple):
 
 #: M1 à M11: ceux du labo du 7 décembre 2026 (`refresh-archive/outils/mutants_cs.py`). M12 à M16:
 #: le câblage que la relecture du même jour a trouvé sans essai (le fournisseur par défaut, la
-#: variable, la sortie sur un fichier refusé) et la note après l'archive.
+#: variable, la sortie sur un fichier refusé) et la note après l'archive. M17 et M18: le texte
+#: d'accueil, la ligne de l'exploitant remise, ou la ligne Discord retirée avec elle.
 MUTANTS = (
     Mutant(
         "M1",
@@ -305,6 +330,20 @@ MUTANTS = (
         ),
         ("ARatingAfterTheArchiveKeepsTheArchiveThumbs",),
     ),
+    Mutant(
+        "M17",
+        "la ligne de l'exploitant remise dans le texte d'accueil",
+        ACCUEIL,
+        ((EXPLOITANT_NEL3AB, EXPLOITANT_CS + EXPLOITANT_NEL3AB),),
+        ("TheEulaIsOurLicenseTextThenRefreshNotices", "TheEulaKeepsTheDiscordLinesWhenSet"),
+    ),
+    Mutant(
+        "M18",
+        "la ligne Discord de l'exploitant retirée avec la sienne",
+        ACCUEIL,
+        ((DISCORD_CS, ""),),
+        ("TheEulaKeepsTheDiscordLinesWhenSet",),
+    ),
 )
 
 
@@ -422,8 +461,11 @@ def argv_postgres(passage: str, donnees: Path) -> list[str]:
     ]
 
 
-def argv_essais(passage: str, nom: str, source: Path, nuget: Path, filtre: str | None) -> list[str]:
-    """Dans l'espace réseau du PostgreSQL d'essai, lui-même sans réseau."""
+def argv_essais(
+    passage: str, nom: str, source: Path, nuget: Path, licence: Path, filtre: str | None
+) -> list[str]:
+    """Dans l'espace réseau du PostgreSQL d'essai, lui-même sans réseau. `licence`: le fichier qui
+    tient `preparer.LICENCE`."""
     argv = [
         "docker",
         "run",
@@ -438,6 +480,8 @@ def argv_essais(passage: str, nom: str, source: Path, nuget: Path, filtre: str |
         f"--env=NEL3AB_ESSAI_PG={SERVEUR_PG}",
         "--env=NEL3AB_VECTEURS_CHIFFRES=/vecteurs/vecteurs-chiffres.json",
         f"--volume={VECTEURS}:/vecteurs/vecteurs-chiffres.json:ro",
+        "--env=NEL3AB_LICENCE=/licence/licence.txt",
+        f"--volume={licence}:/licence/licence.txt:ro",
         construire.SDK,
         "dotnet",
         "test",
@@ -534,6 +578,8 @@ class Passage:
         pid = os.getpid()
         self.nom = nom_du_passage(pid, depart_du_processus(pid) or 0, secrets.token_hex(3))
         self.source = dossier / "source"
+        #: `preparer.LICENCE`, pour les essais du texte d'accueil (`NEL3AB_LICENCE`).
+        self.licence = dossier / "licence.txt"
 
     def docker(self, argv: list[str], journal: str, delai: float | None = None) -> int:
         with open(self.dossier / journal, "ab") as sortie:
@@ -603,7 +649,9 @@ class Passage:
         trx = self.source / f"resultats-{nom}.trx"
         trx.unlink(missing_ok=True)
         code = self.docker(
-            argv_essais(self.nom, nom, self.source, self.nuget, filtre), journal, 3600
+            argv_essais(self.nom, nom, self.source, self.nuget, self.licence, filtre),
+            journal,
+            3600,
         )
         texte = (self.dossier / journal).read_text(encoding="utf-8", errors="replace")
         if not trx.exists():
@@ -680,6 +728,7 @@ def passer(lu: argparse.Namespace, choisis: tuple[Mutant, ...], lancer: Executer
         prepare.joinpath("source").rename(passage.source)
         prepare.rmdir()
         construire.appliquer_correctif(passage.source, ESSAIS, lancer)
+        passage.licence.write_text(preparer.LICENCE, encoding="utf-8")
         rapport["orphelins_retires"] = passage.retirer_orphelins()
         if (
             passage.docker(

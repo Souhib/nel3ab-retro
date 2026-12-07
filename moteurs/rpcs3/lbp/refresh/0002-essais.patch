@@ -187,6 +187,20 @@ index 9bd2a68..314520d 100644
      }
  
      public override void Initialize()
+diff --git a/RefreshTests.GameServer/GameServer/TestRefreshGameServer.cs b/RefreshTests.GameServer/GameServer/TestRefreshGameServer.cs
+index 676a201..78ea196 100644
+--- a/RefreshTests.GameServer/GameServer/TestRefreshGameServer.cs
++++ b/RefreshTests.GameServer/GameServer/TestRefreshGameServer.cs
+@@ -31,6 +31,9 @@ public class TestRefreshGameServer : RefreshGameServer
+ 
+     public GameServerConfig GameServerConfig => this._configStore.GameServer;
+ 
++    // nel3ab: the contact settings the welcome text reads (Tests/Nel3ab/WelcomeTextTests.cs).
++    public ContactInfoConfig ContactInfoConfig => this._configStore.ContactInfo;
++
+     public override void Start()
+     {
+         this.Server.Start(0);
 diff --git a/RefreshTests.GameServer/Tests/Nel3ab/ArchiveStartupTests.cs b/RefreshTests.GameServer/Tests/Nel3ab/ArchiveStartupTests.cs
 new file mode 100644
 index 0000000..1034d40
@@ -983,5 +997,118 @@ index 0000000..6a34b6c
 +        }
 +
 +        Assert.That(disagreements, Is.Empty);
++    }
++}
+diff --git a/RefreshTests.GameServer/Tests/Nel3ab/WelcomeTextTests.cs b/RefreshTests.GameServer/Tests/Nel3ab/WelcomeTextTests.cs
+new file mode 100644
+index 0000000..1f937f8
+--- /dev/null
++++ b/RefreshTests.GameServer/Tests/Nel3ab/WelcomeTextTests.cs
+@@ -0,0 +1,107 @@
++using Refresh.Core.Configuration;
++using Refresh.Database.Models.Authentication;
++using Refresh.Database.Models.Users;
++
++namespace RefreshTests.GameServer.Tests.Nel3ab;
++
++/// <summary>
++/// nel3ab: the welcome text (the EULA) that LittleBigPlanet 2 shows at login, as Refresh composes it
++/// (WelcomeEndpoints.License) from nel3ab's LicenseText. The owner removed upstream's operator line
++/// and the empty line before it on 2026-12-07 (ADR D84); everything else stays as upstream wrote it.
++/// </summary>
++public class WelcomeTextTests : GameServerTest
++{
++    /// <summary>The variable naming a file that holds preparer.py's LICENCE; the nel3ab runner sets it.</summary>
++    public const string LicenseVariable = "NEL3AB_LICENCE";
++
++    /// <summary>Refresh's copyright and AGPL notice, as WelcomeEndpoints writes them after the text.</summary>
++    private const string Notices =
++        "===================================\n" +
++        "Copyright (C) 2024 LittleBigRefresh\n" +
++        "\n" +
++        AgplNotice;
++
++    private const string AgplNotice =
++        "This program is free software: you can redistribute it and/or modify\n" +
++        "it under the terms of the GNU Affero General Public License as published\n" +
++        "by the Free Software Foundation, either version 3 of the License, or\n" +
++        "(at your option) any later version.\n" +
++        "\n" +
++        "This program is distributed in the hope that it will be useful,\n" +
++        "but WITHOUT ANY WARRANTY; without even the implied warranty of\n" +
++        "MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n" +
++        "GNU Affero General Public License for more details.\n" +
++        "\n" +
++        "You should have received a copy of the GNU Affero General Public License\n" +
++        "along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
++
++    private static string OurLicenseText()
++    {
++        string? path = Environment.GetEnvironmentVariable(LicenseVariable);
++        Assert.That(path, Is.Not.Null.And.Not.Empty, $"{LicenseVariable} is not set: the nel3ab runner sets it");
++        Assert.That(File.Exists(path), Is.True, $"{path} does not exist");
++        string text = File.ReadAllText(path!);
++        Assert.That(text, Does.Contain("AGPL-3.0"), "not nel3ab's LicenseText");
++        return text;
++    }
++
++    /// <summary>Our Refresh's settings as preparer.py writes them: the LicenseText and the instance name.</summary>
++    private TestContext OurServer(string license)
++    {
++        TestContext context = this.GetServer();
++        context.Server.Value.GameServerConfig.LicenseText = license;
++        context.Server.Value.GameServerConfig.InstanceName = "nel3ab";
++        return context;
++    }
++
++    private static string Eula(TestContext context)
++    {
++        GameUser user = context.CreateUser();
++        using HttpClient client = context.GetAuthenticatedClient(TokenType.Game, TokenGame.LittleBigPlanet2, TokenPlatform.PS3, user);
++        HttpResponseMessage message = client.GetAsync("/lbp/eula").Result;
++        Assert.That(message.StatusCode, Is.EqualTo(OK));
++        return message.Content.ReadAsStringAsync().Result;
++    }
++
++    [Test]
++    public void TheEulaIsOurLicenseTextThenRefreshNotices()
++    {
++        string license = OurLicenseText();
++        using TestContext context = this.OurServer(license);
++        ContactInfoConfig contact = context.Server.Value.ContactInfoConfig;
++        // As in production, where nel3ab writes no contactInfo.json: Refresh's defaults.
++        Assert.That(contact.AdminName, Is.EqualTo("Administrator"));
++        Assert.That(contact.EmailAddress, Is.EqualTo("refresh@example.com"));
++        Assert.That(contact.AdminDiscordUsername, Is.Null);
++        Assert.That(contact.DiscordServerInvite, Is.Null);
++
++        string eula = Eula(context);
++        Assert.Multiple(() =>
++        {
++            Assert.That(eula, Does.Not.Contain("is operated by"));
++            Assert.That(eula, Does.Not.Contain("refresh@example.com"));
++            Assert.That(eula, Does.StartWith(license + "\n"));
++            Assert.That(eula, Does.Contain(AgplNotice));
++            // Nothing else: our text, then Refresh's copyright and AGPL notice, with no line between.
++            Assert.That(eula, Is.EqualTo(license + "\n" + Notices));
++        });
++    }
++
++    [Test]
++    public void TheEulaKeepsTheDiscordLinesWhenSet()
++    {
++        // Null here; set, upstream's two Discord lines still show, and the operator line still does not.
++        string license = OurLicenseText();
++        using TestContext context = this.OurServer(license);
++        ContactInfoConfig contact = context.Server.Value.ContactInfoConfig;
++        contact.AdminDiscordUsername = "admin_essai";
++        contact.DiscordServerInvite = "https://discord.gg/essai";
++
++        Assert.That(Eula(context), Is.EqualTo(
++            license + "\n" +
++            "Alternatively, you can also contact admin_essai on Discord.\n" +
++            "\n" +
++            "We have a Discord server! Feel free to join here: https://discord.gg/essai\n" +
++            Notices));
 +    }
 +}

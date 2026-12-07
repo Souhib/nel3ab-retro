@@ -19,6 +19,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+from moteurs.rpcs3.lbp import preparer
 from moteurs.rpcs3.lbp.refresh import construire, essais
 from moteurs.rpcs3.lbp.refresh.test_construire import attendu, tarball
 
@@ -83,10 +84,18 @@ class Mutants(unittest.TestCase):
 
     def test_les_vecteurs_que_l_essai_c_lit_sont_montes(self):
         self.assertTrue(essais.VECTEURS.is_file())
-        argv = essais.argv_essais("p", "n", Path("/s"), Path("/n"), None)
+        argv = essais.argv_essais("p", "n", Path("/s"), Path("/n"), Path("/l"), None)
         self.assertIn(f"--volume={essais.VECTEURS}:/vecteurs/vecteurs-chiffres.json:ro", argv)
         self.assertIn("--env=NEL3AB_VECTEURS_CHIFFRES=/vecteurs/vecteurs-chiffres.json", argv)
         self.assertIn('VectorsVariable = "NEL3AB_VECTEURS_CHIFFRES"', essais.ESSAIS.read_text())
+
+    def test_le_texte_d_accueil_que_l_essai_c_lit_est_monte(self):
+        """ADR D84: les essais du texte d'accueil lisent le `LicenseText` de `preparer.py` dans le
+        fichier que nomme `NEL3AB_LICENCE`, monté en lecture seule."""
+        argv = essais.argv_essais("p", "n", Path("/s"), Path("/n"), Path("/d/licence.txt"), None)
+        self.assertIn("--volume=/d/licence.txt:/licence/licence.txt:ro", argv)
+        self.assertIn("--env=NEL3AB_LICENCE=/licence/licence.txt", argv)
+        self.assertIn('LicenseVariable = "NEL3AB_LICENCE"', essais.ESSAIS.read_text())
 
 
 class Commandes(unittest.TestCase):
@@ -95,7 +104,9 @@ class Commandes(unittest.TestCase):
         tous = {
             "restauration": essais.argv_restauration("p", source, nuget),
             "postgres": essais.argv_postgres("p", Path("/pg")),
-            "essais": essais.argv_essais("p", "suite", source, nuget, essais.FILTRE_NEL3AB),
+            "essais": essais.argv_essais(
+                "p", "suite", source, nuget, Path("/l"), essais.FILTRE_NEL3AB
+            ),
         }
         for nom, argv in tous.items():
             with self.subTest(conteneur=nom):
@@ -127,7 +138,8 @@ class Commandes(unittest.TestCase):
         self.assertIn("-p:NuGetAudit=false", tous["restauration"])
         self.assertIn(f"--filter={essais.FILTRE_NEL3AB}", tous["essais"])
         self.assertNotIn(
-            f"--filter={essais.FILTRE_NEL3AB}", essais.argv_essais("p", "s", source, nuget, None)
+            f"--filter={essais.FILTRE_NEL3AB}",
+            essais.argv_essais("p", "s", source, nuget, Path("/l"), None),
         )
         self.assertEqual(essais.POSTGRES, "postgres@sha256:" + essais.POSTGRES.rpartition(":")[2])
 
@@ -206,7 +218,8 @@ class FauxDocker:
     Il tient ses conteneurs comme Docker: un `docker run` en crée un, nommé et étiqueté par ses
     arguments, que `--rm` retire quand la commande se termine (pas quand elle est interrompue);
     `docker ps` les rend, filtrés par l'étiquette comme le vrai; `docker rm --force` les retire
-    par nom ou par identifiant. `autres` sont ceux d'autres passages, déjà là."""
+    par nom ou par identifiant. `autres` sont ceux d'autres passages, déjà là. Il garde le texte
+    que chaque `dotnet test` trouve dans le fichier monté pour `NEL3AB_LICENCE`."""
 
     def __init__(self, interrompre_sur: str | None = None, autres: dict[str, str] | None = None):
         self.appels: list[list[str]] = []
@@ -216,6 +229,8 @@ class FauxDocker:
         self.conteneurs: dict[str, tuple[str, str]] = {}
         #: Nom: identifiant, chaque conteneur créé.
         self.crees: dict[str, str] = {}
+        #: Le texte d'accueil lu par chaque `dotnet test`, dans l'ordre.
+        self.licences: list[str] = []
         for nom, valeur in (autres or {}).items():
             self.creer(nom, valeur)
 
@@ -264,6 +279,9 @@ class FauxDocker:
         fini = subprocess.CompletedProcess(argv, 0)
         if "test" in argv:
             source = Path(next(a for a in argv if a.endswith(":/build"))[len("--volume=") : -7])
+            montage = next(a for a in argv if a.endswith(":/licence/licence.txt:ro"))
+            licence = Path(montage[len("--volume=") : -len(":/licence/licence.txt:ro")])
+            self.licences.append(licence.read_text(encoding="utf-8"))
             rapport = next(a for a in argv if a.startswith("--logger=trx"))
             rapport = rapport.rpartition("/build/")[2]
             mute = "MUTE" in (source / "a.txt").read_text()
@@ -331,6 +349,9 @@ class Passage(unittest.TestCase):
             ["restauration", "pg", "essais", "essais", "essais"],
         )
         self.assertEqual(faux.conteneurs, {})
+        # Chaque `dotnet test` (la suite, les essais nel3ab, le mutant) lit le texte de la
+        # préparation.
+        self.assertEqual(faux.licences, [preparer.LICENCE] * 3)
         # La source est retirée à la fin; les journaux et le rapport restent.
         (dossier,) = (self.dossier / "cache" / "passages").iterdir()
         self.assertFalse((dossier / "source").exists())

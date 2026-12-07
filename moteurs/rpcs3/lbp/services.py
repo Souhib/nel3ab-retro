@@ -71,12 +71,14 @@ RPCN n'y est pas: une salle LittleBigPlanet qui part à ce moment passe la condi
 Notre Refresh (ADR D84): l'image de Refresh est la nôtre, construite par `refresh/construire.py`
 sur l'image officielle v3.7.2, avec les chiffres de l'archive 2023 ajoutés aux statistiques des
 niveaux. `demarrer` et `import-demarrer` vérifient, avant tout conteneur, qu'elle est là et
-qu'elle porte nos étiquettes (ETIQUETTES_REFRESH): sinon un refus (10) qui dit comment la
-construire. Le Refresh de l'unité, et lui seul, reçoit le fichier des chiffres (CHIFFRES, écrit
-par `importer.py chiffres`, son seul écrivain) en lecture seule, et la variable qui le nomme;
-`demarrer` refuse avant Docker s'il manque ou n'a pas la forme attendue. Le Refresh de l'import
-et la ligne de commande ne le reçoivent pas: l'import publie avant que le fichier existe (il se
-tire de son reçu), et leur Refresh se comporte alors comme l'amont. Les statistiques qu'il
+qu'elle porte nos étiquettes (ETIQUETTES_REFRESH): sinon un refus (10) qui dit le remède entier
+(CONSTRUIRE_REFRESH: la reconstruire depuis un worktree, puis reporter son nouvel identifiant
+dans IMAGES par un commit fusionné). Le Refresh de l'unité, et lui seul, reçoit le fichier des
+chiffres (CHIFFRES, écrit par `importer.py chiffres`, son seul écrivain) en lecture seule, et la
+variable qui le nomme; `demarrer` refuse avant Docker, avec la cause, s'il manque ou si Refresh
+le refuserait (`lire_chiffres`, les règles de la retouche). Le Refresh de l'import et la ligne
+de commande ne le reçoivent pas: l'import publie avant que le fichier existe (il se tire de son
+reçu), et leur Refresh se comporte alors comme l'amont. Les statistiques qu'il
 recalcule portent la version de l'amont; le Refresh de l'unité, qui attend celle du fichier,
 recalcule ensuite chaque niveau une fois.
 
@@ -125,7 +127,7 @@ REFUS, ECHEC, SANS_COMPTES = 10, 11, 12
 #: note: aucun registre ne le sert.
 IMAGES = {
     "postgres": "postgres@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b",
-    "refresh": "sha256:43c0c21df6a65e750c6ea0fe87af234ccc07427f177c67ba68e7c77b222c4fd4",
+    "refresh": "sha256:49188038e61af403a044352cf5f6a3d8c6297a1a80fd0f052ee239bc05d47cc4",
     "python": "python@sha256:51dafde81dbdb6ebde285137a295cf18a47ca95234fe388a343719cb97305b3d",
     "busybox": "busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616",
 }
@@ -151,10 +153,15 @@ ETIQUETTES_REFRESH = {
     "nel3ab.refresh.correctif": "19a9c37c83c82801a3adcaff76704dcf293a111bf8f459c1663c1a233de769c6",
     "nel3ab.refresh.source": "7ce940cdab7c2d25184dbdad72bee34b113f777248742df55fb81e025220697a",
 }
-#: La commande qui la construit, dite par chaque refus.
+#: Le remède entier, dit par chaque refus: une image reconstruite a un autre identifiant, que
+#: seul un commit reporte ici, et `construire.py` refuse d'écrire son manifeste dans l'arbre
+#: principal (celui des services, qui ne change que par une fusion).
 CONSTRUIRE_REFRESH = (
-    "/usr/bin/python3 -B -m moteurs.rpcs3.lbp.refresh.construire --archive <archive de la "
-    "révision 4060ec45> --travail <dossier>"
+    "la reconstruire depuis un worktree, `/usr/bin/python3 -B -m "
+    "moteurs.rpcs3.lbp.refresh.construire --archive <archive de la révision 4060ec45> --travail "
+    "<dossier>`, puis reporter l'identifiant de `refresh/manifeste.json` dans "
+    '`IMAGES["refresh"]` de `services.py`, commiter les deux et fusionner par `git merge '
+    "--ff-only` (ADR D84): une image reconstruite a un autre identifiant"
 )
 
 #: Les chiffres de l'archive 2023 que notre Refresh ajoute aux siens (ADR D84), rangés par la
@@ -165,6 +172,15 @@ CHIFFRES_DEDANS = "/refresh/chiffres-archive.json"
 #: `ArchiveLevelStatistics.EnvironmentVariable` et `.Format` de la retouche.
 VARIABLE_CHIFFRES = "NEL3AB_ARCHIVE_STATISTICS"
 FORMAT_CHIFFRES = "nel3ab-refresh-archive-statistics/1"
+#: Les bornes et les champs de `ArchiveLevelStatistics` (`MaximumBytes`, `MaxDepth`, `Fields`):
+#: `lire_chiffres` refuse ce que Refresh refuserait, avant Docker.
+CHIFFRES_OCTETS_MAX = 64 * 1024 * 1024
+CHIFFRES_PROFONDEUR_MAX = 8
+#: Le plus grand compte que Refresh range (un `int` de C#).
+COMPTE_MAX = 2**31 - 1
+CHAMPS_COMPTES = ("hearts", "plays", "uniquePlays", "completions", "yay", "boo")
+CHAMP_ETOILES = "lbp1StarRating"
+RACINE = re.compile(r"[0-9a-f]{40}")
 
 
 class Reseau(NamedTuple):
@@ -426,24 +442,127 @@ def verifier_preparation(r: Racines) -> None:
         raise RefusError(f"réglages de Refresh changés: {', '.join(ecarts)}")
 
 
+class ChiffresError(ValueError):
+    """Un fichier des chiffres que Refresh refuserait."""
+
+
+class _Objet(list):
+    """Un objet JSON gardé comme la liste de ses paires, doublons compris: Refresh refuse une clé
+    en double à la racine et dans un niveau, et l'accepte ailleurs (dans « source »)."""
+
+
+def _sans_constante(nom: str) -> None:
+    raise ChiffresError(f"{nom} n'est pas du JSON")
+
+
+def _profondeur(valeur: object) -> int:
+    if isinstance(valeur, _Objet):
+        return 1 + max((_profondeur(v) for _, v in valeur), default=0)
+    if isinstance(valeur, list):
+        return 1 + max((_profondeur(v) for v in valeur), default=0)
+    return 0
+
+
+def _cles_uniques(objet: _Objet, ou: str) -> dict:
+    vus: dict = {}
+    for cle, valeur in objet:
+        if cle in vus:
+            raise ChiffresError(f"{ou}clé « {cle} » en double")
+        vus[cle] = valeur
+    return vus
+
+
+def _compte(racine: str, champ: str, valeur: object) -> int:
+    # `bool` est un `int` en Python, pas en JSON; un nombre écrit 1.0 ou 1e2 est un `float` ici
+    # et Refresh le refuse aussi (`TryGetInt32`).
+    if type(valeur) is not int or not 0 <= valeur <= COMPTE_MAX:
+        raise ChiffresError(f"{racine}: « {champ} » n'est pas un entier de 0 à {COMPTE_MAX}")
+    return valeur
+
+
+def _etoiles(racine: str, valeur: object) -> float | None:
+    if valeur is None:
+        return None
+    if type(valeur) not in (int, float) or not 1 <= valeur <= 5:
+        raise ChiffresError(f"{racine}: « {CHAMP_ETOILES} » n'est ni null ni un nombre de 1 à 5")
+    return float(valeur)
+
+
+def lire_chiffres(octets: bytes) -> dict[str, dict]:
+    """Les niveaux d'un fichier des chiffres, par leur racine, avec les règles de
+    `ArchiveLevelStatistics.Parse` de la retouche: au plus 64 Mio, du JSON en UTF-8 sans marque
+    d'ordre ni commentaire ni virgule finale, au plus 8 niveaux d'imbrication; un objet de clés
+    « format » (exactement FORMAT_CHIFFRES), « source » (un objet, facultatif) et « levels »
+    (un objet non vide), sans autre clé ni clé en double; chaque racine de 40 chiffres
+    hexadécimaux minuscules, une seule fois; chaque niveau un objet des sept champs, sans autre
+    ni en double: six entiers de 0 à COMPTE_MAX et `lbp1StarRating`, null ou un nombre de 1 à 5.
+    `refresh/vecteurs-chiffres.json` tient les cas que l'essai C# et `test_services.py` jugent
+    tous deux. Lève ChiffresError avec la cause."""
+    if len(octets) > CHIFFRES_OCTETS_MAX:
+        raise ChiffresError(f"dépasse {CHIFFRES_OCTETS_MAX} octets")
+    try:
+        lu = json.loads(
+            octets.decode("utf-8"), object_pairs_hook=_Objet, parse_constant=_sans_constante
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as erreur:
+        raise ChiffresError(f"JSON illisible ({erreur})") from erreur
+    if _profondeur(lu) > CHIFFRES_PROFONDEUR_MAX:
+        raise ChiffresError(f"plus de {CHIFFRES_PROFONDEUR_MAX} niveaux d'imbrication")
+    if not isinstance(lu, _Objet):
+        raise ChiffresError("le fichier n'est pas un objet JSON")
+    haut = _cles_uniques(lu, "")
+    if inconnues := sorted(set(haut) - {"format", "source", "levels"}):
+        raise ChiffresError(f"clé inconnue « {inconnues[0]} »")
+    if "format" in haut and not isinstance(haut["format"], str):
+        raise ChiffresError("« format » n'est pas un texte")
+    if "source" in haut and not isinstance(haut["source"], _Objet):
+        raise ChiffresError("« source » n'est pas un objet")
+    if "levels" in haut and not isinstance(haut["levels"], _Objet):
+        raise ChiffresError("« levels » n'est pas un objet")
+    if haut.get("format") != FORMAT_CHIFFRES:
+        raise ChiffresError(
+            f"format « {haut.get('format', 'absent')} » au lieu de « {FORMAT_CHIFFRES} »"
+        )
+    if "levels" not in haut:
+        raise ChiffresError("« levels » manque")
+    niveaux: dict[str, dict] = {}
+    for racine, entree in haut["levels"]:
+        if not RACINE.fullmatch(racine):
+            raise ChiffresError(
+                f"la racine « {racine} » n'est pas un SHA-1 en hexadécimal minuscule"
+            )
+        if racine in niveaux:
+            raise ChiffresError(f"la racine {racine} est en double")
+        if not isinstance(entree, _Objet):
+            raise ChiffresError(f"{racine} n'est pas un objet")
+        champs = _cles_uniques(entree, f"{racine}: ")
+        champs_voulus = {*CHAMPS_COMPTES, CHAMP_ETOILES}
+        if inconnus := sorted(set(champs) - champs_voulus):
+            raise ChiffresError(f"{racine}: clé inconnue « {inconnus[0]} »")
+        if manquants := sorted(champs_voulus - set(champs)):
+            raise ChiffresError(f"{racine}: « {manquants[0]} » manque")
+        niveaux[racine] = {c: _compte(racine, c, champs[c]) for c in CHAMPS_COMPTES}
+        niveaux[racine][CHAMP_ETOILES] = _etoiles(racine, champs[CHAMP_ETOILES])
+    if not niveaux:
+        raise ChiffresError("aucun niveau")
+    return niveaux
+
+
 def verifier_chiffres(r: Racines) -> int:
     """Le fichier des chiffres que le Refresh de l'unité lira, avant toute commande Docker: un
-    fichier ordinaire, du JSON au format de la retouche, au moins un niveau. Refresh refuserait de
-    démarrer sans lui, mais la sonde ne le dirait qu'après 90 s, sous « refresh ne répond pas ».
-    Rend le nombre de niveaux."""
+    fichier ordinaire que Refresh accepterait (`lire_chiffres`, les règles de la retouche). Refresh
+    refuserait de démarrer sans lui, mais la sonde ne le dirait qu'après 90 s, sous « refresh ne
+    répond pas », et la cause ne serait que dans son journal. Rend le nombre de niveaux."""
     chemin = r.figes / CHIFFRES
     remede = "lancer `/usr/bin/python3 -B -m moteurs.rpcs3.lbp.importer chiffres` (ADR D84)"
     if chemin.is_symlink() or not chemin.is_file():
         raise RefusError(f"{chemin} manque: {remede}")
     try:
-        lu = json.loads(chemin.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as erreur:
+        niveaux = lire_chiffres(chemin.read_bytes())
+    except OSError as erreur:
         raise RefusError(f"{chemin} illisible ({erreur.__class__.__name__}): {remede}") from erreur
-    if not isinstance(lu, dict):
-        raise RefusError(f"{chemin} n'est pas un objet JSON: {remede}")
-    niveaux = lu.get("levels")
-    if lu.get("format") != FORMAT_CHIFFRES or not isinstance(niveaux, dict) or not niveaux:
-        raise RefusError(f"{chemin} n'a pas la forme {FORMAT_CHIFFRES} ou aucun niveau: {remede}")
+    except ChiffresError as erreur:
+        raise RefusError(f"{chemin}, que Refresh refuserait: {erreur}; {remede}") from erreur
     return len(niveaux)
 
 
@@ -473,9 +592,7 @@ def verifier_image_refresh(lancer: Executer) -> None:
     image = IMAGES["refresh"]
     fini = lancer(["docker", "image", "inspect", "--format", "{{json .Config.Labels}}", image], 60)
     if fini.returncode != 0:
-        raise RefusError(
-            f"notre image de Refresh {image} est absente: la construire, {CONSTRUIRE_REFRESH}"
-        )
+        raise RefusError(f"notre image de Refresh {image} est absente: {CONSTRUIRE_REFRESH}")
     try:
         lues = json.loads(fini.stdout) or {}
     except ValueError as erreur:
@@ -483,7 +600,7 @@ def verifier_image_refresh(lancer: Executer) -> None:
     if ecarts := [cle for cle, voulu in ETIQUETTES_REFRESH.items() if lues.get(cle) != voulu]:
         raise RefusError(
             f"{image} n'est pas notre Refresh: étiquettes {', '.join(ecarts)} différentes; "
-            f"la construire, {CONSTRUIRE_REFRESH}"
+            f"{CONSTRUIRE_REFRESH}"
         )
 
 

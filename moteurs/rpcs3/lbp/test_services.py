@@ -50,11 +50,26 @@ EMPREINTE_FAUX_BINAIRE = hashlib.sha256(FAUX_BINAIRE).hexdigest()
 MOT_DE_PASSE = "0123456789abcdef" * 4
 
 
-#: Le fichier des chiffres de l'archive au plus court (ADR D84): ce que `demarrer` vérifie.
+#: Le fichier des chiffres de l'archive au plus court que Refresh accepte (ADR D84; le vecteur
+#: « sans-source » de `refresh/vecteurs-chiffres.json`, que l'essai C# juge aussi).
 CHIFFRES = {
     "format": services.FORMAT_CHIFFRES,
-    "levels": {"1" * 40: {"hearts": 1, "plays": 1, "uniquePlays": 1, "completions": 0}},
+    "levels": {
+        "1" * 40: {
+            "hearts": 1,
+            "plays": 1,
+            "uniquePlays": 1,
+            "completions": 0,
+            "yay": 0,
+            "boo": 0,
+            "lbp1StarRating": None,
+        }
+    },
 }
+#: Les cas que Refresh accepte ou refuse, partagés avec l'essai C# de la retouche.
+VECTEURS = json.loads(
+    (DEPOT / "moteurs/rpcs3/lbp/refresh/vecteurs-chiffres.json").read_text(encoding="utf-8")
+)["vecteurs"]
 
 
 def preparer_racines(racine: Path) -> services.Racines:
@@ -163,6 +178,50 @@ def indice(appels: list[list[str]], predicat) -> int:
 
 def nom_lance(argv: list[str]) -> str:
     return next(m.removeprefix("--name=") for m in argv if m.startswith("--name="))
+
+
+class LireChiffres(unittest.TestCase):
+    """`lire_chiffres` juge chaque vecteur partagé comme la retouche (ADR D84). L'essai C#
+    `TheSharedVectorsGetTheAnswerNel3abExpects` lit le même fichier dans le conteneur du SDK
+    (`just refresh-essais`): un vecteur dont les deux réponses diffèrent rougit l'un des deux."""
+
+    def test_chaque_vecteur_partage_recoit_la_reponse_de_refresh(self):
+        self.assertGreater(sum(v["accepte"] for v in VECTEURS), 10)
+        self.assertGreater(sum(not v["accepte"] for v in VECTEURS), 30)
+        self.assertEqual(len({v["nom"] for v in VECTEURS}), len(VECTEURS))
+        for v in VECTEURS:
+            with self.subTest(vecteur=v["nom"]):
+                octets = v["texte"].encode("utf-8")
+                if v["accepte"]:
+                    self.assertGreater(len(services.lire_chiffres(octets)), 0)
+                else:
+                    with self.assertRaises(services.ChiffresError):
+                        services.lire_chiffres(octets)
+
+    def test_les_niveaux_lus_portent_les_sept_champs(self):
+        complet = next(v for v in VECTEURS if v["nom"] == "complet")
+        self.assertEqual(
+            services.lire_chiffres(complet["texte"].encode()),
+            {
+                "1" * 40: {
+                    "hearts": 7769,
+                    "plays": 129862,
+                    "uniquePlays": 6194,
+                    "completions": 45270,
+                    "yay": 744,
+                    "boo": 46,
+                    "lbp1StarRating": 4.25,
+                }
+            },
+        )
+
+    def test_la_borne_de_taille_de_refresh(self):
+        trop = b" " * services.CHIFFRES_OCTETS_MAX + b"{}"
+        with self.assertRaisesRegex(services.ChiffresError, "dépasse"):
+            services.lire_chiffres(trop)
+
+    def test_le_fichier_d_essai_est_un_fichier_que_refresh_accepte(self):
+        self.assertEqual(len(services.lire_chiffres(json.dumps(CHIFFRES).encode())), 1)
 
 
 class Demarrer(Essai):
@@ -864,6 +923,19 @@ class Preparation(Essai):
                 self.assertIn("notre image de Refresh", self.sortie.getvalue())
                 self.assertIn("moteurs.rpcs3.lbp.refresh.construire", self.sortie.getvalue())
 
+    def test_une_image_reconstruite_sous_un_autre_identifiant_dit_le_remede_entier(self):
+        """La relecture du 7 décembre 2026: une image reconstruite porte nos étiquettes mais un
+        autre identifiant; « la construire » ne suffit pas, il faut reporter l'identifiant."""
+        docker = faux_docker()
+        docker.etat["images"].remove(services.IMAGES["refresh"])
+        autre = "sha256:" + "e" * 64
+        docker.etat["images"].append(autre)
+        docker.etat["etiquettes"][autre] = dict(services.ETIQUETTES_REFRESH)
+        self.assertEqual(self.demarrer(docker), services.REFUS)
+        (refus,) = [json.loads(ligne)["refus"] for ligne in self.sortie.getvalue().splitlines()]
+        for mot in ("worktree", "manifeste.json", 'IMAGES["refresh"]', "git merge --ff-only"):
+            self.assertIn(mot, refus)
+
     def test_une_autre_image_sous_notre_identifiant_refuse_par_ses_etiquettes(self):
         """Jumeaux: chaque étiquette changée, puis absente, puis aucune; nos étiquettes passent."""
         cas = {
@@ -888,27 +960,30 @@ class Preparation(Essai):
         self.assertEqual(self.demarrer(faux_docker()), 0)
 
     def test_les_chiffres_de_l_archive_manquants_ou_mal_formes_refusent_avant_docker(self):
-        """Refresh refuserait de démarrer sans eux, mais la sonde ne le dirait qu'après 90 s."""
+        """Refresh refuserait de démarrer sans eux, mais la sonde ne le dirait qu'après 90 s, et la
+        cause ne serait que dans son journal (labo du 7 décembre 2026: 103,5 s, code 11)."""
         chemin = self.r.figes / services.CHIFFRES
         bon = chemin.read_text(encoding="utf-8")
-        cas = {
-            "absent": None,
-            "pas du JSON": "{",
-            "une liste": "[]",
-            "autre format": json.dumps({**CHIFFRES, "format": "autre/1"}),
-            "aucun niveau": json.dumps({**CHIFFRES, "levels": {}}),
-            "niveaux en liste": json.dumps({**CHIFFRES, "levels": []}),
-        }
+        refuses = {v["nom"]: v["texte"] for v in VECTEURS if not v["accepte"]}
+        self.assertGreater(len(refuses), 30)
+        cas = {"absent": None, "pas de l'UTF-8": b"\xff\xfe", **refuses}
         for nom, contenu in cas.items():
             with self.subTest(cas=nom):
                 self.sortie.morceaux.clear()
                 chemin.unlink(missing_ok=True)
-                if contenu is not None:
+                if isinstance(contenu, bytes):
+                    chemin.write_bytes(contenu)
+                elif contenu is not None:
                     chemin.write_text(contenu, encoding="utf-8")
                 docker = faux_docker()
                 self.assertEqual(self.demarrer(docker), services.REFUS)
                 self.assertEqual(docker.appels, [])
                 self.assertIn("importer chiffres", self.sortie.getvalue())
+        # La cause est dite, comme Refresh l'aurait écrite dans son journal.
+        chemin.write_text(refuses["racine-majuscule"], encoding="utf-8")
+        self.sortie.morceaux.clear()
+        self.assertEqual(self.demarrer(faux_docker()), services.REFUS)
+        self.assertIn("n'est pas un SHA-1 en hexadécimal minuscule", self.sortie.getvalue())
         chemin.unlink(missing_ok=True)
         chemin.symlink_to(self.dossier / "ailleurs.json")
         (self.dossier / "ailleurs.json").write_text(bon, encoding="utf-8")

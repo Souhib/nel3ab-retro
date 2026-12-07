@@ -598,8 +598,8 @@
  ],
  "image": {
   "etiquette": "nel3ab/refresh:v3.7.2-archive.1",
-  "id": "sha256:43c0c21df6a65e750c6ea0fe87af234ccc07427f177c67ba68e7c77b222c4fd4",
-  "construite_utc": "2026-12-07T15:54:40Z"
+  "id": "sha256:49188038e61af403a044352cf5f6a3d8c6297a1a80fd0f052ee239bc05d47cc4",
+  "construite_utc": "2026-12-07T18:39:54Z"
  },
  "reseau": "le SDK et l'image officielle tirés par empreinte avant la construction; pendant elle, la seule restauration NuGet a le réseau"
 }

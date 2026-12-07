@@ -825,7 +825,7 @@ def importer(
 
 
 #: Le plus grand compte que Refresh range (un `int` de C#).
-COMPTE_MAX = 2**31 - 1
+COMPTE_MAX = services.COMPTE_MAX
 
 
 def version_des_statistiques(contenu: bytes) -> int:
@@ -903,11 +903,16 @@ def chiffres(
 
 
 def ecrire_chiffres(contenu: dict, maison: Path) -> tuple[Path, bytes]:
-    """Le fichier dans le dossier figé de la maison, préparé par `preparer.py` (700)."""
+    """Le fichier dans le dossier figé de la maison, préparé par `preparer.py` (700). Il n'écrit
+    qu'un fichier que Refresh accepterait (`services.lire_chiffres`, les règles de la retouche)."""
     figes = services.racines(maison).figes
     if figes.is_symlink() or not figes.is_dir():
         raise PlanError(f"{figes} manque : lancer preparer.py d'abord")
     octets = (json.dumps(contenu, ensure_ascii=False, indent=1, sort_keys=True) + "\n").encode()
+    try:
+        services.lire_chiffres(octets)
+    except services.ChiffresError as refus:
+        raise PlanError(f"Refresh refuserait ce fichier : {refus}") from refus
     return commun.ecrire_prive(figes, services.CHIFFRES, octets), octets
 
 

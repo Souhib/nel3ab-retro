@@ -990,6 +990,78 @@ class Chiffres(unittest.TestCase):
         self.figes.rmdir()
         self.refuse("preparer.py")
 
+    def etoiles_lues(self, note: object) -> object:
+        base = sqlite3.connect(self.archive)
+        base.execute("UPDATE slot SET averageRating = ? WHERE id = 1", (note,))
+        base.commit()
+        base.close()
+        code, _, erreur = self.lancer()
+        self.assertEqual(code, 0, erreur)
+        lu = json.loads((self.figes / services.CHIFFRES).read_bytes())
+        return lu["levels"][self.plan[0]["racine"]]["lbp1StarRating"]
+
+    def test_les_etoiles_de_lbp1_seulement_de_1_a_5(self):
+        """Refresh refuse une étoile hors de 1 à 5 et ne démarrerait pas: une note de l'archive
+        hors de ces bornes, ou absente, n'est pas portée (null), et ses bornes le sont."""
+        for note in (0.0, 0.99, 5.01, None):
+            with self.subTest(note=note):
+                self.assertIsNone(self.etoiles_lues(note))
+        for note in (1.0, 5.0, 3.6):
+            with self.subTest(note=note):
+                self.assertEqual(self.etoiles_lues(note), note)
+
+    def test_un_recu_sans_la_liste_des_echecs_refuse(self):
+        """Un reçu qui ne dit pas ses échecs ne prouve pas qu'il n'y en a pas."""
+        for changes in ({"echecs": None}, {"echecs": {}}):
+            with self.subTest(changes=changes):
+                self.ecrire_recu(**changes)
+                self.refuse("échecs")
+        recu = json.loads(self.recu.read_text(encoding="utf-8"))
+        del recu["echecs"]
+        self.recu.write_text(json.dumps(recu), encoding="utf-8")
+        self.refuse("échecs")
+
+    def test_l_ecrivain_n_ecrit_qu_un_fichier_que_refresh_accepte(self):
+        """Le seul écrivain relit ses octets avec les règles de la retouche avant d'écrire: une
+        garde oubliée en amont ne fait pas un fichier qui arrêterait Refresh au départ."""
+        niveau = {
+            "hearts": 1,
+            "plays": 1,
+            "uniquePlays": 1,
+            "completions": 0,
+            "yay": 0,
+            "boo": 0,
+            "lbp1StarRating": None,
+        }
+        bon = {"format": services.FORMAT_CHIFFRES, "source": {}, "levels": {"a" * 40: niveau}}
+        for nom, contenu in {
+            "étoile à 0": {**bon, "levels": {"a" * 40: {**niveau, "lbp1StarRating": 0.0}}},
+            "racine en majuscules": {**bon, "levels": {"A" * 40: niveau}},
+            "aucun niveau": {**bon, "levels": {}},
+        }.items():
+            with self.subTest(cas=nom):
+                with self.assertRaisesRegex(importer.PlanError, "Refresh refuserait"):
+                    importer.ecrire_chiffres(contenu, self.maison)
+                self.assertFalse((self.figes / services.CHIFFRES).exists())
+        chemin, _ = importer.ecrire_chiffres(bon, self.maison)
+        self.assertEqual(services.lire_chiffres(chemin.read_bytes()), {"a" * 40: niveau})
+
+    def test_deux_titulaires_de_meme_racine_refusent(self):
+        """`lire_plan` ne vérifie pas l'unicité: deux titulaires d'une même racine donneraient au
+        second les chiffres du premier, en silence."""
+        racine = self.plan[0]["racine"]
+        self.plan[1] = {**self.plan[1], "racine": racine}
+        base = sqlite3.connect(self.archive)
+        base.execute(
+            "UPDATE slot SET rootLevel = ?, game = 0 WHERE id = 2", (bytes.fromhex(racine),)
+        )
+        base.commit()
+        base.close()
+        self.plan[1]["jeu"] = "lbp1"
+        self.plan_sha256 = importer.ecrire_plan(self.chemin_plan, self.plan, importer.LISTE_RETENUE)
+        self.ecrire_recu()
+        self.refuse("en double")
+
 
 if __name__ == "__main__":
     unittest.main()

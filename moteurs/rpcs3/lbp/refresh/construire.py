@@ -34,8 +34,15 @@ fichier, son seul écrivain) reçoit: les empreintes de l'archive, de la retouch
 des paquets NuGet restaurés (version, SHA-256 du .nupkg), les empreintes des assemblages recopiés,
 et l'identifiant de l'image. `services.py` désigne ensuite l'image par cet identifiant.
 
+Le manifeste est un fichier suivi par git: sans `--amont`, la recette refuse (10), avant toute
+construction, de tourner depuis l'arbre principal d'un dépôt (`arbre_principal`). Celui de cette
+machine, `~/nel3ab-retro`, est celui où les services prennent leur code, et il ne change que par
+`git merge --ff-only` (CLAUDE.md). Depuis un worktree, ou une copie `git archive` sans git (le
+labo du 7 décembre 2026), elle tourne: commiter ensuite `manifeste.json` et le nouvel identifiant
+dans `IMAGES["refresh"]` de `services.py`, puis fusionner.
+
 Codes de sortie: 0 fait; 1 la preuve de la source a trouvé une différence; 10 refusé avant toute
-construction (archive, source ou retouche); 11 une commande a échoué.
+construction (arbre principal, archive, source ou retouche); 11 une commande a échoué.
 """
 
 from __future__ import annotations
@@ -331,6 +338,31 @@ def manifeste(
     }
 
 
+def arbre_principal(dossier: Path, lancer: Executer = executer) -> Path | None:
+    """L'arbre de travail principal du dépôt git qui contient `dossier`, ou None si `dossier` est
+    dans un worktree lié (son dossier git n'est pas le dossier commun) ou hors de tout dépôt."""
+    fini = lancer(
+        [
+            "git",
+            "-C",
+            str(dossier),
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-dir",
+            "--git-common-dir",
+            "--show-toplevel",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if fini.returncode != 0:
+        if "not a git repository" in fini.stderr:
+            return None
+        raise RefusError(f"git rev-parse a échoué ({fini.returncode}): {fini.stderr.strip()}")
+    git, commun, haut = fini.stdout.splitlines()
+    return Path(haut) if Path(git).resolve() == Path(commun).resolve() else None
+
+
 def preparer(
     archive: Path,
     travail: Path,
@@ -347,7 +379,11 @@ def preparer(
     return dossier
 
 
-def principal(arguments: list[str], lancer: Executer = executer) -> int:
+def principal(
+    arguments: list[str],
+    lancer: Executer = executer,
+    arbre: Callable[[Path], Path | None] = arbre_principal,
+) -> int:
     lecteur = argparse.ArgumentParser(prog="python3 -m moteurs.rpcs3.lbp.refresh.construire")
     lecteur.add_argument("--archive", type=Path, required=True)
     lecteur.add_argument("--travail", type=Path, required=True)
@@ -355,6 +391,13 @@ def principal(arguments: list[str], lancer: Executer = executer) -> int:
     lu = lecteur.parse_args(arguments)
     correctif_sha256 = sha256_fichier(CORRECTIF)
     try:
+        if not lu.amont and (tronc := arbre(MANIFESTE.parent)) is not None:
+            raise RefusError(
+                f"{tronc} est l'arbre principal de son dépôt, où les services prennent leur "
+                f"code: {MANIFESTE.name} y serait réécrit hors d'une fusion. Lancer depuis un "
+                'worktree (`git worktree add`), puis y commiter le manifeste et IMAGES["refresh"] '
+                "de services.py, et fusionner par `git merge --ff-only`"
+            )
         dossier = preparer(lu.archive, lu.travail, lu.amont, lancer)
         source, journal, rendu = dossier / "source", dossier / "docker-build.log", dossier / "rendu"
         construire(

@@ -40,12 +40,14 @@ COPY --from=compilation /build/publish/publish/ /publish/
 COPY --from=compilation /build/paquets-nuget.sha256 /build/sdk-version.txt /
 
 # L'image: l'officielle, et par-dessus SEULEMENT les assemblages dont la retouche change le
-# code. Propriétaire et mode des fichiers officiels: 1001:1001, 0744.
+# code, avec le propriétaire et le mode que ces six fichiers ont dans l'image officielle:
+# 1001:1001 et 0644, comme les vingt fichiers que le projet construit (lus par `docker save` le
+# 7 décembre 2026; 0744 est le mode des 54 DLL de NuGet, pas celui de ces fichiers).
 FROM ${AMONT} AS image
 ARG RECETTE
 ARG CORRECTIF
 ARG SOURCE
-COPY --from=compilation --chown=1001:1001 --chmod=0744 \
+COPY --from=compilation --chown=1001:1001 --chmod=0644 \
     /build/publish/publish/Refresh.Database.dll \
     /build/publish/publish/Refresh.Database.pdb \
     /build/publish/publish/Refresh.GameServer.dll \

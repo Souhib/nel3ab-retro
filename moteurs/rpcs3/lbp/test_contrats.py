@@ -102,11 +102,21 @@ class _Tampon:
         return None
 
 
-#: Le fichier des chiffres de l'archive au plus court (ADR D84).
+#: Le fichier des chiffres de l'archive au plus court que Refresh accepte (ADR D84).
 CHIFFRES = {
     "format": services.FORMAT_CHIFFRES,
     "source": {},
-    "levels": {"1" * 40: {"hearts": 1, "plays": 1, "uniquePlays": 1, "completions": 0}},
+    "levels": {
+        "1" * 40: {
+            "hearts": 1,
+            "plays": 1,
+            "uniquePlays": 1,
+            "completions": 0,
+            "yay": 0,
+            "boo": 0,
+            "lbp1StarRating": None,
+        }
+    },
 }
 
 

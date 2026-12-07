@@ -191,6 +191,10 @@ class Commandes(Essai):
             self.assertIn(f"{cle}=", texte)
         self.assertIn("RUN --network=none dotnet publish", texte)
         self.assertEqual(texte.count("--network=none"), 2)
+        # Le propriétaire et le mode de ces six fichiers dans l'image officielle (`docker save`
+        # du 7 décembre 2026): 0644, pas le 0744 des DLL de NuGet.
+        (copie,) = re.findall(r"^COPY --from=compilation (.*) \\$", texte, re.M)
+        self.assertEqual(copie, "--chown=1001:1001 --chmod=0644")
 
 
 def couche(fichiers: dict[str, bytes]) -> bytes:
@@ -301,7 +305,7 @@ class Principal(Essai):
         self.attendu = attendu(archive)
         self.archive = archive
 
-    def lancer(self, faux: FauxDocker, *options: str) -> int:
+    def lancer(self, faux: FauxDocker, *options: str, tronc: Path | None = None) -> int:
         travail = self.dossier / "travail"
         travail.mkdir(exist_ok=True)
         correctif = self.dossier / "c.patch"
@@ -317,7 +321,9 @@ class Principal(Essai):
             mock.patch("sys.stderr", new_callable=io.StringIO),
         ):
             return construire.principal(
-                ["--archive", str(self.archive), "--travail", str(travail), *options], faux
+                ["--archive", str(self.archive), "--travail", str(travail), *options],
+                faux,
+                arbre=lambda _dossier: tronc,
             )
 
     def test_la_preuve_de_la_source_compare_chaque_fichier_a_l_image_officielle(self):
@@ -330,7 +336,13 @@ class Principal(Essai):
         self.assertFalse(any(a.startswith("--tag") for argv in egal.appels for a in argv))
         (comparaison,) = (self.dossier / "travail").glob("amont-*/comparaison.json")
         self.assertEqual(json.loads(comparaison.read_text())["egaux"], ["A.dll", "B.pdb"])
-        for officiels in ({"A.dll": b"a", "B.pdb": b"autre"}, {"A.dll": b"a"}):
+        # Un fichier différent, un fichier que l'image officielle n'a pas, un fichier officiel
+        # que la recompilation n'a pas produit: chacun est un écart.
+        for officiels in (
+            {"A.dll": b"a", "B.pdb": b"autre"},
+            {"A.dll": b"a"},
+            {"A.dll": b"a", "B.pdb": b"b", "C.dll": b"c"},
+        ):
             with self.subTest(officiels=sorted(officiels)):
                 self.assertEqual(
                     self.lancer(FauxDocker(rendu, officiels), "--amont"), construire.DIFFERENCE
@@ -369,12 +381,50 @@ class Principal(Essai):
         (dossier,) = (self.dossier / "travail").glob("retouche-*")
         self.assertFalse((dossier / "source").exists())
 
+    def test_depuis_l_arbre_principal_rien_n_est_construit(self):
+        """Le manifeste est suivi par git: l'arbre principal (celui des services) ne change que
+        par une fusion. La preuve de la source, qui n'écrit pas le manifeste, y reste permise."""
+        self.preparer_archive()
+        rendu = {f"publish/{nom}": nom.encode() for nom in construire.RECOPIES}
+        rendu.update({"sdk-version.txt": b"9.0.312\n", "paquets-nuget.sha256": b""})
+        faux = FauxDocker(rendu, {})
+        self.assertEqual(self.lancer(faux, tronc=Path("/depot")), construire.REFUS)
+        self.assertEqual(faux.appels, [])
+        self.assertFalse((self.dossier / "manifeste.json").exists())
+        self.assertFalse(any((self.dossier / "travail").iterdir()))
+        amont = FauxDocker(rendu, {f"{n}": n.encode() for n in construire.RECOPIES})
+        self.assertEqual(self.lancer(amont, "--amont", tronc=Path("/depot")), 0)
+
     def test_un_autre_sdk_refuse_le_manifeste(self):
         self.preparer_archive()
         rendu = {f"publish/{nom}": b"x" for nom in construire.RECOPIES}
         rendu.update({"sdk-version.txt": b"9.0.313\n", "paquets-nuget.sha256": b""})
         self.assertEqual(self.lancer(FauxDocker(rendu, {})), construire.REFUS)
         self.assertFalse((self.dossier / "manifeste.json").exists())
+
+
+class ArbrePrincipal(Essai):
+    """`arbre_principal` contre le vrai git: un dépôt, son worktree lié, un dossier sans git."""
+
+    def git(self, *argv: str, cwd: Path) -> None:
+        subprocess.run(  # noqa: S603 -- le git du système, sur le dépôt jetable de l'essai
+            ["git", "-c", "user.name=essai", "-c", "user.email=essai@essai", *argv],  # noqa: S607
+            cwd=cwd,
+            check=True,
+            capture_output=True,
+        )
+
+    def test_l_arbre_principal_son_worktree_et_un_dossier_sans_git(self):
+        depot = self.neuf("depot")
+        self.git("init", "--quiet", "--initial-branch=main", cwd=depot)
+        (depot / "moteurs").mkdir()
+        (depot / "moteurs" / "a.txt").write_text("a\n")
+        self.git("add", "-A", cwd=depot)
+        self.git("commit", "--quiet", "-m", "a", cwd=depot)
+        self.git("worktree", "add", "--quiet", str(self.dossier / "chantier"), cwd=depot)
+        self.assertEqual(construire.arbre_principal(depot / "moteurs"), depot.resolve())
+        self.assertIsNone(construire.arbre_principal(self.dossier / "chantier" / "moteurs"))
+        self.assertIsNone(construire.arbre_principal(self.neuf("copie")))
 
 
 class Accord(unittest.TestCase):

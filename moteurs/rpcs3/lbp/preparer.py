@@ -705,9 +705,9 @@ def preparer(
 ) -> None:
     if absentes := images_absentes(lancer):
         raise RefusError(
-            "images absentes, à tirer par empreinte ou, pour notre Refresh, à construire: "
+            "images absentes, à tirer par empreinte ou, pour notre Refresh, à reconstruire: "
             + "; ".join(
-                services.CONSTRUIRE_REFRESH
+                f"{image}: {services.CONSTRUIRE_REFRESH}"
                 if image == services.IMAGES["refresh"]
                 else f"docker pull {image}"
                 for image in absentes

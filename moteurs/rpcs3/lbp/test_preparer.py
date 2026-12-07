@@ -274,6 +274,48 @@ class Preparation(Essai):
             preparer.preparer(self.r, self.entrees(), self.docker, "1000:1000", depot=self.dossier)
         self.assertEqual(chemin.read_bytes(), avant)
 
+    def test_un_fichier_d_une_autre_version_nomme_ses_cles_differentes_et_le_remede(self):
+        """Labo final bis du 7 décembre 2026: un outils.json d'une version précédente
+        bloquait la mise à jour sans dire quoi changeait ni que faire. Le refus nomme les
+        clés de premier niveau qui diffèrent, jamais une valeur, et dit le remède: retirer
+        le fichier, puis relancer preparer. Le jumeau: aucune clé égale n'est nommée."""
+        depot = self.dossier / "arbre"
+        preparer.preparer(self.r, self.entrees(), self.docker, "1000:1000", depot=depot)
+        lu = json.loads((self.r.config / preparer.OUTILS).read_text())
+        with self.assertRaises(RefusError) as refus:
+            preparer.preparer(self.r, self.entrees(), self.docker, "1000:1000", depot=self.dossier)
+        message = str(refus.exception)
+        self.assertIn("clés qui diffèrent: import, redemarrer_refresh, relais", message)
+        self.assertIn("retirer ce fichier, puis relancer preparer", message)
+        apres = message.split(" existe ", 1)[1]
+        for egale in ("comptes", "personnes", "refresh_cli", "tailscaled"):
+            self.assertNotIn(egale, apres)
+        self.assertNotIn(str(depot), message)
+        self.assertNotIn(lu["relais"][-1], apres)
+
+    def test_le_refus_nomme_les_cles_jamais_les_valeurs(self):
+        """Une clé changée, une clé en moins, une clé de plus: nommées toutes trois, aucune
+        de leurs valeurs; la clé égale ne l'est pas. Un nom hors forme n'est pas recopié."""
+        chemin = self.dossier / "essai.json"
+        chemin.write_text(
+            json.dumps(
+                {"egale": "pareil", "changee": "valeur-lue", "en_trop": "x", "\nnom bizarre": 1}
+            )
+        )
+        with self.assertRaises(RefusError) as refus:
+            preparer.poser_configuration(
+                chemin, {"egale": "pareil", "changee": "valeur-voulue", "manquante": "y"}
+            )
+        message = str(refus.exception)
+        self.assertIn(
+            "clés qui diffèrent: changee, en_trop, manquante, (une clé hors forme)", message
+        )
+        for absent in ("egale", "pareil", "valeur-lue", "valeur-voulue", "bizarre"):
+            self.assertNotIn(absent, message)
+        chemin.write_text("[1, 2]")
+        with self.assertRaisesRegex(RefusError, "pas un objet JSON"):
+            preparer.poser_configuration(chemin, {"egale": "pareil"})
+
     def test_le_certificat_de_rpcn_naît_sans_reseau(self):
         self.preparer()
         (argv,) = self.docker.lances()

@@ -61,6 +61,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -87,6 +88,8 @@ if len(ADRESSE_LABO) != len(services.ADRESSE_REFRESH):
 
 NOMS_CORRECTIF = ("imported_patch.yml", "patch_config.yml")
 OUTILS = "outils.json"
+#: Le nom d'une clé de configuration qu'un refus peut recopier.
+NOM_DE_CLE = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 #: Les pseudos du salon, sous l'état (`control/nel3ab_control/settings.py`, `state_file`):
 #: la synchronisation des comptes les lit, sans jamais les écrire.
 PERSONNES = "people.json"
@@ -620,9 +623,30 @@ def lbp_json(r: Racines, voulu: dict) -> str:
     return poser_configuration(r.config / "lbp.json", voulu)
 
 
+def cles_differentes(present: object, voulu: dict) -> str:
+    """Les clés de premier niveau de `present` et `voulu` qui diffèrent, par leur nom
+    seul: jamais une valeur (outils.json porte des chemins, lbp.json peut porter ce qu'on
+    n'affiche pas). Un nom hors de NOM_DE_CLE, lu dans un fichier qu'un autre a écrit, n'est
+    pas recopié."""
+    if not isinstance(present, dict):
+        return "pas un objet JSON"
+    absente = object()
+    differentes = [
+        cle
+        for cle in present.keys() | voulu.keys()
+        if present.get(cle, absente) != voulu.get(cle, absente)
+    ]
+    noms = sorted(cle for cle in differentes if NOM_DE_CLE.fullmatch(cle))
+    if len(noms) < len(differentes):
+        noms.append("(une clé hors forme)")
+    return "clés qui diffèrent: " + ", ".join(noms)
+
+
 def poser_configuration(chemin: Path, voulu: dict) -> str:
     """Écrit `voulu` s'il manque; présent, il doit être le même: un fichier qu'un autre a
-    changé est dit, jamais réécrit."""
+    changé, ou qu'une version précédente a écrit, est dit, jamais réécrit (labo final bis
+    du 7 décembre 2026: un outils.json d'avant bloquait la mise à jour sans dire quoi). Le
+    refus nomme les clés qui diffèrent et le remède; preparer reste le seul écrivain."""
     lu = lire_fichier(chemin)
     if lu is None:
         ecrire(chemin, (json.dumps(voulu, indent=2) + "\n").encode())
@@ -632,7 +656,10 @@ def poser_configuration(chemin: Path, voulu: dict) -> str:
     except ValueError as erreur:
         raise RefusError(f"{chemin} n'est pas du JSON") from erreur
     if present != voulu:
-        raise RefusError(f"{chemin} existe avec un autre contenu")
+        raise RefusError(
+            f"{chemin} existe avec un autre contenu ({cles_differentes(present, voulu)}): "
+            "retirer ce fichier, puis relancer preparer, qui l'écrit"
+        )
     return "déjà là"
 
 

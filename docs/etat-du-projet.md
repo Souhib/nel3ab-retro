@@ -6,6 +6,17 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 7 décembre, le soir : des modèles LittleBigPlanet vierges en service
+depuis 18h21 UTC.** (Carnet : « 7 décembre 2026, le soir : un Sackboy que
+personne n'a habillé ». ADR D81, « Templates from untouched profiles ».) Les
+nouvelles sauvegardes LittleBigPlanet partent de profils que personne n'a
+joués, avec l'atelier ouvert : LittleBigPlanet 1 fait jouer son introduction,
+LittleBigPlanet 2 la saute, LittleBigPlanet 3 n'a pas de tutoriel. Les anciens
+modèles sont dans `~/.local/share/nel3ab/lbp/modeles-avant-vierges-2026-12-07/`.
+Les sources sont dans `lbp-niveaux/vierges/sources/` : à garder. Pas encore vu :
+une vraie partie en ligne avec ces modèles (un costume inexpliqué en ligne au
+labo, sur LittleBigPlanet 2).
+
 **Au 7 décembre, la fin de matinée : la porte locale allégée, fusionnée dans
 `main` à 82c83be vers 13h50 UTC, sur le go du propriétaire.** (Carnet : « 7 décembre
 2026, fin de matinée : une porte locale plus légère ». ADR D82.) Sur décision du

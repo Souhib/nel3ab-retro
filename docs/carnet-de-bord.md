@@ -40154,6 +40154,48 @@ désormais. Un dossier sûr écrit sans sa barre finale (`"../../docs"`)
 échappait à la preuve de la liste. Chacune de ces onze corrections a son
 mutant, vu rouge sur l'essai qui la nomme.
 
+### 7 décembre 2026, le soir : un Sackboy que personne n'a habillé
+
+À sa première partie de LittleBigPlanet 1, le propriétaire a trouvé Sackboy
+déjà coiffé. Ce n'était pas une sauvegarde faite pour lui. Chaque sauvegarde
+LittleBigPlanet d'une personne part d'un modèle, un profil de départ où
+l'atelier est déjà ouvert (la Communauté, Ma lune). Ce modèle venait d'un
+profil joué par un labo du 5 décembre, qui avait mis à Sackboy la coiffure
+de Hulk pour prouver que les costumes Marvel marchaient.
+
+Le propriétaire a demandé un profil vierge, avec l'atelier quand même
+ouvert. Un labo a donc lancé chaque jeu hors ligne, dans un emplacement
+vide, et l'a arrêté au premier moment où le jeu écrit son profil, sans
+toucher à rien d'autre. LittleBigPlanet 1 l'écrit au bout de 130 secondes,
+sans qu'on appuie sur une seule touche. Puis la même retouche qu'avant a
+ouvert l'atelier.
+
+Ce que le labo a vu à la première partie, captures lues :
+- LittleBigPlanet 1 fait jouer son introduction, environ 9 minutes, sans
+  moyen de la sauter ; ensuite tout est ouvert, et Sackboy est nu ;
+- LittleBigPlanet 2 saute son introduction et ouvre tout de suite ses
+  menus ;
+- LittleBigPlanet 3 n'a pas de tutoriel, seulement une présentation d'une
+  minute, puis la lune et ses 61 niveaux.
+
+Le labo proposait aussi une variante pour LittleBigPlanet 1, avec
+l'introduction déjà jouée au labo. Le propriétaire a choisi l'introduction
+à jouer.
+
+Une chose n'est pas expliquée. En ligne, contre le serveur du labo, les
+Sackboy de LittleBigPlanet 2 portaient une tête noire à frange, alors qu'ils
+étaient nus hors ligne. Le compte du labo avait déjà servi, et son image de
+joueur pointait vers une ancienne adresse de labo. La cause n'est pas
+établie : on regardera la première vraie partie en ligne.
+
+Les nouveaux modèles sont en service depuis 18h21 UTC. Les anciens sont
+rangés à côté, pas effacés. Un piège a été évité : la commande qui construit
+les modèles réussit sans rien faire quand un modèle est déjà là. Le journal
+devait donc dire trois fois « construit », et les fichiers ont été comparés
+octet par octet à ceux du labo. Une sauvegarde qui a déjà son profil le
+garde ; pour repartir du nouveau modèle, on choisit « nouvelle partie »,
+qui range l'ancienne partie dans l'historique.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

@@ -9919,6 +9919,55 @@ writes a last dump. Not tried.
 
 Not seen yet: a real room online. The first real evening is step 10.
 
+#### Templates from untouched profiles, 2026-12-07 evening
+
+At their first LittleBigPlanet 1 room, 14:23 UTC, the owner found Sackboy
+already wearing hair. The template's source was a profile the 5 December
+labs had played, which wore « Hulk's Hair » to prove the Marvel costumes
+(`c-final/rapport.md:20`). The owner asked for a profile that nobody had
+played, with the workshop still open, and chose, after the lab below, the
+untouched LittleBigPlanet 1 profile with its introduction left to play.
+
+**The lab** (`lbp-niveaux/vierges/rapport.md`, 14:49 to 16:15 UTC, and its
+counter-reading `contre-lecture.md`). Each game ran offline from an empty
+slot, without the `lbp` key, until it wrote its profile, touching nothing
+else: LittleBigPlanet 1 wrote it at 130 s with no key pressed (the source is
+the profile rewritten at the stop, 174 s, still at status 0);
+LittleBigPlanet 2 at 491 s after one Cross; LittleBigPlanet 3 at 500 s
+after two. `modeles.py construire` changed only the one field of Q6 in
+each. What a first room then shows, offline, captures read:
+
+- LittleBigPlanet 1 plays its introduction, about 9 minutes, which the
+  pause menu cannot skip; then the pod opens every menu (Story, Bonus, Quick
+  Play, Community, LittleBigStore, My Moon), Sackboy bare, and the game
+  keeps status 4 when it rewrites the profile. Its twin without the change
+  shows only Story.
+- LittleBigPlanet 2 skips its introduction: the pod at 130 s, every menu
+  open, Sackboy bare offline, 0x1fff kept. Online, against a lab server,
+  Community listed its levels, but the Sackboys wore a dark head with a
+  fringe. The lab account had served earlier labs and its avatar pointed at
+  an old lab address; the cause is not established. Read the first real
+  online LittleBigPlanet 2 room before saying Sackboy is bare online.
+- LittleBigPlanet 3 has no tutorial, a presentation of about 60 s, then the
+  moon with its 61 levels. Its menus are the same without the change: only
+  the moon differs.
+- A slot that already has a profile keeps it (`"profil": "deja_la"`): the
+  owner's LittleBigPlanet 1 save keeps its hair. « Nouvelle partie » sends
+  the slot to `history/` and the new template is copied; the lab replayed
+  the worker's gesture by hand, not the worker itself.
+
+**Installed** at 18:21 UTC, no room open, without sudo. The three templates
+of 09:24 were moved, not deleted, to
+`~/.local/share/nel3ab/lbp/modeles-avant-vierges-2026-12-07/`; then step 5
+above ran with `--source-lbpN` pointing at `lbp-niveaux/vierges/sources/`
+(digests in `vierges/preuves/sources-vierges.sha256`, checked first). The
+log shows three `"etat": "construit"` lines; a template left in place would
+have read `deja-la-verifie` and exit 0, so the lines are the proof. Each
+template is equal byte for byte to the lab's verified one (manifests
+`f284185e…`, `f2e3bad8…`, `85d630ff…`), files in 444, folders in 700,
+`verifier_modele` passes, `deploy-check` green. Keep `vierges/sources/`:
+the templates are rebuilt from it now, not from `final/salles/sources/`.
+
 ### D82: The local gate skips its Chrome proofs on a branch that touches nothing they read, and runs only their desk steps, 2026-12-07
 
 The owner, 2026-12-07 around 08:15 UTC, after the LittleBigPlanet workshop's

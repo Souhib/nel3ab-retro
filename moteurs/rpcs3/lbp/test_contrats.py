@@ -1,0 +1,537 @@
+"""Les contrats entre les trois chantiers de l'atelier LittleBigPlanet: ce qu'un côté écrit,
+l'autre le lit.
+
+Chaque essai fait écrire le VRAI écrivain dans un dossier temporaire (la préparation, la
+synchronisation des comptes, la construction des modèles, le départ des services), puis lire le
+VRAI lecteur (l'adaptateur de la salle, `commun.lire_config`, les commandes de l'import). Chacun
+a son jumeau: une variante plausible du fichier, que le lecteur doit refuser, pour qu'« accepté »
+ne soit pas vrai de tout.
+
+Doubles: le faux docker des services (`essai_docker`), le faux RPCN et le faux Refresh des
+outils (`essai`). Rien n'est lu dans le labo ni écrit sous ~/.config/nel3ab,
+~/.local/state/nel3ab ou ~/.local/share/nel3ab: un crochet d'audit refuse toute ouverture
+dessous pendant ce module.
+
+Ce que ces essais ne prouvent pas: que RPCS3, Refresh, RPCN et PostgreSQL lisent ce que
+l'adaptateur et les services écrivent, ni que le vrai Docker accepte ces commandes. C'est le
+labo final.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import shutil
+import stat
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from moteurs.rpcs3 import adaptateur
+from moteurs.rpcs3.lbp import (
+    commun,
+    comptes,
+    essai,
+    essai_docker,
+    importer,
+    modeles,
+    preparer,
+    services,
+    test_modeles,
+    test_preparer,
+)
+from moteurs.rpcs3.lbp.essai_docker import FauxDocker
+
+DEPOT = Path(__file__).resolve().parents[3]
+VECTEURS = DEPOT / "core/crates/emulator/person-key-vectors.json"
+#: Le faux binaire de RPCN que la préparation installe ici, et son empreinte.
+EMPREINTE_RPCN = hashlib.sha256(test_preparer.RPCN["rpcn"]).hexdigest()
+UTILISATEUR = "1000:1000"
+
+PRODUCTION = tuple(
+    str(Path.home() / dossier)
+    for dossier in (".config/nel3ab", ".local/state/nel3ab", ".local/share/nel3ab")
+)
+TOUCHES = ("open", "os.mkdir", "os.rename", "os.remove", "os.rmdir", "os.listdir", "os.scandir")
+GARDE = [False]
+
+
+def garde_de_production(evenement: str, arguments: tuple) -> None:
+    if not GARDE[0] or evenement not in TOUCHES or not arguments:
+        return
+    chemin = arguments[0]
+    if isinstance(chemin, str | bytes | os.PathLike):
+        texte = os.path.abspath(os.fsdecode(chemin))
+        if any(texte == dossier or texte.startswith(dossier + os.sep) for dossier in PRODUCTION):
+            raise PermissionError(f"un essai des contrats a touché {texte}")
+
+
+sys.addaudithook(garde_de_production)
+
+
+def setUpModule():
+    GARDE[0] = True
+
+
+def tearDownModule():
+    GARDE[0] = False
+
+
+def vecteurs() -> list[tuple[str, str]]:
+    """(adresse, dossier) des vecteurs que le worker et le salon partagent (`saves::folder_for`):
+    le nom d'emplacement que la salle reçoit pour cette personne."""
+    lus = json.loads(VECTEURS.read_text(encoding="utf-8"))["vecteurs"]
+    return [(v["login"], v["dossier"]) for v in lus if v["dossier"] is not None]
+
+
+class _Tampon:
+    def __init__(self) -> None:
+        self.texte = ""
+
+    def write(self, texte: str) -> None:
+        self.texte += texte
+
+    def flush(self) -> None:
+        return None
+
+
+class Maison:
+    """Une maison d'essai préparée par le vrai `preparer.preparer`, avec le faux docker."""
+
+    def __init__(self, dossier: Path, depot: Path = DEPOT) -> None:
+        self.dossier = dossier
+        self.r = services.racines(dossier / "maison")
+        pieces = dossier / "pieces"
+        pieces.mkdir(parents=True)
+        archive = test_preparer.archive(pieces / "rpcn-linux.tar.gz", test_preparer.RPCN)
+        correctif = pieces / "imported_patch.yml"
+        correctif.write_bytes(test_preparer.CORRECTIF)
+        configuration = pieces / "patch_config-actif.yml"
+        configuration.write_bytes(test_preparer.CONFIG)
+        source, index = test_preparer.magasin(pieces, test_preparer.RESSOURCES)
+        empreintes = {
+            "archive": test_preparer.sha256(archive.read_bytes()),
+            "fichiers": {n: test_preparer.sha256(c) for n, c in test_preparer.RPCN.items()},
+            "correctif": test_preparer.sha256(test_preparer.CORRECTIF),
+            "config": test_preparer.sha256(test_preparer.CONFIG),
+        }
+        entrees = preparer.Entrees(archive, correctif, configuration, source, index, empreintes)
+        self.docker = FauxDocker(
+            {**essai_docker.etat_neuf(), "images": list(services.IMAGES.values())}
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            preparer.preparer(self.r, entrees, self.docker, UTILISATEUR, depot=depot)
+        self.lbp_json = self.r.config / "lbp.json"
+        self.outils_json = self.r.config / preparer.OUTILS
+
+    def contexte(self, titre: str = "bces01663", emplacement: Path | None = None):
+        """Ce que l'adaptateur lit d'une partie: ps3.json à côté du dossier `lbp/`, comme
+        `~/.config/nel3ab/ps3.json` à côté de `~/.config/nel3ab/lbp/`."""
+        return SimpleNamespace(
+            config={"lbp": "lbp.json"},
+            configuration=self.r.config.parent / "ps3.json",
+            titre=titre,
+            emplacement=emplacement,
+        )
+
+    def atelier(self) -> adaptateur.Atelier:
+        atelier = adaptateur.lire_l_atelier(self.contexte())
+        if atelier is None:
+            raise AssertionError("la clé lbp est posée: lbp.json doit se lire")
+        return atelier
+
+    def servir(self, action, *arguments) -> int:
+        """Une commande des services contre le faux docker, son journal tu."""
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            mock.patch.dict(services.RPCN_FICHIERS, {"rpcn": EMPREINTE_RPCN}),
+        ):
+            return action(self.r, self.docker, *arguments)
+
+    def demarrer(self) -> int:
+        horloge = Horloge()
+        return self.servir(services.demarrer, UTILISATEUR, horloge.attendre, horloge)
+
+    def import_demarrer(self) -> int:
+        horloge = Horloge()
+        return self.servir(services.import_demarrer, UTILISATEUR, horloge.attendre, horloge)
+
+
+class Horloge:
+    def __init__(self) -> None:
+        self.t = 0.0
+
+    def __call__(self) -> float:
+        return self.t
+
+    def attendre(self, secondes: float) -> None:
+        self.t += secondes
+
+
+class Essai(unittest.TestCase):
+    def setUp(self):
+        self.dossier = Path(tempfile.mkdtemp(prefix="lbp-contrats-"))
+        self.addCleanup(shutil.rmtree, self.dossier, True)
+        self.maison = Maison(self.dossier)
+
+
+# --- lbp.json: la préparation l'écrit, la salle le lit ----------------------------------------
+
+
+class LbpJson(Essai):
+    def test_le_lbp_json_de_la_preparation_se_lit_par_la_salle(self):
+        atelier = self.maison.atelier()
+        lu = json.loads(self.maison.lbp_json.read_text())
+        self.assertEqual(
+            atelier,
+            adaptateur.Atelier(
+                reseau=services.JEU.nom,
+                porteur=services.IMAGES["busybox"],
+                rpcn=services.ADRESSE_RPCN,
+                correctif=lu["correctif"],
+                dossier_correctif=self.maison.r.figes / "correctif",
+                modeles=self.maison.r.figes / "modeles",
+                comptes=self.maison.r.config / "comptes",
+            ),
+        )
+        # Le correctif que la préparation pose est celui que lbp.json nomme, octet pour octet.
+        lus = adaptateur.lire_le_correctif(atelier)
+        self.assertEqual(sorted(lus), sorted(adaptateur.CORRECTIF))
+        for nom, octets in lus.items():
+            self.assertEqual(octets, (atelier.dossier_correctif / nom).read_bytes())
+        self.assertIn(b"10.213.62.11", lus["imported_patch.yml"])
+        self.assertNotIn(b"10.213.61.11", lus["imported_patch.yml"])
+
+    def test_jumeaux_un_lbp_json_hors_du_contrat_est_refuse_par_la_salle(self):
+        bon = json.loads(self.maison.lbp_json.read_text())
+        cas = {
+            "chemin relatif": {**bon, "comptes": "comptes"},
+            "chemin non normalisé": {**bon, "modeles": bon["modeles"] + "/"},
+            "empreinte en majuscules": {
+                **bon,
+                "correctif": {k: v.upper() for k, v in bon["correctif"].items()},
+            },
+            "un fichier du correctif oublié": {
+                **bon,
+                "correctif": {"imported_patch.yml": bon["correctif"]["imported_patch.yml"]},
+            },
+            "porteur par étiquette": {**bon, "porteur": "busybox:1.37"},
+            "rpcn par nom": {**bon, "rpcn": "rpcn.lbp"},
+        }
+        for nom, mauvais in cas.items():
+            with self.subTest(cas=nom):
+                self.maison.lbp_json.write_text(json.dumps(mauvais))
+                with self.assertRaises(ValueError):
+                    self.maison.atelier()
+        self.maison.lbp_json.write_text(json.dumps(bon))
+        self.maison.atelier()
+
+    def test_jumeau_un_correctif_installe_change_est_refuse_par_la_salle(self):
+        atelier = self.maison.atelier()
+        installe = atelier.dossier_correctif / "patch_config.yml"
+        installe.chmod(0o600)
+        installe.write_bytes(installe.read_bytes() + b"# ajout\n")
+        with self.assertRaisesRegex(ValueError, "is not the patch lbp.json names"):
+            adaptateur.lire_le_correctif(atelier)
+
+
+# --- un compte: la synchronisation l'écrit, la salle le lit ------------------------------------
+
+
+class Compte(Essai):
+    def setUp(self):
+        super().setUp()
+        self.banc = essai.Banc()
+        self.addCleanup(self.banc.fermer)
+        self.config = commun.lire_config(self.maison.outils_json)
+        (self.login, self.dossier_personnel), (_, self.autre) = vecteurs()[:2]
+        membre = comptes.Membre(self.login, "", 1, True, False)
+        code = comptes.synchroniser(
+            [membre],
+            {self.login: "Aïn"},
+            self.config.comptes,
+            self.banc.relais,
+            self.banc.refresh.cli,
+            commun.Journal(_Tampon()),
+        )
+        self.assertEqual(code, 0)
+        self.atelier = self.maison.atelier()
+        self.etat = self.dossier / "etat/ps3/bces01663"
+
+    def test_le_dossier_des_comptes_est_le_meme_pour_les_outils_et_la_salle(self):
+        self.assertEqual(self.config.comptes, self.atelier.comptes)
+
+    def test_un_compte_ecrit_par_la_synchronisation_se_lit_par_la_salle(self):
+        """L'emplacement que la salle reçoit est celui des vecteurs du worker; le compte de sa
+        personne se lit, et celui d'une sauvegarde numérotée de la même personne aussi."""
+        fichier = self.config.comptes / f"{self.dossier_personnel}.json"
+        self.assertEqual(stat.S_IMODE(fichier.stat().st_mode), 0o600)
+        for nom in (self.dossier_personnel, f"{self.dossier_personnel}-s2"):
+            with self.subTest(emplacement=nom[-12:]):
+                compte = adaptateur.lire_le_compte(self.atelier, self.etat / nom)
+                self.assertIsNotNone(compte)
+                self.assertEqual(compte.npid, "Ain")
+                self.assertRegex(compte.mot_de_passe, r"^[0-9A-F]{64}$")
+                self.assertEqual(
+                    compte.mot_de_passe, json.loads(fichier.read_text())["mot_de_passe"]
+                )
+        # RPCN connaît ce compte sous ce mot de passe: la salle se connectera avec.
+        self.assertEqual(self.banc.rpcn.comptes["ain"]["npid"], compte.npid)
+        self.assertEqual(self.banc.rpcn.comptes["ain"]["mot_de_passe"], compte.mot_de_passe)
+
+    def test_jumeaux_un_compte_lisible_par_d_autres_ou_celui_d_un_autre(self):
+        fichier = self.config.comptes / f"{self.dossier_personnel}.json"
+        slot = self.etat / self.dossier_personnel
+        for mode in (0o640, 0o604):
+            with self.subTest(mode=oct(mode)):
+                fichier.chmod(mode)
+                with self.assertRaisesRegex(ValueError, "readable by others"):
+                    adaptateur.lire_le_compte(self.atelier, slot)
+        fichier.chmod(0o600)
+        self.assertIsNotNone(adaptateur.lire_le_compte(self.atelier, slot))
+        # Une autre personne, un numéro qui n'en est pas un: aucun compte, hors ligne.
+        self.assertIsNone(adaptateur.lire_le_compte(self.atelier, self.etat / self.autre))
+        self.assertIsNone(
+            adaptateur.lire_le_compte(self.atelier, self.etat / f"{self.dossier_personnel}-s1")
+        )
+
+
+# --- les modèles: l'outil les construit, la salle les vérifie et les copie -------------------
+
+
+class Modeles(test_modeles.Banc):
+    def setUp(self):
+        super().setUp()
+        self.maison = Maison(self.dossier / "m")
+        self.atelier = self.maison.atelier()
+        self.sortie = self.atelier.modeles
+        niveaux = [self.niveau(100 + i, 1000 - i) for i in range(3)]
+        essai.archive(self.archive, niveaux)
+        modeles.construire_un(
+            "lbp1",
+            self.source("lbp1", "littlefart7", essai.littlefart("lbp1")),
+            self.sortie,
+        )
+        modeles.construire_un(
+            "lbp2",
+            self.source("lbp2", "littlefart3", essai.littlefart("lbp2")),
+            self.sortie,
+        )
+        modeles.construire_un(
+            "lbp3",
+            self.source("lbp3", "bigfart8", essai.bigfart(), {"USRDIR/littlefart19": b"local"}),
+            self.sortie,
+            self.archive,
+            self.magasin,
+            [n["id"] for n in niveaux],
+        )
+
+    def test_chaque_modele_construit_se_verifie_et_se_copie_dans_un_emplacement(self):
+        """Pour chacun des trois disques: le modèle de son profil (BCES00611 se joue avec le
+        profil BCES00141), vérifié contre son manifeste, copié tel quel."""
+        self.assertEqual(sorted(adaptateur.PROFILS_LBP.values()), sorted(commun.TITRES.values()))
+        for disque, profil in adaptateur.PROFILS_LBP.items():
+            with self.subTest(disque=disque):
+                modele = adaptateur.verifier_le_modele(self.sortie, profil)
+                slot = self.dossier / "etat" / disque.lower() / "joueur-a"
+                slot.mkdir(parents=True)
+                self.assertEqual(adaptateur.copier_le_modele(slot, modele), "copie")
+                copie = slot.joinpath(*adaptateur.PARTAGES["game"], f"{profil}_USER1")
+                source = self.sortie / profil / f"{profil}_USER1"
+                lus = {
+                    p.relative_to(copie).as_posix(): p.read_bytes()
+                    for p in copie.rglob("*")
+                    if p.is_file()
+                }
+                attendus = {
+                    p.relative_to(source).as_posix(): p.read_bytes()
+                    for p in source.rglob("*")
+                    if p.is_file()
+                }
+                self.assertEqual(lus, attendus)
+                self.assertGreaterEqual(len(lus), 3)
+                # Une seconde copie ne passe jamais par-dessus.
+                self.assertEqual(adaptateur.copier_le_modele(slot, modele), "deja_la")
+
+    def test_jumeaux_un_modele_change_apres_sa_construction_est_refuse(self):
+        profil = "BCES00850"
+        dossier = self.sortie / profil
+        sfo = dossier / f"{profil}_USER1/PARAM.SFO"
+        intrus = dossier / f"{profil}_USER1/USRDIR/intrus"
+        sfo.chmod(0o644)
+        sfo.write_bytes(b"autre")
+        with self.assertRaisesRegex(ValueError, "is not the one manifeste.json names"):
+            adaptateur.verifier_le_modele(self.sortie, profil)
+        sfo.write_bytes(b"SFO lbp2")
+        adaptateur.verifier_le_modele(self.sortie, profil)
+        intrus.write_bytes(b"x")
+        with self.assertRaisesRegex(ValueError, "does not hold exactly the files"):
+            adaptateur.verifier_le_modele(self.sortie, profil)
+
+
+# --- outils.json: la préparation l'écrit, les outils le lisent --------------------------------
+
+
+class Outils(Essai):
+    def test_outils_json_passe_le_lecteur_strict_des_outils(self):
+        config = commun.lire_config(self.maison.outils_json)
+        r = self.maison.r
+        self.assertEqual(
+            (config.refresh, config.rpcn, config.port_rpcn),
+            (commun.REFRESH, commun.RPCN, commun.PORT_RPCN),
+        )
+        # Les constantes des deux chantiers disent la même chose.
+        self.assertEqual(commun.REFRESH, services.URL_REFRESH)
+        self.assertEqual(commun.RPCN, services.ADRESSE_RPCN)
+        self.assertEqual(commun.PORT_RPCN, services.PORT_RPCN)
+        self.assertEqual(commun.RESEAU_JEU, services.JEU.nom)
+        self.assertTrue(commun.AVATAR.startswith(commun.REFRESH + "/"))
+        self.assertEqual(
+            config.relais,
+            commun.argv_relais_docker(
+                services.IMAGES["python"], depot=DEPOT, utilisateur=UTILISATEUR
+            ),
+        )
+        self.assertEqual(config.refresh_cli, services.argv_refresh_cli(r, UTILISATEUR))
+        self.assertEqual(
+            (config.comptes, config.personnes, config.tailscaled),
+            (
+                r.config / "comptes",
+                r.etat.parent / "people.json",
+                comptes.TAILSCALED,
+            ),
+        )
+        self.assertEqual(sorted(config.import_), sorted(commun.COMMANDES_IMPORT))
+        for cle, argv in config.import_.items():
+            self.assertEqual(argv[-1], preparer.COMMANDES_IMPORT[cle])
+            self.assertIn(argv[-1], services.ACTIONS)
+        # L'import peut partir de cette configuration.
+        importer.LanceurCommandes(config, self.dossier / "relais.err")
+
+    def test_jumeaux_un_outils_json_hors_du_contrat_est_refuse(self):
+        bon = json.loads(self.maison.outils_json.read_text())
+        sans_import = {k: v for k, v in bon.items() if k != "import"}
+        cas = {
+            "clé de trop": {**bon, "administration": {"nom": "nel3ab-admin"}},
+            "commande d'import de trop": {**bon, "import": {**bon["import"], "vider": ["x"]}},
+            "commande d'import manquante": {
+                **bon,
+                "import": {k: v for k, v in bon["import"].items() if k != "arreter"},
+            },
+            "pseudos en chemin relatif": {**bon, "personnes": "people.json"},
+            "relais en texte": {**bon, "relais": " ".join(bon["relais"])},
+        }
+        for nom, mauvais in cas.items():
+            with self.subTest(cas=nom):
+                self.maison.outils_json.write_text(json.dumps(mauvais))
+                with self.assertRaises(commun.ConfigError):
+                    commun.lire_config(self.maison.outils_json)
+        # Sans commandes d'import, la configuration se lit, mais l'import refuse de partir.
+        self.maison.outils_json.write_text(json.dumps(sans_import))
+        config = commun.lire_config(self.maison.outils_json)
+        with self.assertRaisesRegex(commun.ConfigError, "pas de commandes `import`"):
+            importer.LanceurCommandes(config, self.dossier / "relais.err")
+
+    def test_la_ligne_de_commande_de_refresh_joint_la_base_de_l_unite_et_de_l_import(self):
+        """`refresh_cli` part sur le réseau de la base et y trouve PostgreSQL à l'adresse de
+        `db.json`, celui de l'unité comme celui de l'import. Les jumeaux: services arrêtés,
+        elle échoue comme le vrai Refresh (139)."""
+        config = commun.lire_config(self.maison.outils_json)
+        docker = self.maison.docker
+
+        def executer(argv, **_options):
+            return docker(argv)
+
+        cli = commun.CliRefresh(config.refresh_cli, executer)
+        arguments = ["--new-user", "-u", "Ain", "-e", "a@nel3ab.invalid"]
+        self.assertEqual(cli(arguments)[0], 125, "le réseau de la base n'existe pas encore")
+        self.assertEqual(self.maison.demarrer(), 0)
+        self.assertEqual(cli(arguments), (0, "The operation completed successfully.\n"))
+        self.assertEqual(self.maison.servir(services.arreter), 0)
+        self.assertEqual(cli(arguments)[0], 139, "l'unité arrêtée")
+        self.assertEqual(self.maison.import_demarrer(), 0)
+        self.assertEqual(cli(arguments)[0], 0)
+        self.assertEqual(self.maison.servir(services.import_arreter), 0)
+        self.assertEqual(cli(arguments)[0], 139, "l'import arrêté")
+        self.assertEqual(docker.etat["cli"], [arguments, arguments])
+        # Sa propre adresse vient de la plage automatique de la base, jamais .10 ni .11.
+        lances = [a for a in docker.appels if "--label=nel3ab.lbp=cli" in a]
+        self.assertEqual(len(lances), 5)
+        self.assertTrue(all(f"--network={services.BASE.nom}" in a for a in lances))
+
+
+class ImportCommeLOutil(unittest.TestCase):
+    """Les commandes `import` d'outils.json, exécutées comme l'outil d'import les exécute
+    (`importer.LanceurCommandes`): des sous-processus, depuis une copie du dépôt, le faux docker
+    en tête du PATH. La copie ne change qu'une ligne: l'empreinte du binaire de RPCN."""
+
+    def setUp(self):
+        self.dossier = Path(tempfile.mkdtemp(prefix="lbp-import-"))
+        self.addCleanup(shutil.rmtree, self.dossier, True)
+        self.depot = self.dossier / "depot"
+        for relatif in (
+            "moteurs/__init__.py",
+            "moteurs/rpcs3/__init__.py",
+            "moteurs/rpcs3/lbp/__init__.py",
+            "moteurs/rpcs3/lbp/services.py",
+        ):
+            (self.depot / relatif).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(DEPOT / relatif, self.depot / relatif)
+        copie = self.depot / "moteurs/rpcs3/lbp/services.py"
+        texte = copie.read_text(encoding="utf-8")
+        self.assertEqual(texte.count(services.RPCN_FICHIERS["rpcn"]), 1)
+        copie.write_text(texte.replace(services.RPCN_FICHIERS["rpcn"], EMPREINTE_RPCN))
+        self.maison = Maison(self.dossier / "m", depot=self.depot)
+        self.config = commun.lire_config(self.maison.outils_json)
+        etat = essai_docker.etat_neuf()
+        etat["images"] = list(services.IMAGES.values())
+        self.env = essai_docker.ecrire_programmes(self.dossier / "faux", etat)
+        environnement = mock.patch.dict(
+            os.environ, {**self.env, "HOME": str(self.maison.r.etat.parents[3])}
+        )
+        environnement.start()
+        self.addCleanup(environnement.stop)
+        self.lanceur = importer.LanceurCommandes(self.config, self.dossier / "relais.err")
+
+    def etat(self) -> dict:
+        return essai_docker.lire_etat(self.env)
+
+    def test_demarrer_redemarrer_arreter_comme_l_outil(self):
+        self.lanceur.demarrer()
+        self.assertEqual(
+            {n: c["etat"] for n, c in self.etat()["conteneurs"].items()},
+            {"nel3ab-lbp-import-postgres": "running", "nel3ab-lbp-import-refresh": "running"},
+        )
+        self.lanceur.redemarrer_refresh()
+        self.assertEqual(self.etat()["redemarrages"], ["nel3ab-lbp-import-refresh"])
+        self.lanceur.arreter()
+        self.assertEqual(self.etat()["conteneurs"], {})
+        journaux = sorted(
+            p.name.rsplit("-", 1)[0] for p in (self.maison.r.etat / "journaux").iterdir()
+        )
+        self.assertEqual(journaux, ["nel3ab-lbp-import-postgres", "nel3ab-lbp-import-refresh"])
+
+    def test_jumeau_l_import_refuse_pendant_que_l_unite_tourne(self):
+        etat = self.etat()
+        etat["conteneurs"]["nel3ab-lbp-postgres"] = {
+            "etat": "running",
+            "etiquettes": {"nel3ab.lbp": "service"},
+            "argv": [],
+            "adresses": {},
+            "volumes": {},
+            "journal": "",
+        }
+        Path(self.env["NEL3AB_LBP_FAUX_ETAT"]).write_text(json.dumps(etat))
+        with self.assertRaisesRegex(commun.RelaisError, "les services de l'unité tournent"):
+            self.lanceur.demarrer()
+        self.assertEqual(sorted(self.etat()["conteneurs"]), ["nel3ab-lbp-postgres"])
+
+
+if __name__ == "__main__":
+    unittest.main()

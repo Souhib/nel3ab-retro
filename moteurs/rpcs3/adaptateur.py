@@ -3687,7 +3687,11 @@ def fichiers_du_modele(dossier: int, prefixe: str, profondeur: int, trouves: dic
             nombre += 1
             if len(trouves) > MODELE_FICHIERS_MAX:
                 raise ValueError(f"profile template holds more than {MODELE_FICHIERS_MAX} files")
-        elif stat.S_ISDIR(mode) and profondeur > 0:
+        elif stat.S_ISDIR(mode):
+            if profondeur <= 0:
+                raise ValueError(
+                    f"profile template folder {relatif!r} is deeper than {MODELE_PROFONDEUR} levels"
+                )
             sous = os.open(nom, DOSSIER, dir_fd=dossier)
             try:
                 if fichiers_du_modele(sous, relatif, profondeur - 1, trouves) == 0:
@@ -3906,7 +3910,14 @@ def copier_le_modele(slot: Path, modele: Modele) -> str:
         if existe(jeu, modele.nom):
             retirer_le_provisoire(jeu, provisoire, slot.joinpath(*PARTAGES["game"], provisoire))
             return "deja_la"
-        os.rename(provisoire, modele.nom, src_dir_fd=jeu, dst_dir_fd=jeu)
+        try:
+            os.rename(provisoire, modele.nom, src_dir_fd=jeu, dst_dir_fd=jeu)
+        except OSError as erreur:
+            # Apparu entre le contrôle et le renommage, et plein: rien n'est remplacé.
+            if erreur.errno not in (errno.EEXIST, errno.ENOTEMPTY, errno.ENOTDIR):
+                raise
+            retirer_le_provisoire(jeu, provisoire, slot.joinpath(*PARTAGES["game"], provisoire))
+            return "deja_la"
         os.fsync(jeu)
         return "copie"
     except BaseException:

@@ -5357,6 +5357,34 @@ class ProfilModele(unittest.TestCase):
                 sorted(p.name for p in self.profil(contexte).parent.iterdir()), ["BCES01663_USER1"]
             )
 
+    def test_un_profil_apparu_au_renommage_meme_reste_tel_quel(self):
+        """Le dossier apparaît plein entre le dernier contrôle et le renommage (une salle qui
+        écrit rend un prêt): le renommage échoue, rien n'est remplacé, la copie part."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            contexte = atelier.contexte()
+            modele = adaptateur.verifier_le_modele(atelier.modeles, "BCES01663")
+            vrai = adaptateur.existe
+
+            def rendu_juste_apres(dossier, nom):
+                vu = vrai(dossier, nom)
+                if nom == "BCES01663_USER1":
+                    chemin = self.profil(contexte) / "USRDIR/bigfart8"
+                    chemin.parent.mkdir(parents=True)
+                    chemin.write_bytes(b"rendu au renommage")
+                return vu
+
+            with patch.object(adaptateur, "existe", rendu_juste_apres):
+                self.assertEqual(
+                    adaptateur.copier_le_modele(contexte.emplacement, modele), "deja_la"
+                )
+            self.assertEqual(
+                self.contenu(self.profil(contexte)), {"USRDIR/bigfart8": b"rendu au renommage"}
+            )
+            self.assertEqual(
+                sorted(p.name for p in self.profil(contexte).parent.iterdir()), ["BCES01663_USER1"]
+            )
+
     def pret_d_une_salle_tuee(self, contexte, jeton_de_l_emplacement: str) -> Path:
         """Le registre d'une salle tuée de cette personne: son dossier est au partage, et
         l'emplacement tient (ou non) le jeton du prêt."""

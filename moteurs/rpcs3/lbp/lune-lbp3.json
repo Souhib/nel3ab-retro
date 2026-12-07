@@ -1,0 +1,574 @@
+{
+ "selection_sha256": "fd020b65ac7fe954128de92a97a607dcb4a66bbdad92440aa8e71d9fadaebea5",
+ "regle": "les plus aimés (cœurs de l'archive) de la liste retenue, hors aventures, hors niveaux dont un fichier de la fermeture manque au magasin ; égalité : le numéro",
+ "nombre": 61,
+ "par_jeu": {
+  "lbp1": 26,
+  "lbp2": 32,
+  "lbp3": 3
+ },
+ "ecartes_avant_le_dernier": {
+  "aventures": [],
+  "fichiers_manquants": [
+   {
+    "id": 5851,
+    "manquants": 1
+   },
+   {
+    "id": 30059,
+    "manquants": 1
+   }
+  ]
+ },
+ "niveaux": [
+  {
+   "rang": 1,
+   "id": 3711057,
+   "titre": "Bora Bora Island Water Sports",
+   "jeu": "lbp1",
+   "coeurs": 266665,
+   "ressources": 147,
+   "octets": 1181892
+  },
+  {
+   "rang": 2,
+   "id": 30493519,
+   "titre": "Work N' Buy - City RPG",
+   "jeu": "lbp2",
+   "coeurs": 223755,
+   "ressources": 325,
+   "octets": 2034792
+  },
+  {
+   "rang": 3,
+   "id": 2706806,
+   "titre": "TITANIC The Ship of Dreams",
+   "jeu": "lbp1",
+   "coeurs": 179781,
+   "ressources": 127,
+   "octets": 1783965
+  },
+  {
+   "rang": 4,
+   "id": 101045,
+   "titre": "Little Dead Space",
+   "jeu": "lbp1",
+   "coeurs": 172058,
+   "ressources": 39,
+   "octets": 682626
+  },
+  {
+   "rang": 5,
+   "id": 36554875,
+   "titre": "Angry Whale Encounter. (LBP2)",
+   "jeu": "lbp2",
+   "coeurs": 169390,
+   "ressources": 103,
+   "octets": 1023035
+  },
+  {
+   "rang": 6,
+   "id": 28490207,
+   "titre": "RanSack 2vs2; Minigame Co-opalooza!",
+   "jeu": "lbp2",
+   "coeurs": 166905,
+   "ressources": 180,
+   "octets": 1180485
+  },
+  {
+   "rang": 7,
+   "id": 9193279,
+   "titre": "Star Wars: Jedi Arts - Lightsaber Duels",
+   "jeu": "lbp2",
+   "coeurs": 131515,
+   "ressources": 65,
+   "octets": 629478
+  },
+  {
+   "rang": 8,
+   "id": 30866709,
+   "titre": "Wolf RPG (1-4 Player Survival RPG)",
+   "jeu": "lbp2",
+   "coeurs": 124813,
+   "ressources": 76,
+   "octets": 683699
+  },
+  {
+   "rang": 9,
+   "id": 39553349,
+   "titre": "Five Nights At Freddy's [SCARY MULTIPLAYER 2-4 PLAYERS] 2.0",
+   "jeu": "lbp2",
+   "coeurs": 117486,
+   "ressources": 134,
+   "octets": 1416992
+  },
+  {
+   "rang": 10,
+   "id": 13009094,
+   "titre": "Bora Bora Island 2",
+   "jeu": "lbp1",
+   "coeurs": 113432,
+   "ressources": 91,
+   "octets": 978899
+  },
+  {
+   "rang": 11,
+   "id": 31461997,
+   "titre": "Best Mortal Kombat™ Level Ever!",
+   "jeu": "lbp2",
+   "coeurs": 111618,
+   "ressources": 15,
+   "octets": 447377
+  },
+  {
+   "rang": 12,
+   "id": 25993161,
+   "titre": "Tsunami Survival 1",
+   "jeu": "lbp2",
+   "coeurs": 111507,
+   "ressources": 6,
+   "octets": 196809
+  },
+  {
+   "rang": 13,
+   "id": 26284950,
+   "titre": "LittleBigCity 2 ",
+   "jeu": "lbp2",
+   "coeurs": 106881,
+   "ressources": 66,
+   "octets": 850093
+  },
+  {
+   "rang": 14,
+   "id": 7932305,
+   "titre": "Super LBP Fighter II Turbo",
+   "jeu": "lbp2",
+   "coeurs": 106083,
+   "ressources": 14,
+   "octets": 143805
+  },
+  {
+   "rang": 15,
+   "id": 9283708,
+   "titre": "Plants vs Zombots",
+   "jeu": "lbp2",
+   "coeurs": 102569,
+   "ressources": 56,
+   "octets": 458498
+  },
+  {
+   "rang": 16,
+   "id": 10564,
+   "titre": "runners part 1",
+   "jeu": "lbp1",
+   "coeurs": 99829,
+   "ressources": 4,
+   "octets": 74481
+  },
+  {
+   "rang": 17,
+   "id": 8414827,
+   "titre": "Super LBP Fighter II Turbo - Tournament Edition",
+   "jeu": "lbp2",
+   "coeurs": 98802,
+   "ressources": 41,
+   "octets": 651445
+  },
+  {
+   "rang": 18,
+   "id": 36188662,
+   "titre": "SCREAM-[Hide & seek]",
+   "jeu": "lbp2",
+   "coeurs": 98561,
+   "ressources": 19,
+   "octets": 358121
+  },
+  {
+   "rang": 19,
+   "id": 5286442,
+   "titre": "ANIMAL KINGDOM",
+   "jeu": "lbp1",
+   "coeurs": 95864,
+   "ressources": 148,
+   "octets": 1748470
+  },
+  {
+   "rang": 20,
+   "id": 8772836,
+   "titre": "Mini Golf (1-4 Players)",
+   "jeu": "lbp2",
+   "coeurs": 95057,
+   "ressources": 36,
+   "octets": 363257
+  },
+  {
+   "rang": 21,
+   "id": 12030,
+   "titre": "Sweet Child O' Mine (Latest version)",
+   "jeu": "lbp1",
+   "coeurs": 93005,
+   "ressources": 1,
+   "octets": 140189
+  },
+  {
+   "rang": 22,
+   "id": 395984,
+   "titre": "SPEED ROLLER COASTER スピードローラーコースター",
+   "jeu": "lbp1",
+   "coeurs": 90557,
+   "ressources": 54,
+   "octets": 525022
+  },
+  {
+   "rang": 23,
+   "id": 1886600,
+   "titre": "LITTLE BIG BREAKFAST!!!",
+   "jeu": "lbp1",
+   "coeurs": 89528,
+   "ressources": 24,
+   "octets": 254592
+  },
+  {
+   "rang": 24,
+   "id": 35637821,
+   "titre": "JEFF THE KILLER™",
+   "jeu": "lbp2",
+   "coeurs": 89134,
+   "ressources": 53,
+   "octets": 832010
+  },
+  {
+   "rang": 25,
+   "id": 2309,
+   "titre": "LittleBIG Ninja Warrior",
+   "jeu": "lbp1",
+   "coeurs": 87934,
+   "ressources": 3,
+   "octets": 73870
+  },
+  {
+   "rang": 26,
+   "id": 118875,
+   "titre": "Mari0 Bros",
+   "jeu": "lbp1",
+   "coeurs": 87736,
+   "ressources": 20,
+   "octets": 500246
+  },
+  {
+   "rang": 27,
+   "id": 33963256,
+   "titre": "Color Bomb Survival",
+   "jeu": "lbp2",
+   "coeurs": 86613,
+   "ressources": 18,
+   "octets": 110722
+  },
+  {
+   "rang": 28,
+   "id": 3525744,
+   "titre": "APOLLO 13",
+   "jeu": "lbp1",
+   "coeurs": 84775,
+   "ressources": 113,
+   "octets": 1420394
+  },
+  {
+   "rang": 29,
+   "id": 19329,
+   "titre": "crazy coaster",
+   "jeu": "lbp1",
+   "coeurs": 83993,
+   "ressources": 1,
+   "octets": 53636
+  },
+  {
+   "rang": 30,
+   "id": 7958080,
+   "titre": "Spinning Wheel",
+   "jeu": "lbp3",
+   "coeurs": 81605,
+   "ressources": 2,
+   "octets": 58598
+  },
+  {
+   "rang": 31,
+   "id": 41784200,
+   "titre": "Super Powers RPG ",
+   "jeu": "lbp3",
+   "coeurs": 80394,
+   "ressources": 108,
+   "octets": 953334
+  },
+  {
+   "rang": 32,
+   "id": 30103393,
+   "titre": "Assassin's Creed Multiplayer",
+   "jeu": "lbp2",
+   "coeurs": 80100,
+   "ressources": 44,
+   "octets": 541535
+  },
+  {
+   "rang": 33,
+   "id": 30754491,
+   "titre": "Survival Soldiers3 6/7day",
+   "jeu": "lbp2",
+   "coeurs": 79598,
+   "ressources": 219,
+   "octets": 1598437
+  },
+  {
+   "rang": 34,
+   "id": 978446,
+   "titre": "The Dinosaur City  ～Dinosaurs Strike Back～",
+   "jeu": "lbp1",
+   "coeurs": 79504,
+   "ressources": 63,
+   "octets": 993959
+  },
+  {
+   "rang": 35,
+   "id": 17086464,
+   "titre": "Colour Bomb Survival (Version-4)",
+   "jeu": "lbp2",
+   "coeurs": 79223,
+   "ressources": 9,
+   "octets": 38162
+  },
+  {
+   "rang": 36,
+   "id": 108077,
+   "titre": "Wiggler World - Theme Park and Rollercoaster!! v3.1",
+   "jeu": "lbp1",
+   "coeurs": 78354,
+   "ressources": 18,
+   "octets": 298133
+  },
+  {
+   "rang": 37,
+   "id": 1799137,
+   "titre": "The Unfair Platformer 2",
+   "jeu": "lbp2",
+   "coeurs": 78341,
+   "ressources": 72,
+   "octets": 471104
+  },
+  {
+   "rang": 38,
+   "id": 966159,
+   "titre": "Run Sackboy... Run!",
+   "jeu": "lbp1",
+   "coeurs": 77376,
+   "ressources": 10,
+   "octets": 309842
+  },
+  {
+   "rang": 39,
+   "id": 24473425,
+   "titre": "Dalas Hotel, Room 1408",
+   "jeu": "lbp2",
+   "coeurs": 76716,
+   "ressources": 49,
+   "octets": 532969
+  },
+  {
+   "rang": 40,
+   "id": 35009018,
+   "titre": "Steal N' Sell - Heist RPG",
+   "jeu": "lbp2",
+   "coeurs": 75981,
+   "ressources": 166,
+   "octets": 1358357
+  },
+  {
+   "rang": 41,
+   "id": 4093504,
+   "titre": "LITTLE BIG DINNER!!!",
+   "jeu": "lbp1",
+   "coeurs": 75976,
+   "ressources": 46,
+   "octets": 406821
+  },
+  {
+   "rang": 42,
+   "id": 41009610,
+   "titre": "Spongebob Death run (1 - 4 players) T+",
+   "jeu": "lbp3",
+   "coeurs": 73500,
+   "ressources": 42,
+   "octets": 380151
+  },
+  {
+   "rang": 43,
+   "id": 3263632,
+   "titre": "ぜんじどー(A LEVEL THAT PLAYS ITSELF)",
+   "jeu": "lbp1",
+   "coeurs": 72808,
+   "ressources": 23,
+   "octets": 498221
+  },
+  {
+   "rang": 44,
+   "id": 135048,
+   "titre": "Rz22gs LBP9 Mighty Mite Tank Mission. (Hard Version) COPY FREE !",
+   "jeu": "lbp1",
+   "coeurs": 70172,
+   "ressources": 45,
+   "octets": 490515
+  },
+  {
+   "rang": 45,
+   "id": 3414995,
+   "titre": "Spice & CO",
+   "jeu": "lbp1",
+   "coeurs": 70156,
+   "ressources": 44,
+   "octets": 694837
+  },
+  {
+   "rang": 46,
+   "id": 32283949,
+   "titre": "SUPER Little Big Planet (Platformer 1-4 Players)",
+   "jeu": "lbp2",
+   "coeurs": 69934,
+   "ressources": 96,
+   "octets": 998466
+  },
+  {
+   "rang": 47,
+   "id": 396190,
+   "titre": "スーパーリビッツブラザーズ (Super Sackboy Bros) ",
+   "jeu": "lbp2",
+   "coeurs": 66861,
+   "ressources": 26,
+   "octets": 393364
+  },
+  {
+   "rang": 48,
+   "id": 1316521,
+   "titre": "THE BUNKER 2 (2018 REMAKE)",
+   "jeu": "lbp1",
+   "coeurs": 66163,
+   "ressources": 57,
+   "octets": 719817
+  },
+  {
+   "rang": 49,
+   "id": 8162717,
+   "titre": "Clockworx 2",
+   "jeu": "lbp2",
+   "coeurs": 65552,
+   "ressources": 4,
+   "octets": 159608
+  },
+  {
+   "rang": 50,
+   "id": 15715,
+   "titre": "Little Big Calculator",
+   "jeu": "lbp1",
+   "coeurs": 63547,
+   "ressources": 21,
+   "octets": 201433
+  },
+  {
+   "rang": 51,
+   "id": 27733157,
+   "titre": "Hotel Hangout [RPG] Updated With Pets!",
+   "jeu": "lbp2",
+   "coeurs": 63156,
+   "ressources": 11,
+   "octets": 406597
+  },
+  {
+   "rang": 52,
+   "id": 37479084,
+   "titre": "The ChickenMan",
+   "jeu": "lbp2",
+   "coeurs": 63076,
+   "ressources": 33,
+   "octets": 362914
+  },
+  {
+   "rang": 53,
+   "id": 158525,
+   "titre": "Motorstorm",
+   "jeu": "lbp1",
+   "coeurs": 62787,
+   "ressources": 56,
+   "octets": 692968
+  },
+  {
+   "rang": 54,
+   "id": 1042416,
+   "titre": "Mario Kart 2 - Star Cup! (1-3 players)",
+   "jeu": "lbp1",
+   "coeurs": 60991,
+   "ressources": 8,
+   "octets": 304514
+  },
+  {
+   "rang": 55,
+   "id": 38801558,
+   "titre": "RanSack; Minigame Explodaganza!",
+   "jeu": "lbp2",
+   "coeurs": 60311,
+   "ressources": 207,
+   "octets": 1589692
+  },
+  {
+   "rang": 56,
+   "id": 302790,
+   "titre": "NOBODY's Little Big Home !!! --- NOBODY's LV 8",
+   "jeu": "lbp2",
+   "coeurs": 60292,
+   "ressources": 40,
+   "octets": 594394
+  },
+  {
+   "rang": 57,
+   "id": 2004830,
+   "titre": "Little Big Bioshock",
+   "jeu": "lbp1",
+   "coeurs": 60233,
+   "ressources": 88,
+   "octets": 1083004
+  },
+  {
+   "rang": 58,
+   "id": 33739629,
+   "titre": "S.A.S: Snipe & Seek - 2-4 Players ONLINE [Outback]",
+   "jeu": "lbp2",
+   "coeurs": 59917,
+   "ressources": 45,
+   "octets": 358790
+  },
+  {
+   "rang": 59,
+   "id": 33573176,
+   "titre": "The Crooked Man",
+   "jeu": "lbp2",
+   "coeurs": 59523,
+   "ressources": 81,
+   "octets": 633817
+  },
+  {
+   "rang": 60,
+   "id": 1908127,
+   "titre": "LITTLE BIG LUNCH!!!",
+   "jeu": "lbp1",
+   "coeurs": 59008,
+   "ressources": 37,
+   "octets": 254067
+  },
+  {
+   "rang": 61,
+   "id": 8467221,
+   "titre": "Vietnam: FPS Advanced (With Co-Op Support)",
+   "jeu": "lbp2",
+   "coeurs": 58638,
+   "ressources": 57,
+   "octets": 880284
+  }
+ ]
+}

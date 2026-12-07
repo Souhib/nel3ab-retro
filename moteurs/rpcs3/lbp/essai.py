@@ -28,6 +28,7 @@ import re
 import secrets
 import socket
 import socketserver
+import sqlite3
 import ssl
 import struct
 import subprocess
@@ -39,7 +40,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from moteurs.rpcs3.lbp import commun
+from moteurs.rpcs3.lbp import commun, profil_local, profil_lune
 
 #: `GameUserRole` de Refresh v3.7.2.
 ADMIN, MODERATEUR, CURATEUR, TRUSTED, UTILISATEUR = 127, 96, 64, 1, 0
@@ -104,7 +105,7 @@ class FauxTailscaled:
                 self.wfile.write(corps)
 
         self._serveur = _ServeurUnix(str(self.chemin), Gestion)
-        self._fil = threading.Thread(target=self._serveur.serve_forever, daemon=True)
+        self._fil = threading.Thread(target=self._serveur.serve_forever, args=(0.05,), daemon=True)
         self._fil.start()
 
     def fermer(self) -> None:
@@ -130,13 +131,21 @@ def statut_tailnet(personnes: list[tuple[str, str]], etiquetes: int = 0) -> dict
 # --- RPCN ----------------------------------------------------------------------------------------
 
 
-def certificat(dossier: Path) -> tuple[Path, Path]:
-    """Un certificat auto-signé, comme `rpcn --cert-gen`, fait par openssl à chaque essai.
+_CERTIFICATS: list[tempfile.TemporaryDirectory] = []
+
+
+def certificat() -> tuple[Path, Path]:
+    """Un certificat auto-signé, comme `rpcn --cert-gen`, fait par openssl une fois par processus.
 
     Aucune clé n'est rangée dans le dépôt : un analyseur de secrets la prendrait
     pour une vraie, et elle n'aurait aucune raison d'être gardée.
     """
+    if not _CERTIFICATS:
+        _CERTIFICATS.append(tempfile.TemporaryDirectory(prefix="rpcn-cert-"))
+    dossier = Path(_CERTIFICATS[0].name)
     cert, cle = dossier / "cert.pem", dossier / "key.pem"
+    if cert.exists() and cle.exists():
+        return cert, cle
     subprocess.run(  # noqa: S603 -- une commande écrite ici
         [  # noqa: S607 -- openssl du système, celui que la CI a aussi
             "openssl",
@@ -171,7 +180,8 @@ class FauxRpcn:
     PROTOCOLE = 34
 
     def __init__(self, dossier: Path) -> None:
-        cert, cle = certificat(dossier)
+        del dossier
+        cert, cle = certificat()
         self._contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self._contexte.load_cert_chain(cert, cle)
         self.comptes: dict[str, dict] = {}
@@ -331,6 +341,12 @@ class FauxRefresh:
         class Gestion(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
+            def setup(self) -> None:
+                # Les en-têtes puis le corps partent en deux écritures : sans TCP_NODELAY, la
+                # seconde attend l'accusé de réception retardé du client (40 ms), à chaque demande.
+                self.request.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                super().setup()
+
             def log_message(self, *args: object) -> None:
                 return None
 
@@ -367,7 +383,8 @@ class FauxRefresh:
         self._serveur = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Gestion)
         self._serveur.daemon_threads = True
         self.url = f"http://127.0.0.1:{self._serveur.server_address[1]}"
-        threading.Thread(target=self._serveur.serve_forever, daemon=True).start()
+        # Un arrêt attend un tour de la boucle : 0,05 s au lieu de 0,5 s par défaut, à chaque essai.
+        threading.Thread(target=self._serveur.serve_forever, args=(0.05,), daemon=True).start()
 
     def fermer(self) -> None:
         self._serveur.shutdown()
@@ -743,3 +760,145 @@ def sha1(octets: bytes) -> str:
 
 def b64(octets: bytes) -> str:
     return base64.b64encode(octets).decode()
+
+
+# --- profils et niveaux synthétiques -------------------------------------------------------------
+#
+# Aucun profil d'un jeu n'entre dans le dépôt : ceux-ci sont faits par le codec lui-même, à
+# partir de son schéma, avec la révision des profils que le labo a lus. Ils prouvent la logique
+# de l'outil des modèles ; que le jeu accepte le résultat, seul le labo final le prouve.
+
+#: Tête, branche, révision de branche : LBP1 GOTY 1.30 (Leerdammer) et LBP2 1.33.
+REVISIONS = {"lbp1": (0x272, 0x4C44, 0x17), "lbp2": (0x3F8, 0, 0)}
+#: Les drapeaux de compression des deux jeux (entiers, vecteurs, matrices).
+DRAPEAUX = 7
+
+
+def _defaut(rev, kind):
+    if isinstance(kind, str):
+        if kind in ("u32", "s32", "u64", "s64", "bool", "u8", "i8", "i16", "i32f", "s64f"):
+            return 0
+        valeurs = {
+            "f32": 0.0,
+            "v4": [0.0] * 4,
+            "sha1": "00" * 20,
+            "wstr": "",
+            "str": "",
+            "bytearray": "",
+            "desc": None,
+        }
+        if kind in valeurs:
+            return valeurs[kind]
+        if kind in ("intarray", "intarray_s", "longarray", "floatarray"):
+            return []
+        if kind in ("intvector", "intvector_s"):
+            return {"w": None, "v": []}
+        if kind == "res":
+            return {"rf": 0 if rev.v > 0x22E else None, "d": None}
+        if kind == "m44":
+            return {"m": 0, "f": []}
+        raise ValueError(kind)
+    if kind[0] == "bytes":
+        return "00" * kind[1]
+    if kind[0] == "struct":
+        return _defaut_struct(rev, kind[1])
+    if kind[0] in ("array", "arrayref", "list"):
+        return []
+    if kind[0] == "ref":
+        return None
+    if kind[0] == "pair":
+        return [_defaut(rev, kind[1]), _defaut(rev, kind[2])]
+    raise ValueError(kind)
+
+
+def _defaut_struct(rev, nom):
+    return {champ: _defaut(rev, kind) for champ, kind in profil_local.SCHEMAS[nom](rev)}
+
+
+def littlefart(jeu: str, **champs) -> bytes:
+    """Un profil local tout à zéro de la révision de `jeu`, sauf `champs`."""
+    tete, bid, brev = REVISIONS[jeu]
+    rev = profil_local.Rev(tete, bid, brev, DRAPEAUX)
+    profil = _defaut_struct(rev, "RLocalProfile")
+    for nom, valeur in champs.items():
+        if nom not in profil:
+            raise KeyError(nom)
+        profil[nom] = valeur
+    ecrivain = profil_local.Ecrivain(rev)
+    profil_local.ecrire_struct(ecrivain, "RLocalProfile", profil)
+    ressource = {"magie": b"IPRe", "tete": tete, "bid": bid, "brev": brev, "drapeaux": DRAPEAUX}
+    racine = profil_local.ecrire_ressource(
+        {**ressource, "deps": []}, profil_local.compresser(bytes(ecrivain.b))
+    )
+    h = hashlib.sha1(racine, usedforsecurity=False).digest()
+    cle = bytearray(0x84)
+    struct.pack_into(">III", cle, 0, tete, (bid << 16) | brev, 1)
+    struct.pack_into(">II", cle, 52, 0, 32)
+    return profil_local.ecrire_far4(
+        {"cle_brute": bytes(cle), "hashinate": b"\0" * 20}, {h: racine}, h
+    )
+
+
+#: La tête du `bigfart` de LBP3 1.26 lu au labo profil, et le GUID de décoration de sa planète.
+TETE_LBP3, GUID_PLANETE = 0x21803F9, 250423
+
+
+def bigfart(emplacements: list[dict] | None = None) -> bytes:
+    """Un `bigfart` LBP3 : des zéros dans les données BPRb, puis la lune donnée (vide sinon)."""
+    ressource = {"magie": b"BPRb", "head": TETE_LBP3, "bid": 0, "brev": 0, "flags": DRAPEAUX}
+    ecrivain = profil_lune.Ecr(True)
+    ecrivain.u32(len(emplacements or []))
+    for s in emplacements or []:
+        ecrivain.u32(s["id"][0])
+        ecrivain.u32(s["id"][1])
+        profil_lune.slot_ecrire(ecrivain, TETE_LBP3, s)
+    donnees = b"\0" * 32 + bytes(ecrivain.b)
+    bpr = profil_lune.ecrire_ressource(ressource, donnees, [(2, GUID_PLANETE, None, 9)])
+    h = hashlib.sha1(bpr, usedforsecurity=False).digest()
+    cle = {"head": TETE_LBP3, "branche": 0, "uid": 1, "copie_brut": 0, "root_type": 0, "root": h}
+    return profil_lune.ecrire_far4(cle, {h: bpr})
+
+
+def ressource(nom: str, dependances: list[bytes] = (), magie: bytes = b"LVLb") -> bytes:
+    """Une ressource dont `entete` lit la table de dépendances SHA-1 ; `nom` la rend unique."""
+    table = struct.pack(">I", len(dependances)) + b"".join(
+        b"\x01" + d + struct.pack(">I", 9) for d in dependances
+    )
+    return magie + struct.pack(">II", 0x3F8, 16) + b"\0\0\0\0" + table + nom.encode()
+
+
+def ranger(magasin: Path, octets: bytes) -> bytes:
+    """Range `octets` dans le magasin, à la place que Refresh lit ; rend son SHA-1."""
+    h = hashlib.sha1(octets, usedforsecurity=False).digest()
+    chemin = profil_lune.chemin_magasin(magasin, h)
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    chemin.write_bytes(octets)
+    return h
+
+
+def archive(chemin: Path, niveaux: list[dict]) -> None:
+    """Un `dry.db` réduit aux colonnes que les outils lisent."""
+    base = sqlite3.connect(chemin)
+    base.execute(
+        "CREATE TABLE slot (id INTEGER PRIMARY KEY, name TEXT, description TEXT, npHandle TEXT,"
+        " rootLevel BLOB, icon BLOB, game INT, initiallyLocked INT, isSubLevel INT, background INT,"
+        " shareable INT, authorLabels BLOB, leveltype TEXT, minPlayers INT, maxPlayers INT,"
+        " isAdventurePlanet INT, heartCount INT, playCount INT, locationX INT, locationY INT)"
+    )
+    for n in niveaux:
+        base.execute(
+            "INSERT INTO slot VALUES (?,?,?,?,?,?,?,0,0,NULL,1,NULL,NULL,1,4,?,?,1,0,0)",
+            (
+                n["id"],
+                n["nom"],
+                "",
+                n.get("np", "createur"),
+                n["racine"],
+                n.get("icone"),
+                n.get("game", 2),
+                int(n.get("aventure", False)),
+                n["coeurs"],
+            ),
+        )
+    base.commit()
+    base.close()

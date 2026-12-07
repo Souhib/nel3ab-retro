@@ -33,7 +33,8 @@ Refresh refuse une racine déjà publiée.
    ordinaire à la fin, quelle que soit l'étape qui l'arrête (`rendre_les_roles`) :
    en lecture seule, Trusted et au-dessus écrivent, et avec des tickets non
    vérifiés, un moteur compromis pourrait se présenter sous l'un de ces noms.
-   C'est la seule identité privilégiée de l'atelier : aucun administrateur.
+   Ce sont les deux seuls rôles de l'atelier, le temps de l'import : aucun
+   administrateur.
 3. La liste du serveur est lue d'abord (`levels/newest`, page par page) : toute
    racine déjà présente est sautée. Un second passage ne publie donc rien.
 4. Publication par l'API du jeu, sous `archive`, avec un ticket NP non signé.

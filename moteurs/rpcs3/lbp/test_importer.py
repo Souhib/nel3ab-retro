@@ -21,7 +21,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from moteurs.rpcs3.lbp import commun, essai, importer
+from moteurs.rpcs3.lbp import commun, essai, importer, preparer
 
 
 def sha1(texte: str) -> str:
@@ -151,6 +151,26 @@ class Import(unittest.TestCase):
         self.assertEqual(self.banc.refresh.utilisateur("nel3ab-import")["role"], essai.UTILISATEUR)
         appels = [a[0] for a in self.banc.refresh.cli_appels]
         self.assertLess(appels.index("--set-trusted"), appels.index("--set-default"))
+
+    def test_les_roles_de_l_import_sont_ceux_que_disent_la_preparation_et_l_import(self):
+        """Les rôles vraiment donnés pendant l'import, lus dans la ligne de commande du faux
+        Refresh, sont ceux que les docstrings de preparer.py et d'importer.py nomment: le
+        7 décembre 2026, preparer.py disait `nel3ab-import` seule identité privilégiée,
+        alors qu'`archive` est Trusted et publie malgré la lecture seule."""
+        self.lancer()
+        donnes = {
+            (a[0], a[a.index("-u") + 1])
+            for a in self.banc.refresh.cli_appels
+            if a[0].startswith("--set-") and a[0] != "--set-default"
+        }
+        self.assertEqual(donnes, {("--set-curator", "nel3ab-import"), ("--set-trusted", "archive")})
+        for module in (preparer, importer):
+            texte = " ".join(module.__doc__.split())
+            with self.subTest(module=module.__name__):
+                self.assertIn(
+                    "`nel3ab-import` Curator", texte.replace("le rôle Curator", "Curator")
+                )
+                self.assertRegex(texte, r"`archive`[^.;]* Trusted")
 
     def test_relance_ne_publie_rien_et_ne_complete_rien(self):
         self.lancer()

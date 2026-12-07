@@ -21,10 +21,14 @@ refusé, jamais écrasé (un mot de passe refait couperait Refresh de sa base):
 - les dossiers et leurs modes (spec 3.4): tout en 700, sous le compte de la machine, que les
   conteneurs prennent aussi; les secrets en 600;
 - le secret, tiré au hasard, jamais sur une ligne de commande: le mot de passe de
-  PostgreSQL. Aucun accès d'administration de Refresh: la seule identité privilégiée est
-  `nel3ab-import`, que l'import crée, fait Curator le temps de l'import et rend au rôle
-  ordinaire (`importer.py`). Un administrateur passerait la lecture seule, et avec les
-  tickets non vérifiés n'importe quel moteur peut se présenter sous n'importe quel nom;
+  PostgreSQL. Aucun administrateur de Refresh, ni accès d'administration écrit: un
+  administrateur passerait la lecture seule. Deux utilisateurs ont un rôle, le temps de
+  l'import seulement (`importer.py`): `nel3ab-import` Curator, qui complète par l'API
+  d'administration, et `archive` Trusted, qui publie: Trusted écrit malgré `ReadOnlyMode`,
+  puisque `ReadonlyModeForTrustedUsers` reste faux (`services.REGLAGES_REFRESH`). Avec les
+  tickets non vérifiés, un moteur peut se présenter sous l'un de ces noms pendant ce temps;
+  l'import les rend tous deux au rôle ordinaire, et `verifier.py` exige qu'aucun
+  utilisateur ne garde un rôle;
 - RPCN: le binaire et ses fichiers de configuration tirés de l'archive vérifiée, chacun à son
   empreinte; le binaire dans le dossier figé, les `.cfg` dans son dossier d'état; puis sa clé
   TLS par `rpcn --cert-gen`, dans un conteneur sans réseau, comme au labo;

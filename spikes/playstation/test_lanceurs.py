@@ -620,6 +620,7 @@ class Lanceurs(unittest.TestCase):
         self.assertEqual(sortie.returncode, 0, sortie.stderr)
         etat = self.garde()
         self.assertNotIn("signal", etat)
+        self.assertIn("avertissements", etat, "le garde n'a rien dit du correctif")
         (avertissement,) = etat["avertissements"]
         self.assertEqual(avertissement["reglage"], "Correctif")
         self.assertIsNone(avertissement["lu"])

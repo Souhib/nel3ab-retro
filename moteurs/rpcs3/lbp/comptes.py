@@ -38,6 +38,13 @@ une salle n'a ni les accès de création de RPCN ni ceux de Refresh.
 8. Le fichier de compte, en dernier, mode 600 :
    `{"npid": ..., "mot_de_passe": "<64 hex majuscules>"}`.
 
+Les recherches d'utilisateur dans Refresh (`users/name`, deux ou trois par
+personne neuve) tiennent sa limite : au plus 29 par fenêtre glissante de 180 s,
+et un 429 fait attendre le blocage et une fenêtre entière avant de reprendre
+(RECHERCHES_MAX). Au premier passage d'un grand tailnet, l'attente peut dépasser
+les 300 s que l'unité accorde à la synchronisation : le passage coupé reprend au
+suivant, depuis ses en-cours.
+
 Aucun mot de passe sur une ligne de commande : il va au relais par son entrée.
 Le journal ne porte ni mot de passe, ni NPID, ni adresse : une personne y est
 nommée par les 12 premiers caractères de l'empreinte de son adresse, celle que
@@ -45,6 +52,7 @@ le nom de son emplacement porte déjà.
 """
 
 import argparse
+import collections
 import contextlib
 import hashlib
 import http.client
@@ -52,6 +60,7 @@ import json
 import os
 import socket
 import sys
+import time
 import unicodedata
 import urllib.parse
 from collections.abc import Callable, Iterable, Mapping
@@ -72,6 +81,20 @@ NOM_DE_REPLI = "joueur"
 #: Combien de noms essayer pour une personne avant d'abandonner pour ce passage.
 ESSAIS_DE_NOM = 20
 PERMIS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
+#: La recherche d'un utilisateur, `users/{idType}/{id}` de Refresh v3.7.2
+#: (`UserApiEndpoints.cs:29-33`, `SingleUserEndpointLimits.cs`): 30 demandes par 180 s et
+#: par adresse sans connexion (`GameRateLimitService.cs:33`), puis 120 s de blocage. Le 429
+#: ne dit aucun délai (« You have been rate-limited. »): ce sont ces durées-là qui comptent.
+#: Une personne neuve en coûte deux ou trois; la 11e d'un même passage recevait un 429
+#: (relecture du 7 décembre 2026).
+RECHERCHES_MAX, FENETRE_S, BLOCAGE_S = 30, 180.0, 120.0
+#: Ce que le passage s'accorde dans toute fenêtre glissante: une de moins que la limite. Une
+#: fenêtre glissante tenue tient aussi toute fenêtre fixe, quelle que soit celle de Bunkum.
+RECHERCHES_PERMISES = RECHERCHES_MAX - 1
+#: Une seconde de plus que chaque durée: la borne exacte du limiteur de Bunkum n'est pas lue.
+MARGE_S = 1.0
+#: Les 429 de suite sur la même recherche avant d'abandonner la personne, pour ce passage.
+ESSAIS_429 = 3
 
 
 # --- recopié du salon, tenu par les essais contre l'original et les vecteurs partagés -----------
@@ -321,7 +344,16 @@ class Synchronisation:
         ouvrir: Callable[[], commun.Transport],
         cli: Callable[[list[str]], tuple[int, str]],
         journal: commun.Journal,
+        dormir: Callable[[float], None] = time.sleep,
+        horloge: Callable[[], float] = time.monotonic,
     ) -> None:
+        self.dormir = dormir
+        self.horloge = horloge
+        #: L'heure de chaque recherche d'utilisateur de ce passage, la plus ancienne d'abord.
+        self._recherches: collections.deque[float] = collections.deque()
+        #: Les noms que ce passage vient de voir libres dans Refresh: pas de seconde recherche
+        #: avant de les créer.
+        self._libres: set[str] = set()
         self.comptes = commun.dossier_prive(comptes)
         self.en_cours = commun.dossier_prive(comptes / "en-cours")
         self._ouvrir = ouvrir
@@ -346,13 +378,44 @@ class Synchronisation:
         if self._transport is not None:
             self._transport.fermer()
 
+    def _attendre_une_place(self) -> None:
+        """Attend, s'il le faut, qu'une recherche de plus tienne dans RECHERCHES_PERMISES
+        par fenêtre glissante de FENETRE_S."""
+        while True:
+            maintenant = self.horloge()
+            while self._recherches and maintenant - self._recherches[0] >= FENETRE_S + MARGE_S:
+                self._recherches.popleft()
+            if len(self._recherches) < RECHERCHES_PERMISES:
+                return
+            attente = self._recherches[0] + FENETRE_S + MARGE_S - maintenant
+            self.journal(etape="attente", raison="limite de Refresh", secondes=round(attente, 1))
+            self.dormir(attente)
+
     def _refresh_connait(self, npid: str) -> bool:
-        reponse = self.reseau.http("GET", "/api/v3/users/name/" + urllib.parse.quote(npid, safe=""))
-        if reponse.status == 200:
-            return True
-        if reponse.status == 404:
-            return False
-        raise RefusError(f"Refresh a répondu {reponse.status} à la recherche d'un utilisateur")
+        chemin = "/api/v3/users/name/" + urllib.parse.quote(npid, safe="")
+        for essai in range(ESSAIS_429 + 1):
+            self._attendre_une_place()
+            self._recherches.append(self.horloge())
+            reponse = self.reseau.http("GET", chemin)
+            if reponse.status == 200:
+                return True
+            if reponse.status == 404:
+                return False
+            if reponse.status != 429:
+                raise RefusError(
+                    f"Refresh a répondu {reponse.status} à la recherche d'un utilisateur"
+                )
+            if essai < ESSAIS_429:
+                # Malgré le pas: une autre demande à la même adresse (un passage d'avant, un
+                # autre outil). Le blocage, puis une fenêtre entière: plus aucune demande
+                # d'avant ne compte, que Bunkum compte par fenêtre fixe ou glissante.
+                attente = BLOCAGE_S + FENETRE_S + MARGE_S
+                self.journal(etape="attente", raison="429 de Refresh", secondes=attente)
+                self.dormir(attente)
+                self._recherches.clear()
+        raise RefusError(
+            f"Refresh a répondu 429 à la recherche d'un utilisateur, {ESSAIS_429 + 1} fois de suite"
+        )
 
     def _nouveau_nom(self, base: str) -> str:
         """Un nom libre chez nous et dans Refresh ; RPCN dira le reste à la création."""
@@ -360,6 +423,7 @@ class Synchronisation:
             npid = choisir(base, self.pris)
             self.pris.add(npid.lower())
             if not self._refresh_connait(npid):
+                self._libres.add(npid)
                 return npid
         raise RefusError("aucun nom libre après plusieurs essais")
 
@@ -392,7 +456,9 @@ class Synchronisation:
         raise RefusError("aucun nom libre dans RPCN après plusieurs essais")
 
     def _refresh(self, demande: dict) -> None:
-        if self._refresh_connait(demande["npid"]):
+        # Un nom que ce passage vient de voir libre n'est pas recherché une seconde fois; un
+        # en-cours d'un passage d'avant l'est, il a pu être créé depuis.
+        if demande["npid"] not in self._libres and self._refresh_connait(demande["npid"]):
             return
         code, _ = self.cli(["--new-user", "-u", demande["npid"], "-e", demande["email"]])
         # Ce qui a été fait, relu par l'API, et pas ce qui a été demandé.
@@ -450,8 +516,10 @@ def synchroniser(
     ouvrir: Callable[[], commun.Transport],
     cli: Callable[[list[str]], tuple[int, str]],
     journal: commun.Journal,
+    dormir: Callable[[float], None] = time.sleep,
+    horloge: Callable[[], float] = time.monotonic,
 ) -> int:
-    passage = Synchronisation(comptes, ouvrir, cli, journal)
+    passage = Synchronisation(comptes, ouvrir, cli, journal, dormir, horloge)
     bilan: dict[str, int] = {}
     try:
         with commun.verrou(passage.comptes):

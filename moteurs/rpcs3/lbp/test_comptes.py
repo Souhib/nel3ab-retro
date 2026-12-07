@@ -156,7 +156,14 @@ class Synchronisation(unittest.TestCase):
 
     def lancer(self, personnes, pseudos):
         return comptes.synchroniser(
-            personnes, pseudos, self.comptes, self.ouvrir, self.banc.refresh.cli, self.journal
+            personnes,
+            pseudos,
+            self.comptes,
+            self.ouvrir,
+            self.banc.refresh.cli,
+            self.journal,
+            self.banc.horloge.dormir,
+            self.banc.horloge,
         )
 
     def compte(self, login):
@@ -194,6 +201,49 @@ class Synchronisation(unittest.TestCase):
                 self.assertNotIn(secret, " ".join(self.banc.argv_relais()))
         self.assertNotIn(compte["mot_de_passe"], json.dumps(self.banc.refresh.cli_appels))
         self.assertIn('"etat": "cree"', self.sortie.texte)
+
+    def recherches(self) -> list[int]:
+        return [c for m, chemin, c in self.banc.refresh.demandes if "/users/name/" in chemin]
+
+    def test_vingt_cinq_personnes_neuves_restent_sous_la_limite_de_refresh(self):
+        """`users/name` de Refresh v3.7.2: 30 demandes par 180 s et par adresse, puis 120 s
+        de blocage (`SingleUserEndpointLimits`). Le passage s'y tient de lui-même: aucun 429,
+        et il attend la fenêtre suivante au lieu de refuser la 11e personne."""
+        personnes = [comptes.Membre(f"p{i}@x.y", "", 1, True, False) for i in range(25)]
+        code = self.lancer(personnes, {p.login: f"Joueur{i}" for i, p in enumerate(personnes)})
+        self.assertEqual(code, 0, self.sortie.texte)
+        self.assertEqual(self.sortie.texte.count('"etat": "cree"'), 25)
+        self.assertGreater(len(self.recherches()), 30)
+        self.assertNotIn(429, self.recherches())
+        self.assertTrue(any(s >= 1 for s in self.banc.horloge.sommes), "aucune attente")
+
+    def test_un_429_fait_attendre_le_blocage_et_une_fenetre_puis_reprendre(self):
+        """Un autre client a pris la limite à la même adresse (un passage d'avant, un autre
+        outil): le 429 ne dit aucun délai, le passage attend le blocage et une fenêtre
+        entière, une seule fois, puis reprend."""
+        t = self.banc.horloge()
+        self.banc.refresh.limiteur.seaux[("single-user-api", "127.0.0.1")] = {
+            "debut": t,
+            "compte": 30,
+            "bloque": 0.0,
+        }
+        code = self.lancer([comptes.Membre("a@x.y", "", 1, True, False)], {"a@x.y": "Alpha"})
+        self.assertEqual(code, 0, self.sortie.texte)
+        self.assertEqual(self.compte("a@x.y")["npid"], "Alpha")
+        self.assertEqual(self.recherches().count(429), 1)
+        self.assertIn('"raison": "429 de Refresh"', self.sortie.texte)
+
+    def test_jumeau_un_refresh_qui_refuse_toujours_arrete_la_personne_sans_boucler(self):
+        t = self.banc.horloge()
+        self.banc.refresh.limiteur.seaux[("single-user-api", "127.0.0.1")] = {
+            "debut": t,
+            "compte": 31,
+            "bloque": t + 10**9,
+        }
+        code = self.lancer([comptes.Membre("a@x.y", "", 1, True, False)], {"a@x.y": "Alpha"})
+        self.assertEqual(code, commun.RATE)
+        self.assertEqual(self.recherches(), [429] * (comptes.ESSAIS_429 + 1))
+        self.assertIn("429", self.sortie.texte)
 
     def test_un_second_passage_ne_touche_a_rien_et_ne_lance_aucun_relais(self):
         personnes = [comptes.Membre("a@x.y", "", 1, True, False)]

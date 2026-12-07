@@ -11,7 +11,8 @@ Aucune salle ni aucun outil de production ne charge ce module.
   la connexion après une création, réussie ou non.
 - `FauxRefresh` sert l'API du jeu et l'API v3 de Refresh v3.7.2 telles que le
   labo et le code les ont montrées : 429 à la 16e publication en 900 s par
-  utilisateur (chaque demande compte, refusée ou non), une racine unique sur
+  utilisateur (chaque demande compte, refusée ou non), 429 à la 31e recherche
+  d'utilisateur (`users/name`) en 180 s par adresse, une racine unique sur
   tout le serveur (400), une racine absente du magasin (404), le mode lecture
   seule (401 sous le rôle Trusted), les rôles de l'API d'administration, la
   ligne de commande et ses codes (0, 1, 139). Son limiteur vit en mémoire et
@@ -569,6 +570,10 @@ class FauxRefresh:
             self.utilisateurs[cle]["sha512"] = demande.get("passwordSha512")
             return self._json(200, {"success": True})
         if methode == "GET" and route.startswith("users/name/"):
+            # `users/{idType}/{id}` (`UserApiEndpoints.cs:29-33`): `SingleUserEndpointLimits`,
+            # 30 demandes par 180 s, puis 120 s de blocage, par adresse sans connexion.
+            if self.limiteur.viole("single-user-api", qui_api or adresse, 180, 30, 120):
+                return 429, "text/plain", b"You have been rate-limited."
             nom = urllib.parse.unquote(route[len("users/name/") :]).lower()
             cible = next((v for v in self.utilisateurs.values() if v["nom"].lower() == nom), None)
             if cible is None:

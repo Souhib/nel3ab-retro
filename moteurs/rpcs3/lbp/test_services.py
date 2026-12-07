@@ -460,6 +460,45 @@ class Interruption(Essai):
         self.assertLessEqual({"nel3ab-lbp-refresh", "nel3ab-lbp-rpcn", "nel3ab-lbp-postgres"}, noms)
 
 
+class RedemarrerRefresh(Essai):
+    """`redemarrer-refresh`: le seul Refresh de l'unité, sous le verrou commun, puis la sonde.
+    La synchronisation des comptes l'appelle par outils.json après une ligne de commande de
+    Refresh, qui a arrêté le travail de fond du Refresh qui tourne (labo final)."""
+
+    def test_le_refresh_de_l_unite_redemarre_seul_puis_la_sonde_le_joint(self):
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), 0)
+        avant = len(docker.appels)
+        self.assertEqual(services.redemarrer_refresh(self.r, docker, "1000:1000"), 0)
+        apres = docker.appels[avant:]
+        self.assertEqual(docker.etat["redemarrages"], ["nel3ab-lbp-refresh"])
+        self.assertFalse(any(a[1] in ("stop", "rm", "exec") for a in apres), apres)
+        redemarrage = indice(apres, lambda a: a[1] == "restart")
+        sonde = indice(apres, lambda a: any(m.startswith("--name=nel3ab-lbp-sonde-") for m in a))
+        self.assertLess(redemarrage, sonde)
+        self.assertEqual(
+            {n: c["etat"] for n, c in docker.etat["conteneurs"].items()},
+            dict.fromkeys(
+                ("nel3ab-lbp-postgres", "nel3ab-lbp-refresh", "nel3ab-lbp-rpcn"), "running"
+            ),
+        )
+
+    def test_jumeaux_refresh_absent_sonde_muette_ou_verrou_tenu(self):
+        docker = faux_docker()
+        self.assertEqual(services.redemarrer_refresh(self.r, docker, "1000:1000"), services.REFUS)
+        self.assertNotIn("redemarrages", docker.etat)
+        self.assertIn("ne tourne pas: rien à redémarrer", self.sortie.getvalue())
+        self.assertEqual(self.demarrer(docker), 0)
+        docker.etat["sonde_code"] = 3
+        self.assertEqual(services.redemarrer_refresh(self.r, docker, "1000:1000"), services.ECHEC)
+        self.assertIn("la sonde après le redémarrage a échoué", self.sortie.getvalue())
+        observe = VerrouObserve(self.r)
+        self.assertEqual(self.demarrer(observe), 0)
+        avant = len(observe.vus)
+        self.assertEqual(services.redemarrer_refresh(self.r, observe, "1000:1000"), 0)
+        self.assertEqual([a for a, tenu in observe.vus[avant:] if not tenu], [], "hors du verrou")
+
+
 class DockerSignale(FauxDocker):
     """Le faux docker qui envoie une fois un signal au processus de l'essai juste après un
     appel donné: le signal arrive comme celui de systemd, pendant que le module attend."""
@@ -511,6 +550,11 @@ class Verrou(Essai):
             ("arreter", lambda d: services.arreter(self.r, d), services.ECHEC),
             ("nettoyer", lambda d: services.nettoyer(self.r, d), services.ECHEC),
             ("sauvegarder", lambda d: services.sauvegarder(self.r, d), services.ECHEC),
+            (
+                "redemarrer-refresh",
+                lambda d: services.redemarrer_refresh(self.r, d),
+                services.REFUS,
+            ),
         )
         with mock.patch.object(services, "ATTENTE_VERROU_S", 0):
             for nom, appel, code in commandes:

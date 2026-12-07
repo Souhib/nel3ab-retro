@@ -297,6 +297,7 @@ class Config(unittest.TestCase):
         self.base = {
             "relais": ["docker", "run"],
             "refresh_cli": ["docker", "run"],
+            "redemarrer_refresh": ["python3", "-m", "services", "redemarrer-refresh"],
             "comptes": "/x/comptes",
             "personnes": "/x/people.json",
             "tailscaled": "/var/run/tailscale/tailscaled.sock",

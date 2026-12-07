@@ -3,6 +3,7 @@
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services demarrer
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services arreter
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services sauvegarder
+    /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services redemarrer-refresh
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-demarrer
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-redemarrer-refresh
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-arreter
@@ -38,6 +39,12 @@ retiré: ce qu'un service a dit doit survivre au départ suivant. Il retire enfi
 (`retirer_le_reseau_du_jeu`): une salle qui part pendant que les services sont arrêtés manque
 alors la condition 4 de l'adaptateur et part hors ligne d'elle-même, au lieu de chercher RPCN à
 une adresse muette. `demarrer` le recrée.
+
+`redemarrer-refresh` redémarre le seul Refresh de l'unité, sous le verrou commun, puis attend
+que la sonde le joigne. Chaque ligne de commande de Refresh (`--new-user` de la synchronisation
+des comptes) crée son propre travailleur de fond et efface les autres: le Refresh qui tourne
+cesse alors son travail de fond jusqu'à son redémarrage (labo final du 7 décembre 2026). La
+synchronisation l'appelle, par `outils.json`, dès qu'elle a lancé une ligne de commande.
 
 `sauvegarder` écrit la même copie `pg_dump` sans rien arrêter, avec les mêmes contrôles et la
 même rétention qu'à l'arrêt: la copie NAS (`tools/abri.sh`) l'appelle avant chaque passage
@@ -1122,6 +1129,52 @@ def sauvegarder(
     return 0
 
 
+def redemarrer_refresh(
+    r: Racines, lancer: Executer = executer, utilisateur: str | None = None
+) -> int:
+    """Le Refresh de l'unité redémarré, sous le verrou commun, puis la sonde.
+
+    Refresh v3.7.2 crée un travailleur de fond dès qu'il construit son serveur, ligne de
+    commande comprise (`WorkerManager.cs:32`), et efface les autres
+    (`GameDatabaseContext.Workers.cs:12`). Le Refresh qui tourne voit au contact suivant
+    qu'il a été remplacé, écrit « Worker is shutting down as we've been replaced »
+    (`WorkerManager.cs:97`), et ne fait plus son travail de fond (le nettoyage des objets
+    expirés, les statistiques, les Cool Levels, la fin des sanctions) jusqu'à son
+    redémarrage, qui lui en crée un neuf. Prouvé au labo final du 7 décembre 2026
+    (`serveur/preuves/travailleur-remplace.txt`). Le même conteneur, donc les mêmes
+    options; PostgreSQL et RPCN ne bougent pas. Une salle en partie perd Refresh le temps
+    du redémarrage, quelques secondes (non mesuré)."""
+    utilisateur = utilisateur or compte()
+    try:
+        with verrou(r):
+            docker_repond(lancer)
+            if conteneurs(lancer).get(REFRESH.nom) != "running":
+                raise RefusError(f"{REFRESH.nom} ne tourne pas: rien à redémarrer")
+            fini = lancer(
+                ["docker", "restart", f"--timeout={REFRESH.arret_s}", REFRESH.nom],
+                REFRESH.arret_s + 60,
+            )
+            if fini.returncode != 0:
+                raise EchecError(
+                    f"{REFRESH.nom} non redémarré ({fini.returncode}): {fini.stderr.strip()}"
+                )
+            dire({"redemarre": REFRESH.nom})
+            fini = lancer(argv_sonde(utilisateur), ATTENTE_SONDE_S + 60)
+            if fini.returncode != 0:
+                raise EchecError(
+                    f"la sonde après le redémarrage a échoué ({fini.returncode}): "
+                    f"{(fini.stdout + fini.stderr).strip()}"
+                )
+            dire({"repondent": [REFRESH.nom, RPCN.nom]})
+    except RefusError as refus:
+        dire({"refus": str(refus)})
+        return REFUS
+    except (EchecError, OSError) as echec:
+        dire({"echec": str(echec)})
+        return ECHEC
+    return 0
+
+
 def retirer_le_reseau_du_jeu(lancer: Executer) -> None:
     """`nel3ab-lbp-jeu` retiré une fois les services arrêtés, s'il existe.
 
@@ -1281,6 +1334,7 @@ ACTIONS = (
     "arreter",
     "nettoyer",
     "sauvegarder",
+    "redemarrer-refresh",
     "import-demarrer",
     "import-redemarrer-refresh",
     "import-arreter",
@@ -1300,6 +1354,8 @@ def principal(arguments: list[str], maison: Path | None = None) -> int:
         return nettoyer(r)
     if action == "sauvegarder":
         return sauvegarder(r)
+    if action == "redemarrer-refresh":
+        return redemarrer_refresh(r)
     if action == "import-demarrer":
         return import_demarrer(r)
     if action == "import-redemarrer-refresh":

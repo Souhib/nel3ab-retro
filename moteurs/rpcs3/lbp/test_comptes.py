@@ -9,14 +9,17 @@ le nom proposé) sont comparés à l'original, chargé par son chemin, et aux
 vecteurs que le worker partage avec le salon.
 """
 
+import contextlib
 import fcntl
 import importlib.util
+import io
 import json
 import os
 import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from moteurs.rpcs3.lbp import commun, comptes, essai
 
@@ -164,6 +167,7 @@ class Synchronisation(unittest.TestCase):
             self.journal,
             self.banc.horloge.dormir,
             self.banc.horloge,
+            redemarrer=self.banc.refresh.redemarrer,
         )
 
     def compte(self, login):
@@ -264,6 +268,76 @@ class Synchronisation(unittest.TestCase):
         self.assertEqual(code, commun.RATE)
         self.assertEqual(self.recherches(), [429] * (comptes.ESSAIS_429 + 1))
         self.assertIn("429", self.sortie.texte)
+
+    def test_le_faux_refresh_perd_son_travailleur_a_chaque_ligne_de_commande(self):
+        """Le double joue ce que le labo final a prouvé: une ligne de commande, même sans
+        effet, remplace le travailleur du Refresh qui tourne; un redémarrage le lui rend."""
+        refresh = self.banc.refresh
+        self.assertTrue(refresh.travailleur_vivant)
+        refresh.cli(["--set-default", "-u", "personne"])
+        self.assertFalse(refresh.travailleur_vivant)
+        self.assertEqual(
+            refresh.journal_refresh, ["Worker is shutting down as we've been replaced."]
+        )
+        refresh.redemarrer()
+        self.assertTrue(refresh.travailleur_vivant)
+
+    def lignes_refresh(self) -> list[dict]:
+        lignes = [json.loads(un) for un in self.sortie.texte.splitlines()]
+        return [un for un in lignes if un.get("etape") == "refresh"]
+
+    def test_une_synchronisation_qui_cree_rend_son_travailleur_au_refresh_de_l_unite(self):
+        """Labo final du 7 décembre 2026: chaque `--new-user` arrêtait le travail de fond du
+        Refresh de l'unité (« Worker is shutting down as we've been replaced »). Le passage
+        le redémarre une fois à sa fin. Le jumeau: un passage qui n'a rien créé ne redémarre
+        rien."""
+        personnes = [comptes.Membre(f"{x}@x.y", "", 1, True, False) for x in "ab"]
+        self.assertEqual(self.lancer(personnes, {"a@x.y": "Alpha", "b@x.y": "Beta"}), 0)
+        self.assertTrue(self.banc.refresh.travailleur_vivant)
+        self.assertEqual(self.banc.refresh.redemarrages, 1)
+        self.assertEqual(
+            [(un["lignes_de_commande"], un["redemarre"]) for un in self.lignes_refresh()],
+            [(2, True)],
+        )
+        appels = len(self.banc.refresh.cli_appels)
+        self.assertEqual(self.lancer(personnes, {}), 0)
+        self.assertEqual(len(self.banc.refresh.cli_appels), appels)
+        self.assertEqual(self.banc.refresh.redemarrages, 1)
+        self.assertEqual(len(self.lignes_refresh()), 1)
+
+    def test_une_ligne_de_commande_qui_echoue_a_deja_remplace_le_travailleur(self):
+        """Le serveur se construit avant de lire ses options: une commande qui sort sur 139
+        a remplacé le travailleur aussi, et le passage redémarre Refresh."""
+        vrai = self.banc.refresh.cli
+        self.banc.refresh.cli = lambda a: (vrai(["--set-default", "-u", "x"]), (139, "boum"))[1]
+        code = self.lancer([comptes.Membre("a@x.y", "", 1, True, False)], {"a@x.y": "Alpha"})
+        self.banc.refresh.cli = vrai
+        self.assertEqual(code, commun.RATE)
+        self.assertEqual(self.banc.refresh.redemarrages, 1)
+        self.assertTrue(self.banc.refresh.travailleur_vivant)
+
+    def test_un_redemarrage_rate_fait_sortir_sur_11_et_le_dit(self):
+        def rate():
+            raise commun.RelaisError("/usr/bin/env a rendu 10: nel3ab-lbp-refresh ne tourne pas")
+
+        code = comptes.synchroniser(
+            [comptes.Membre("a@x.y", "", 1, True, False)],
+            {"a@x.y": "Alpha"},
+            self.comptes,
+            self.ouvrir,
+            self.banc.refresh.cli,
+            self.journal,
+            self.banc.horloge.dormir,
+            self.banc.horloge,
+            redemarrer=rate,
+        )
+        self.assertEqual(code, commun.RATE)
+        (ligne,) = self.lignes_refresh()
+        self.assertFalse(ligne["redemarre"])
+        self.assertIn("ne tourne pas", ligne["raison"])
+        self.assertTrue(
+            comptes.compte_valide(self.compte("a@x.y")), "le compte est fait quand même"
+        )
 
     def test_un_second_passage_ne_touche_a_rien_et_ne_lance_aucun_relais(self):
         personnes = [comptes.Membre("a@x.y", "", 1, True, False)]
@@ -371,6 +445,7 @@ class Principal(unittest.TestCase):
         contenu = {
             "relais": ["/bin/false"],
             "refresh_cli": ["/bin/false"],
+            "redemarrer_refresh": ["/bin/false"],
             "comptes": str(self.dossier / "comptes"),
             "personnes": str(self.dossier / "people.json"),
             "tailscaled": str(self.dossier / "absente.sock"),
@@ -379,6 +454,31 @@ class Principal(unittest.TestCase):
         chemin = self.dossier / "outils.json"
         chemin.write_text(json.dumps(contenu))
         return chemin
+
+    def test_par_la_ligne_de_commande_la_commande_d_outils_json_redemarre_refresh(self):
+        """La synchronisation à la main, comme celle de l'unité, passe par `principal`: elle
+        lit la commande de redémarrage dans outils.json et la lance une fois, après avoir créé
+        un compte; un second passage, qui ne crée rien, ne la lance pas."""
+        banc = essai.Banc()
+        self.addCleanup(banc.fermer)
+        tailscaled = essai.FauxTailscaled(
+            self.dossier, essai.statut_tailnet([("a@x.y", "Alpha"), ("b@x.y", "Beta")])
+        )
+        self.addCleanup(tailscaled.fermer)
+        lances = self.dossier / "redemarrages"
+        chemin = self.config(
+            relais=banc.argv_relais(),
+            tailscaled=str(tailscaled.chemin),
+            redemarrer_refresh=["/bin/sh", "-c", f'echo redemarrage >> "{lances}"'],
+        )
+        with (
+            mock.patch.object(comptes.commun, "CliRefresh", lambda _prefixe: banc.refresh.cli),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(comptes.principal(["synchroniser", "--config", str(chemin)]), 0)
+            self.assertEqual(lances.read_text().splitlines(), ["redemarrage"])
+            self.assertEqual(comptes.principal(["synchroniser", "--config", str(chemin)]), 0)
+        self.assertEqual(lances.read_text().splitlines(), ["redemarrage"])
 
     def test_tailscaled_muet_refuse_sans_rien_creer(self):
         code = comptes.principal(["synchroniser", "--config", str(self.config())])

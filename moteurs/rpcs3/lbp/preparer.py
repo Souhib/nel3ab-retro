@@ -44,7 +44,8 @@ refusé, jamais écrasé (un mot de passe refait couperait Refresh de sa base):
   `importer` et `verifier`: la commande du relais (qui porte les adresses de Refresh et de
   RPCN), celle de la ligne de commande de Refresh (`services.argv_refresh_cli`), le dossier
   des comptes (le même que celui de `lbp.json`), les pseudos du salon, la socket de
-  tailscaled, et les
+  tailscaled, la commande qui redémarre le Refresh de l'unité après une synchronisation, et
+  les
   trois commandes `import-*` des services. Les commandes nomment l'arbre d'où la préparation
   est lancée: la racine de l'arbre principal, comme l'unité;
 - le magasin des niveaux, copié avec le SHA-1 de chaque fichier vérifié contre son nom et
@@ -600,6 +601,7 @@ def configuration_outils(r: Racines, utilisateur: str, depot: Path = services.DE
             utilisateur=utilisateur,
         ),
         "refresh_cli": services.argv_refresh_cli(r, utilisateur),
+        "redemarrer_refresh": commande_des_services(depot, "redemarrer-refresh"),
         "comptes": str(r.config / "comptes"),
         "personnes": str(r.etat.parent / PERSONNES),
         "tailscaled": str(comptes.TAILSCALED),

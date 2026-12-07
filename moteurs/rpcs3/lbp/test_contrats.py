@@ -260,6 +260,7 @@ class Compte(Essai):
             self.banc.relais,
             self.banc.refresh.cli,
             commun.Journal(_Tampon()),
+            redemarrer=self.banc.refresh.redemarrer,
         )
         self.assertEqual(code, 0)
         self.atelier = self.maison.atelier()
@@ -411,6 +412,10 @@ class Outils(Essai):
                 comptes.TAILSCALED,
             ),
         )
+        self.assertEqual(
+            config.redemarrer_refresh, preparer.commande_des_services(DEPOT, "redemarrer-refresh")
+        )
+        self.assertIn(config.redemarrer_refresh[-1], services.ACTIONS)
         self.assertEqual(sorted(config.import_), sorted(commun.COMMANDES_IMPORT))
         for cle, argv in config.import_.items():
             self.assertEqual(argv[-1], preparer.COMMANDES_IMPORT[cle])
@@ -494,6 +499,7 @@ class Chaine(test_modeles.Banc):
             banc.relais,
             banc.refresh.cli,
             commun.Journal(_Tampon()),
+            redemarrer=banc.refresh.redemarrer,
         )
         self.assertEqual(code, 0)
         modeles.construire_un(
@@ -577,6 +583,26 @@ class ImportCommeLOutil(unittest.TestCase):
             p.name.rsplit("-", 1)[0] for p in (self.maison.r.etat / "journaux").iterdir()
         )
         self.assertEqual(journaux, ["nel3ab-lbp-import-postgres", "nel3ab-lbp-import-refresh"])
+
+    def test_la_commande_de_redemarrage_d_outils_json_redemarre_le_refresh_de_l_unite(self):
+        """Celle que la synchronisation des comptes lance après une ligne de commande de
+        Refresh: un sous-processus, depuis l'arbre qu'outils.json nomme, le faux docker en tête
+        du PATH. Le jumeau: l'unité arrêtée, elle refuse et l'outil le voit."""
+        with self.assertRaisesRegex(commun.RelaisError, "ne tourne pas"):
+            commun.executer_commande(self.config.redemarrer_refresh)
+        docker = FauxDocker(self.etat())
+        horloge_ = Horloge()
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            mock.patch.dict(services.RPCN_FICHIERS, {"rpcn": EMPREINTE_RPCN}),
+        ):
+            self.assertEqual(
+                services.demarrer(self.maison.r, docker, UTILISATEUR, horloge_.attendre, horloge_),
+                0,
+            )
+        Path(self.env["NEL3AB_LBP_FAUX_ETAT"]).write_text(json.dumps(docker.etat))
+        commun.executer_commande(self.config.redemarrer_refresh)
+        self.assertEqual(self.etat()["redemarrages"], ["nel3ab-lbp-refresh"])
 
     def test_jumeau_l_import_refuse_pendant_que_l_unite_tourne(self):
         etat = self.etat()

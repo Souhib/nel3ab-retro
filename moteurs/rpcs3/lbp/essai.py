@@ -17,7 +17,12 @@ Aucune salle ni aucun outil de production ne charge ce module.
   seule (401 sous le rôle Trusted), les rôles de l'API d'administration, la
   ligne de commande et ses codes (0, 1, 139). Son limiteur vit en mémoire et
   `redemarrer` le vide, comme un vrai redémarrage ; les utilisateurs, les
-  niveaux et les jetons restent, comme dans PostgreSQL.
+  niveaux et les jetons restent, comme dans PostgreSQL. Son travailleur de fond
+  aussi suit le vrai : chaque passage de la ligne de commande en crée un et
+  efface les autres (`WorkerManager.cs:32`, `GameDatabaseContext.Workers.cs:12`),
+  et le Refresh qui tourne s'arrête alors de travailler (« Worker is shutting
+  down as we've been replaced », `WorkerManager.cs:97`) jusqu'à son
+  redémarrage, qui lui en crée un neuf (labo final du 7 décembre 2026).
 """
 
 import base64
@@ -338,6 +343,12 @@ class FauxRefresh:
         self.montrer_les_utilisateurs = True
         self.demandes: list[tuple[str, str, int]] = []
         self.cli_appels: list[list[str]] = []
+        #: Les travailleurs de fond: celui de la base (une seule ligne de la classe Refresh)
+        #: et celui du Refresh qui tourne; les lignes de son journal qui en parlent.
+        self._travailleurs = 1
+        self.travailleur_en_base = 1
+        self.mon_travailleur = 1
+        self.journal_refresh: list[str] = []
         self._verrou = threading.RLock()
         self._prochain = 1
         double = self
@@ -397,11 +408,30 @@ class FauxRefresh:
     # -- l'état ---------------------------------------------------------------------------------
 
     def redemarrer(self, pas_pret: int = 0) -> None:
-        """Un redémarrage : le limiteur en mémoire repart de zéro, la base reste."""
+        """Un redémarrage : le limiteur en mémoire repart de zéro, la base reste, et le
+        serveur neuf se crée un travailleur, qui remplace tout autre."""
         with self._verrou:
             self.limiteur = Limiteur(self.horloge)
             self.redemarrages += 1
             self.pas_pret = pas_pret
+            self.mon_travailleur = self._nouveau_travailleur()
+
+    def _nouveau_travailleur(self) -> int:
+        """`CreateWorker`: efface les travailleurs de la classe Refresh, en ajoute un."""
+        self._travailleurs += 1
+        self.travailleur_en_base = self._travailleurs
+        return self._travailleurs
+
+    @property
+    def travailleur_vivant(self) -> bool:
+        """Le Refresh qui tourne travaille encore: son travailleur est celui de la base. Au
+        premier contact manqué, il s'arrête pour de bon, jusqu'à son redémarrage."""
+        with self._verrou:
+            vivant = self.mon_travailleur == self.travailleur_en_base
+            if not vivant and self.mon_travailleur is not None:
+                self.journal_refresh.append("Worker is shutting down as we've been replaced.")
+                self.mon_travailleur = None
+            return self.mon_travailleur is not None
 
     def ajouter_niveau(
         self, racine: str, titre: str, editeur: str, jeu: int = 0, sous_niveau: bool = False
@@ -442,6 +472,9 @@ class FauxRefresh:
     def cli(self, arguments: list[str]) -> tuple[int, str]:
         with self._verrou:
             self.cli_appels.append(list(arguments))
+            # Le serveur se construit avant de lire ses options: son travailleur remplace
+            # celui du Refresh qui tourne, quelle que soit la commande et son issue.
+            self._nouveau_travailleur()
             options: dict[str, str | bool] = {}
             i = 0
             while i < len(arguments):

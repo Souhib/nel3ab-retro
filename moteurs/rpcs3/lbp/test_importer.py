@@ -511,6 +511,7 @@ class Principal(unittest.TestCase):
         config = {
             "relais": ["inutilise"],
             "refresh_cli": ["inutilise"],
+            "redemarrer_refresh": ["inutilise"],
             "comptes": "/nulle/part/comptes",
             "personnes": "/nulle/part/people.json",
             "tailscaled": "/nulle/part/tailscaled.sock",

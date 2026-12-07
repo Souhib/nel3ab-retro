@@ -37,6 +37,13 @@ une salle n'a ni les accès de création de RPCN ni ceux de Refresh.
    (`--new-user`, comme au labo serveur), puis relu par l'API.
 8. Le fichier de compte, en dernier, mode 600 :
    `{"npid": ..., "mot_de_passe": "<64 hex majuscules>"}`.
+9. À la fin du passage, s'il a lancé au moins une ligne de commande de Refresh,
+   réussie ou non : le Refresh de l'unité redémarré, par la commande
+   `redemarrer_refresh` d'outils.json (`services.py redemarrer-refresh`). Chaque
+   ligne de commande crée le travailleur de fond de Refresh et efface celui du
+   Refresh qui tourne, qui cesse alors son travail de fond (labo final du
+   7 décembre 2026) ; le redémarrage lui en rend un. Un passage qui n'a rien
+   créé ne redémarre rien.
 
 Les recherches d'utilisateur dans Refresh (`users/name`, deux ou trois par
 personne neuve) tiennent sa limite : au plus 29 par fenêtre glissante de 180 s,
@@ -59,6 +66,7 @@ import http.client
 import json
 import os
 import socket
+import subprocess
 import sys
 import time
 import unicodedata
@@ -532,9 +540,15 @@ def synchroniser(
     journal: commun.Journal,
     dormir: Callable[[float], None] = time.sleep,
     horloge: Callable[[], float] = time.monotonic,
+    *,
+    redemarrer: Callable[[], None],
 ) -> int:
-    passage = Synchronisation(comptes, ouvrir, cli, journal, dormir, horloge)
+    """Un passage. `redemarrer` redémarre le Refresh de l'unité: appelé à la fin dès qu'une
+    ligne de commande de Refresh a tourné, réussie ou non (`rendre_le_travailleur`)."""
+    cli_comptee = _Comptee(cli)
+    passage = Synchronisation(comptes, ouvrir, cli_comptee, journal, dormir, horloge)
     bilan: dict[str, int] = {}
+    refus = None
     try:
         with commun.verrou(passage.comptes):
             for membre in personnes:
@@ -543,11 +557,49 @@ def synchroniser(
                 bilan[ligne["etat"]] = bilan.get(ligne["etat"], 0) + 1
     except commun.OccupeError as occupe:
         journal(etape="refus", raison=str(occupe))
-        return commun.REFUS
+        refus = commun.REFUS
     finally:
         passage.fermer()
+        travailleur_rendu = rendre_le_travailleur(cli_comptee.lancees, redemarrer, journal)
+    if refus is not None:
+        return refus
     journal(etape="bilan", membres=len(personnes), **bilan)
-    return commun.RATE if bilan.get("refus") else 0
+    return commun.RATE if bilan.get("refus") or not travailleur_rendu else 0
+
+
+class _Comptee:
+    """La ligne de commande de Refresh, et combien de fois elle a été lancée."""
+
+    def __init__(self, cli: Callable[[list[str]], tuple[int, str]]) -> None:
+        self._cli = cli
+        self.lancees = 0
+
+    def __call__(self, arguments: list[str]) -> tuple[int, str]:
+        # Comptée avant de tourner: une commande qui échoue a déjà construit son serveur.
+        self.lancees += 1
+        return self._cli(arguments)
+
+
+def rendre_le_travailleur(
+    lancees: int, redemarrer: Callable[[], None], journal: commun.Journal
+) -> bool:
+    """Le Refresh de l'unité redémarré si ce passage a lancé sa ligne de commande.
+
+    Refresh v3.7.2 crée un travailleur de fond dès qu'il construit son serveur, ligne de
+    commande comprise, et efface les autres: chaque `--new-user` arrêtait le travail de fond
+    du Refresh de l'unité (nettoyage, statistiques, Cool Levels, fin des sanctions) jusqu'à
+    son redémarrage (labo final du 7 décembre 2026, « Worker is shutting down as we've been
+    replaced »). Un passage qui n'a rien créé ne redémarre rien. Rend faux si le redémarrage
+    a échoué: le journal le dit, et l'outil sort sur 11."""
+    if not lancees:
+        return True
+    try:
+        redemarrer()
+    except (commun.RelaisError, OSError, subprocess.SubprocessError) as erreur:
+        journal(etape="refresh", lignes_de_commande=lancees, redemarre=False, raison=str(erreur))
+        return False
+    journal(etape="refresh", lignes_de_commande=lancees, redemarre=True)
+    return True
 
 
 def principal(arguments: list[str]) -> int:
@@ -574,6 +626,7 @@ def principal(arguments: list[str]) -> int:
             lambda: commun.Relais(config.relais, erreurs),
             commun.CliRefresh(config.refresh_cli),
             journal,
+            redemarrer=lambda: commun.executer_commande(config.redemarrer_refresh),
         )
     except commun.ConfigError as erreur:
         sys.stderr.write(f"comptes: {erreur}\n")

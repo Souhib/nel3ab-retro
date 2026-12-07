@@ -36,6 +36,10 @@ contre l'autre :
 - `refresh_cli` : le début de la commande qui lance la ligne de commande de
   Refresh sur la base des services (`--new-user`, `--set-trusted`...). Sa forme
   est celle des services, pas d'ici ;
+- `redemarrer_refresh` : la commande qui redémarre le Refresh de l'unité
+  (`services.py redemarrer-refresh`) ; la synchronisation des comptes la lance
+  dès qu'elle a lancé la ligne de commande de Refresh, qui arrête le travail de
+  fond du Refresh qui tourne (labo final du 7 décembre 2026) ;
 - `comptes`, `personnes`, `tailscaled` : le dossier des comptes, le fichier
   des pseudos du salon (lu seulement) et la socket de tailscaled ;
 - `import` (facultatif) : les commandes `demarrer`, `redemarrer_refresh` et
@@ -737,6 +741,7 @@ class CliRefresh:
 class Config(NamedTuple):
     relais: list[str]
     refresh_cli: list[str]
+    redemarrer_refresh: list[str]
     comptes: Path
     personnes: Path
     tailscaled: Path
@@ -747,6 +752,7 @@ CONFIG = Path.home() / ".config/nel3ab/lbp/outils.json"
 CLES_CONFIG = {
     "relais",
     "refresh_cli",
+    "redemarrer_refresh",
     "comptes",
     "personnes",
     "tailscaled",
@@ -789,6 +795,7 @@ def lire_config(chemin: Path) -> Config:
     return Config(
         relais=_argv(brut["relais"], "relais"),
         refresh_cli=_argv(brut["refresh_cli"], "refresh_cli"),
+        redemarrer_refresh=_argv(brut["redemarrer_refresh"], "redemarrer_refresh"),
         comptes=_absolu(brut["comptes"], "comptes"),
         personnes=_absolu(brut["personnes"], "personnes"),
         tailscaled=_absolu(brut["tailscaled"], "tailscaled"),

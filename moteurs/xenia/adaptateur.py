@@ -25,6 +25,7 @@ import shutil
 import time
 from pathlib import Path
 
+from moteurs.socle.elagage import elaguer
 from moteurs.socle.emplacement import dossier_sans_lien, ouvrir_sans_lien, sans_lien
 from moteurs.socle.fiche import Fiche
 from moteurs.socle.lancement import DEPOT, EngineLaunch, engine_environment
@@ -190,6 +191,7 @@ def backup(slot: Path) -> Path | None:
     target.mkdir()
     # Un lien de la partie est copié comme un lien: jamais lu, jamais suivi.
     shutil.copytree(source, target / "content", symlinks=True)
+    elaguer(slot, (target.name,))
     return target
 
 

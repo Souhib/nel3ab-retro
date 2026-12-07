@@ -39248,6 +39248,109 @@ service : le profil roulant ne démarre qu'avec un émulateur, et le premier
 vidage de la prochaine partie le dira. Le nombre de captures « creux » d'une
 vraie soirée : le rejeu en prévoit deux en 16 minutes.
 
+### Nuit du 6 au 7 décembre 2026 : les copies `backups/` ne grossissent plus sans fin
+
+Avant et après chaque partie, la salle recopie les sauvegardes de la personne
+dans un dossier daté de l'emplacement, sous `backups/`. C'est une bonne
+habitude : si une partie abîme une sauvegarde, la copie d'avant la rend. Mais
+rien ne retirait jamais ces copies. En préparant l'atelier LittleBigPlanet, on
+a vu ce que ça donnerait : un profil de LittleBigPlanet 3 avec sa lune de 61
+niveaux pèse 43,6 Mo, donc environ 87 Mo de plus à chaque partie, pour
+toujours. Le propriétaire a répondu à la question 14 de la proposition :
+élaguer, oui, dans un changement à part, avant la mise en service de
+LittleBigPlanet (ADR D80).
+
+**Ce que les emplacements gardaient.** Un relevé en lecture seule de l'état des
+salles, le 6 décembre à 23h40 UTC, sans écrire le nom d'aucun dossier
+personnel : 177 copies pour 1,87 Go dans les 21 emplacements qui en avaient.
+Presque tout est à la Switch (156 copies, 1,78 Go), et surtout à l'emplacement
+« débloqué » de Smash : 73 copies, 1,67 Go, parce que sa sauvegarde a grossi
+de 0,32 à 23,8 Mo au fil des parties. Les autres consoles ont au plus 8 copies
+par console. Aucune entrée de ces dossiers n'avait un autre nom que ceux des
+copies, ni un lien, ni un dossier en lecture seule. La proposition disait 179 :
+elle comptait aussi quatre copies hors des emplacements joués (deux dans un
+dossier `history/` de la Xbox 360, deux dans `save-recovery/`), et pas les deux
+copies de la partie de Smash du soir.
+
+**Combien en garder.** Vingt par emplacement, la nouvelle comprise. Le chiffre
+vient du même relevé : le jour le plus chargé, un emplacement Switch a fait 17
+copies en 24 heures (en septembre), Smash 14, et la plus longue soirée 9
+copies. Avec vingt, au soir du jour le plus chargé qu'on ait vu, la copie
+d'avant ce jour est encore là. Plus ancien, l'état d'un emplacement reste dans
+la copie chiffrée sur le NAS, qui photographie les emplacements entiers toutes
+les heures depuis le 21 novembre et garde ses photos 48 heures, 31 jours, 13
+semaines puis 24 mois. Une limite d'âge (« plus vieilles que N jours ») a été
+écartée : elle viderait un emplacement que personne n'a joué depuis longtemps,
+comme celui de Mario Tennis, pas ouvert depuis 37 jours, dont ces copies sont
+la seule histoire locale. Dix copies garderaient 0,24 Go de moins pour Smash,
+mais un jour comme le plus chargé perdrait l'état d'avant ce jour.
+
+**Ce qui est retiré, et rien d'autre.** Seuls les dossiers que la copie
+elle-même a nommés : la date UTC à la seconde, suivie ou non de nanosecondes.
+Un autre nom, une date impossible (un treizième mois), un fichier ou un lien
+qui porte un tel nom : laissés là, et pas comptés. L'ordre se lit dans le nom,
+pas dans la date du dossier : la copie recopie sur le dossier la date de ce
+qu'elle copie, si bien que la date du dossier ment. Les nanosecondes se
+comparent comme des nombres, pas comme du texte, où « 10 » viendrait avant
+« 9 ». La copie qui vient d'être faite n'est jamais retirée, même si un
+dossier posé là se dit plus récent.
+
+**Sans suivre aucun lien.** Le conteneur du moteur écrit dans l'emplacement,
+donc il pourrait y laisser un lien vers un dossier de l'hôte (la règle D36 du
+22 novembre). Le dossier `backups` s'ouvre sans suivre de lien, puis chaque
+copie se retire depuis ce dossier ouvert, son « descripteur », et pas par son
+chemin. Un essai remplace `backups` par un lien vers un dossier de l'hôte qui
+porte les mêmes noms, juste après son ouverture : le vrai dossier est élagué,
+celui de l'hôte reste intact. Le même essai, avec un retrait par le chemin,
+vide le dossier de l'hôte.
+
+**Où.** Une fonction du socle, `elaguer`, appelée à la fin de chacune des sept
+fonctions qui font ces copies (Switch, Switch 2, Xbox 360 et son canari,
+PS2, PS3, PS4), une fois la nouvelle copie faite : une copie qui échoue ne
+retire rien. Elle est recopiée telle quelle dans le script de la Switch, qui
+ne lit pas le socle, et un essai compare les deux textes. Une copie qui résiste
+au retrait est dite dans le journal du worker, et la suivante est essayée :
+l'élagage n'arrête jamais une partie, ni l'écriture du journal du moteur qui
+suit la copie de fin.
+
+**Deux pièges trouvés en route.**
+
+- La restauration d'une copie Switch commence par copier l'état présent, par
+  précaution. Cette copie élague maintenant : restaurer la plus ancienne de
+  21 copies l'aurait retirée juste avant de la lire. L'essai a été écrit avant
+  la correction, et il était rouge (« fichier introuvable » sur la copie
+  choisie). La copie reçoit désormais les noms à garder.
+- Le banc doré, qui lance les vrais scripts des salles sans Docker, remplace
+  une fonction de Python qui lit les fichiers (`os.stat`) avant que le script
+  charge `shutil`, le module qui retire les dossiers. Or `shutil` décide à son
+  chargement s'il sait retirer par descripteur, en regardant justement cette
+  fonction. Dans le banc, il croyait ne pas savoir, et refusait ce que la vraie
+  salle fait. Le banc charge maintenant `shutil` avant de remplacer quoi que
+  ce soit, comme un Python neuf. Leçon : un faux posé avant les imports d'un
+  programme change ce que ses bibliothèques détectent en se chargeant.
+
+**Ce qui est prouvé.** 17 essais : la borne (vingt copies, rien ne part ;
+vingt et une, la plus ancienne), l'ordre par le nom, la copie du moment
+gardée, onze entrées étrangères jamais comptées, les liens, une copie qui
+résiste, chacune des sept fonctions branchée, et chaque vrai script lancé
+comme par le worker sur un emplacement de 25 copies, qui en garde vingt avec
+les mêmes commandes Docker que son fichier doré. 25 mutants, tous vus rouges.
+Aucun fichier doré n'a changé.
+
+**Ce que ça retirera, et ce qui n'est pas prouvé.** Rien n'a été retiré à la
+main. À la première partie de chaque emplacement trop plein après la fusion,
+la salle retirera, au compte d'aujourd'hui, 66 copies et 1,2 Go, toutes
+Switch : 53 copies et 1,19 Go chez Smash, 11 chez Mario Tennis, 2 dans un
+emplacement `neuve`. Les autres consoles ont moins de vingt copies par
+emplacement. Pas prouvé : que les photos du NAS gardent bien chacune de ces
+copies (son dépôt n'a pas été relu, sa règle et ses passages horaires le
+disent). La page de profil du salon compte les copies d'une personne : elle
+en montrera vingt au plus.
+
+**État.** Sur la branche `chantier/elagage-sauvegardes`, pas encore fusionnée
+dans `main`. À la fusion, rien à relancer : chaque salle relit son script et
+le socle à chaque départ.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -42082,3 +42185,17 @@ Quand elle est pleine, l'envoi attend : le temps passé ainsi
 **Cookie (d'une connexion)** : le numéro que le noyau donne à une connexion,
 qui la distingue d'une autre qui reprendrait plus tard les mêmes adresses et
 ports. Sans rapport avec les cookies d'un navigateur.
+
+**Élagage (des copies `backups/`)** : le retrait des plus anciennes copies
+qu'une salle fait des sauvegardes d'un emplacement avant et après chaque
+partie. Depuis la décision D80, chaque emplacement en garde vingt, la plus
+récente comprise.
+
+**Fenêtre glissante** : une durée fixe (ici 24 heures) qu'on fait avancer
+sur toute la période mesurée, pour trouver le moment le plus chargé, quel que
+soit le jour du calendrier où il tombe.
+
+**`shutil`** : le module de la bibliothèque standard de Python qui copie et
+retire des arbres de dossiers (`copytree`, `rmtree`). Son `rmtree` sait
+retirer un dossier depuis un dossier déjà ouvert (`dir_fd`), sans repasser
+par un chemin où un lien pourrait apparaître.

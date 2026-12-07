@@ -682,6 +682,13 @@ machine".
   judged. Switched to CLOCK_REALTIME, the worker agreed with itself and the
   test stayed green. Stamp the way the producer does: for `capture.py`,
   `time.monotonic_ns() // 1000` in a fresh `python3`.
+- **A fake set before a program's imports changes what its libraries detect.**
+  On 2026-12-07, the golden bench replaced `os.stat` before the room script
+  imported `shutil`, which decides at import whether it can remove a tree
+  from a folder descriptor. On the bench `rmtree(dir_fd=)` raised
+  `NotImplementedError`; in the real room it works. Load such libraries
+  before installing the fake, or install it after the program's imports,
+  and check the real interpreter's answer once.
 - **A test that copies the production loop tests its copy.** The same day,
   the two-capture test rebuilt the accept loop of `Ingress::bind` around
   `receive`, release included. Removing the release from the real loop passed

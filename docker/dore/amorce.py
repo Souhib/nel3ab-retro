@@ -45,6 +45,13 @@ import json
 import os
 import runpy
 import selectors
+
+# Chargé AVANT que `principal` remplace `os.stat`: `shutil` décide à son import
+# s'il retire un dossier par descripteurs (`_use_fd_functions` exige le vrai
+# `os.stat` dans `os.supports_dir_fd`). Chargé après, il se croit sur une
+# plateforme qui ne sait pas le faire, et `rmtree(dir_fd=)` refusait dans le banc
+# ce que la vraie salle fait (l'élagage des copies, ADR D80, 6 décembre 2026).
+import shutil  # noqa: F401 -- seul son import compte, voir au-dessus
 import subprocess
 import time
 from pathlib import Path

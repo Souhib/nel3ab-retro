@@ -35,8 +35,9 @@ room = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(room)
 # Sous les mêmes noms que dans moteurs/xenia/adaptateur.py: `profiles` et
 # `backup` y sont recopiées telles quelles (test_adaptateur.py compare leur arbre).
-dossier_sans_lien, ouvrir_sans_lien, sans_lien = (
+dossier_sans_lien, elaguer, ouvrir_sans_lien, sans_lien = (
     room.dossier_sans_lien,
+    room.elaguer,
     room.ouvrir_sans_lien,
     room.sans_lien,
 )
@@ -199,6 +200,7 @@ def backup(slot: Path) -> Path | None:
     target.mkdir()
     # Un lien de la partie est copié comme un lien: jamais lu, jamais suivi.
     shutil.copytree(source, target / "content", symlinks=True)
+    elaguer(slot, (target.name,))
     return target
 
 

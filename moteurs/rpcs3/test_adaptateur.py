@@ -4777,6 +4777,7 @@ class Principal(unittest.TestCase):
                 "moteurs.socle",
                 "moteurs.socle.consoles",
                 "moteurs.socle.disque",
+                "moteurs.socle.elagage",
                 "moteurs.socle.emplacement",
                 "moteurs.socle.fiche",
                 "moteurs.socle.lancement",

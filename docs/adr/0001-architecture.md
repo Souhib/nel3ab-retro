@@ -9838,9 +9838,13 @@ restarting Caddy cuts the players' connections.
        --source-lbp3 "$LABO/final/salles/sources/lbp3/BCES01663_USER1"
    ```
 
-   Keep `final/salles/sources/` until the production templates are built.
-   The rest of `final/` (54 GB apparent on 2026-12-07, 08:15 UTC) goes on the
-   owner's decision.
+   Keep `final/salles/sources/`: the templates are rebuilt from it. On
+   2026-12-07, after the templates were built, the owner had the three copies
+   of the rooms' state deleted (49.7 GiB): their `journaux/` and
+   `plantages/` folders and their `garde.json`, `exit.json` and
+   `emulator.log` stay at their paths (175 files, 265 MiB), because the
+   reports cite them. `final/` then held 4.3 GB, 3.6 GB of it the two
+   prepared lab homes.
 6. The unit, which needs sudo. Starting it creates the accounts, then
    restarts Refresh once if it created any:
 
@@ -9886,7 +9890,10 @@ writes a last dump. Not tried.
   green at 01:31 UTC. `just audit` was red on `main` with those two
   identifiers and green with 1.0.157; Rust's format, lints, 608 tests and
   `gpu-test` passed with it (051dfae, merged at 09:39:41 UTC, CI green). The
-  installed worker binary keeps 1.0.151 until it is rebuilt.
+  owner then had the worker rebuilt, with no room running and no service
+  restarted (`cargo build --release -p nel3ab-worker`, 09:51 UTC): the
+  binary changed from `79459b5d…` to `8f6961ec…`, carries `serde_json`
+  1.0.157, and the next room start runs it.
 - Step 3: `preparer`, exit 0 in 39.0 s; its 39 folders (with their parents)
   in 700, the secrets in 600, the store's 145,742 files copied.
 - Step 4: the plan, 2,541 levels, SHA-256 `44ee045b…`, the same as the third

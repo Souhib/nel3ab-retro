@@ -39957,12 +39957,15 @@ Un rouge est venu en chemin, sans lien avec l'atelier. La CI de `main` a
 refusé le push : deux alertes de sécurité publiées dans la nuit visaient
 `serde_json`, une bibliothèque Rust du worker. La fusion ne touchait pas au
 Rust, et le même fichier de versions était vert six heures plus tôt. La
-version 1.0.157 les corrige (051dfae). Le worker en service garde l'ancienne
-version jusqu'à sa prochaine reconstruction.
+version 1.0.157 les corrige (051dfae). Le propriétaire a fait reconstruire
+le worker dans la foulée, sans salle en marche et sans rien relancer : la
+prochaine salle lancée prend le nouveau binaire.
 
 **État.** En service. Les profils sources des modèles sont dans
-`~/nel3ab-labo/playstation/essais/lbp-niveaux/final/salles/sources/`. Le
-reste des labos (54 Go) attend la décision du propriétaire.
+`~/nel3ab-labo/playstation/essais/lbp-niveaux/final/salles/sources/`. Les
+trois copies de l'état des salles des labos (près de 50 Go) sont supprimées,
+sur la décision du propriétaire ; les journaux qu'elles contenaient et que les
+rapports citent restent à leur place.
 
 ## 12. Glossaire complet
 

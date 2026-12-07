@@ -10785,12 +10785,236 @@ needs sudo.
    `journalctl -u nel3ab-control | grep "liste stricte"` stays empty;
    otherwise it names the console whose root the lobby does not read.
 
-### D84: reserved for another work site of 2026-12-07, written in its own branch
+### D84: Our Refresh: the official v3.7.2 image with three rebuilt assemblies that add the 2023 archive's counters to level statistics, 2026-12-07
 
-This number belongs to `chantier/refresh-archive` (our Refresh), which
-writes its decision in its own branch and reaches `main` after this one. The
-line holds the place so that D85 keeps the order `tools/adr-numeros.py`
-requires; that branch's D84 replaces it at its merge.
+The owner, 2026-12-07, word for word: « Oui je veux les chiffres de
+l'archive dans les compteurs, car du coup quand je veux afficher les "plus
+likés" y'a pas de classement », then « tu peux faire une version de refresh à
+nous ».
+
+**What Refresh does.** Its rankings sort on `GameLevelStatistics`: most
+hearted on `FavouriteCount` (`GameDatabaseContext.Levels.cs:405`), highest
+rated on `Karma` (`:450`), most played on `UniquePlayCount` and `PlayCount`
+(`:428`, `:439`), each with a `> 0` filter. Those counters are recalculated
+from Refresh's own relations (`GameDatabaseContext.Statistics.cs:158-191`). A
+play marks the level for recalculation five minutes later
+(`Relations.cs:583-596`, `Statistics.cs:209-216`), and a `Version` other than
+`LevelStatisticsVersion` (4 in v3.7.2, `Statistics.cs:91`, `:100`) does too;
+the statistics job recalculates 500 levels a minute (`ObjectStatisticsJob`).
+The workshop's server is read-only (D81): hearts and ratings are refused, so
+every ranking but « newest » stayed empty, and numbers written into the
+database would have been erased at the next recalculation.
+
+**Decision.**
+
+1. **A minimal patch of revision 4060ec45**
+   (`moteurs/rpcs3/lbp/refresh/0001-chiffres-de-l-archive.patch`, 452 lines,
+   SHA-256 `19a9c37c…`). When Refresh recalculates a level's statistics, it
+   adds the archive's counters to its own: hearts to `FavouriteCount` and
+   `FavouriteCountExcludingPublisher`, plays, unique plays (both), completions,
+   thumbs up and down (both); karma is computed after. The thumbs are added in
+   the rating recalculation itself, which `RateLevel` also calls. The
+   counters come from a read-only JSON file named by
+   `NEL3AB_ARCHIVE_STATISTICS`, keyed by each level's root resource (its
+   SHA-1). Without the variable, Refresh is upstream: same counters, version 4.
+   With it, a missing, unreadable or invalid file stops the server before it
+   touches its database (`Environment.Exit(1)`, like a broken configuration),
+   with a critical line that names the cause; the parser refuses unknown
+   keys, duplicate keys, a root that is not 40 lowercase hex digits, a count
+   outside 0 to 2³¹−1, and a star rating outside 1 to 5 or null. The level
+   statistics version becomes the first four bytes of the file's SHA-256 with
+   the sign bit set: negative, so upstream's version (positive, counting up)
+   never equals it, and another file gives another version. The statistics job
+   therefore recalculates every level once when the file arrives, again when
+   it changes, and again when the variable is removed.
+2. **The archive's columns** (`importer.py chiffres`, `slot` table of
+   `dry.db`): `hearts` = `heartCount`; `plays` = `playCount`, which is the sum
+   of the three games' plays on all 2,534 levels; `uniquePlays` =
+   `uniquePlayCount` (LBP2's) + `lbp1UniquePlayCount` +
+   `lbp3UniquePlayCount`, a player counted in two games counting twice;
+   `completions` = `completionCount`; `yay`, `boo` = `thumbsup`,
+   `thumbsdown`. Not carried: review, comment and photo counts (no content
+   behind them), and the creators' hearts (user rankings; the archive's
+   creators have no account here).
+3. **LBP1's stars.** LBP1 shows `averageRating`, which Refresh computes from
+   ratings (`GameLevel.CalculateAverageStarRating`: 5 a yay, 1 a boo, 3 a
+   neutral). From the archive's thumbs alone, most levels would read 4.8. The
+   archive holds the real LBP1 average (2.88 to 4.79 on our 729 LBP1 levels)
+   but not how many ratings make it, so a local rating cannot be weighed
+   against it. For a level whose file entry has `lbp1StarRating` (LBP1 levels
+   whose average is between 1 and 5: all 729), LBP1 shows the archive's
+   average, and a local rating does not move it; other levels keep Refresh's
+   formula, over live and archive thumbs. This takes one line in
+   `GameMinimalLevelResponse.FromOld` (`Refresh.Interfaces.Game`). Ratings are
+   refused anyway while the server is read-only.
+4. **One writer for the file.** `importer.py chiffres` writes
+   `~/.local/share/nel3ab/lbp/chiffres-archive.json` (`services.CHIFFRES`,
+   mode 600, keys sorted: the same inputs give the same bytes, hence the same
+   version). It refuses, writing nothing, unless the import receipt is that of
+   the same plan (`plan_sha256`), with no failure, and counts every titular
+   level of the plan as published or already present; each archive row must
+   carry its plan root and game. Its journal line gives the file's SHA-256 and
+   the version Refresh will print at startup.
+5. **The services.** `IMAGES["refresh"]` names our image by its identifier.
+   `demarrer` and `import-demarrer` refuse (10) before any container if the
+   image is missing or lacks our labels (`ETIQUETTES_REFRESH`: the recipe, the
+   patch's SHA-256, the source archive's SHA-256), naming the build command;
+   `demarrer` also refuses, before Docker, a missing or misshapen file, which
+   Refresh would refuse too, but the probe would only say so after 90 s. Only
+   the unit's Refresh gets the file (read-only mount) and the variable; the
+   import's Refresh and the command line run as upstream. The import publishes
+   before the file can exist (it is written from its receipt); the statistics
+   its Refresh recalculates carry version 4, and the unit's Refresh
+   recalculates them once. `preparer.py` names the build command, not a
+   `docker pull`, when our image is missing; `outils.json`, whose
+   `refresh_cli` names the image, changes. `verifier.py --chiffres` requires
+   each titular level's hearts, thumbs and unique plays to reach the file's.
+
+**The build** (`moteurs/rpcs3/lbp/refresh/`). `construire.py` checks the
+GitHub archive of the revision (SHA-256 `7ce940cd…`) and its 788 files
+(sorted list `7741d11f…`), writes the revision's git identity (`.git/HEAD`,
+the `origin` address, no git object), applies the patch with `patch
+--fuzz=0`, and runs `docker build` of the `Dockerfile`
+(`--provenance=false`, `BUILDX_GIT_INFO=false`): the compile stage starts
+from `mcr.microsoft.com/dotnet/sdk@sha256:89b44d89…` (9.0.312, runtime
+9.0.14, the compiler and runtime the official PDBs name: Roslyn
+4.14.0-3.26064.1, runtime 9.0.14+19c07820), mirrors upstream's build stage
+(`/build`, the same `restore` and `publish`), and has network only for the
+NuGet restore; the image is `FROM` the official image by digest, with only
+`Refresh.Database`, `Refresh.GameServer` and `Refresh.Interfaces.Game`
+(`.dll`, `.pdb`) copied over, owner 1001:1001, mode 0744 as upstream's, and
+our labels (title « Refresh (nel3ab) », a description that says it is
+modified). One difference from upstream's build: the restore runs with
+`NuGetAudit=false`. On 2026-12-07 the audit failed the restore of
+`Refresh.Core` (warnings as errors) on seven advisories published since the
+official build: MailKit 4.14.1 (GHSA-9j88-vvj5-vhgr, moderate) and
+SixLabors.ImageSharp 3.1.12 (GHSA-j3p4-wp97-rph4, -j9gm-c75j-xc9q,
+-jjfr-hcj7-qf5w, -v76p-62qx-wwq2 high; -gwg2-r3hj-4w44, -wmxv-xphr-5c9g
+moderate). Those packages are the official image's; the patch changes none,
+and upgrading them would be another decision. `manifeste.json`, written by
+the recipe alone, records the source, the SDK, the patch, the six copied
+files' SHA-256, the 113 NuGet packages restored (version and `.nupkg`
+SHA-256), and the image: `nel3ab/refresh:v3.7.2-archive.1`,
+`sha256:43c0c21df6a65e750c6ea0fe87af234ccc07427f177c67ba68e7c77b222c4fd4`,
+built 2026-12-07 15:54:40 UTC. Tests require `services.py`, the manifest, the
+patch file and the `Dockerfile` to agree. Network use for all of it: the
+SDK image and the NuGet packages, plus, for the provenance check only, the
+GitHub archive, one GitHub API call and the MCR tag list.
+
+**Proofs** (lab `~/nel3ab-labo/playstation/essais/lbp-niveaux/refresh-archive/`,
+2026-12-07, 14:55 to 16:16 UTC, recipe run from a `git archive` copy of the
+branch's tree):
+
+- **The source is the image's.** The lab's clone of the revision has the tree
+  `9dd6f608…` that GitHub gives for 4060ec45, and its 788 files equal the
+  GitHub archive's. Rebuilt unpatched by the recipe (`construire.py --amont`,
+  24 s), the 75 published files equal, byte for byte, the 75 files of
+  `/refresh/app` in the official image, read by `docker save`
+  (`preuves/comparaison-amont.json`).
+- **What the patch changes.** Patched, 16 files differ from that rebuild: the
+  three patched projects, and five that only reference `Refresh.Database`
+  (`Core`, `Interfaces.APIv3`, `Interfaces.Internal`, `Interfaces.Workers`,
+  `Workers`), whose PDB records the referenced assembly's identifier
+  (MVID), and whose DLL records its PDB's checksum. Their source did not
+  change and no member they call changed signature, so the image keeps the
+  official bytes of those five. Our image against the official one: 69 files
+  equal, 6 different, all six the patched build's
+  (`preuves/comparaison-retouche.json`).
+- **Refresh's own tests**, in the SDK container (`--network
+  container:` of a test PostgreSQL 17 in `--network none`; the test pool
+  learnt an existing server, `NEL3AB_ESSAI_PG`, in
+  `0002-essais.patch`, instead of Testcontainers, which needs Docker inside):
+  seven new tests (`Tests/Nel3ab/ArchiveStatisticsTests.cs`), green; eleven
+  mutants of the patch, each red on the test that names its defect (no
+  counters added; a non-upstream version without the file; the larger of the
+  two counts instead of the sum, red only on « a play after the archive
+  counts once »; an absent level given another's counters; a silent
+  fallback; a negative count; the job expecting upstream's version; LBP1's
+  stars as upstream; the thumbs forgotten; upstream's version stamped; an
+  unchecked root). The whole suite on the patched build: 574 passed, 2
+  skipped by upstream itself, none failed, 230.5 s.
+- **On a copy of the third final lab's database** (2,534 levels, the plan
+  `44ee045b…` that production imported), our image with the file written by
+  the real `importer.py chiffres` (2,534 levels, 729 LBP1 star ratings,
+  508,669 bytes, SHA-256 `5b1c7400…`, version −618892288). Refresh printed the
+  same SHA-256 and version at startup, and its job recalculated the 2,534
+  levels by itself in 5 min 7 s (batches of 500, about a minute apart).
+  Then: the first 20 of the API's four rankings (hearts, karma, unique
+  plays, plays) in the archive's exact order (266,665 hearts first); LBP2's
+  « most hearted » first 10 too; the five most hearted LBP1 levels showing
+  the archive's stars in the list and on the level page; a LBP2 play (allowed
+  while read-only) took a level from 3,902,424 to 3,902,425 plays at once, and
+  the job's recalculation at 16:10:23 kept 3,902,425 (one live play plus the
+  archive), unique plays likewise. Started without the variable, Refresh went
+  back by itself to upstream's counts in 5 min 20 s: rankings empty but for
+  that one live play. With the variable towards a missing or an invalid file,
+  it exited 1 in 1.2 s with its reason, in `--network none`, before looking
+  for its database. Refresh used 115 to 133 MiB.
+- **The nel3ab side**: `just moteurs-test` (696 tests) and `just
+  playstation-test` green; 27 mutants of the importer, services, preparer,
+  verifier, recipe and agreement tests, each red.
+
+**License.** Refresh is AGPL-3.0. In plain words, and not as legal advice:
+anyone may run and change it; whoever lets people use a modified version
+over a network must offer those users the source of that version, under
+the same license, and mark it as modified. Our players reach it through
+their games on the tailnet. The source is in this repository: the patch, the
+recipe, and the upstream archive's digest. The image's labels say it is
+modified; the instance API (`/api/v3/instance`) still names upstream's
+repository as its source, unchanged to keep the patch to three assemblies.
+
+**Weighed and not taken.**
+
+- *Writing the counters into the database*: erased at each recalculation.
+- *A database column for the archive's star average*: a migration that
+  upstream would not know, for a value the file already carries.
+- *Copying all sixteen rebuilt files*: the five unpatched ones differ only
+  by recorded identifiers; keeping the official bytes keeps the change to
+  what the patch touches. The mixed set is what the database copy ran.
+- *A process-wide holder for the file*: the tests run in parallel, with and
+  without the file; the provider passes it to each context instead.
+- *The command line on the official image* (`outils.json` unchanged): one
+  Refresh for everything was preferred; the cost is one step at going live.
+
+**Not proven.**
+
+- A real game showing these rankings on screen: the checks spoke the game's
+  protocol with its user agents, not RPCS3.
+- The patch's runtime in production, and the going live below.
+- That the five official assemblies and our three behave together in every
+  path: the database copy exercised startup, the statistics job, the API v3
+  lists and the game's level pages and lists; the full test suite ran on a
+  build where all sixteen were rebuilt.
+- The rule for LBP1's stars if ratings are ever allowed: a local rating would
+  then not move the archive's average.
+- The archive's thumbs on LBP1 levels come from LBP2 and LBP3 players; LBP1's
+  « highest rated » sorts on that karma.
+
+**Going live** (not done; production untouched by this change):
+
+1. Merge by `git merge --ff-only` with no room container running.
+2. The image is already on this machine; `docker image inspect
+   sha256:43c0c21d…` must answer. Rebuilt elsewhere or later, its identifier
+   changes: run `construire.py`, then put the new identifier from
+   `manifeste.json` into `IMAGES["refresh"]`, in a commit.
+3. The file, from `~/nel3ab-retro`, services running or not:
+   `/usr/bin/python3 -B -m moteurs.rpcs3.lbp.importer chiffres --plan
+   ~/.local/share/nel3ab/lbp/import/plan.json --recu-import
+   ~/.local/share/nel3ab/lbp/import/recu.json --archive
+   ~/nel3ab-labo/playstation/essais/lbp-niveaux/base/archive/dry.db`.
+4. `outils.json`: remove `~/.config/nel3ab/lbp/outils.json`, then rerun the
+   `preparer` command of D81's step 3, which rewrites it (everything else
+   « déjà là »).
+5. With no LittleBigPlanet room open: `sudo systemctl restart nel3ab-lbp`
+   (**sudo**). The stop writes a `pg_dump` copy; the start checks the file and
+   the image.
+6. After about six minutes (2,534 levels at 500 a minute): `verifier.py`
+   with `--chiffres ~/.local/share/nel3ab/lbp/chiffres-archive.json`; then
+   `just deploy-check`.
+
+To go back: the previous `main`, step 4 again, and the restart (**sudo**);
+upstream's job recalculates every level back to its own counts (5 min 20 s
+on the database copy).
 
 ### D85: An empty seat is an unplugged controller for RPCS3, shadPS4 and Xenia, read from the worker's `seats` file, 2026-12-07
 

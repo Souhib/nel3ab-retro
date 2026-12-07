@@ -162,6 +162,26 @@ s'étaient arrêtées sur des essais de minutage sans rapport, pendant que des
 salles PS3 du propriétaire chargeaient la machine. Les six contrôles rouges
 des pilotes touchés, rouges comme attendu. `save-options-test` vert.
 
+**Au 7 décembre, l'après-midi : notre version de Refresh est construite et
+éprouvée sur la branche `chantier/refresh-archive`, pas encore fusionnée ni
+mise en service.** (Carnet : « 7 décembre 2026, l'après-midi : notre version de
+Refresh, et les chiffres de l'archive dans les classements ». ADR D84.) À la
+demande du propriétaire, Refresh v3.7.2 ajoute aux statistiques de chaque
+niveau les chiffres de l'archive 2023 (cœurs, parties, parties uniques, fins
+de niveau, pouces, et le karma qui en découle), lus dans
+`~/.local/share/nel3ab/lbp/chiffres-archive.json`, qu'écrit
+`importer.py chiffres` ; LBP1 montre les étoiles de l'archive. L'image
+`nel3ab/refresh:v3.7.2-archive.1` (`sha256:43c0c21d…`) est l'officielle avec
+trois assemblages recompilés par-dessus ; la recette, la retouche et le
+manifeste sont dans `moteurs/rpcs3/lbp/refresh/`. La révision non retouchée,
+recompilée par la même recette, égale l'image officielle octet pour octet
+(75 fichiers sur 75). Sur une copie de la base du troisième labo final, les
+quatre classements suivent l'archive après 5 min 7 s de recalcul, et le
+retour à l'original se fait seul en 5 min 20 s. La mise en service demande
+`sudo` pour relancer l'unité (ADR D84, « Going live »). Le numéro D83 est
+réservé au chantier « ma sauvegarde » ; ses lignes remplacent la réservation
+à la fusion.
+
 **Au 7 décembre, la fin de matinée : la porte locale allégée, fusionnée dans
 `main` à 82c83be vers 13h50 UTC, sur le go du propriétaire.** (Carnet : « 7 décembre
 2026, fin de matinée : une porte locale plus légère ». ADR D82.) Sur décision du

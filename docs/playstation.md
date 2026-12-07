@@ -905,7 +905,13 @@ l'atelier, et un verrou qui meurt avec son script »).
 
 Un serveur LittleBigPlanet sur la machine : Refresh v3.7.2 (les niveaux),
 RPCN 1.12.1 (les comptes, à la place du PSN) et PostgreSQL 17 (la base de
-Refresh). L'unité `nel3ab-lbp.service` les lance au démarrage de la machine,
+Refresh). Depuis la branche `chantier/refresh-archive` (ADR D84, pas encore
+en service), Refresh est notre version : l'image officielle avec trois
+assemblages recompilés, qui ajoutent aux compteurs de chaque niveau ceux de
+l'archive 2023, pour que les classements « les plus aimés », « les mieux
+notés » et « les plus joués » suivent l'archive, et que LBP1 montre ses
+étoiles. Sa recette, sa retouche et son manifeste sont dans
+`moteurs/rpcs3/lbp/refresh/`. L'unité `nel3ab-lbp.service` les lance au démarrage de la machine,
 jamais une salle. Ils vivent sur deux réseaux Docker internes, d'où rien ne
 sort et que la machine elle-même ne joint pas :
 
@@ -921,7 +927,7 @@ publie rien, et ne donne ni cœur, ni note, ni commentaire. Dive In est coupé.
 |---|---|
 | `~/.local/state/nel3ab/lbp/` | `postgres/` (jamais copié sur le NAS), `refresh/`, `rpcn/`, `niveaux/` (le magasin, 1,7 Go, monté en lecture seule dans Refresh), `sauvegarde/` (les copies `pg_dump`, cinq gardées), `journaux/` (le journal de chaque conteneur retiré), `services.verrou` |
 | `~/.config/nel3ab/lbp/` (700, fichiers 600) | `lbp.json`, `outils.json`, `postgres-mot-de-passe`, `comptes/` (un fichier par personne), `import-api.json`, `relais-comptes.err` (ce que le relais des comptes a dit en erreur) |
-| `~/.local/share/nel3ab/lbp/` (700) | `rpcn/` (le binaire et ses empreintes), `correctif/` (le correctif de production), `modeles/` (les trois profils modèles), `import/` (le plan, le reçu, la vérification) |
+| `~/.local/share/nel3ab/lbp/` (700) | `rpcn/` (le binaire et ses empreintes), `correctif/` (le correctif de production), `modeles/` (les trois profils modèles), `import/` (le plan, le reçu, la vérification), `chiffres-archive.json` (les chiffres de l'archive que notre Refresh ajoute, ADR D84 ; écrit par `importer.py chiffres` seul, monté en lecture seule dans le Refresh de l'unité) |
 
 ### Les cinq conditions d'une salle en ligne
 
@@ -1108,21 +1114,40 @@ mkdir -m 700 ~/.local/share/nel3ab/lbp/import
     --source-lbp3 "$LABO/final/salles/sources/lbp3/BCES01663_USER1"
 ```
 
+Puis les chiffres de l'archive (ADR D84), que l'unité exige au départ :
+
+```
+/usr/bin/python3 -B -m moteurs.rpcs3.lbp.importer chiffres \
+    --plan ~/.local/share/nel3ab/lbp/import/plan.json \
+    --recu-import ~/.local/share/nel3ab/lbp/import/recu.json \
+    --archive "$LABO/base/archive/dry.db"
+```
+
 Puis l'unité (tableau plus haut), qui crée les comptes en démarrant, et la
-vérification, l'unité en marche :
+vérification, l'unité en marche, six minutes après son départ (le travail de
+fond de Refresh ajoute les chiffres à 500 niveaux par minute) :
 
 ```
 /usr/bin/python3 -B -m moteurs.rpcs3.lbp.verifier \
     --plan ~/.local/share/nel3ab/lbp/import/plan.json \
+    --chiffres ~/.local/share/nel3ab/lbp/chiffres-archive.json \
     --sortie ~/.local/share/nel3ab/lbp/import/verification.json
 ```
 
 Enfin la clé `lbp` dans `ps3.json`, et `just deploy-check`.
 
+- **Notre Refresh** se construit sur la machine, aucun registre ne le sert :
+  `/usr/bin/python3 -B -m moteurs.rpcs3.lbp.refresh.construire --archive
+  <archive GitHub de 4060ec45> --travail <dossier>` (son en-tête dit où la
+  prendre). Une image reconstruite a un autre identifiant : le reporter de
+  `manifeste.json` dans `IMAGES["refresh"]` de `services.py`. Le départ de
+  l'unité et celui de l'import refusent une image absente ou sans nos
+  étiquettes, et nomment cette commande.
 - **La préparation** vérifie tout sans rien écrire, puis ne fait que ce qui
   manque, dossiers en 700 et secrets en 600. Un produit déjà là mais
   différent est refusé, jamais écrasé. Une image Docker absente est nommée
-  avec la commande `docker pull` qui manque. Le correctif de production
+  avec la commande `docker pull` qui manque, ou, pour notre Refresh, celle
+  qui le construit. Le correctif de production
   attendu a le SHA-256 `9ccbee3f…`. Au labo final, elle a pris 36,9 s,
   cache chaud.
 - **Mettre à jour `outils.json`.** Une version nouvelle du code peut écrire un

@@ -40401,6 +40401,143 @@ partie sur « reconnectez la manette », comme une vraie console. C'est ce
 que le propriétaire a demandé. ADR D85. (Le soir même, la relecture et deux
 labos ont précisé ces points : entrée suivante.)
 
+### 7 décembre 2026, l'après-midi : notre version de Refresh, et les chiffres de l'archive dans les classements
+
+Le propriétaire, ce jour-là : « Oui je veux les chiffres de l'archive dans les
+compteurs, car du coup quand je veux afficher les "plus likés" y'a pas de
+classement », puis « tu peux faire une version de refresh à nous ».
+
+**Le problème.** Les 2 534 niveaux de l'atelier viennent de l'archive 2023
+des serveurs de LittleBigPlanet, avec leurs chiffres : cœurs, parties,
+pouces. Mais Refresh, le serveur de niveaux, ne connaît que ce qui s'est
+passé chez lui. Ses classements (« les plus aimés », « les mieux notés »,
+« les plus joués ») trient sur des compteurs qu'il recalcule lui-même à
+partir de ses propres relations : qui a mis un cœur, qui a joué. Comme le
+serveur est en lecture seule (personne ne met de cœur ni de note), ces
+listes restaient vides. Écrire les chiffres directement dans sa base n'aurait
+pas tenu : la première partie jouée marque le niveau « à recalculer », et
+cinq minutes plus tard son travail de fond efface tout ce qui ne vient pas
+de ses relations.
+
+**La retouche.** Une modification minimale du code de Refresh v3.7.2 : au
+moment où Refresh recalcule les statistiques d'un niveau, il ajoute aux
+siennes celles que l'archive avait pour ce niveau. Les chiffres viennent d'un
+fichier JSON en lecture seule, rangé par la racine du niveau (son empreinte
+SHA-1), dont une variable d'environnement donne le chemin. Sans la variable,
+Refresh se comporte exactement comme l'original. Avec la variable mais un
+fichier absent ou mal formé, il refuse de démarrer et dit pourquoi : un repli
+silencieux publierait des classements sans l'archive sans que personne le
+sache. Pour que chaque niveau soit recalculé une fois, de lui-même, la
+retouche change le numéro de version des statistiques : un nombre négatif
+tiré de l'empreinte du fichier, que l'original, qui compte 1, 2, 3, 4…, ne
+prendra jamais. Un autre fichier, ou un retour à l'original, déclenche de
+nouveau un recalcul de tout.
+
+Ce qui est ajouté : les cœurs, les parties, les parties uniques, les fins
+de niveau, les pouces haut et bas, et le karma qui en découle (pouces haut
+moins pouces bas). L'archive ne dit pas si l'auteur a mis un cœur à son
+propre niveau : ses chiffres vont dans les deux compteurs (avec et sans
+l'auteur). Les parties uniques de l'archive sont trois nombres, un par jeu :
+ils sont additionnés, et un joueur venu de deux jeux compte deux fois,
+puisque l'archive ne garde pas qui a joué. Rien pour les avis, les
+commentaires ni les photos : il n'y a aucun contenu derrière ces nombres.
+Le classement des créateurs (les cœurs donnés à une personne) reste hors du
+champ : les créateurs de l'archive n'ont pas de compte ici.
+
+**Les étoiles de LittleBigPlanet 1.** LBP1 n'affiche pas de pouces mais des
+étoiles, que Refresh calcule à partir des notes (5 pour un pouce haut, 1 pour
+un bas, 3 pour un neutre). Avec les seuls pouces de l'archive, presque tous
+les niveaux auraient affiché 4,8 étoiles. L'archive garde pourtant la vraie
+moyenne des étoiles de LBP1 (de 2,88 à 4,79 pour nos 729 niveaux LBP1), mais
+pas combien de notes la composent. Une note donnée chez nous ne peut donc pas
+être pesée contre elle : pour un niveau que l'archive a noté, LBP1 montre la
+moyenne de l'archive, et une note locale ne la bouge pas (elles sont de toute
+façon refusées en lecture seule). Cela demande une ligne de plus, dans un
+troisième assemblage de Refresh, celui qui fabrique la réponse au jeu.
+
+**La construction.** Une image Docker qui part de l'image officielle, par son
+empreinte, et ne remplace que trois assemblages (les fichiers `.dll` de .NET
+et leurs `.pdb`) : 69 fichiers sur 75 restent ceux de l'image officielle,
+octet pour octet. La compilation se fait dans l'image du SDK .NET 9.0.312,
+elle aussi par empreinte : les fichiers `.pdb` de l'image officielle disent
+quel compilateur et quel runtime l'ont produite, et c'est cette version-là.
+Le réseau ne sert qu'à tirer le SDK et les paquets NuGet (les bibliothèques
+de .NET) ; la compilation elle-même n'en a aucun.
+
+**La preuve que notre source est la bonne.** Avant toute retouche, la recette
+a recompilé la révision non retouchée, depuis l'archive GitHub de la révision
+4060ec45, et comparé chaque fichier produit à ceux de l'image officielle :
+les 75 sont égaux octet pour octet. C'est possible parce que la compilation
+.NET est « déterministe » : mêmes sources, même compilateur, mêmes chemins,
+mêmes octets. Il a fallu poser à côté de la source l'identité git de la
+révision (le fichier `.git/HEAD` et l'adresse du dépôt) : l'image officielle
+avait été construite avec son dépôt git, et SourceLink, l'outil qui relie
+les assemblages à leur source, y avait lu le numéro de la révision.
+
+**Ce qui a résisté.**
+
+- **L'audit NuGet.** La première restauration des paquets a échoué : depuis
+  la construction de l'image officielle, en avril, sept avis de sécurité ont
+  été publiés contre deux bibliothèques qu'elle embarque, MailKit 4.14.1 (un
+  avis modéré) et SixLabors.ImageSharp 3.1.12 (quatre avis élevés et deux
+  modérés), et Refresh traite les avertissements comme des erreurs. L'audit
+  est coupé pour la restauration seulement : il ne change rien à ce que la
+  compilation produit, la preuve ci-dessus le montre. Ces bibliothèques sont
+  celles que l'atelier faisait déjà tourner, et la retouche n'en change
+  aucune ; mettre ImageSharp à jour serait une autre décision.
+- **Les labos voisins.** Deux autres labos tournaient au même moment (les
+  profils vierges, les manettes branchées). La garde de l'un arrêtait tout son
+  labo dès qu'elle voyait un conteneur d'un autre labo : ce labo-ci a d'abord
+  attendu, puis la garde voisine a reconnu ses « labos frères ». La
+  compilation a pris quelques minutes de processeur pendant leurs parties.
+- **Un essai qui ne pouvait pas échouer.** Le cas « une racine en
+  majuscules » mettait en majuscules une racine faite de chiffres : rien ne
+  changeait, et le fichier était accepté. L'essai est tombé à la première
+  passe ; il prend maintenant une racine avec des lettres.
+- **Un mutant que l'essai laissait vivre.** La version calculée en Python
+  sans son bit de signe passait l'essai, parce que l'empreinte du fichier
+  d'essai avait déjà ce bit. Un essai sur quatre entrées, dont deux sans ce
+  bit, le tue.
+
+**Ce que les essais ont vu.** Sept essais dans le projet d'essais de Refresh
+lui-même, lancés dans le conteneur du SDK contre un PostgreSQL d'essai, sans
+réseau : la base ajoutée et le classement « les plus aimés » qui suit
+l'archive ; sans la variable, Refresh comme l'original ; une partie jouée
+après la base donne la base plus un, après le recalcul et sans doubler
+l'archive ; un niveau absent du fichier garde ses seuls chiffres ; le travail
+de fond qui recalcule tout une fois quand le fichier arrive, et une fois
+encore quand il part ; les étoiles de LBP1 ; et 22 fichiers invalides
+refusés. Onze mutants de la retouche, chacun vu rouge. La suite entière de
+Refresh passe sur la version retouchée : 574 essais réussis, 2 sautés par
+l'original lui-même, aucun en échec, en 3 min 50 s. Côté nel3ab, 27 mutants
+des essais Python, tous vus rouges.
+
+**Sur la vraie base.** Une copie de la base du troisième labo final (les
+mêmes 2 534 niveaux, le même plan que la production) a fait tourner notre
+image. Refresh a annoncé « chiffres de l'archive pour 2534 niveaux » avec la
+même version que celle que l'outil d'import avait calculée de son côté, puis
+son travail de fond a recalculé les 2 534 niveaux en 5 min 7 s, par paquets
+de 500 chaque minute. Les quatre classements de l'API (cœurs, karma,
+parties uniques, parties) donnaient alors leurs vingt premiers dans l'ordre
+exact de l'archive (266 665 cœurs en tête), la liste « les plus aimés » de
+LBP2 ses dix premiers, et les cinq niveaux LBP1 les plus aimés les étoiles
+de l'archive. Une partie jouée en LBP2 (le serveur en lecture seule la
+laisse passer) a fait passer un niveau de 3 902 424 à 3 902 425 parties
+tout de suite, et le recalcul de 16h10 a gardé 3 902 425. Relancé sans la
+variable, Refresh est revenu de lui-même aux chiffres de l'original en
+5 min 20 s : classements vides, sauf ce niveau joué une fois. Avec la
+variable vers un fichier absent ou invalide, il refuse de démarrer en
+1,2 s, avec une ligne qui dit pourquoi, avant même de chercher sa base.
+
+**La licence.** Refresh est sous licence AGPL-3.0. Elle demande, pour une
+version modifiée que des gens utilisent à travers le réseau, de leur offrir
+le code source de cette version. Le nôtre est dans le dépôt : la retouche,
+la recette et l'empreinte de la source de départ.
+
+**Pas encore vu :** une vraie partie de LittleBigPlanet qui affiche ces
+classements à l'écran, et la mise en service elle-même (ADR D84, « Going
+live », qui demande `sudo` pour relancer l'unité).
+
 ### 7 décembre 2026, le soir : un Sackboy que personne n'a habillé
 
 À sa première partie de LittleBigPlanet 1, le propriétaire a trouvé Sackboy
@@ -41745,6 +41882,41 @@ entrer un par manette branchée.
 
 **tmpfs** : un dossier tenu en mémoire, vide à chaque montage, qui disparaît
 avec le conteneur.
+
+**AGPL (GNU Affero General Public License)** : la licence de Refresh. Elle
+permet de faire tourner et de modifier le programme ; qui offre une version
+modifiée à des gens qui l'utilisent à travers le réseau doit leur offrir le
+code source de cette version.
+
+**Assemblage (.NET)** : un fichier `.dll` qui contient le code compilé d'un
+projet .NET, ses métadonnées et son nom ; un programme .NET en charge
+plusieurs. Son `.pdb` voisin garde de quoi le relier à sa source.
+
+**BuildKit** : le moteur qui exécute `docker build` ; il garde en cache chaque
+étape déjà faite d'une construction.
+
+**Compilation déterministe** : une compilation qui, des mêmes sources, avec le
+même compilateur et les mêmes chemins, produit les mêmes octets. C'est ce qui
+permet de vérifier qu'une source est celle d'un programme livré.
+
+**Karma (Refresh)** : pouces haut moins pouces bas d'un niveau ; le classement
+« les mieux notés » trie dessus.
+
+**MVID** : l'identifiant d'un assemblage .NET, tiré de son contenu dans une
+compilation déterministe ; un assemblage qui en référence un autre note son
+MVID dans son `.pdb`.
+
+**NuGet** : le dépôt et le format des bibliothèques de .NET ; « restaurer » un
+projet, c'est en télécharger les paquets.
+
+**PDB** : *Program Database*, le fichier qui relie un assemblage à sa source
+pour le débogage ; il nomme aussi le compilateur et le runtime qui l'ont
+produit.
+
+**Roslyn** : le compilateur C# de .NET.
+
+**SourceLink** : l'outil de .NET qui inscrit dans un assemblage la révision
+git et l'adresse du dépôt de sa source.
 
 ### Les mots du thème rétro (novembre 2026), dans l'ordre alphabétique
 

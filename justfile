@@ -1286,6 +1286,12 @@ parcours-navigateur-rouge *args:
     git show 4ecbc23:core/crates/worker/src/page/index.html > "$dossier/b2.html"
     node parcours.mjs --page "$dossier/b2.html" --flux "$dossier/flux.h264" \
         --etapes ancres-start-cachees --rouge-attendu ancres-start-cachees {{args}}
+    # 60f43c3, la page de main du 7 décembre 2026 avant D83 : « ma
+    # sauvegarde » se proposait à toute identité, même sans sauvegarde du jeu,
+    # et choisie ainsi elle lançait une partie neuve sans le dire.
+    git show 60f43c3:core/crates/worker/src/page/index.html > "$dossier/avant-d83.html"
+    node parcours.mjs --page "$dossier/avant-d83.html" --flux "$dossier/flux.h264" \
+        --etapes fiche-ma-sauvegarde --rouge-attendu fiche-ma-sauvegarde {{args}}
 
 # Le focus, le clavier et les menus de la salle, dans un vrai navigateur.
 #

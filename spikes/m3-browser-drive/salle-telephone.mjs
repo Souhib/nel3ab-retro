@@ -116,6 +116,7 @@ import { pathToFileURL } from "node:url";
 import puppeteer from "puppeteer";
 import { portDemande } from "./port.mjs";
 import { etapesChoisies } from "./porte.mjs";
+import { ECRITE, emplacement } from "./sauvegardes-banc.mjs";
 
 const HERE = import.meta.dirname;
 const REPO = resolve(HERE, "..", "..");
@@ -280,9 +281,11 @@ const politiqueDe = (scripts) =>
   `default-src 'self'; script-src 'self' ${scripts.join(" ")}; style-src 'self' 'unsafe-inline'; ` +
   "img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'";
 
+// Avec leur clé, comme tout worker depuis le 21 novembre 2026 : la fiche
+// d'un jeu relie « ma sauvegarde » par elle (ADR D83).
 const BIBLIOTHEQUE = [
-  { index: 0, name: "Mario Kart: Double Dash!!", maker: "Éditeur", about: "", console: "gc", art: false, players: 4 },
-  { index: 1, name: "Sonic Generations", maker: "Éditeur", about: "", console: "x360", art: false, players: 4 },
+  { index: 0, key: "mkdd.iso", name: "Mario Kart: Double Dash!!", maker: "Éditeur", about: "", console: "gc", art: false, players: 4 },
+  { index: 1, key: "sonic.iso", name: "Sonic Generations", maker: "Éditeur", about: "", console: "x360", art: false, players: 4 },
 ];
 const room = (game) => ({
   name: "salle 1",
@@ -442,6 +445,8 @@ async function ouvrir({
     if (p === "/api/me/bindings") return json({ pads: {}, keys: {}, setups: {} });
     if (p === "/api/room/bindings") return json({ pads: {}, keys: {} });
     if (p === "/api/me/connection") return json({ kind: "direct" });
+    // Les sauvegardes d'Ami, comme le salon les liste (ADR D83) : Double Dash.
+    if (p === "/api/me/sauvegardes") return json([emplacement(BIBLIOTHEQUE[0], ECRITE)]);
     if (p === "/api/room") return json(room(game));
     if (p === "/api/salles") return json([{ numero: 1, ouverte: true, redemarre: false, chemin: "/r/1/", jeu: null }]);
     if (p.startsWith("/api/")) return json({ detail: "absent du banc" }, 404);

@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs";
 import { brotliCompressSync, crc32, deflateSync } from "node:zlib";
 import { WebSocketServer } from "ws";
 import { ecouter, verifierPort } from "./port.mjs";
+import { ECRITE, emplacement } from "./sauvegardes-banc.mjs";
 
 /** Les unités d'accès d'un flux Annex B dont chaque image commence par un
  * délimiteur (NAL 9), comme `-x264-params aud=1` les écrit. */
@@ -84,7 +85,19 @@ const DEPART = {
   // Xbox 360), dont trois sans jaquette. Ajoutée pour la rubrique Jeux rangée
   // par console (focus.mjs, jeux-par-console).
   bibliotheque: "banc",
+  // Les jeux dont « banc » a une sauvegarde, par index, comme le salon les
+  // liste (`GET /api/me/sauvegardes`, ADR D83) : le jeu GameCube, dans les
+  // deux bibliothèques. « muettes » : la liste répond 503.
+  sauvegardes: [1],
 };
+
+/** Chaque jeu avec sa clé, son nom de fichier, comme tout worker depuis le
+ * 21 novembre 2026 (ADR D23). Le banc n'en donnait pas : la fiche d'un jeu
+ * relie « ma sauvegarde » par cette clé depuis le 7 décembre 2026 (ADR D83),
+ * et un jeu sans clé ne se relie à rien. */
+function avecCle(jeux) {
+  return jeux.map((jeu) => ({ ...jeu, key: `${jeu.name}.iso` }));
+}
 
 /** Les jeux d'une soirée : autant par console que de disques dans les
  * dossiers de la salle le 29 novembre 2026, des noms de longueurs réelles, et
@@ -92,7 +105,7 @@ const DEPART = {
  * 0 Xbox 360, 1 GameCube, 2 Wii. Les deux jeux PlayStation des essais du labo
  * (2 décembre 2026) sont AJOUTÉS à la fin, en 20 et 21 : les étapes nomment
  * les jeux par index. */
-const SOIREE = [
+const SOIREE = avecCle([
   { index: 0, name: "Sonic the Hedgehog", console: "x360", art: true },
   { index: 1, name: "Super Smash Bros. Melee", console: "gc", art: true },
   { index: 2, name: "Wii Sports", console: "wii", art: true },
@@ -118,7 +131,7 @@ const SOIREE = [
   ].map((name, i) => ({ index: 14 + i, name, console: "switch", art: i !== 4 })),
   { index: 20, name: "Naruto Shippuden: Ultimate Ninja Storm 3 Full Burst", console: "ps3", art: true },
   { index: 21, name: "Cuphead", console: "ps4", art: true },
-];
+]);
 
 /** Une jaquette du banc : une bannière de 96 sur 32 en PNG, d'une couleur
  * par jeu et rayée, pour qu'une image servie se distingue d'un repli. */
@@ -186,11 +199,11 @@ export async function demarrerBanc({ port: demande, page, flux }) {
    * tenues, micros (`readRoomMessage`). */
   const messageDeSalle = () => Buffer.from([4, state.place, 1, fermeDans, 1, 0, 0, 0, 0]);
 
-  const LIBRARY = [
+  const LIBRARY = avecCle([
     { index: 0, name: "Jeu du banc", console: "x360", art: false },
     { index: 1, name: "Autre jeu du banc", console: "gc", art: false },
     { index: 2, name: "Jeu Wii du banc", console: "wii", art: false },
-  ];
+  ]);
   const bibliotheque = () => (state.bibliotheque === "soiree" ? SOIREE : LIBRARY);
   const room = () => ({
     name: "Salle 1",
@@ -253,6 +266,13 @@ export async function demarrerBanc({ port: demande, page, flux }) {
       if (path === "/api/room/bindings") return json(res, { pads: {}, keys: {} });
       if (path === "/api/me/bindings") return json(res, { pads: {}, keys: {}, setups: {} });
       if (path === "/api/me/connection") return json(res, { kind: "direct" });
+      if (path === "/api/me/sauvegardes") {
+        if (state.sauvegardes === "muettes") return json(res, { detail: "le salon se tait" }, 503);
+        return json(
+          res,
+          state.sauvegardes.map((index) => emplacement(bibliotheque()[index], ECRITE)),
+        );
+      }
       return json(res, { detail: "inconnu" }, 404);
     }
     if (path === "/r/1/formats") return json(res, { half: true });

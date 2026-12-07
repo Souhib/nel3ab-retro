@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import puppeteer from "puppeteer";
 import { seedName } from "./open.mjs";
+import { ECRITE, emplacement } from "./sauvegardes-banc.mjs";
 
 const execute = promisify(execFile);
 // Node 22's fetch parser aborted on the room's closing response in the first
@@ -110,7 +111,21 @@ try {
   const identityBody = () => JSON.stringify(identityAvailable
     ? { name: "same nickname", login: "fixture@example.com", publishes: false }
     : { name: "", login: null, publishes: false });
+  // The lobby's list of this identity's personal saves (ADR D83): the GameCube
+  // and Switch fixtures have one, the Wii and Switch 2 fixtures do not. The
+  // worker alone serves its page for this path; the lobby answers 401 without
+  // an identity, and `listMute` makes it answer 503.
+  const WITH_SAVE = new Set(["gc", "switch"]);
+  let listMute = false, listRequests = 0, anonymousListRequests = 0;
+  const listBody = () => JSON.stringify(fixtures.filter(f => WITH_SAVE.has(f.code))
+    .map(f => emplacement({ name: f.name, key: f.file, console: f.code }, ECRITE)));
   page.on("request", request => {
+    if (new URL(request.url()).pathname === "/api/me/sauvegardes") {
+      listRequests++;
+      if (!identityAvailable) { anonymousListRequests++; return void request.respond({ status: 401, contentType: "application/json", body: "{}" }); }
+      if (listMute) return void request.respond({ status: 503, contentType: "application/json", body: "{}" });
+      return void request.respond({ status: 200, contentType: "application/json", body: listBody() });
+    }
     if (new URL(request.url()).pathname === "/saves" && holdSaves) { heldSaves = request; return; }
     if (new URL(request.url()).pathname === "/api/me") {
       identityRequests++;
@@ -182,8 +197,12 @@ try {
   heldIdentity = null;
   await ficheLibre(gc.index);
   await page.waitForSelector("#ficheJeu-2");
-  // « ma sauvegarde » depuis le 22 novembre 2026 (front/src/lib/mots.ts).
+  // « ma sauvegarde » depuis le 22 novembre 2026 (front/src/lib/mots.ts),
+  // dated from the lobby's list since 2026-12-07 (ADR D83).
   assert.match(await etiquette("#ficheJeu-2"), /ma sauvegarde/);
+  assert.match(await etiquette("#ficheJeu-2"), /écrite/);
+  assert.equal(anonymousListRequests, 0, "The page asked the lobby for a list without an identity");
+  assert.ok(listRequests > 0, "The card never read the lobby's list of saves");
   await fermerFiche();
   for (const present of [true, false]) {
     if (!present) {
@@ -204,7 +223,12 @@ try {
       assert.equal(await page.$("#ficheJeu-1") !== null, present, fixture.code);
       assert.ok(await page.$("#ficheJeu-0")); assert.ok(await page.$("#ficheJeu-2"));
       assert.match(await etiquette("#ficheJeu-2"), /ma sauvegarde/);
-      checks.push({ console: fixture.code, from: "rayonnage", importedPayloadPresent: present, unlockedOffered: present });
+      // ADR D83: offered only for a game the lobby lists, greyed with its
+      // reason for the others, never removed for an identity.
+      const hasSave = WITH_SAVE.has(fixture.code);
+      assert.equal(await page.$eval("#ficheJeu-2", node => node.disabled), !hasSave, fixture.code);
+      assert.match(await etiquette("#ficheJeu-2"), hasSave ? /écrite/ : /pas encore de sauvegarde de ce jeu/, fixture.code);
+      checks.push({ console: fixture.code, from: "rayonnage", importedPayloadPresent: present, unlockedOffered: present, personalOffered: hasSave });
       await fermerFiche();
     }
   }
@@ -229,11 +253,23 @@ try {
   assert.equal(await page.$("#fiche-1"), null, "The menu still offers an unlocked save without its payload");
   assert.ok(await page.$("#fiche-2"));
   checks.push({ console: gc.code, from: "menu", importedPayloadPresent: false, unlockedOffered: false });
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#menu", { hidden: true });
+  // A lobby whose list does not answer: no personal line, and the card says so.
+  listMute = true;
+  await ficheLibre(gc.index);
+  assert.equal(await page.$("#ficheJeu-2"), null, "A mute list still offered a personal save");
+  assert.match(await page.$eval("#ficheJeuNote", node => node.textContent), /ne se lisent pas/);
+  assert.ok(await page.$("#ficheJeu-0"));
+  checks.push({ console: gc.code, from: "rayonnage", listMute: true, personalOffered: false });
+  await fermerFiche();
   assert.deepEqual(errors, []);
   assert.equal((await json(new URL("roms", url))).current, null, "The driver booted a game");
   await writeFile(join(root, "report.json"), JSON.stringify({ checks, missingIdentityRefreshedOnCard: true,
     saveChoicesWaitForIdentity: true, nicknameAloneNeverOffersResume: true,
     refreshedCardWaitsForCatalogue: true, refreshedMenuWaitsForCatalogue: true, noGameStarted: true,
+    personalSaveFollowsLobbyList: true, muteListSaysSo: true,
     scope: "Real idle worker, Python receipts, browser choices; synthetic payloads do not prove game unlocks or the original user session's cause." }, null, 2));
   console.log("PASS: receipt/payload detection and personal resume in all four console cards, and in the menu", root);
 } finally {

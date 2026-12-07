@@ -23,6 +23,7 @@ import { readFileSync } from "node:fs";
 import { WebSocketServer } from "ws";
 import { unitesDe } from "./etats-banc.mjs";
 import { ecouter, verifierPort } from "./port.mjs";
+import { ECRITE, emplacement } from "./sauvegardes-banc.mjs";
 
 /** L'attribution que le banc donne à chaque socket d'entrée: celle de la page. */
 export const MOI = "0123456789abcdef0123456789abcdef-1";
@@ -76,6 +77,11 @@ const DEPART = {
    * D43), ou `null` pour un salon qui ne les publie pas. `depuis_s` part tel
    * quel à chaque envoi : le banc ne le fait pas vieillir. */
   partie: null,
+  /** Les sauvegardes d'Ami que le salon liste (`GET /api/me/sauvegardes`,
+   * ADR D83) : les index des jeux qui en ont une, écrite le 6 décembre au
+   * soir. Mario Party 4 seulement, comme un joueur qui n'a repris qu'un jeu.
+   * « muettes » : la liste répond 503. */
+  sauvegardes: [0],
 };
 
 export async function demarrerParcours({ port: demande, page, flux }) {
@@ -93,7 +99,7 @@ export async function demarrerParcours({ port: demande, page, flux }) {
   const videos = new Set();
   /** `droite` compte les trames de manette (13 octets, `encodePad`) dont le
    * stick x pousse à droite : une flèche arrivée au jeu. */
-  const journal = { entrees: 0, suppressions: [], evenements: [], droite: 0 };
+  const journal = { entrees: 0, suppressions: [], evenements: [], droite: 0, listes: 0 };
 
   let base = null;
   const tenues = () => {
@@ -169,6 +175,14 @@ export async function demarrerParcours({ port: demande, page, flux }) {
     if (path === "/api/room/bindings") return json(res, { pads: {}, keys: {} });
     if (path === "/api/me/bindings") return json(res, { pads: {}, keys: {}, setups: {} });
     if (path === "/api/me/connection") return json(res, { kind: "direct" });
+    if (path === "/api/me/sauvegardes") {
+      journal.listes += 1;
+      if (state.sauvegardes === "muettes") return json(res, { detail: "le salon se tait" }, 503);
+      return json(
+        res,
+        state.sauvegardes.map((index) => emplacement(BIBLIOTHEQUE[index], ECRITE)),
+      );
+    }
     if (path.startsWith("/api/")) return json(res, { detail: "inconnu" }, 404);
     if (path === "/r/1/formats") return json(res, { half: true });
     if (path === "/r/1/saves") return json(res, [true, true, true, true]);
@@ -330,6 +344,7 @@ export async function demarrerParcours({ port: demande, page, flux }) {
       journal.droite = 0;
       journal.suppressions.length = 0;
       journal.evenements.length = 0;
+      journal.listes = 0;
     },
     /** Un avis de reprise tel que le salon l'envoie à la page, pour la voir
      * du côté de qui tient la place (`asking` faux). */

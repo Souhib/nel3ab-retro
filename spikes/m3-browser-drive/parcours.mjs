@@ -1473,6 +1473,126 @@ const ETAPES = {
     await page.close();
   },
 
+  /** D83 (7 décembre 2026, demande du propriétaire) : « ma sauvegarde » dit
+   * si tu as une sauvegarde de CE jeu. Le banc fait dire au salon qu'Ami en
+   * a une de Mario Party 4, écrite le 6 décembre au soir, et aucune de Mario
+   * Kart Wii. Mario Kart Wii : la ligne reste, grisée, dit pourquoi, un vrai
+   * clic ne la coche pas, les flèches ne s'y posent pas, et « Lancer » part
+   * sur « nouvelle partie ». Mario Party 4 : la ligne datée se coche et part
+   * sur le code 2. Le jumeau de la liste : muette, la ligne n'est pas
+   * proposée et la fiche le dit. Rouge sur la page de 60f43c3, où la ligne
+   * se proposait à toute identité. */
+  async "fiche-ma-sauvegarde"() {
+    const page = await nouvelle(PC, { salle: { jeu: null } });
+    await entrer(page);
+    if (!(await jusqua(() => page.$("#rayonnage [data-jeu]").then(Boolean), 5000)))
+      throw new Precondition("la salle sans jeu ne montre pas ses jeux (#rayonnage absent)");
+    const ouvrir = async (jeu) => {
+      await page.click(`#rayonnage [data-jeu="${jeu}"]`);
+      if (!(await jusqua(() => page.$("#ficheJeu").then(Boolean), 3000)))
+        throw new Precondition(`la cartouche ${jeu} n'ouvre pas la fiche du jeu`);
+      // Le banc sert /saves, l'identité et la liste : une fiche qui reste
+      // grisée est un défaut de la page, pas du banc.
+      if (!(await jusqua(() => page.$eval("#ficheJeuAgir", (b) => !b.disabled).catch(() => false), 5000)))
+        throw new Defaut(`la fiche du jeu ${jeu} reste grisée : ses sauvegardes ne se lisent pas`);
+      await sleep(200);
+    };
+    const ligne = () =>
+      page.evaluate(() => {
+        const radio = document.querySelector("#ficheJeu-2");
+        if (!radio) return null;
+        const label = radio.closest("label");
+        const r = label.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        const ici = document.elementFromPoint(x, y);
+        return {
+          grise: radio.disabled,
+          coche: radio.checked,
+          texte: label.textContent.replace(/\s+/g, " ").trim(),
+          touche: ici !== null && label.contains(ici),
+          x,
+          y,
+        };
+      });
+    const lances = () =>
+      banc.journal.evenements
+        .filter((e) => Array.isArray(e.quoi) && e.quoi[0] === "preparation" && e.quoi[1]?.action === "begin")
+        .map((e) => e.quoi[1]);
+    /** Un vrai clic au centre d'un libellé, après l'avoir amené en vue. */
+    const cliquer = async (sel) => {
+      await page.$eval(sel, (n) => n.closest("label").scrollIntoView({ block: "center" }));
+      const c = await page.$eval(sel, (n) => {
+        const r = n.closest("label").getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      });
+      await page.mouse.click(c.x, c.y);
+    };
+
+    // Mario Kart Wii : aucune sauvegarde.
+    await ouvrir(2);
+    const sans = await ligne();
+    if (sans === null) throw new Defaut("sans sauvegarde, « ma sauvegarde » disparaît de la fiche au lieu de dire pourquoi");
+    if (!sans.grise) throw new Defaut(`« ma sauvegarde » se propose sans sauvegarde de ce jeu (« ${sans.texte} »)`);
+    if (!sans.texte.includes("pas encore de sauvegarde de ce jeu : « nouvelle partie » la crée"))
+      throw new Defaut(`la ligne grisée ne dit pas pourquoi : « ${sans.texte} »`);
+    await page.$eval("#ficheJeu-2", (n) => n.closest("label").scrollIntoView({ block: "center" }));
+    const vue = await ligne();
+    if (!vue.touche) throw new Precondition("le centre de la ligne grisée ne la touche pas (elementFromPoint)");
+    await page.mouse.click(vue.x, vue.y);
+    await sleep(150);
+    if ((await ligne()).coche) throw new Defaut("un vrai clic coche « ma sauvegarde » sans sauvegarde");
+    // Les flèches parcourent les choix et sautent la ligne grisée.
+    await page.focus("#ficheJeu input[type=radio]:checked");
+    const poses = [];
+    for (const touche of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp"]) {
+      await page.keyboard.press(touche);
+      poses.push(await page.evaluate(() => document.activeElement?.id ?? ""));
+    }
+    if (poses.includes("ficheJeu-2")) throw new Defaut(`les flèches se posent sur la ligne grisée (${poses.join(", ")})`);
+    if (!poses.every((id) => id.startsWith("ficheJeu-")))
+      throw new Precondition(`les flèches sortent des choix (${poses.join(", ")})`);
+    await cliquer("#ficheJeu-0");
+    await page.click("#rayonnage [data-lancer] #ficheJeuAgir");
+    if (!(await jusqua(() => lances().length === 1, 3000))) throw new Precondition("« Lancer » n'envoie rien au salon");
+    if (lances()[0].save !== 0 || lances()[0].game !== 2)
+      throw new Defaut(`Mario Kart Wii part sur ${JSON.stringify(lances()[0])}, pas sur « nouvelle partie »`);
+    await capture(page, "fiche-ma-sauvegarde-sans");
+
+    // Mario Party 4 : la sauvegarde existe, sa date se lit, et elle part.
+    await ouvrir(0);
+    const avec = await ligne();
+    if (avec === null || avec.grise)
+      throw new Defaut(`la sauvegarde de Mario Party 4 ne se propose pas (${JSON.stringify(avec)})`);
+    // « hier soir », « dimanche soir » ou « le 6 décembre » selon le jour où
+    // l'étape tourne : la page le dit à l'heure de l'appareil (`moment`).
+    if (!/ta progression, écrite (hier|dimanche|le 6 décembre)/.test(avec.texte))
+      throw new Defaut(`la ligne ne dit pas quand la sauvegarde a été écrite : « ${avec.texte} »`);
+    await cliquer("#ficheJeu-2");
+    if (!(await ligne()).coche) throw new Defaut("un vrai clic ne coche pas « ma sauvegarde »");
+    await page.click("#rayonnage [data-lancer] #ficheJeuAgir");
+    if (!(await jusqua(() => lances().length === 2, 3000))) throw new Precondition("« Lancer » n'envoie rien au salon");
+    if (lances()[1].save !== 2 || lances()[1].game !== 0)
+      throw new Defaut(`Mario Party 4 part sur ${JSON.stringify(lances()[1])}, pas sur « ma sauvegarde »`);
+    await capture(page, "fiche-ma-sauvegarde-avec");
+
+    // Le jumeau de la liste : muette, la ligne n'est pas proposée, la fiche
+    // le dit, et les autres choix restent.
+    const listes = banc.journal.listes;
+    banc.regler({ sauvegardes: "muettes" });
+    await page.keyboard.press("Escape");
+    await sleep(200);
+    await ouvrir(0);
+    if (banc.journal.listes <= listes) throw new Precondition("rouvrir la fiche n'a pas relu la liste du salon");
+    if ((await ligne()) !== null) throw new Defaut("liste muette, « ma sauvegarde » se propose encore");
+    const note = await page.$eval("#ficheJeuNote", (n) => n.textContent).catch(() => null);
+    if (note !== "Tes sauvegardes ne se lisent pas pour l'instant : « ma sauvegarde » n'est pas proposée.")
+      throw new Defaut(`liste muette, la fiche ne le dit pas (« ${note} »)`);
+    if (!(await page.$("#ficheJeu-0"))) throw new Defaut("liste muette, « nouvelle partie » a disparu aussi");
+    await capture(page, "fiche-ma-sauvegarde-muette");
+    await page.close();
+  },
+
   /** B11 : Entrée ouvre la fiche, le focus sur la sauvegarde cochée ; Échap
    * la ferme, rend le focus à la même cartouche et n'ouvre pas le menu. Le
    * jumeau : Échap sans fiche ouverte ouvre le menu. */
@@ -2054,6 +2174,7 @@ const SORTES = {
   "fiche-grand-ecran": "bureau",
   "garde-focus": "bureau",
   "lancer-seul": "bureau",
+  "fiche-ma-sauvegarde": "bureau",
   "bibliotheque-clavier": "bureau",
   "menu-chef": "bureau",
   "menu-salle": "bureau",

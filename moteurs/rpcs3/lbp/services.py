@@ -94,15 +94,20 @@ RPCN_FICHIERS = {
 class Reseau(NamedTuple):
     nom: str
     sous_reseau: str
-    #: Les adresses que Docker donne lui-même (les porteurs des salles, la sonde): la moitié
-    #: haute, pour qu'aucune ne prenne l'adresse fixe d'un service.
+    #: Les adresses que Docker donne lui-même: la moitié haute, pour qu'aucune ne prenne
+    #: l'adresse fixe d'un service (FIXES).
     plage: str | None
 
 
 #: Spec 3.4. Les labos gardent 10.213.61.0/24: le correctif y écrit l'adresse du labo.
+#: Les porteurs des salles, la sonde et le relais des outils y prennent une adresse.
 JEU = Reseau("nel3ab-lbp-jeu", "10.213.62.0/24", "10.213.62.128/25")
-#: PostgreSQL et Refresh seulement: un moteur compromis n'a pas à joindre la base.
-BASE = Reseau("nel3ab-lbp-base", "10.213.63.0/24", None)
+#: PostgreSQL et Refresh seulement: un moteur compromis n'a pas à joindre la base. La
+#: ligne de commande de Refresh des outils (`refresh_cli` d'outils.json) y part le temps d'une
+#: commande, PostgreSQL arrêté ou non: sans plage, Docker lui donnerait la première adresse
+#: libre, et un départ de PostgreSQL (.10) ou de Refresh (.11) qui suivrait échouerait sur
+#: « Address already in use ».
+BASE = Reseau("nel3ab-lbp-base", "10.213.63.0/24", "10.213.63.128/25")
 RESEAUX = (JEU, BASE)
 #: La seule option de pilote: la passerelle sans adresse côté hôte. Avec `--internal`, c'est
 #: ce qui a prouvé au labo qu'aucun paquet ne sort (`serveur/rapport.md:72-94`).
@@ -112,6 +117,11 @@ ADRESSE_REFRESH = "10.213.62.11"
 ADRESSE_RPCN = "10.213.62.12"
 ADRESSE_POSTGRES = "10.213.63.10"
 ADRESSE_REFRESH_BASE = "10.213.63.11"
+#: Les adresses fixes de chaque réseau: hors de sa plage automatique, dans son sous-réseau.
+FIXES = {
+    JEU.nom: (ADRESSE_REFRESH, ADRESSE_RPCN),
+    BASE.nom: (ADRESSE_POSTGRES, ADRESSE_REFRESH_BASE),
+}
 PORT_REFRESH = 10061
 PORT_RPCN = 31313
 PORT_POSTGRES = 5432

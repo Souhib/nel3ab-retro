@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import http.server
+import ipaddress
 import json
 import shutil
 import socket
@@ -169,6 +170,7 @@ class Demarrer(Essai):
                     "--driver=bridge",
                     "--internal",
                     "--subnet=10.213.63.0/24",
+                    "--ip-range=10.213.63.128/25",
                     "--opt=com.docker.network.bridge.gateway_mode_ipv4=isolated",
                     "nel3ab-lbp-base",
                 ],
@@ -377,6 +379,40 @@ class Reseaux(Essai):
         crees = [a[-1] for a in docker.appels if a[1:3] == ["network", "create"]]
         self.assertEqual(crees, ["nel3ab-lbp-base"])
         self.assertIn('"etat": "vérifié"', self.sortie.getvalue())
+
+    def test_aucune_adresse_automatique_ne_prend_celle_d_un_service(self):
+        """Chaque adresse fixe est dans le sous-réseau de son réseau et hors de sa plage
+        automatique, sur les deux réseaux: un conteneur d'un moment (la ligne de commande
+        de Refresh sur la base, un porteur sur le jeu) ne prend jamais .10, .11 ni .12."""
+        for reseau in services.RESEAUX:
+            with self.subTest(reseau=reseau.nom):
+                self.assertIsNotNone(reseau.plage)
+                sous_reseau = ipaddress.ip_network(reseau.sous_reseau)
+                plage = ipaddress.ip_network(reseau.plage)
+                self.assertTrue(plage.subnet_of(sous_reseau))
+                fixes = services.FIXES[reseau.nom]
+                self.assertGreaterEqual(len(fixes), 2)
+                for adresse in fixes:
+                    self.assertIn(ipaddress.ip_address(adresse), sous_reseau, adresse)
+                    self.assertNotIn(ipaddress.ip_address(adresse), plage, adresse)
+        # Les adresses que les conteneurs des services demandent sont toutes des fixes.
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), 0)
+        demandees = {
+            (reseau, adresse)
+            for nom, c in docker.etat["conteneurs"].items()
+            for reseau, adresse in c["adresses"].items()
+        }
+        self.assertEqual(
+            demandees,
+            {(nom, adresse) for nom, adresses in services.FIXES.items() for adresse in adresses},
+        )
+
+    def test_un_reseau_de_la_base_sans_plage_refuse_le_depart(self):
+        sans_plage = essai.inspecte(
+            "nel3ab-lbp-base", "10.213.63.0/24", None, True, services.OPTIONS_RESEAU
+        )
+        self.depart_refuse(faux_docker(reseaux={"nel3ab-lbp-base": sans_plage}), "IPAM.Config")
 
     def test_une_passerelle_notee_par_docker_est_admise(self):
         voulu = self.reseau()

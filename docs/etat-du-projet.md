@@ -48,6 +48,24 @@ LBP3, une salle en ligne, un autre jeu qui change de programme, la vibration
 jusqu'au téléphone et celle des moteurs SDL, les profils et les sauvegardes
 vus en vrai.
 
+**Au 7 décembre, tard le soir : la licence de notre Refresh décidée, et la
+seconde relecture traitée, sur la branche `chantier/refresh-archive`,
+toujours ni fusionnée ni en service.** (Carnet : « 7 décembre 2026, tard le
+soir : la licence décidée, et la seconde relecture de notre Refresh ». ADR
+D84, « License: the owner's decision, 2026-12-07 », « After the second
+review » et « Going live ».) Le propriétaire accepte de pousser `main` vers
+le dépôt public avant le redémarrage, et une ligne du texte d'accueil que
+LittleBigPlanet 2 affiche à la connexion dit que le serveur est une version
+modifiée de Refresh (licence AGPL-3.0) et donne l'adresse du dépôt. La mise
+en service gagne deux étapes entre la fusion et le redémarrage : la
+poussée, puis le retrait de `refreshGameServer.json` et d'`outils.json` et
+une nouvelle préparation, sans quoi la préparation refuse sur
+`LicenseText`. Seul le redémarrage demande `sudo`. Les six défauts de la
+seconde relecture ont chacun leur essai, et chaque mutant a été vu rouge.
+Chaque construction de l'image reçoit désormais sa propre étiquette ;
+l'image en service, `sha256:49188038…`, n'a pas été reconstruite. Les
+vecteurs partagés passent à 61, jugés pareil par le Python et le C#.
+
 **Au 7 décembre, la nuit : la seconde relecture de « ma sauvegarde »
 corrigée, la branche `chantier/ma-sauvegarde` remise sur `main` 32d6b82, ni
 fusionnée ni en service.** (Carnet : « 7 décembre 2026, la nuit : la seconde
@@ -101,6 +119,23 @@ d'abord. La porte entière, verte du premier coup : 34 min 20 s (18h09 à
 épreuves Chrome ; le contrôle rouge des parcours, rouge comme attendu à ses
 22 passages sur 18 pages distinctes (« 22 pages » dans la première
 version) ; `save-options-test` vert.
+
+**Au 7 décembre, le soir : notre version de Refresh, relue et corrigée sur
+la branche `chantier/refresh-archive`, pas encore fusionnée ni mise en
+service.** (Carnet : « 7 décembre 2026, le soir : ce que la relecture de
+notre Refresh a fait corriger ». ADR D84, « After the review ».) Un second
+labo a vu les classements de l'archive à l'écran dans LBP1, LBP2 et LBP3. La
+relecture a fait ajouter des essais qui lancent le vrai serveur (la
+variable, le fournisseur par défaut, l'arrêt sur un fichier refusé) et une
+recette qui les relance avec seize mutants, `just refresh-essais`, hors de
+`local`. L'image est reconstruite avec le mode des fichiers officiels :
+`sha256:49188038…` remplace `43c0c21d…`. Le contrôle avant Docker applique
+les règles du code C#, tenues par 59 vecteurs partagés ; `verifier.py
+--chiffres` exige des cœurs et des pouces égaux à l'archive. L'ordre de mise
+en service change : le fichier des chiffres avant la fusion, puis la fusion
+et le redémarrage enchaînés, `outils.json` après. La licence AGPL demandait
+une décision du propriétaire avant la mise en service : prise le soir même
+(paragraphe au-dessus).
 
 **Au 7 décembre, le soir : des modèles LittleBigPlanet vierges en service
 depuis 18h21 UTC.** (Carnet : « 7 décembre 2026, le soir : un Sackboy que
@@ -161,41 +196,6 @@ fois : 34 min 49 s (16h12 à 16h47 UTC), sans salle ; les deux premières
 s'étaient arrêtées sur des essais de minutage sans rapport, pendant que des
 salles PS3 du propriétaire chargeaient la machine. Les six contrôles rouges
 des pilotes touchés, rouges comme attendu. `save-options-test` vert.
-
-**Au 7 décembre, tard le soir : la licence de notre Refresh décidée, et la
-seconde relecture traitée, sur la branche `chantier/refresh-archive`,
-toujours ni fusionnée ni en service.** (Carnet : « 7 décembre 2026, tard le
-soir : la licence décidée, et la seconde relecture de notre Refresh ». ADR
-D84, « License: the owner's decision, 2026-12-07 », « After the second
-review » et « Going live ».) Le propriétaire accepte de pousser `main` vers
-le dépôt public avant le redémarrage, et une ligne du texte d'accueil que
-LittleBigPlanet 2 affiche à la connexion dit que le serveur est une version
-modifiée de Refresh (licence AGPL-3.0) et donne l'adresse du dépôt. La mise
-en service gagne deux étapes entre la fusion et le redémarrage : la
-poussée, puis le retrait de `refreshGameServer.json` et d'`outils.json` et
-une nouvelle préparation, sans quoi la préparation refuse sur
-`LicenseText`. Seul le redémarrage demande `sudo`. Les six défauts de la
-seconde relecture ont chacun leur essai, et chaque mutant a été vu rouge.
-Chaque construction de l'image reçoit désormais sa propre étiquette ;
-l'image en service, `sha256:49188038…`, n'a pas été reconstruite. Les
-vecteurs partagés passent à 61, jugés pareil par le Python et le C#.
-
-**Au 7 décembre, le soir : notre version de Refresh, relue et corrigée sur
-la branche `chantier/refresh-archive`, pas encore fusionnée ni mise en
-service.** (Carnet : « 7 décembre 2026, le soir : ce que la relecture de
-notre Refresh a fait corriger ». ADR D84, « After the review ».) Un second
-labo a vu les classements de l'archive à l'écran dans LBP1, LBP2 et LBP3. La
-relecture a fait ajouter des essais qui lancent le vrai serveur (la
-variable, le fournisseur par défaut, l'arrêt sur un fichier refusé) et une
-recette qui les relance avec seize mutants, `just refresh-essais`, hors de
-`local`. L'image est reconstruite avec le mode des fichiers officiels :
-`sha256:49188038…` remplace `43c0c21d…`. Le contrôle avant Docker applique
-les règles du code C#, tenues par 59 vecteurs partagés ; `verifier.py
---chiffres` exige des cœurs et des pouces égaux à l'archive. L'ordre de mise
-en service change : le fichier des chiffres avant la fusion, puis la fusion
-et le redémarrage enchaînés, `outils.json` après. La licence AGPL demandait
-une décision du propriétaire avant la mise en service : prise le soir même
-(paragraphe au-dessus).
 
 **Au 7 décembre, l'après-midi : notre version de Refresh est construite et
 éprouvée sur la branche `chantier/refresh-archive`, pas encore fusionnée ni

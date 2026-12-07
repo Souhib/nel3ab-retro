@@ -11316,7 +11316,8 @@ welcome text at its start only.
    not read); then `just deploy-check`. The welcome text's last line can be
    read in `refreshGameServer.json`; LittleBigPlanet 2 shows it at the next
    login.
-7. D83's reservation above is replaced by the real D83 at the merge.
+7. D83's reservation was replaced by the real D83 when this branch was
+   rebased onto `main` (a34d28a).
 
 Only step 5 needs **sudo**. To go back: the previous `main`, step 4 again
 (that `main`'s `preparer` writes the old welcome text and the official

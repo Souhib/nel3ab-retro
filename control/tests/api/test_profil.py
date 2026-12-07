@@ -1286,3 +1286,111 @@ async def test_changer_ton_nom_se_fait_dans_le_carnet(client: httpx.AsyncClient)
     assert vide["puts"] == []
     assert vide["etiquette"] == "Bilel"
     assert vide["boiteOuverte"] is True
+
+
+# ---- Toutes les clés d'une sauvegarde (ADR D83, 7 décembre 2026) ----
+
+
+async def test_une_sauvegarde_porte_toutes_les_cles_qui_y_menent(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """La fiche d'un jeu cherche « ma sauvegarde » par la clé du jeu.
+
+    Deux fichiers peuvent mener le worker au même dossier: le même titre Switch
+    en deux formats, ou deux noms de fichier qui se nettoient pareil pour
+    Dolphin. `cle` n'en garde qu'une, la dernière lue: la fiche de l'autre
+    aurait dit « pas encore de sauvegarde », et « nouvelle partie » aurait
+    rangé la vraie dans l'historique.
+    """
+    alice = "alice@example.com"
+    catalogue_de(
+        settings,
+        ("Mario Tennis Aces", "switch", "Tennis.nsp", "0100bde00862a000"),
+        ("Mario Tennis Aces", "switch", "Tennis.xci", "0100bde00862a000"),
+        # Le jumeau: un autre jeu Switch n'entre pas dans la liste.
+        ("Smash", "switch", "Smash.xci", "01006a800016e000"),
+        ("Melee", "gc", "Melee.iso", None),
+        ("Melee", "gc", "melee.iso", None),
+        ("Mario Kart", "gc", "Mario Kart.iso", None),
+    )
+    (switch(settings, alice, "0100bde00862a000") / "data/bis/user").mkdir(parents=True)
+    sauvegarde(settings, alice, "melee-iso")
+
+    vues = {
+        vue["console"]["code"]: vue
+        for vue in (await client.get("/api/me/sauvegardes", headers=ALICE)).json()
+    }
+
+    assert vues["switch"]["cles"] == ["Tennis.nsp", "Tennis.xci"]
+    assert vues["switch"]["cle"] == "Tennis.xci", "`cle` garde la dernière, comme avant"
+    assert vues["gc"]["cles"] == ["Melee.iso", "melee.iso"]
+    assert vues["gc"]["cle"] == "melee.iso"
+
+
+async def test_une_sauvegarde_non_reliee_n_a_aucune_cle(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """Le jumeau: sans le jeu au catalogue, ni `cle` ni `cles`. La fiche ne la
+    relie donc à aucun jeu de la salle, ce qui est vrai: le worker ne la
+    reprendrait pour aucun d'eux."""
+    catalogue_de(settings, ("Smash", "switch", "Smash.xci", "01006a800016e000"))
+    (switch(settings, "alice@example.com", "0100bde00862a000") / "data/bis/user").mkdir(
+        parents=True
+    )
+
+    (vue,) = (await client.get("/api/me/sauvegardes", headers=ALICE)).json()
+
+    assert (vue["relie"], vue["cle"], vue["cles"]) == (False, None, [])
+
+
+#: La réponse du vrai salon que la page lit dans ses essais
+#: (`front/src/lib/saves.test.ts`): la fiche d'un jeu relie « ma sauvegarde »
+#: par la clé, et ce fichier prouve que la forme qu'elle lit est celle que le
+#: salon écrit. Réécrit par `N3_EMPLACEMENTS_ECRIRE=1`, jamais à la main, puis
+#: mis en forme par `just fix` (oxfmt): la comparaison porte sur le JSON lu.
+EMPLACEMENTS_PAGE = Path(__file__).parents[3] / "front/src/test/emplacements-salon.json"
+
+
+async def test_la_page_lit_la_reponse_du_vrai_salon(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    alice = "alice@example.com"
+    catalogue_de(
+        settings,
+        ("Mario Tennis Aces", "switch", "Tennis.nsp", "0100bde00862a000"),
+        ("Mario Tennis Aces", "switch", "Tennis.xci", "0100bde00862a000"),
+        # Un autre jeu, sans sauvegarde: le jumeau que la page doit voir vide.
+        ("Super Smash Bros. Ultimate", "switch", "Smash.xci", "01006a800016e000"),
+        ("Super Smash Bros. Melee", "gc", "Melee.iso", None),
+    )
+    # Tennis: une partie écrite le 6 décembre 2026 à 20 h (UTC).
+    partie = switch(settings, alice, "0100bde00862a000") / "data/bis/user/save/1/0"
+    partie.mkdir(parents=True)
+    (partie / "save.dat").write_bytes(b"x" * 10)
+    os.utime(partie / "save.dat", (1_796_587_200, 1_796_587_200))
+    # Melee: le dossier existe, le jeu n'y a rien écrit (« ma sauvegarde »
+    # choisie une fois sans partie, avant le 7 décembre 2026).
+    nom = dossier_personnel(alice)
+    assert nom is not None
+    (settings.personal_save_root / "melee-iso" / nom).mkdir(parents=True)
+    # Une sauvegarde d'un jeu retiré de la bibliothèque: reliée à rien.
+    retire = switch(settings, alice, "0100abcdef012000") / "data/bis/user"
+    retire.mkdir(parents=True)
+    (retire / "vieux.dat").write_bytes(b"y")
+    os.utime(retire / "vieux.dat", (1_763_000_000, 1_763_000_000))
+
+    vues = (await client.get("/api/me/sauvegardes", headers=ALICE)).json()
+
+    assert [(vue["cle"], vue["cles"]) for vue in vues] == [
+        ("Tennis.xci", ["Tennis.nsp", "Tennis.xci"]),
+        (None, []),
+        ("Melee.iso", ["Melee.iso"]),
+    ]
+    if os.environ.get("N3_EMPLACEMENTS_ECRIRE") == "1":
+        EMPLACEMENTS_PAGE.write_text(
+            json.dumps(vues, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+    assert json.loads(EMPLACEMENTS_PAGE.read_text(encoding="utf-8")) == vues, (
+        "la page lit une réponse que le salon n'écrit plus: "
+        "N3_EMPLACEMENTS_ECRIRE=1 uv run pytest -k vrai_salon"
+    )

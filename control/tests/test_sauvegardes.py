@@ -15,7 +15,8 @@ from pathlib import Path
 import pytest
 
 from nel3ab_control.consoles import CONSOLES
-from nel3ab_control.sauvegardes import PARTIE, racines
+from nel3ab_control.personnes import dossier_personnel
+from nel3ab_control.sauvegardes import PARTIE, presence, racines
 from nel3ab_control.settings import Settings
 
 EXTERNES = [one for one in CONSOLES.consoles if one.form == "external"]
@@ -147,3 +148,62 @@ def test_une_partie_qui_vise_un_autre_dossier_est_nommee(
 def test_les_consoles_du_socle_sont_les_externes_sans_script_switch() -> None:
     """La liste écrite ici suit le manifeste: chaque console externe hors des deux Switch."""
     assert [one.code for one in EXTERNES if one.code not in ("switch", "switch2")] == SOCLE
+
+
+# ---- La reprise que le salon juge avant de lancer (ADR D83) ----
+
+
+@pytest.mark.parametrize(
+    ("login", "console", "cle", "titre", "attendu"),
+    [
+        # Le chemin du worker, composé: la sauvegarde est là.
+        ("alice@example.com", "gc", "Melee.iso", None, "presente"),
+        ("alice@example.com", "switch", "Tennis.xci", "0100bde00862a000", "presente"),
+        # Les jumeaux: une autre personne, une adresse sans dossier personnel.
+        ("benoit@example.com", "gc", "Melee.iso", None, "absente"),
+        ("@@@", "gc", "Melee.iso", None, "absente"),
+        (None, "gc", "Melee.iso", None, "absente"),
+        # Ce que le salon ne sait pas juger: une console inconnue, un jeu sans
+        # clé, un titre absent ou d'une autre forme que celle de sa console. Un
+        # titre qui remonte l'arborescence n'est jamais joint à un chemin.
+        ("alice@example.com", "?", "Melee.iso", None, "inconnue"),
+        ("alice@example.com", "gc", None, None, "inconnue"),
+        ("alice@example.com", "switch", "Tennis.xci", None, "inconnue"),
+        ("alice@example.com", "switch", "Tennis.xci", "../0100bde00862a0", "inconnue"),
+        ("alice@example.com", "x360", "Sonic.iso", "534507d6", "inconnue"),
+    ],
+)
+def test_la_reprise_suit_le_chemin_du_worker(
+    tmp_path: Path,
+    login: str | None,
+    console: str,
+    cle: str | None,
+    titre: str | None,
+    attendu: str,
+) -> None:
+    nom = dossier_personnel("alice@example.com")
+    assert nom is not None
+    dolphin, etat = tmp_path / "personal", tmp_path / "switch"
+    (dolphin / "melee-iso" / nom).mkdir(parents=True)
+    (etat / "0100bde00862a000" / nom).mkdir(parents=True)
+    # Un titre qui sort de la racine mène à un vrai dossier: seule la forme
+    # du titre l'écarte, pas l'absence de dossier.
+    (tmp_path / "0100bde00862a0" / nom).mkdir(parents=True)
+    # La Xbox 360 n'a pas de racine ici.
+    adaptateurs = {"switch": etat, "x360": None}
+
+    assert presence(login, console, cle, titre, dolphin, adaptateurs) == attendu
+
+
+def test_un_lien_a_la_place_de_la_sauvegarde_n_en_est_pas_une(tmp_path: Path) -> None:
+    """Comme `trouver`: un lien posé par un conteneur n'est jamais suivi."""
+    nom = dossier_personnel("alice@example.com")
+    assert nom is not None
+    vrai = tmp_path / "ailleurs"
+    vrai.mkdir()
+    (tmp_path / "personal" / "melee-iso").mkdir(parents=True)
+    (tmp_path / "personal" / "melee-iso" / nom).symlink_to(vrai)
+
+    assert presence("alice@example.com", "gc", "Melee.iso", None, tmp_path / "personal", {}) == (
+        "absente"
+    )

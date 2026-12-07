@@ -17,6 +17,7 @@ from functools import wraps
 from time import monotonic
 from typing import Any, Protocol
 
+from anyio import to_thread
 from socketio.exceptions import ConnectionRefusedError as Refused
 
 from nel3ab_control.api.controllers.people import PeopleController
@@ -24,13 +25,16 @@ from nel3ab_control.api.controllers.rooms import RoomController, jeu_joue
 from nel3ab_control.api.controllers.salles import SALLES
 from nel3ab_control.api.schemas.error import SeatTaken, WorkerUnreachable
 from nel3ab_control.api.schemas.player import NAME_MAX
-from nel3ab_control.api.schemas.room import GameGuide
+from nel3ab_control.api.schemas.room import Game, GameGuide
 from nel3ab_control.api.ws.server import broadcast, piece, sio
+from nel3ab_control.catalogue import freshest
 from nel3ab_control.connection import read_connection
 from nel3ab_control.consoles import CONSOLES
 from nel3ab_control.identity import caller_of
 from nel3ab_control.journal import Journal
 from nel3ab_control.parties import Fin
+from nel3ab_control.sauvegardes import presence, racines
+from nel3ab_control.settings import Settings
 from nel3ab_control.worker import may_decide
 
 logger = logging.getLogger(__name__)
@@ -822,6 +826,61 @@ def de(nom: str) -> str:
     return f"d'{nom}" if voyelle or y else f"de {nom}"
 
 
+#: Les deux refus d'une reprise sans sauvegarde (ADR D83). La page les affiche
+#: tels quels, dans le bloc du menu ou au-dessus de l'écran éteint: une page
+#: d'avant le 7 décembre 2026 proposait « ma sauvegarde » à toute identité.
+REPRISE_SANS_SAUVEGARDE = (
+    f"Tu n'as pas encore de sauvegarde de ce jeu. Choisis « {SAVES[0]} » : elle la commence."
+)
+REPRISE_SANS_COMPTE = (
+    f"Sans compte reconnu, tu n'as pas de sauvegarde à toi. Choisis « {SAVES[0]} »."
+)
+
+
+async def reprise_refusee(settings: Settings, login: str | None, game: Game) -> str | None:
+    """Pourquoi « ma sauvegarde » ne peut pas partir pour ce jeu, ou rien.
+
+    Le worker, lui, ne refuse pas: sur le code 2 sans dossier, il en crée un
+    vide (`personal::begin`), et sans identité il joue la partie neuve
+    commune. Dans les deux cas, la personne croit reprendre et repart de zéro.
+
+    La lecture suit le chemin que le worker composera (`sauvegardes.presence`):
+    deux `lstat`, plus le catalogue le plus frais pour le titre d'une console
+    d'adaptateur. Pas `trouver` ni le carnet, qui parcourent chaque jeu et
+    mesurent chaque partie. Une lecture « inconnue » (jeu sans clé, titre
+    absent du catalogue, console sans racine) LAISSE PASSER: le salon ne
+    refuse pas une reprise qu'il ne sait pas juger, et le worker garde son
+    comportement d'avant.
+    """
+    if not login:
+        return REPRISE_SANS_COMPTE
+
+    def lire() -> str:
+        titre = None
+        decrite = CONSOLES.console(game.console)
+        if decrite is not None and decrite.config_env is not None and game.key:
+            catalogue = freshest(settings.salles_dir)
+            titre = next(
+                (
+                    jeu.title_id
+                    for jeu in (catalogue.games if catalogue else [])
+                    if jeu.key == game.key and jeu.console == game.console
+                ),
+                None,
+            )
+        return presence(
+            login,
+            game.console,
+            game.key,
+            titre,
+            settings.personal_save_root,
+            racines(settings),
+        )
+
+    trouvee = await to_thread.run_sync(lire)
+    return REPRISE_SANS_SAUVEGARDE if trouvee == "absente" else None
+
+
 def annonce_de(slot: int, nom: str) -> str:
     """L'emplacement tel que les AUTRES le lisent sur leur écran de chargement.
 
@@ -1072,6 +1131,13 @@ async def preparation(sid: str, data: object = None) -> dict[str, str | bool]:
                     raise ValueError(
                         "Aucune sauvegarde tout débloqué importée n'est disponible pour ce jeu."
                     )
+                # « ma sauvegarde » sans sauvegarde: une page d'avant la
+                # proposait à toute identité, et le worker aurait créé un
+                # dossier vide en silence (ADR D83).
+                if save == 2 and (
+                    pourquoi := await reprise_refusee(rooms.settings, session.get("login"), game)
+                ):
+                    raise ValueError(pourquoi)
                 if rooms.preparation is not None:
                     raise ValueError("Une préparation est déjà ouverte.")
                 solo = CONSOLES.solo(game.console)

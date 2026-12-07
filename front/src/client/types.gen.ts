@@ -303,6 +303,12 @@ export type Emplacement = {
      * La clé du jeu de cette sauvegarde, son nom de fichier (ADR D23), pour qu'une page sache si « ma sauvegarde » existe pour le jeu qu'elle montre. Rien quand l'emplacement n'est pas relié au catalogue, ou quand le jeu y est connu sans clé (worker d'avant le 21 novembre 2026).
      */
     cle?: string | null;
+    /**
+     * Cles
+     *
+     * Toutes les clés de jeu dont le worker reprendrait CETTE sauvegarde: deux fichiers peuvent mener au même dossier (le même titre Switch en deux formats, deux noms de fichier qui se nettoient pareil). `cle` n'en garde qu'une; une page qui cherche « ma sauvegarde » d'un jeu lit celle-ci (ADR D83). Vide quand l'emplacement n'est pas relié au catalogue.
+     */
+    cles?: Array<string>;
     sauvegarde: ResumeSauvegarde;
 };
 

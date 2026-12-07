@@ -60,9 +60,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from nel3ab_control.consoles import CONSOLES, Manifeste, titre_valide
-from nel3ab_control.personnes import dossier_personnel
+from nel3ab_control.personnes import cle, dossier_personnel
 from nel3ab_control.settings import Settings
 
 #: Le plus d'entrées qu'un emplacement peut faire parcourir. Mesuré le 20 et le
@@ -197,6 +198,51 @@ def trouver(login: str, dolphin: Path, adaptateurs: Mapping[str, Path | None]) -
             ):
                 trouvees.append(Trouvee(famille, titre, dossier))
     return trouvees
+
+
+#: Ce que le salon sait d'une sauvegarde personnelle avant de la reprendre.
+Presence = Literal["presente", "absente", "inconnue"]
+
+
+def presence(
+    login: str | None,
+    console: str,
+    cle_du_jeu: str | None,
+    titre: str | None,
+    dolphin: Path,
+    adaptateurs: Mapping[str, Path | None],
+    manifeste: Manifeste = CONSOLES,
+) -> Presence:
+    """Le dossier où le worker reprendrait la sauvegarde de cette personne existe-t-il ?
+
+    Le chemin est celui que le worker compose au lancement (`main.rs`), et non
+    celui que le carnet relie par le catalogue: deux lectures de répertoire au
+    plus, sans parcourir les autres jeux ni rien mesurer.
+
+    - GameCube et Wii: `<racine Dolphin>/<clé nettoyée du fichier>/joueur-…`;
+    - une console d'adaptateur: `<state de sa configuration>/<titre>/joueur-…`.
+
+    « absente » quand l'adresse n'a pas de dossier personnel du tout: le worker
+    jouerait alors la partie neuve commune. « inconnue » quand le salon ne peut
+    pas composer le chemin (clé ou titre absent, console sans racine, console
+    inconnue): il ne sait pas, et ne doit pas faire comme s'il savait (ADR D83).
+    """
+    nom = dossier_personnel(login) if login else None
+    if nom is None:
+        return "absente"
+    decrite = manifeste.console(console)
+    if decrite is None:
+        return "inconnue"
+    if decrite.config_env is None:
+        if not cle_du_jeu:
+            return "inconnue"
+        jeu = dolphin / cle(cle_du_jeu)
+    else:
+        racine = adaptateurs.get(console)
+        if racine is None or titre is None or not titre_valide(console, titre, minuscules=True):
+            return "inconnue"
+        jeu = racine / titre
+    return "presente" if _dossier(jeu) and _dossier(jeu / nom) else "absente"
 
 
 def mesurer(trouvee: Trouvee) -> Mesure:

@@ -185,4 +185,15 @@ class Emplacement(BaseModel):
             "quand le jeu y est connu sans clé (worker d'avant le 21 novembre 2026)."
         ),
     )
+    cles: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Toutes les clés de jeu dont le worker reprendrait CETTE sauvegarde: "
+            "deux fichiers peuvent mener au même dossier (le même titre Switch "
+            "en deux formats, deux noms de fichier qui se nettoient pareil). "
+            "`cle` n'en garde qu'une; une page qui cherche « ma sauvegarde » "
+            "d'un jeu lit celle-ci (ADR D83). Vide quand l'emplacement n'est "
+            "pas relié au catalogue."
+        ),
+    )
     sauvegarde: ResumeSauvegarde

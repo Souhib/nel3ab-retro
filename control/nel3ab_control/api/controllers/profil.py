@@ -423,17 +423,41 @@ class Catalogue:
     #: forme (`BLES01951`, `CUSA20499`), et un titre seul relierait la sauvegarde
     #: d'une console au jeu de l'autre (2 décembre 2026).
     inscrits: dict[tuple[str, str], tuple[str, str, str | None]]
+    #: Toutes les clés qui mènent à un même dossier, dans l'ordre où elles
+    #: arrivent, par la même clé de dictionnaire que `dolphin` et `inscrits`.
+    #: Le dictionnaire du dessus n'en garde que la dernière: deux fichiers d'un
+    #: même titre Switch, ou deux noms qui se nettoient pareil, mènent pourtant
+    #: le worker au même dossier, et la page doit le savoir pour chacun des deux
+    #: (ADR D83).
+    cles_dolphin: dict[str, list[str]] = field(default_factory=dict)
+    cles_inscrits: dict[tuple[str, str], list[str]] = field(default_factory=dict)
 
     @staticmethod
     def de(jeux: Iterable[JeuJoue]) -> "Catalogue":
         dolphin: dict[str, tuple[str, str, str | None]] = {}
         inscrits: dict[tuple[str, str], tuple[str, str, str | None]] = {}
+        cles_dolphin: dict[str, list[str]] = {}
+        cles_inscrits: dict[tuple[str, str], list[str]] = {}
         for jeu in jeux:
             if jeu.cle and jeu.console in ("gc", "wii"):
                 dolphin[cle(jeu.cle)] = (jeu.titre, jeu.console, jeu.cle)
+                _ajouter(cles_dolphin.setdefault(cle(jeu.cle), []), jeu.cle)
             if jeu.titre_id:
                 inscrits[(jeu.console, jeu.titre_id)] = (jeu.titre, jeu.console, jeu.cle)
-        return Catalogue(dolphin=dolphin, inscrits=inscrits)
+                if jeu.cle:
+                    _ajouter(cles_inscrits.setdefault((jeu.console, jeu.titre_id), []), jeu.cle)
+        return Catalogue(
+            dolphin=dolphin,
+            inscrits=inscrits,
+            cles_dolphin=cles_dolphin,
+            cles_inscrits=cles_inscrits,
+        )
+
+
+def _ajouter(cles: list[str], une: str) -> None:
+    """Une clé de plus, sans doublon: le catalogue et le journal nomment les mêmes jeux."""
+    if une not in cles:
+        cles.append(une)
 
 
 def resume(mesure: Mesure) -> ResumeSauvegarde:
@@ -454,18 +478,21 @@ def emplacement(trouvee: Trouvee, mesure: Mesure, catalogue: Catalogue) -> Empla
             console=console_vue(code),
             relie=relie is not None,
             cle=de_jeu,
+            cles=list(catalogue.cles_dolphin.get(trouvee.jeu, [])) if relie else [],
             sauvegarde=resume(mesure),
         )
     # Un emplacement Switch porte l'identifiant du titre; le catalogue le
     # publie pour chaque jeu inscrit. Sans lui (worker plus ancien, jeu retiré
     # de la bibliothèque), la carte garde l'identifiant, dite « pas relié ». La
     # famille de l'emplacement est le code de sa console: elle choisit le jeu.
-    inscrit = catalogue.inscrits.get((trouvee.famille, trouvee.jeu.lower()))
+    lien = (trouvee.famille, trouvee.jeu.lower())
+    inscrit = catalogue.inscrits.get(lien)
     return Emplacement(
         titre=inscrit[0] if inscrit else trouvee.jeu.upper(),
         console=console_vue(inscrit[1] if inscrit else trouvee.famille),
         relie=inscrit is not None,
         cle=inscrit[2] if inscrit else None,
+        cles=list(catalogue.cles_inscrits.get(lien, [])) if inscrit else [],
         sauvegarde=resume(mesure),
     )
 

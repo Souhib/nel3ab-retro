@@ -1509,9 +1509,24 @@ async def test_lancer_sur_sa_propre_sauvegarde_annonce_le_bon_emplacement(
             200,
             json={
                 "current": None,
-                "roms": [{"name": "Super Smash Bros Melee", "console": "gc", "art": False}],
+                "roms": [
+                    {
+                        "name": "Super Smash Bros Melee",
+                        "console": "gc",
+                        "art": False,
+                        "key": "Melee.iso",
+                    }
+                ],
             },
         )
+
+    # « ma sauvegarde » existe pour ce jeu: depuis le 7 décembre 2026, le salon
+    # refuse de la reprendre sinon (ADR D83, essai voisin).
+    from nel3ab_control.personnes import dossier_personnel
+
+    nom = dossier_personnel(login)
+    assert nom is not None
+    (rooms.settings.personal_save_root / "melee-iso" / nom).mkdir(parents=True, exist_ok=True)
 
     monkeypatch.setattr(handlers, "ROOM_EVERY", 0)
     async with httpx.AsyncClient(transport=httpx.MockTransport(catalog)) as client:
@@ -1573,6 +1588,164 @@ async def test_lancer_sur_sa_propre_sauvegarde_annonce_le_bon_emplacement(
                 finally:
                     await player.disconnect()
                     await watcher.disconnect()
+                    group.cancel_scope.cancel()
+
+
+#: Les cas de « ma sauvegarde » envoyée par une page (ADR D83): la console,
+#: la clé du jeu, le titre que le catalogue publie, le dossier créé sur le
+#: disque (`gc`: sous la racine Dolphin, d'après une clé nettoyée; `switch`:
+#: sous la racine de la configuration), l'identité, et ce qui doit arriver.
+REPRISES = [
+    # La personne a sa sauvegarde de CE jeu: le jeu part sur le code 2.
+    ("gc", "Melee.iso", None, "melee-iso", True, "lance"),
+    # Le défaut: aucune sauvegarde, et le worker en aurait créé une vide.
+    ("gc", "Melee.iso", None, None, True, "refus"),
+    # Les jumeaux qui agissent sur l'objet: la sauvegarde d'un AUTRE jeu, ou
+    # celle d'une autre personne dans le dossier de CE jeu, ne comptent pas.
+    ("gc", "Melee.iso", None, "mario-kart-iso", True, "refus"),
+    ("gc", "Melee.iso", None, "melee-iso@benoit", True, "refus"),
+    # Sans identité, le worker jouerait la partie neuve commune.
+    ("gc", "Melee.iso", None, "melee-iso", False, "refus-compte"),
+    # Une console d'adaptateur: le titre vient du catalogue.
+    ("switch", "Tennis.xci", "0100bde00862a000", "0100bde00862a000", True, "lance"),
+    ("switch", "Tennis.xci", "0100bde00862a000", None, True, "refus"),
+    # Le salon ne sait pas juger (titre absent du catalogue, jeu sans clé):
+    # il laisse passer, comme avant, plutôt que de refuser une vraie reprise.
+    ("switch", "Tennis.xci", None, None, True, "lance"),
+    ("gc", None, None, None, True, "lance"),
+]
+
+
+@pytest.mark.parametrize(("console", "key", "titre", "dossier", "identite", "attendu"), REPRISES)
+async def test_ma_sauvegarde_sans_sauvegarde_est_refusee_par_le_salon(
+    served: tuple[str, RoomController],
+    monkeypatch: pytest.MonkeyPatch,
+    console: str,
+    key: str | None,
+    titre: str | None,
+    dossier: str | None,
+    identite: bool,
+    attendu: str,
+) -> None:
+    """Une page d'avant le 7 décembre 2026 proposait « ma sauvegarde » à toute
+    identité. Choisie sans sauvegarde, le worker créait un dossier vide: une
+    partie neuve, sans le dire. Le salon refuse maintenant ce lancement, avec la
+    raison que la page affiche, par la vraie socket et le vrai port de contrôle.
+    """
+    from nel3ab_control.api.ws import handlers
+    from nel3ab_control.personnes import dossier_personnel
+
+    url, rooms = served
+    login = "alice@example.com"
+    claim = "d" * 32 + "-1"
+    launches: list[str] = []
+    settings = rooms.settings
+    nom = dossier_personnel(login)
+    assert nom is not None
+    if console == "switch":
+        racine = settings.personal_save_root.parent / "etat-switch"
+        settings.switch_config.write_text(json.dumps({"state": str(racine)}))
+        (settings.salles_dir / "1").mkdir(parents=True, exist_ok=True)
+        (settings.salles_dir / "1" / "catalogue.json").write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "scanned_ms": 1,
+                    "roms": [
+                        {
+                            "name": "Mario Tennis Aces",
+                            "maker": None,
+                            "about": None,
+                            "art": False,
+                            "console": "switch",
+                            "key": "Tennis.xci",
+                            "title_id": titre,
+                        }
+                    ],
+                }
+            )
+        )
+    else:
+        racine = settings.personal_save_root
+    if dossier is not None:
+        jeu_du_disque, _, qui = dossier.partition("@")
+        # Le dossier d'un autre, à côté: jamais le sien.
+        autre = dossier_personnel(f"{qui or 'benoit'}x@example.com")
+        assert autre is not None
+        (racine / jeu_du_disque / autre).mkdir(parents=True)
+        if not qui:
+            (racine / jeu_du_disque / nom).mkdir()
+
+    async def worker(stream: SocketStream) -> None:
+        async with stream:
+            line = b""
+            while b"\n" not in line:
+                line += await stream.receive(320)
+            command = line.decode().strip()
+            if command == "seats":
+                await stream.send((" ".join([claim, "-", "-", "-"]) + "\n").encode())
+            elif command.startswith("decides"):
+                await stream.send(b"yes\n")
+            elif command.startswith("launch"):
+                launches.append(command)
+                await stream.send(b"ok\n")
+            else:
+                await stream.send(b"ok\n")
+
+    jeu = {"name": "Le jeu", "console": console, "art": False, **({"key": key} if key else {})}
+
+    async def catalog(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"current": None, "roms": [jeu]})
+
+    monkeypatch.setattr(handlers, "ROOM_EVERY", 0)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(catalog)) as client:
+        monkeypatch.setattr(rooms, "_client", client)
+        async with await anyio.create_tcp_listener(
+            local_host="127.0.0.1", local_port=0
+        ) as listener:
+            port = listener.extra(SocketAttribute.local_address)[1]  # noqa: S610
+            rooms.settings.worker_control = f"127.0.0.1:{port}"
+            async with anyio.create_task_group() as group:
+                group.start_soon(listener.serve, worker)
+                player = socketio.AsyncClient()
+                try:
+                    await player.connect(
+                        url,
+                        headers=(
+                            {"Tailscale-User-Login": login, "Tailscale-User-Name": "Alice"}
+                            if identite
+                            else {}
+                        ),
+                        auth={"name": "Alice"},
+                    )
+                    await player.call("seat", {"port": 1, "claim": claim})
+                    demande = {"action": "begin", "game": 0, "save": 2, "direct": True}
+                    if key:
+                        demande["key"] = key
+                    reponse = await player.call("preparation", demande)
+                    if attendu == "lance":
+                        assert reponse == {"ok": True, "lance": True}, reponse
+                        assert len(launches) == 1, launches
+                        assert shlex.split(launches[0])[4] == "2", launches
+                    else:
+                        raison = (
+                            handlers.REPRISE_SANS_COMPTE
+                            if attendu == "refus-compte"
+                            else handlers.REPRISE_SANS_SAUVEGARDE
+                        )
+                        assert reponse == {"error": raison}
+                        assert launches == [], "le worker a reçu un lancement refusé"
+                        assert rooms.preparation is None
+                        # Le jumeau, sur la même page: « nouvelle partie » part.
+                        rooms.preparation = None
+                        demande["save"] = 0
+                        assert await player.call("preparation", demande) == {
+                            "ok": True,
+                            "lance": True,
+                        }
+                        assert shlex.split(launches[0])[4] == "0", launches
+                finally:
+                    await player.disconnect()
                     group.cancel_scope.cancel()
 
 
@@ -1650,7 +1823,10 @@ async def test_une_preparation_s_ouvre_pour_les_consoles_connues(
                 await watcher.connect(url, auth={"name": "Yassine"}, socketio_path="/socket.io")
                 await watcher.call("seat", {"port": 2, "claim": second_claim})
 
-                ouvert = await player.call("preparation", {"action": "begin", "game": 0, "save": 2})
+                # « nouvelle partie »: sans identité, « ma sauvegarde » est
+                # refusée depuis le 7 décembre 2026 (ADR D83), et cet essai
+                # porte sur les consoles, pas sur la sauvegarde.
+                ouvert = await player.call("preparation", {"action": "begin", "game": 0, "save": 0})
                 assert ouvert == {"ok": True}
                 assert rooms.preparation is not None
 

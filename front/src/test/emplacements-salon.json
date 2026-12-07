@@ -1,0 +1,59 @@
+[
+  {
+    "titre": "Mario Tennis Aces",
+    "console": {
+      "code": "switch",
+      "label": "Switch",
+      "media": "card",
+      "experimental": false,
+      "rang": 2
+    },
+    "relie": true,
+    "cle": "Tennis.xci",
+    "cles": ["Tennis.nsp", "Tennis.xci"],
+    "sauvegarde": {
+      "derniere_ecriture": "2026-12-06T20:00:00Z",
+      "octets": 10,
+      "versions": 0,
+      "copies": 0
+    }
+  },
+  {
+    "titre": "0100ABCDEF012000",
+    "console": {
+      "code": "switch",
+      "label": "Switch",
+      "media": "card",
+      "experimental": false,
+      "rang": 2
+    },
+    "relie": false,
+    "cle": null,
+    "cles": [],
+    "sauvegarde": {
+      "derniere_ecriture": "2025-11-13T02:13:20Z",
+      "octets": 1,
+      "versions": 0,
+      "copies": 0
+    }
+  },
+  {
+    "titre": "Super Smash Bros. Melee",
+    "console": {
+      "code": "gc",
+      "label": "GameCube",
+      "media": "disc",
+      "experimental": false,
+      "rang": 0
+    },
+    "relie": true,
+    "cle": "Melee.iso",
+    "cles": ["Melee.iso"],
+    "sauvegarde": {
+      "derniere_ecriture": null,
+      "octets": 0,
+      "versions": 0,
+      "copies": 0
+    }
+  }
+]

@@ -246,6 +246,16 @@
   outline: var(--focus-largeur) solid var(--focus);
   outline-offset: 2px;
 }
+/* Un choix qui se voit et ne se coche pas (« ma sauvegarde » sans
+   sauvegarde, ADR D83) : son nom à la couleur des légendes, comme une ligne
+   grisée du menu, et un point en pointillés. Son aide dit pourquoi. */
+.n3-menu-pastille[data-indisponible] {
+  cursor: default;
+  color: var(--legende);
+}
+.n3-menu-pastille[data-indisponible] .n3-menu-point {
+  border-style: dashed;
+}
 
 .n3-menu-glissiere {
   width: 100%;

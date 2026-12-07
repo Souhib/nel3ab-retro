@@ -11,6 +11,11 @@
  * tout débloquer est un choix plutôt qu'un état où on se retrouve.
  */
 
+import type { Emplacement } from "../client";
+import { moment } from "./bibliotheque";
+import type { Choix } from "./menu";
+import { MA_SAUVEGARDE } from "./mots";
+
 /** Ce qu'un emplacement est, tel qu'il voyage sur le fil. */
 export type Slot = 0 | 1 | 2;
 
@@ -110,6 +115,112 @@ export function padLabel(pad: number): string {
   return PADS.find((one) => one.id === pad)?.label ?? `appareil ${pad} inconnu`;
 }
 
+/** Une sauvegarde personnelle telle que le salon la décrit, réduite à ce que
+ * la fiche en montre. Une liste par jeu, même si une personne n'en a qu'une
+ * aujourd'hui : plusieurs sauvegardes nommées sont un autre chantier
+ * (`~/nel3ab-labo/sauvegardes-multiples`), et ce chemin s'étendra à elles sans
+ * qu'un booléen soit câblé partout. */
+export type Personnelle = { derniereEcriture: string | null };
+
+/** La liste du salon, lue pour une identité (`GET /api/me/sauvegardes`),
+ * rangée par clé de jeu. `muettes` : elle n'a pas répondu, ou pas une liste. */
+export type MesSauvegardes =
+  | { etat: "lues"; parCle: ReadonlyMap<string, readonly Personnelle[]> }
+  | { etat: "muettes" };
+
+/** Ce que la fiche d'un jeu sait de « ma sauvegarde », pour une identité
+ * connue : la liste se lit encore (la fiche attend, grisée), elle est lue
+ * (vide ou non), ou elle ne répond pas. */
+export type Personnelles =
+  | { etat: "lecture" }
+  | { etat: "lues"; sauvegardes: readonly Personnelle[] }
+  | { etat: "muettes" };
+
+/** Le temps laissé au salon pour répondre. Sans borne, une liste qui ne
+ * répond jamais laissait la fiche grisée pour toujours : ne pas répondre à
+ * temps, c'est ne pas répondre. La lecture parcourt les sauvegardes sur le
+ * disque (`sauvegardes.mesurer`) ; cinq secondes laissent de la marge. */
+export const LISTE_DELAI_MS = 5_000;
+
+/** Une entrée de la liste du salon, vérifiée champ par champ. Une forme
+ * inattendue rejette la liste entière, plutôt que d'en garder la moitié et de
+ * dire « pas de sauvegarde » d'un jeu qui en a une. */
+function emplacementLu(brut: unknown): (Pick<Emplacement, "cle" | "cles"> & Personnelle) | null {
+  if (typeof brut !== "object" || brut === null) return null;
+  const { cle, cles, sauvegarde } = brut as Record<string, unknown>;
+  if (cle !== undefined && cle !== null && typeof cle !== "string") return null;
+  if (cles !== undefined && !(Array.isArray(cles) && cles.every((c) => typeof c === "string")))
+    return null;
+  if (typeof sauvegarde !== "object" || sauvegarde === null) return null;
+  const quand = (sauvegarde as Record<string, unknown>).derniere_ecriture;
+  if (quand !== null && typeof quand !== "string") return null;
+  return { cle, cles: cles as string[] | undefined, derniereEcriture: quand };
+}
+
+/** Lit la liste du salon et la range par clé de jeu.
+ *
+ * Une sauvegarde va sous chacune de ses `cles` : deux fichiers peuvent mener
+ * le worker au même dossier. Un salon d'avant le 7 décembre 2026 n'envoie que
+ * `cle`, qui compte seule alors. Une sauvegarde sans clé n'est reliée à
+ * aucun jeu du catalogue (un jeu retiré de la bibliothèque) : le worker ne la
+ * reprendrait pour aucun jeu de la salle, et elle ne compte pour aucun.
+ *
+ * L'ordre du salon est gardé : la plus récemment écrite d'abord. */
+export async function readMine(url: string | URL = "/api/me/sauvegardes"): Promise<MesSauvegardes> {
+  const arret = new AbortController();
+  const borne = setTimeout(() => arret.abort(), LISTE_DELAI_MS);
+  try {
+    const response = await fetch(url, { cache: "no-store", signal: arret.signal });
+    if (!response.ok) return { etat: "muettes" };
+    const value: unknown = await response.json();
+    if (!Array.isArray(value)) return { etat: "muettes" };
+    const parCle = new Map<string, Personnelle[]>();
+    for (const brut of value) {
+      const lu = emplacementLu(brut);
+      if (lu === null) return { etat: "muettes" };
+      const cles = lu.cles !== undefined ? lu.cles : lu.cle ? [lu.cle] : [];
+      for (const cle of new Set(cles)) {
+        const deja = parCle.get(cle) ?? [];
+        deja.push({ derniereEcriture: lu.derniereEcriture });
+        parCle.set(cle, deja);
+      }
+    }
+    return { etat: "lues", parCle };
+  } catch {
+    // Pas de réponse, une page HTML (une salle servie sans salon), ou la
+    // borne : la fiche le dit (`MA_SAUVEGARDE.muettes`).
+    return { etat: "muettes" };
+  } finally {
+    clearTimeout(borne);
+  }
+}
+
+/** Ce que la liste dit d'un jeu, par sa clé. Un jeu sans clé (un worker
+ * d'avant le 21 novembre 2026) ne se relie à rien : la liste ne peut rien en
+ * dire, ce qui se lit comme une liste muette pour lui. */
+export function personnellesDuJeu(
+  mes: MesSauvegardes,
+  cle: string | null | undefined,
+): Personnelles {
+  if (mes.etat === "muettes" || !cle) return { etat: "muettes" };
+  return { etat: "lues", sauvegardes: mes.parCle.get(cle) ?? [] };
+}
+
+/** La note de « ma sauvegarde » : quand elle a été écrite, dit comme on le
+ * dit. Une date à venir (l'horloge de l'appareil en retard) se dit par son
+ * jour plutôt que d'être tue ; une date illisible ne se devine pas. */
+export function noteDeSauvegarde(p: Personnelle, maintenant: Date): string {
+  if (p.derniereEcriture === null) return MA_SAUVEGARDE.vide;
+  const date = new Date(p.derniereEcriture);
+  if (Number.isNaN(date.getTime())) return MA_SAUVEGARDE.sansDate;
+  // `moment` ne dit rien d'une date à venir : lue depuis plus tard, elle
+  // devient « le 7 décembre ».
+  const quand =
+    moment(p.derniereEcriture, maintenant) ??
+    moment(p.derniereEcriture, new Date(date.getTime() + 8 * 86_400_000));
+  return quand === null ? MA_SAUVEGARDE.sansDate : MA_SAUVEGARDE.ecrite(quand);
+}
+
 /** Ce que le panneau de lancement propose, et ce qu'un choix veut dire.
  *
  * # Pourquoi ce n'est pas écrit dans `App.tsx`
@@ -127,19 +238,33 @@ export function padLabel(pad: number): string {
  * main, qui serait la même erreur recopiée.
  */
 export function launchPicks(
-  personal = false,
+  personal: Personnelles | null = null,
   unlocked = false,
-): { id: string; label: string; hint: string }[] {
-  return SLOTS.filter(
-    (choice) => (personal || choice.id !== PERSONAL) && (unlocked || choice.id !== 1),
-  ).map((choice) => ({
-    id: String(choice.id),
-    label: choice.label,
-    hint:
-      choice.id === 0 && personal
-        ? "nouvelle partie pour ton compte ; la précédente reste conservée"
-        : choice.note,
-  }));
+  maintenant: Date = new Date(),
+): (Choix & { hint: string })[] {
+  return SLOTS.flatMap((choice): (Choix & { hint: string })[] => {
+    if (choice.id === 1 && !unlocked) return [];
+    const base = { id: String(choice.id), label: choice.label };
+    if (choice.id !== PERSONAL)
+      return [
+        {
+          ...base,
+          hint:
+            choice.id === 0 && personal !== null
+              ? "nouvelle partie pour ton compte ; la précédente reste conservée"
+              : choice.note,
+        },
+      ];
+    // « ma sauvegarde » (ADR D83) : sans identité, rien ; liste muette, rien
+    // (la fiche le dit sous ses choix) ; lue sans sauvegarde de ce jeu, la
+    // ligne grisée qui dit pourquoi ; avec, la ligne et sa date.
+    if (personal === null || personal.etat === "muettes") return [];
+    if (personal.etat === "lecture") return [{ ...base, hint: choice.note }];
+    const [sienne] = personal.sauvegardes;
+    return sienne === undefined
+      ? [{ ...base, hint: MA_SAUVEGARDE.aucune, disabled: true }]
+      : [{ ...base, hint: noteDeSauvegarde(sienne, maintenant) }];
+  });
 }
 
 /** L'emplacement qu'un identifiant de `launchPicks` désigne, ou rien. */

@@ -8,7 +8,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Game } from "../../client";
 import { act, renderHook } from "@testing-library/react";
-import { BIBLIO, MENU } from "../../lib/mots";
+import { BIBLIO, MA_SAUVEGARDE, MENU } from "../../lib/mots";
+import type { MesSauvegardes } from "../../lib/saves";
 import {
   aideDesJeux,
   consoleParDefaut,
@@ -40,6 +41,8 @@ const entree = (plus: Partial<EntreeJeux> = {}): EntreeJeux => ({
   login: null,
   unlockedSaves: [false, false],
   checkingIdentity: false,
+  miennes: null,
+  maintenant: () => new Date(2026, 11, 7, 10, 0),
   mine: true,
   chef: "Bo",
   whyNotChoose: null,
@@ -65,6 +68,79 @@ describe("la fiche d'un jeu", () => {
     expect(fiche.occupe).toBe(true);
     fiche.onAgir("0");
     expect(lancerJeu).not.toHaveBeenCalled();
+  });
+
+  /** La liste du salon : une sauvegarde de Mario (m.iso), écrite hier soir. */
+  const MARIO_SEUL: MesSauvegardes = {
+    etat: "lues",
+    parCle: new Map([["m.iso", [{ derniereEcriture: new Date(2026, 11, 6, 21).toISOString() }]]]),
+  };
+  const ALICE = { login: "alice@example.com" };
+  const perso = (fiche: ReturnType<typeof ficheDuJeu>) => fiche.choix?.find((c) => c.id === "2");
+
+  it("« ma sauvegarde » d'un jeu qui en a une : choisissable, datée, et elle part (D83)", () => {
+    const lancerJeu = vi.fn();
+    const fiche = ficheDuJeu(MARIO, entree({ ...ALICE, miennes: MARIO_SEUL, lancerJeu }));
+    expect(perso(fiche)).toEqual({
+      id: "2",
+      label: "ma sauvegarde",
+      hint: MA_SAUVEGARDE.ecrite("hier soir"),
+    });
+    expect(fiche.note).toBeUndefined();
+    fiche.onAgir("2");
+    expect(lancerJeu).toHaveBeenCalledWith(MARIO, 2);
+  });
+
+  it("le jumeau d'un AUTRE jeu qui en a une : grisée, elle dit pourquoi, et rien ne part", () => {
+    const lancerJeu = vi.fn();
+    const fiche = ficheDuJeu(ZELDA, entree({ ...ALICE, miennes: MARIO_SEUL, lancerJeu }));
+    expect(perso(fiche)).toMatchObject({ disabled: true, hint: MA_SAUVEGARDE.aucune });
+    fiche.onAgir("2");
+    expect(lancerJeu).not.toHaveBeenCalled();
+    // « nouvelle partie » part, elle.
+    fiche.onAgir("0");
+    expect(lancerJeu).toHaveBeenCalledWith(ZELDA, 0);
+  });
+
+  it("la liste ne répond pas : pas de « ma sauvegarde », la fiche le dit, le reste part", () => {
+    const lancerJeu = vi.fn();
+    const fiche = ficheDuJeu(ZELDA, entree({ ...ALICE, miennes: { etat: "muettes" }, lancerJeu }));
+    expect(fiche.choix?.map((c) => c.id)).toEqual(["0"]);
+    expect(fiche.note).toBe(MA_SAUVEGARDE.muettes);
+    expect(fiche.occupe).toBe(false);
+    fiche.onAgir("2");
+    expect(lancerJeu).not.toHaveBeenCalled();
+    fiche.onAgir("0");
+    expect(lancerJeu).toHaveBeenCalledWith(ZELDA, 0);
+  });
+
+  it("la liste se lit : la fiche et la ligne du jeu attendent, rien ne part", () => {
+    const lancerJeu = vi.fn();
+    const e = entree({ ...ALICE, miennes: null, lancerJeu });
+    const fiche = ficheDuJeu(ZELDA, e);
+    expect(fiche.occupe).toBe(true);
+    fiche.onAgir("0");
+    expect(lancerJeu).not.toHaveBeenCalled();
+    const lignes = lignesJeux({
+      ...e,
+      shelves: [{ code: "gc", label: "GameCube", games: [ZELDA] }],
+      appareil: "clavier",
+      armed: null,
+      setArmed: vi.fn(),
+      ouverte: null,
+      basculer: vi.fn(),
+    });
+    expect(lignes[0]!.disabled).toBe(true);
+  });
+
+  it("sans identité, rien ne change : ni ligne, ni note, ni attente de la liste", () => {
+    const lancerJeu = vi.fn();
+    const fiche = ficheDuJeu(MARIO, entree({ login: null, miennes: null, lancerJeu }));
+    expect(fiche.choix?.map((c) => c.id)).toEqual(["0"]);
+    expect(fiche.note).toBeUndefined();
+    expect(fiche.occupe).toBe(false);
+    // Même si une liste traîne d'une identité d'avant.
+    expect(ficheDuJeu(MARIO, entree({ login: null, miennes: MARIO_SEUL })).choix).toHaveLength(1);
   });
 
   it("pour qui ne choisit pas, dit qui choisit à la place du bouton (B8)", () => {

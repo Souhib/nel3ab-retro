@@ -38,6 +38,7 @@ import {
   ICONE_DE_RUBRIQUE,
   ordonnerRubriques,
   pas,
+  premierChoix,
   RUBRIQUE_DU_MENU,
   RUBRIQUES,
   voisin,
@@ -282,7 +283,7 @@ export function Menu({
   const ouvrirFiche = (ligne: Ligne) => {
     if (!ligne.fiche) return;
     setFicheDe(ligne.id);
-    setCoche(ligne.fiche.coche ?? ligne.fiche.choix?.[0]?.id ?? null);
+    setCoche(premierChoix(ligne.fiche));
     aPoser.current = "fiche";
   };
   const fermerFiche = () => {
@@ -338,9 +339,12 @@ export function Menu({
         return;
       }
       if (ici instanceof HTMLInputElement && ici.type === "radio") {
+        // Les pastilles grisées n'en sont pas : les flèches du clavier les
+        // sautent nativement, la manette aussi (« ma sauvegarde » sans
+        // sauvegarde, ADR D83).
         const groupe = [
           ...(ici.form ?? document).querySelectorAll<HTMLInputElement>(
-            `input[type=radio][name="${CSS.escape(ici.name)}"]`,
+            `input[type=radio][name="${CSS.escape(ici.name)}"]:enabled`,
           ),
         ];
         const voisine = groupe[voisin(groupe.indexOf(ici), groupe.length, sens)];

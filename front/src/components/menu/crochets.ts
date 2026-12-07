@@ -7,17 +7,22 @@
 import { useEffect, useRef, useState } from "react";
 import { under } from "../../lib/base";
 import { useMenuIdentity, useRelireIdentite } from "../../lib/me";
-import { readUnlocked } from "../../lib/saves";
+import { readMine, readUnlocked, type MesSauvegardes } from "../../lib/saves";
 
-/** Les sauvegardes débloquées de chaque jeu et la vérification de
- * l'identité, lues quand une fiche de jeu peut s'ouvrir, et relues à chaque
- * ouverture (`relireLaBibliotheque`). */
+/** Les sauvegardes débloquées de chaque jeu, la vérification de l'identité
+ * et la liste de TES sauvegardes que le salon tient (ADR D83), lues quand
+ * une fiche de jeu peut s'ouvrir, et relues à chaque ouverture
+ * (`relireLaBibliotheque`). */
 export function useLectureDesSauvegardes(
   menu: boolean,
   idle: boolean,
+  login: string | null,
 ): {
   unlockedSaves: readonly boolean[] | null;
   checkingIdentity: boolean;
+  /** `null` tant que la liste n'a pas répondu pour la lecture en cours, et
+   * toujours sans identité : le salon ne la donne qu'à son nom. */
+  miennes: MesSauvegardes | null;
   relireLaBibliotheque: () => void;
 } {
   /* Les sauvegardes débloquées et l'identité se lisent quand une fiche de
@@ -61,7 +66,29 @@ export function useLectureDesSauvegardes(
     sauvegardesLues !== null && sauvegardesLues.cle === cleDesSauvegardes
       ? sauvegardesLues.debloquees
       : null;
-  return { unlockedSaves, checkingIdentity, relireLaBibliotheque };
+  /* La liste de tes sauvegardes, sous la MÊME clé de lecture, plus
+     l'identité : une liste lue avant que l'identité n'arrive (ou pour une
+     autre) ne vaut pas pour celle-ci. Sans identité, rien ne se lit : le
+     salon répondrait 401, et la fiche ne propose pas « ma sauvegarde ». */
+  const cleDesMiennes =
+    cleDesSauvegardes !== null && login !== null ? `${cleDesSauvegardes}:${login}` : null;
+  const [miennesLues, setMiennesLues] = useState<{
+    cle: string;
+    miennes: MesSauvegardes;
+  } | null>(null);
+  useEffect(() => {
+    if (cleDesMiennes === null) return;
+    let current = true;
+    void readMine().then((miennes) => {
+      if (current) setMiennesLues({ cle: cleDesMiennes, miennes });
+    });
+    return () => {
+      current = false;
+    };
+  }, [cleDesMiennes]);
+  const miennes =
+    miennesLues !== null && miennesLues.cle === cleDesMiennes ? miennesLues.miennes : null;
+  return { unlockedSaves, checkingIdentity, miennes, relireLaBibliotheque };
 }
 
 /** La colonne repliée par Ctrl se déplie quand le menu s'y ouvre, et se

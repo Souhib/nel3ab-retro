@@ -1264,6 +1264,26 @@ export const FICHE = {
   fermetureEnCours: "Fermeture du jeu en cours…",
 } as const;
 
+/** « ma sauvegarde » dans la fiche d'un jeu, d'après la liste que le salon
+ * tient de tes sauvegardes (ADR D83, 7 décembre 2026). Jusque-là, la ligne
+ * se proposait à toute identité, et choisie sans sauvegarde elle lançait une
+ * partie neuve sans le dire. */
+export const MA_SAUVEGARDE = {
+  /** Sous la ligne, quand tu as une sauvegarde de ce jeu. `quand` vient de
+   * `moment` : « hier soir », « le 28 novembre ». */
+  ecrite: (quand: string) => `ta progression, écrite ${quand}`,
+  /** Le dossier existe, mais le jeu n'y a encore rien écrit. */
+  vide: "ta progression, encore vide : le jeu n'y a rien écrit",
+  /** Une date que la page ne sait pas lire : rien plutôt qu'une date fausse. */
+  sansDate: "ta progression, sans date d'écriture lisible",
+  /** La ligne reste à sa place, grisée, et dit pourquoi. */
+  aucune: `pas encore de sauvegarde de ce jeu : « ${SAUVEGARDES.neuve} » la crée`,
+  /** Sous les choix, quand la liste ne répond pas (ou qu'un jeu sans clé ne
+   * s'y relie pas) : la ligne n'est pas proposée, et la fiche le dit au lieu
+   * de la retirer en silence. */
+  muettes: `Tes sauvegardes ne se lisent pas pour l'instant : « ${SAUVEGARDES.perso} » n'est pas proposée.`,
+} as const;
+
 /** La bibliothèque : les rangées de l'écran éteint et la fiche d'un jeu
  * (B1 à B11, `lib/bibliotheque`). */
 export const BIBLIO = {

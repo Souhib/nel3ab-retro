@@ -111,4 +111,62 @@ describe("Fiche", () => {
     expect((document.getElementById("ficheAgir") as HTMLButtonElement).disabled).toBe(false);
     expect((document.getElementById("ficheChoix") as HTMLFieldSetElement).disabled).toBe(false);
   });
+
+  it("un choix grisé se voit, ne se coche pas, et son nom dit pourquoi (ADR D83)", () => {
+    const onCocher = vi.fn();
+    const f = fiche({
+      choix: [
+        { id: "neuve", label: "nouvelle partie" },
+        {
+          id: "mienne",
+          label: "ma sauvegarde",
+          hint: "pas encore de sauvegarde de ce jeu",
+          disabled: true,
+        },
+      ],
+    });
+    render(<Fiche titre="T" fiche={f} coche="mienne" onCocher={onCocher} onRevenir={() => {}} />);
+    const mienne = document.getElementById("fiche-mienne") as HTMLInputElement;
+    expect(mienne.disabled).toBe(true);
+    // Coché par erreur, il ne se montre pas coché : rien ne part sur lui.
+    expect(mienne.checked).toBe(false);
+    expect(mienne.closest("label")?.hasAttribute("data-indisponible")).toBe(true);
+    // Ce qu'un lecteur d'écran lit : le nom ET la raison, portés par le label.
+    expect(mienne.closest("label")?.textContent).toBe(
+      "ma sauvegardepas encore de sauvegarde de ce jeu",
+    );
+    fireEvent.click(mienne.closest("label")!);
+    expect(onCocher).not.toHaveBeenCalled();
+    // Le jumeau : le choix voisin se coche et n'est pas marqué.
+    const neuve = document.getElementById("fiche-neuve") as HTMLInputElement;
+    expect(neuve.disabled).toBe(false);
+    expect(neuve.closest("label")?.hasAttribute("data-indisponible")).toBe(false);
+    fireEvent.click(neuve.closest("label")!);
+    expect(onCocher).toHaveBeenCalledWith("neuve");
+  });
+
+  it("dit sous ses choix ce qu'elle ne propose pas, et le relie au groupe", () => {
+    render(
+      <Fiche
+        titre="T"
+        fiche={fiche({ note: "La liste ne répond pas." })}
+        coche="neuve"
+        onCocher={() => {}}
+        onRevenir={() => {}}
+      />,
+    );
+    const note = document.getElementById("ficheNote");
+    expect(note?.textContent).toBe("La liste ne répond pas.");
+    expect(document.getElementById("ficheChoix")?.getAttribute("aria-describedby")).toBe(
+      "ficheNote",
+    );
+  });
+
+  it("le jumeau : sans note, ni paragraphe ni description", () => {
+    render(
+      <Fiche titre="T" fiche={fiche()} coche="neuve" onCocher={() => {}} onRevenir={() => {}} />,
+    );
+    expect(document.getElementById("ficheNote")).toBeNull();
+    expect(document.getElementById("ficheChoix")?.hasAttribute("aria-describedby")).toBe(false);
+  });
 });

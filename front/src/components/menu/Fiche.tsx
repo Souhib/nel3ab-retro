@@ -47,16 +47,25 @@ export function Fiche({
           id={`${base}Choix`}
           className="n3-menu-fiche-choix"
           disabled={fiche.refus !== undefined || fiche.occupe === true}
+          aria-describedby={fiche.note ? `${base}Note` : undefined}
         >
           <legend className="n3-menu-titre">{FICHE.sauvegarde}</legend>
           {fiche.choix.map((c) => (
-            <label key={c.id} className="n3-menu-pastille n3-menu-fiche-pastille">
+            // Un choix grisé reste à sa place et dit pourquoi : son aide est
+            // dans son nom, qu'un lecteur d'écran lit. `disabled` le sort du
+            // clavier et de la manette (ADR D83).
+            <label
+              key={c.id}
+              className="n3-menu-pastille n3-menu-fiche-pastille"
+              data-indisponible={c.disabled ? "" : undefined}
+            >
               <input
                 type="radio"
                 name={`${base}-choix`}
                 id={`${base}-${c.id}`}
                 value={c.id}
-                checked={coche === c.id}
+                checked={coche === c.id && c.disabled !== true}
+                disabled={c.disabled}
                 onChange={() => onCocher(c.id)}
               />
               <span className="n3-menu-point" aria-hidden="true" />
@@ -66,6 +75,11 @@ export function Fiche({
               </span>
             </label>
           ))}
+          {fiche.note ? (
+            <p id={`${base}Note`} className="n3-menu-ligne-aide n3-menu-fiche-note">
+              {fiche.note}
+            </p>
+          ) : null}
         </fieldset>
       ) : null}
       <div className="n3-menu-fiche-barre" data-lancer={fiche.refus === undefined ? "" : undefined}>

@@ -51,8 +51,10 @@ export const ICONE_DE_RUBRIQUE = {
 /** Une aide se lit d'un coup d'œil : moins de 70 caractères (M8). */
 export const AIDE_MAX = 70;
 
-/** Un choix d'une liste courte : une pastille radio. */
-export type Choix = { id: string; label: string; hint?: string };
+/** Un choix d'une liste courte : une pastille radio. `disabled` : le choix
+ * se voit, ne se coche pas, et son aide dit pourquoi (« ma sauvegarde » sans
+ * sauvegarde, ADR D83). Ni le clavier ni la manette ne s'y posent. */
+export type Choix = { id: string; label: string; hint?: string; disabled?: boolean };
 
 /** Une décision qui s'ouvre dans une fiche, dans le menu : lancer un jeu sur
  * une sauvegarde, fermer le jeu, fermer la salle. La fiche dit ce que le
@@ -67,6 +69,9 @@ export type FicheDeLigne = {
   /** Les choix de la fiche (les sauvegardes), cochés par `coche`. */
   choix?: Choix[];
   coche?: string;
+  /** Ce que la fiche dit sous ses choix : un choix qu'elle ne propose pas, et
+   * pourquoi (la liste des sauvegardes qui ne répond pas, ADR D83). */
+  note?: string;
   /** Ce que la fiche montre en plus : le résumé de la connexion. */
   contenu?: ReactNode;
   /** Ce qui suit le geste, sous les boutons : « Le jeu part tout de suite. » */
@@ -80,6 +85,14 @@ export type FicheDeLigne = {
   /** Le geste, avec le choix coché quand il y en a. */
   onAgir: (choix: string | null) => void;
 };
+
+/** Le choix coché à l'ouverture d'une fiche : le sien, sinon le premier
+ * qui se coche. Jamais un choix grisé, qu'on ne pourrait pas lancer. */
+export function premierChoix(fiche: FicheDeLigne): string | null {
+  const choix = fiche.choix ?? [];
+  const sien = choix.find((c) => c.id === fiche.coche && c.disabled !== true);
+  return sien?.id ?? choix.find((c) => c.disabled !== true)?.id ?? null;
+}
 
 /** Une ligne d'une rubrique. */
 export type Ligne = {

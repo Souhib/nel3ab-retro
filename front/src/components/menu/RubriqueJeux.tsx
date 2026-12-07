@@ -33,8 +33,15 @@ import { consequence, suiteDuLancement } from "../../lib/bibliotheque";
 import { launchable, preparable } from "../../lib/consoles";
 import { estDessinee } from "../../lib/dessin-consoles";
 import type { FicheDeLigne, Ligne } from "../../lib/menu";
-import { BIBLIO, FICHE, MENU } from "../../lib/mots";
-import { launchPicks, slotFromPick, type Slot } from "../../lib/saves";
+import { BIBLIO, FICHE, MA_SAUVEGARDE, MENU } from "../../lib/mots";
+import {
+  launchPicks,
+  personnellesDuJeu,
+  slotFromPick,
+  type MesSauvegardes,
+  type Personnelles,
+  type Slot,
+} from "../../lib/saves";
 import { Art } from "../Art";
 import { IconeConsole } from "../ConsoleLancement";
 import { GameCard } from "../GameCard";
@@ -58,6 +65,11 @@ export type EntreeJeux = {
    * pas répondu pour la lecture en cours. */
   unlockedSaves: readonly boolean[] | null;
   checkingIdentity: boolean;
+  /** La liste de tes sauvegardes que le salon tient, `null` tant qu'elle n'a
+   * pas répondu pour la lecture en cours (ADR D83). Sans identité, ignorée. */
+  miennes: MesSauvegardes | null;
+  /** L'heure de l'appareil, pour dire quand une sauvegarde a été écrite. */
+  maintenant?: () => Date;
   /** Cette page choisit le jeu. */
   mine: boolean;
   /** Le nom de qui choisit, s'il y en a un. */
@@ -67,15 +79,36 @@ export type EntreeJeux = {
   lancerJeu: (game: Game, slot: Slot | null) => void;
 };
 
+/** Ce que la fiche d'un jeu sait de « ma sauvegarde » : rien sans identité,
+ * la lecture en cours, ou ce que la liste du salon dit de CE jeu, relié par
+ * sa clé (ADR D83). */
+export function personnellesDe(game: Game, e: EntreeJeux): Personnelles | null {
+  if (e.login === null) return null;
+  if (e.miennes === null) return { etat: "lecture" };
+  return personnellesDuJeu(e.miennes, game.key);
+}
+
+/** Les choix d'une fiche ne sont pas encore sûrs : /saves, l'identité ou
+ * la liste de tes sauvegardes se lisent (B6a). Rien ne part. */
+function enLecture(e: EntreeJeux): boolean {
+  return e.unlockedSaves === null || e.checkingIdentity || (e.login !== null && e.miennes === null);
+}
+
 /** La fiche d'un jeu, la même dans le menu et sur l'écran éteint. */
 export function ficheDuJeu(game: Game, e: EntreeJeux): FicheDeLigne {
-  const { port, tenues, login, unlockedSaves, checkingIdentity, mine, whyNotChoose, lancerJeu } = e;
+  const { port, tenues, unlockedSaves, mine, whyNotChoose, lancerJeu } = e;
   const room = { game: e.enCours };
   const boss = e.chef === null ? null : { name: e.chef };
   // Le choix de sauvegarde n'existe que pour un disque dont on sait la
   // console (ADR D22) : proposer un choix qui ne décide peut-être rien est
   // pire que ne pas le proposer.
   const saves = preparable(game.console);
+  const perso = personnellesDe(game, e);
+  const unlocked = unlockedSaves?.[game.index] === true;
+  const choix = saves
+    ? launchPicks(perso, unlocked, e.maintenant ? e.maintenant() : new Date())
+    : undefined;
+  const occupe = saves && enLecture(e);
   const enCours = room?.game ?? null;
   const assis = port !== null;
   const arrete = consequence({ enCours, choisi: game, tenues, assis });
@@ -90,7 +123,10 @@ export function ficheDuJeu(game: Game, e: EntreeJeux): FicheDeLigne {
     suite: arrete === null ? undefined : suite,
     agir: enCours?.index === game.index ? BIBLIO.relancer : FICHE.lancer,
     annuler: FICHE.revenir,
-    choix: saves ? launchPicks(login !== null, unlockedSaves?.[game.index] === true) : undefined,
+    choix,
+    // La liste ne répond pas : « ma sauvegarde » n'est pas proposée, et la
+    // fiche le dit, plutôt que de la retirer en silence.
+    note: saves && perso?.etat === "muettes" ? MA_SAUVEGARDE.muettes : undefined,
     contenu: <GameCard game={game} />,
     refus: !mine
       ? port !== null
@@ -99,16 +135,19 @@ export function ficheDuJeu(game: Game, e: EntreeJeux): FicheDeLigne {
       : launchable(game.console)
         ? undefined
         : BIBLIO.pasJouable,
-    // Tant que /saves n'a pas répondu ou que l'identité se vérifie, les
-    // choix ne sont pas sûrs : rien ne part (B6a).
-    occupe: saves && (unlockedSaves === null || checkingIdentity),
+    // Tant que /saves, l'identité ou la liste de tes sauvegardes se lisent,
+    // les choix ne sont pas sûrs : rien ne part (B6a).
+    occupe,
     // Un identifiant qu'on ne reconnaît pas ne lance RIEN, plutôt que de
     // retomber sur « partie neuve » : c'est ce repli silencieux qui a fait
-    // démarrer tous les jeux Wii sur la mauvaise sauvegarde.
+    // démarrer tous les jeux Wii sur la mauvaise sauvegarde. Un choix grisé
+    // non plus : « ma sauvegarde » sans sauvegarde (ADR D83).
     onAgir: (id) => {
       if (!saves) return lancerJeu(game, null);
-      if (unlockedSaves === null || id === null) return;
-      const slot = slotFromPick(id, unlockedSaves[game.index] === true);
+      if (occupe || id === null) return;
+      const offert = choix?.find((c) => c.id === id);
+      if (offert === undefined || offert.disabled === true) return;
+      const slot = slotFromPick(id, unlocked);
       if (slot !== null) lancerJeu(game, slot);
     },
   };
@@ -211,7 +250,7 @@ export function lignesJeux(e: EntreeRubriqueJeux): Ligne[] {
 /** La ligne d'un jeu : sa jaquette, son nom, ce qu'il vaut en ce moment, et
  * l'aide qui lui est propre. */
 function ligneDuJeu(game: Game, code: string, e: EntreeRubriqueJeux): Ligne {
-  const { appareil, armed, setArmed, mine, unlockedSaves, checkingIdentity, lancerJeu } = e;
+  const { appareil, armed, setArmed, mine, lancerJeu } = e;
   // Le choix de sauvegarde n'existe que pour un disque dont on sait la
   // console (ADR D22) : proposer un choix qui ne décide peut-être rien est
   // pire que ne pas le proposer.
@@ -249,7 +288,7 @@ function ligneDuJeu(game: Game, code: string, e: EntreeRubriqueJeux): Ligne {
     // Le jeu QUI TOURNE reste choisissable : le relancer change de
     // sauvegarde ou de manette. Grisé pour qui ne décide pas du jeu, et pour
     // une console décrite mais pas encore jouable.
-    disabled: !mine || !jouable || (saves && (unlockedSaves === null || checkingIdentity)),
+    disabled: !mine || !jouable || (saves && enLecture(e)),
     // Sans sauvegarde à choisir, l'armement à deux pressions : ce qu'on
     // confirme reste la fin de la partie de tout le monde.
     onEnter: saves

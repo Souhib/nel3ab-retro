@@ -554,6 +554,51 @@ describe("la manette conduit le même focus", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  /** Une fiche de jeu à trois choix, dont `grise` ne se coche pas. */
+  const troisChoix = (grise: string | null, coche?: string) =>
+    rubriques({
+      jeux: [
+        {
+          id: "game0",
+          label: "Zelda",
+          fiche: {
+            consequence: "c",
+            agir: "Lancer",
+            annuler: "Revenir à la liste",
+            choix: ["a", "b", "c"].map((id) => ({ id, label: id, disabled: id === grise })),
+            coche,
+            onAgir: () => {},
+          },
+        },
+      ],
+    });
+
+  it("← → dans une fiche sautent un choix grisé (« ma sauvegarde » sans sauvegarde, D83)", () => {
+    const presser = avecManette({ rubriques: troisChoix("b") });
+    presser("confirm");
+    expect(document.activeElement?.id).toBe("fiche-a");
+    presser("right");
+    expect(document.activeElement?.id).toBe("fiche-c");
+    expect((document.getElementById("fiche-c") as HTMLInputElement).checked).toBe(true);
+    presser("left");
+    expect(document.activeElement?.id).toBe("fiche-a");
+    expect((document.getElementById("fiche-b") as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("le jumeau : sans choix grisé, → s'arrête sur le voisin", () => {
+    const presser = avecManette({ rubriques: troisChoix(null) });
+    presser("confirm");
+    presser("right");
+    expect(document.activeElement?.id).toBe("fiche-b");
+  });
+
+  it("à l'ouverture, le choix coché n'est jamais un choix grisé", () => {
+    const presser = avecManette({ rubriques: troisChoix("b", "b") });
+    presser("confirm");
+    expect(document.activeElement?.id).toBe("fiche-a");
+    expect((document.getElementById("fiche-a") as HTMLInputElement).checked).toBe(true);
+  });
+
   it("Start rend la main au jeu, même dans une fiche", () => {
     const onClose = vi.fn();
     const presser = avecManette({

@@ -36,7 +36,7 @@ import type { MenuAction } from "../media/menupad";
 import { cartoucheVoisine, moment, rangees, type Place } from "../lib/bibliotheque";
 import { CONSOLES } from "../lib/consoles";
 import { ZONE_JEU } from "../lib/focus-jeu";
-import type { FicheDeLigne } from "../lib/menu";
+import { premierChoix, type FicheDeLigne } from "../lib/menu";
 import { BIBLIO } from "../lib/mots";
 import { Art } from "./Art";
 import { useArbitre } from "./Cadre";
@@ -167,7 +167,7 @@ export function Rayonnage({
   const ouvrir = (game: Game) => {
     const f = ficheDe(game);
     setOuvert(game.index);
-    setCoche(f.coche ?? f.choix?.[0]?.id ?? null);
+    setCoche(premierChoix(f));
     aPoser.current = "fiche";
     onOuvrir?.();
   };

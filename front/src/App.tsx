@@ -744,10 +744,8 @@ function Room({
   }, [menu, asked]);
   /* Les sauvegardes débloquées et l'identité, lues quand une fiche de jeu
      peut s'ouvrir, et relues à chaque ouverture (chantier menus). */
-  const { unlockedSaves, checkingIdentity, relireLaBibliotheque } = useLectureDesSauvegardes(
-    menu,
-    idle,
-  );
+  const { unlockedSaves, checkingIdentity, miennes, relireLaBibliotheque } =
+    useLectureDesSauvegardes(menu, idle, login);
   /** Le jeu ARMÉ, pour ceux qui n'ont pas de choix de sauvegarde.
    *
    * Un jeu de carte mémoire se confirme par son panneau de sauvegarde. Un jeu
@@ -1658,6 +1656,7 @@ function Room({
     login,
     unlockedSaves,
     checkingIdentity,
+    miennes,
     mine,
     chef: boss?.name ?? null,
     whyNotChoose,

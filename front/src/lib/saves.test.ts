@@ -12,7 +12,24 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { PERSONAL, SLOTS, launchPicks, padLabel, readUnlocked, slotFromPick } from "./saves";
+import emplacements from "../test/emplacements-salon.json";
+import { MA_SAUVEGARDE } from "./mots";
+import {
+  LISTE_DELAI_MS,
+  PERSONAL,
+  SLOTS,
+  launchPicks,
+  noteDeSauvegarde,
+  padLabel,
+  personnellesDuJeu,
+  readMine,
+  readUnlocked,
+  slotFromPick,
+  type Personnelles,
+} from "./saves";
+
+/** Une identité connue, dont la liste dit une sauvegarde de ce jeu. */
+const AVEC: Personnelles = { etat: "lues", sauvegardes: [{ derniereEcriture: null }] };
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -31,10 +48,10 @@ it("lit un catalogue booléen frais et refuse une ancienne page HTML ou des code
 
 describe("le panneau de lancement", () => {
   it("ne propose tout débloqué que si le worker trouve un import disponible", () => {
-    expect(launchPicks(true, false).map((pick) => pick.id)).toEqual(["0", "2"]);
-    expect(launchPicks(false, false).map((pick) => pick.id)).toEqual(["0"]);
-    expect(launchPicks(true, true).map((pick) => pick.id)).toEqual(["0", "1", "2"]);
-    expect(launchPicks(false, true).map((pick) => pick.id)).toEqual(["0", "1"]);
+    expect(launchPicks(AVEC, false).map((pick) => pick.id)).toEqual(["0", "2"]);
+    expect(launchPicks(null, false).map((pick) => pick.id)).toEqual(["0"]);
+    expect(launchPicks(AVEC, true).map((pick) => pick.id)).toEqual(["0", "1", "2"]);
+    expect(launchPicks(null, true).map((pick) => pick.id)).toEqual(["0", "1"]);
     expect(slotFromPick("1", false)).toBeNull();
     expect(slotFromPick("1", true)).toBe(1);
     expect(slotFromPick("0", false)).toBe(0);
@@ -44,19 +61,19 @@ describe("le panneau de lancement", () => {
   it("propose une entrée par emplacement, et rien de plus", () => {
     // Comparé à SLOTS plutôt qu'à une liste écrite ici: une liste recopiée à la
     // main serait la même erreur, écrite deux fois.
-    expect(launchPicks(true, true)).toHaveLength(SLOTS.length);
+    expect(launchPicks(AVEC, true)).toHaveLength(SLOTS.length);
   });
 
   it("ne propose la sauvegarde personnelle que si le salon sait qui tu es", () => {
     // Le worker ne peut pas nommer un dossier d'après quelqu'un qu'il ne
     // connaît pas: la proposer sans identité ferait cliquer sur un choix qui
     // retombe en silence sur la partie neuve.
-    expect(launchPicks(true).map((pick) => pick.id)).toContain(String(PERSONAL));
+    expect(launchPicks(AVEC).map((pick) => pick.id)).toContain(String(PERSONAL));
     expect(launchPicks().map((pick) => pick.id)).not.toContain(String(PERSONAL));
   });
 
   it("ne propose plus de manette, qui est un réglage et pas une décision de partie", () => {
-    const said = launchPicks(true)
+    const said = launchPicks(AVEC)
       .map((pick) => `${pick.label} ${pick.hint}`)
       .join(" ");
 
@@ -66,13 +83,13 @@ describe("le panneau de lancement", () => {
   it("relit chacun de ses identifiants comme l'emplacement qu'il désigne", () => {
     // LE défaut, épinglé: « tout débloqué » doit rendre 1, pas 0. Un lecteur qui
     // se tromperait rendrait ici l'emplacement d'à côté.
-    for (const pick of launchPicks(true, true)) {
+    for (const pick of launchPicks(AVEC, true)) {
       const wanted = SLOTS.find((choice) => choice.label === pick.label);
       expect(slotFromPick(pick.id, true), pick.label).toBe(wanted?.id);
     }
     // Et les deux entrées ne désignent pas le même emplacement, sinon un lecteur
     // qui rendrait toujours zéro passerait la boucle sur un panneau à une entrée.
-    const seen = new Set(launchPicks(true, true).map((pick) => slotFromPick(pick.id, true)));
+    const seen = new Set(launchPicks(AVEC, true).map((pick) => slotFromPick(pick.id, true)));
     expect(seen.size).toBe(SLOTS.length);
   });
 
@@ -100,4 +117,152 @@ it("ne nomme jamais la GameCube pour un appareil qu'elle ne connaît pas", () =>
   // Et les quatre codes Wii gardent leur nom.
   expect(padLabel(0)).toBe("manette GameCube");
   expect(padLabel(3)).toBe("Wiimote seule");
+});
+
+describe("« ma sauvegarde » d'après la liste du salon (ADR D83)", () => {
+  /** Le 7 décembre 2026 à 10 h, à l'heure de l'appareil. */
+  const MAINTENANT = new Date(2026, 11, 7, 10, 0);
+  const hierSoir = new Date(2026, 11, 6, 21, 30).toISOString();
+  const lue = (quand: string | null): Personnelles => ({
+    etat: "lues",
+    sauvegardes: [{ derniereEcriture: quand }],
+  });
+  const ligne = (perso: Personnelles | null) =>
+    launchPicks(perso, false, MAINTENANT).find((pick) => pick.id === String(PERSONAL));
+
+  it("avec une sauvegarde de ce jeu : choisissable, et sa note dit quand elle a été écrite", () => {
+    expect(ligne(lue(hierSoir))).toEqual({
+      id: "2",
+      label: "ma sauvegarde",
+      hint: "ta progression, écrite hier soir",
+    });
+    expect(noteDeSauvegarde({ derniereEcriture: hierSoir }, MAINTENANT)).toBe(
+      MA_SAUVEGARDE.ecrite("hier soir"),
+    );
+  });
+
+  it("le jumeau de la date : un dossier vide, une date à venir ou illisible se disent sans mentir", () => {
+    expect(ligne(lue(null))?.hint).toBe(MA_SAUVEGARDE.vide);
+    expect(ligne(lue(null))?.disabled).toBeUndefined();
+    // L'horloge de l'appareil en retard : la date se dit par son jour.
+    const demain = new Date(2026, 11, 9, 12, 0).toISOString();
+    expect(ligne(lue(demain))?.hint).toBe(MA_SAUVEGARDE.ecrite("le 9 décembre"));
+    expect(ligne(lue("pas une date"))?.hint).toBe(MA_SAUVEGARDE.sansDate);
+  });
+
+  it("sans sauvegarde de ce jeu : la ligne reste, grisée, et dit pourquoi", () => {
+    const vide: Personnelles = { etat: "lues", sauvegardes: [] };
+    expect(ligne(vide)).toEqual({
+      id: "2",
+      label: "ma sauvegarde",
+      hint: MA_SAUVEGARDE.aucune,
+      disabled: true,
+    });
+    expect(MA_SAUVEGARDE.aucune).toBe(
+      "pas encore de sauvegarde de ce jeu : « nouvelle partie » la crée",
+    );
+    // Le jumeau : « nouvelle partie » reste choisissable à côté.
+    expect(launchPicks(vide, false, MAINTENANT)[0]).toMatchObject({ id: "0" });
+    expect(launchPicks(vide, false, MAINTENANT)[0]?.disabled).toBeUndefined();
+  });
+
+  it("liste muette : la ligne n'est pas proposée ; en lecture, elle attend sous la fiche grisée", () => {
+    expect(launchPicks({ etat: "muettes" }, true, MAINTENANT).map((p) => p.id)).toEqual(["0", "1"]);
+    // Le jumeau : pendant la lecture, la ligne est là, sans date ni refus.
+    expect(ligne({ etat: "lecture" })).toEqual({
+      id: "2",
+      label: "ma sauvegarde",
+      hint: SLOTS[2].note,
+    });
+  });
+
+  it("sans identité, rien ne change", () => {
+    expect(launchPicks(null, false, MAINTENANT)).toEqual([
+      { id: "0", label: "nouvelle partie", hint: SLOTS[0].note },
+    ]);
+  });
+
+  /** Une réponse du salon, servie à `readMine`. */
+  const servir = (corps: unknown, status = 200) => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(corps), { status }));
+    vi.stubGlobal("fetch", fetcher);
+    return fetcher;
+  };
+
+  it("relie chaque sauvegarde de la VRAIE réponse du salon à ses jeux, par leur clé", async () => {
+    // `emplacements-salon.json` est écrit par le salon lui-même
+    // (`control/tests/api/test_profil.py`, `test_la_page_lit_la_reponse_du_vrai_salon`).
+    const fetcher = servir(emplacements);
+    const mes = await readMine();
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/me/sauvegardes",
+      expect.objectContaining({ cache: "no-store" }),
+    );
+    const date = "2026-12-06T20:00:00Z";
+    // Un titre Switch en deux formats : le worker reprend le même dossier.
+    expect(personnellesDuJeu(mes, "Tennis.nsp")).toEqual(lue(date));
+    expect(personnellesDuJeu(mes, "Tennis.xci")).toEqual(lue(date));
+    // Le dossier existe, vide.
+    expect(personnellesDuJeu(mes, "Melee.iso")).toEqual(lue(null));
+    // Le jumeau : un AUTRE jeu, alors que d'autres en ont une.
+    expect(personnellesDuJeu(mes, "Smash.xci")).toEqual({ etat: "lues", sauvegardes: [] });
+    // La sauvegarde non reliée ne compte pour aucun jeu.
+    expect(mes.etat === "lues" && [...mes.parCle.keys()].sort()).toEqual([
+      "Melee.iso",
+      "Tennis.nsp",
+      "Tennis.xci",
+    ]);
+  });
+
+  it("un salon d'avant, sans `cles`, relie par `cle` seule", async () => {
+    servir(emplacements.map(({ cles: _cles, ...reste }) => reste));
+    const mes = await readMine();
+    expect(personnellesDuJeu(mes, "Tennis.xci")).toEqual(lue("2026-12-06T20:00:00Z"));
+    expect(personnellesDuJeu(mes, "Tennis.nsp")).toEqual({ etat: "lues", sauvegardes: [] });
+  });
+
+  it("une liste qui ne répond pas, ou pas comme une liste, est muette en entier", async () => {
+    for (const [corps, status] of [
+      [emplacements, 401],
+      [emplacements, 502],
+      [{ detail: "inconnu" }, 200],
+      [[...emplacements, { cle: 3, sauvegarde: { derniere_ecriture: null } }], 200],
+      [[{ cle: "a.iso" }], 200],
+      [[{ cle: "a.iso", cles: [1], sauvegarde: { derniere_ecriture: null } }], 200],
+    ] as const) {
+      servir(corps, status);
+      expect(await readMine(), JSON.stringify(corps).slice(0, 60)).toEqual({ etat: "muettes" });
+    }
+    // Une salle servie sans salon : sa page HTML, à la place de la liste.
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<!doctype html>")));
+    expect(await readMine()).toEqual({ etat: "muettes" });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("réseau")));
+    expect(await readMine()).toEqual({ etat: "muettes" });
+    // Un jeu sans clé ne se relie à rien.
+    servir(emplacements);
+    expect(personnellesDuJeu(await readMine(), null)).toEqual({ etat: "muettes" });
+  });
+
+  it("une liste qui ne répond pas à temps devient muette, pas avant", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          (_url: string, init: RequestInit) =>
+            new Promise((_ok, non) =>
+              init.signal?.addEventListener("abort", () => non(new DOMException("borne"))),
+            ),
+        ),
+      );
+      let lu: unknown = null;
+      void readMine().then((mes) => (lu = mes));
+      await vi.advanceTimersByTimeAsync(LISTE_DELAI_MS - 1);
+      expect(lu).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(lu).toEqual({ etat: "muettes" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

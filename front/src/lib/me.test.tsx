@@ -4,7 +4,11 @@ import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ME_KEY, useMe, useMenuIdentity, useRename } from "./me";
 import { ROOM_KEY } from "./room";
-import { launchPicks } from "./saves";
+import { launchPicks, type Personnelles } from "./saves";
+/** La liste du salon, lue avec une sauvegarde de ce jeu (ADR D83). */
+const AVEC: Personnelles = { etat: "lues", sauvegardes: [{ derniereEcriture: null }] };
+const proposes = (login: string | null | undefined) =>
+  launchPicks(login ? AVEC : null).map((pick) => pick.id);
 const { readMe } = vi.hoisted(() => ({ readMe: vi.fn() }));
 vi.mock("../client", () => ({
   readMe,
@@ -29,7 +33,7 @@ it("retrouve le compte à l'ouverture du menu après une réponse sans identité
     { wrapper, initialProps: { open: false } },
   );
   expect(readMe).not.toHaveBeenCalled();
-  expect(launchPicks(Boolean(result.current.me.data?.login)).map((pick) => pick.id)).toEqual(["0"]);
+  expect(proposes(result.current.me.data?.login)).toEqual(["0"]);
   rerender({ open: true });
   await waitFor(() => expect(readMe).toHaveBeenCalledTimes(1));
   expect(result.current.checking).toBe(true);
@@ -37,10 +41,7 @@ it("retrouve le compte à l'ouverture du menu après une réponse sans identité
   await act(async () => complete!({ data: { name: "Souhib", login: "verified@example.com" } }));
   await waitFor(() => expect(result.current.me.data?.login).toBe("verified@example.com"));
   expect(result.current.checking).toBe(false);
-  expect(launchPicks(Boolean(result.current.me.data?.login)).map((pick) => pick.id)).toEqual([
-    "0",
-    "2",
-  ]);
+  expect(proposes(result.current.me.data?.login)).toEqual(["0", "2"]);
   rerender({ open: false });
   rerender({ open: true });
   expect(readMe).toHaveBeenCalledTimes(1);
@@ -65,9 +66,7 @@ it("un pseudo seul reste anonyme et chaque réouverture permet une nouvelle lect
     await waitFor(() => expect(readMe).toHaveBeenCalledTimes(count));
     await waitFor(() => expect(result.current.checking).toBe(false));
     expect(result.current.me.data?.login).toBeNull();
-    expect(launchPicks(Boolean(result.current.me.data?.login)).map((pick) => pick.id)).toEqual([
-      "0",
-    ]);
+    expect(proposes(result.current.me.data?.login)).toEqual(["0"]);
     rerender({ open: false });
   };
   await reopen(1);

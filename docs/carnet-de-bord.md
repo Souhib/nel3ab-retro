@@ -40035,12 +40035,10 @@ changement touche le téléphone, la tablette ou Aïn.
 
 Une étape de bureau qui mesure aussi un téléphone à côté reste entière dans
 la porte : elle garde le jeu sur PC, et la couper en deux aurait demandé de
-réécrire ses jumeaux. Quatre étapes retirées ne tournent qu'au téléphone
-alors que ce qu'elles vérifient vaut aussi au bureau, sans autre étape de
-bureau pour le voir : « ne répond pas » à une arrivée refusée, la
-proposition de l'image légère sur une liaison qui cale, l'en-tête du salon
-et ses places. Elles suivent la décision telle qu'elle est écrite ; une
-ligne dans le pilote les remet dans la porte si le propriétaire le veut.
+réécrire ses jumeaux. La coupe se fait donc par étape, pas par taille
+d'écran : un défaut qui ne se voit qu'au téléphone dans l'une de ces étapes
+fait encore rougir la porte. « Aïn jamais sur l'image », par exemple, joue
+trois de ses sept cas au téléphone.
 
 **Ce que la porte coûte maintenant.** Une mesure de chaque côté, pas une
 alternance : une tendance, pas une comparaison. Avant : 50 min 17 s pour la
@@ -40087,6 +40085,9 @@ renommée : les 382 noms d'étapes que les recettes `-rouge` passent existent
 tous dans leurs pilotes. Comme chaque pilote a changé sa façon de choisir ses
 étapes, deux contrôles rouges ont tout de même tourné, celui du réglage des
 touches et celui du salon : chaque étape y rougit encore sur son défaut.
+Après la relecture, les cinq autres ont tourné aussi, l'un après l'autre, en
+34 minutes : le focus, les états de la liaison, les parcours, le cadre et
+Aïn. Chacun a rougi sur chaque défaut attendu, sans précondition.
 Puis `just navigateur-hors-porte` a lancé tout ce qui sort de la porte, une
 fois, vert : les 37 étapes retirées des six pilotes, les treize parties au doigt
 de la salle au téléphone, la garde de la manette tactile et la planche d'Aïn,
@@ -40102,6 +40103,56 @@ Chacune a fait rougir l'essai qui la nomme. Les pilotes aussi ont été vus
 refuser : une sorte retirée de la table de `reglage.mjs` l'arrête au départ
 (« l'étape place-tenu n'a pas de sorte »), une partie renommée dans
 `salle-telephone.mjs` aussi.
+
+**La relecture.** Un second agent a relu le chantier sans rien modifier, et
+il a trouvé neuf défauts. Les plus sérieux :
+
+- **L'aiguillage de `local` n'avait aucun essai qui puisse échouer.** C'est
+  le `case` qui, selon la sortie de la règle, lance les épreuves, les saute
+  ou arrête la porte. L'essai vérifiait seulement que le texte de la recette
+  nommait la règle et les épreuves. Un `case` qui sautait à tous les coups,
+  ou une règle mise en commentaire, le laissaient vert. Maintenant, l'essai
+  découpe le vrai corps de `local` dans le justfile et le fait tourner par le
+  vrai `just`, dans un dépôt jetable, avec la vraie règle. À la place des
+  épreuves, une fausse recette laisse une trace. Une page changée doit
+  laisser la trace ; une documentation changée ne doit pas la laisser, et le
+  message doit le dire ; une règle qui échoue doit arrêter la porte. C'est la
+  leçon déjà écrite dans les règles du projet, « mutate the wiring » :
+  l'aiguillage se fait tourner, il ne se lit pas.
+- **Sur `main` même, les commits ne comptaient plus.** La base est le point
+  commun entre la branche et `main`. Sur `main`, ce point est le dernier
+  commit lui-même, et la règle ne voyait que l'arbre de travail. Une porte
+  lancée sur `main` disait « 0 fichier(s) changé(s) », quoi que ses commits
+  aient changé. Sur `main`, la base est maintenant prise contre
+  `origin/main`, la copie du dépôt distant : les commits pas encore poussés
+  comptent. Si cette copie manque, les épreuves sont lancées.
+- **Rien n'épinglait ce que le propriétaire avait demandé de garder.**
+  Passer l'étape de la politique de sécurité en « tenu », ou « Aïn jamais
+  sur l'image » en « Aïn », laissait tous les essais verts. Un essai lit
+  maintenant les tables des deux pilotes, et celle de `porte.mjs`, et refuse
+  que ces deux étapes portent une sorte que la porte ne lance pas.
+- **Trois étapes retirées étaient les seules à garder ce que le bureau voit
+  aussi.** « La salle 1 ne répond pas. » quand une salle refuse l'arrivée,
+  l'en-tête des trois pages du salon, et les liens des places libres. Elles
+  ne tournaient qu'au téléphone. La décision était de lâcher le téléphone,
+  pas ce que voit le bureau : elles reviennent dans la porte, en
+  « partout », pour quelques secondes. La quatrième que le premier rapport
+  citait, la liaison qui cale, est déjà vue au bureau par l'étape de l'image
+  agrandie.
+
+Après ces corrections, la porte entière a tourné de nouveau sur la branche,
+verte : 34 min 5 s, dont 4 min 32 s hors de Chrome et 29 min 33 s pour les
+sept épreuves. Les trois étapes revenues ajoutent quelques secondes. Chaque
+pilote dit maintenant combien d'étapes il lance et combien il laisse hors de
+la porte.
+
+Plus petits : un `--porte` qui ne choisissait aucune étape passait au vert,
+puisque chaque pilote compte ses résultats contre ses étapes choisies, zéro
+contre zéro ; il arrête maintenant le pilote. Une ligne `unexport` du
+justfile n'était pas comparée ; tout ce qui n'est pas une recette l'est
+désormais. Un dossier sûr écrit sans sa barre finale (`"../../docs"`)
+échappait à la preuve de la liste. Chacune de ces onze corrections a son
+mutant, vu rouge sur l'essai qui la nomme.
 
 ## 12. Glossaire complet
 

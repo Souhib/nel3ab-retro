@@ -15,10 +15,16 @@ nombre de fichiers et `N3_EPREUVES=toutes just` pour forcer) ; quand elles
 tournent, chaque pilote ne lance que ses étapes de bureau, la page construite
 sous la politique du worker et « Aïn jamais sur l'image »
 (`navigateur-porte`). `manette-garde` et `planche-garde` sortent de la porte ;
-`just navigateur-hors-porte` lance tout ce qui en est sorti. La CI ne change
-pas. La porte entière sur la branche : 34 min 6 s, contre 50 min 17 s le
-matin même, dont 29 min 28 s de Chrome (une mesure, pas une alternance). Sautées, sur un clone jetable dont seul un fichier de
-`docs/` changeait : 5 min 7 s, verte.
+`just navigateur-hors-porte` lance tout ce qui en est sorti. La CI garde ses
+tâches ; son `outils-test` gagne les essais de la règle et du choix des étapes.
+Après relecture, l'aiguillage de `local` tourne pour de vrai dans ses essais,
+la base est prise contre `origin/main` quand on est sur `main`, les deux
+étapes gardées par le propriétaire sont épinglées, et trois étapes lues au
+téléphone reviennent dans la porte (« ne répond pas », l'en-tête et les places
+du salon), seules à garder ce que le bureau voit aussi. La porte entière sur
+la branche corrigée : 34 min 5 s, verte, contre 50 min 17 s le matin même,
+dont 29 min 33 s de Chrome (une mesure, pas une alternance). Sautées, sur un
+clone jetable dont seul un fichier de `docs/` changeait : 5 min 7 s, verte.
 
 **Au 7 décembre, le matin : l'atelier LittleBigPlanet est en service depuis
 9h45 UTC (`main` à e819b4e, code à e2a0ca5), après trois labos finaux et le

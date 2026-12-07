@@ -596,7 +596,9 @@ machine".
   steps went red: the invite panel unfolded under the column's sticky foot,
   and two mascot steps assumed a quiet page that the arrival scene no longer
   gave them. Run every browser proof after each merge, not only those of the
-  files in conflict. A step that needs a quiet page waits for it and checks
+  files in conflict: the gate does when the merge touches what any of them
+  reads (ADR D82), and `N3_EPREUVES=toutes just` forces them; the steps the
+  gate leaves out run with `just navigateur-hors-porte`. A step that needs a quiet page waits for it and checks
   it at the start of its window as well as at the end. An end-of-file union
   can also leave a block open: git took the two `});` that ended both
   `describe` blocks out of the conflict as a shared tail.
@@ -624,7 +626,10 @@ machine".
 - **Mutate the wiring, not only the pure functions.** On 2026-11-22, `App.tsx`
   mutants passed over a thousand unit tests and every browser step. Assert the
   state the wiring creates (`document.activeElement`, the URL). Two guards that
-  each suffice hide each other's mutant: give each its own test.
+  each suffice hide each other's mutant: give each its own test. A recipe's
+  wiring is run, not read: on 2026-12-07 the test of `local`'s Chrome switch
+  checked that its body named the rule and the proofs, and a `case` that
+  always skipped stayed green. It now runs that body under the real `just`.
 - **The dev server and the built page differ both ways.** Vite sends no CSP,
   so `data:` fonts loaded there and the worker refused them; a stale `close`
   event under React StrictMode broke dialogs only in development. Verify under
@@ -850,8 +855,9 @@ Run **`just`** (which is `check` + `gpu-test` + `clip-audio-test` +
 watch the run. A failing early step means the later gates were **skipped, not
 passed**.
 
-Since 2026-12-07 (ADR D82, the owner's decision), the local gate is lighter,
-and CI's `check` does not change:
+Since 2026-12-07 (ADR D82, the owner's decision), the local gate is lighter.
+CI runs the same jobs; `outils-test`, in `check`, gained the rule's tests and
+the drivers' step choice:
 
 - **The Chrome proofs are skipped when the branch touches nothing they read**,
   and the gate says so in a line that starts `ÉPREUVES CHROME SAUTÉES`, with
@@ -859,22 +865,35 @@ and CI's `check` does not change:
   `N3_EPREUVES=toutes just`. `tools/epreuves-navigateur.py` decides. It skips
   only if every file changed since `git merge-base HEAD main`, uncommitted and
   untracked files included, is in its `SURS` list; any other path runs them.
-  A `justfile` change runs them only when `navigateur-porte` or a recipe it
-  depends on changes. A green gate that skipped them has not run a browser:
+  On `main` itself that base would be HEAD, so the base there is taken
+  against `origin/main`: unpushed commits count, and without `origin/main`
+  the proofs run. A `justfile` change runs them only when `navigateur-porte`
+  or a recipe it depends on, `local` or `default` (which route through the
+  rule), or anything outside the recipes (variables, settings, `unexport`)
+  changes. `test_epreuves_navigateur.py` runs `local`'s real body under the
+  real `just` in a throwaway repository: a test that read its text stayed
+  green on a `case` that always skipped. A green gate that skipped them has not run a browser:
   read the line before calling a page change proven. An untracked file counts:
   in a fresh clone the drivers' `node_modules` link is one, and the proofs run
   until it is excluded as the main repository excludes it
   (`.git/info/exclude`). When a new driver, or a driver that starts reading
   a new folder, joins the gate, check `SURS` against what it reads; `test_epreuves_navigateur.py` re-traces the lobby's
   assembly and the paths written in the page and the drivers at every `check`.
-- **The gate runs the desk steps only.** Each driver of the gate tags every
+- **The gate runs the steps whose subject is the desk.** Each driver of the gate tags every
   step in its `SORTES` table (`spikes/m3-browser-drive/porte.mjs`): `bureau`
   and `partout` run in the gate, `tenu` (phone, tablet, touch) and `ain` (the
   mascot's scenes) do not, `mesure` runs only by name. A driver refuses to
   start when a step has no tag. A new step gets its tag in the same change.
   `just navigateur-hors-porte` runs everything the gate left out, with
   `manette-garde` and `planche-garde` whole: run it when a change touches the
-  phone, the tablet or the mascot.
+  phone, the tablet or the mascot. The cut is by step, not by size: a desk
+  step that also measures a phone (`mascotte-hors-image`, the `arrivee` part,
+  `menu-en-colonne`) keeps that size, so a phone-only defect there still
+  turns the gate red. Three steps read only at a phone size stay in the gate
+  as `partout`, because nothing else guards what the desk also shows:
+  `arrivee-refusee` (« La salle 1 ne répond pas. »), `entete` and `places`.
+  `outils-test` pins the owner's two (`theme` and `mascotte-hors-image`)
+  to a launched tag.
 
 `playstation-test` joined on 2026-12-02 with the three PlayStation rooms: the
 in-container launchers of `spikes/playstation/` (pad order, the watchdog that
@@ -1167,12 +1186,12 @@ Markdown alone does not update the site.
 | `just manette-garde` | touch pad hit-tests, closing-notice stacking and label contrast in both régies, in four rooms at seven sizes, served by Vite without relays; out of `local` since 2026-12-07 |
 | `just planche-garde` | the mascot's board in Chrome: every room and lobby scene plays its full version, no sprite box on the picture, a control or a word, and no animation frame for two seconds after a scene (Vite without relays); out of `local` since 2026-12-07 |
 | `just ain-salon` | builds the mascot bundle for the lobby pages (`retro/ain.js` and its stamp `ain.SOURCES`); `front-build` runs it, `salon.test.ts` refuses a stale one |
-| `just cadre-navigateur` | the room frame in Chrome: nothing on the picture or over it in every state and at seven desk sizes, phones and tablets held both ways, the column, the cabinet, the play time, the label in the touch pad, the cursor in the half-height sheet, the mascot's scenes; `--etapes a,b` |
+| `just cadre-navigateur` | the room frame in Chrome: nothing on the picture or over it in every state and at seven desk sizes, phones and tablets held both ways, the column, the cabinet, the play time, the label in the touch pad, the cursor in the half-height sheet, the mascot's scenes; `--etapes a,b`; the gate runs its desk steps (`--porte`) |
 | `just cadre-navigateur-rouge` | negative control: the page of 03b21c0, then six pages of the room track and the page of 97a2318 for the later steps, must fail each step on its named defect; the guard itself must stay green on 03b21c0 |
 | `just mascotte-navigateur-rouge` | negative control of the mascot's `cadre-navigateur` steps: the page before the 2026-11-24 review must fail `maison-en-vue`, `ain-mise-en-page`, `ain-pose-cle` and `mascotte-hors-image` on their named defects, and the integration page 4ecbc23 must fail `mascotte-hors-image` (the tag of `depart` on « 2P libre ») |
 | `just focus-navigateur-rouge`, `just etats-navigateur-rouge`, `just parcours-navigateur-rouge` | negative controls: the earlier pages must fail each step on its named defect, not on a precondition; run with any change to their driver, outside `local` |
-| `just reglage-navigateur` | « Touches et manettes » in the column: never on the picture at desk and narrow sizes, its entries and focus, the Pro frame in the controller view (K34), a step-by-step run on a simulated pad, the corners and dotted line of an answer painted while the next step is framed, the focus kept in the panel through the step-by-step with Escape going back one level at a time, the part being changed kept on screen (thumbnail), the controller's numbers moving with it; held in hand, the panel below or beside the picture (`place-tenu`), the column row and the sheet entry that open it, your typed label under « Ta manette » |
-| `just salon-navigateur` | the lobby's three pages in Chrome, assembled by the lobby's own modules and served by a bench with simulated APIs (no lobby, no room): header targets, Aïn in the logo, the test card at zero rooms, one filled button in both colour schemes, places hit-tested, 44 px targets, no scroll at 320 px, opening without leaving, the frozen list, Enter and a pad's Start at zero rooms, the return banner, the announcement line, the credit, the logbook and upload steps |
+| `just reglage-navigateur` | « Touches et manettes » in the column: never on the picture at desk and narrow sizes, its entries and focus, the Pro frame in the controller view (K34), a step-by-step run on a simulated pad, the corners and dotted line of an answer painted while the next step is framed, the focus kept in the panel through the step-by-step with Escape going back one level at a time, the part being changed kept on screen (thumbnail), the controller's numbers moving with it; held in hand, the panel below or beside the picture (`place-tenu`), the column row and the sheet entry that open it, your typed label under « Ta manette »; the gate runs its desk steps (`--porte`) |
+| `just salon-navigateur` | the lobby's three pages in Chrome, assembled by the lobby's own modules and served by a bench with simulated APIs (no lobby, no room): header targets, Aïn in the logo, the test card at zero rooms, one filled button in both colour schemes, places hit-tested, 44 px targets, no scroll at 320 px, opening without leaving, the frozen list, Enter and a pad's Start at zero rooms, the return banner, the announcement line, the credit, the logbook and upload steps; the gate runs its desk steps (`--porte`) |
 | `just salon-navigateur-rouge` | the pages of a32de82 (no Aïn), 2a98279 (old home), 84b969f (before the two browser fixes), cb0909b and 5fae6b0, assembled from an archive of `control/`, must fail each step on its named defect |
 | `just reglage-navigateur-rouge` | the page of 9fb659e (old modal dialog), then those of bc72ba9, e62f583, 842e4c9, 9b1c8e8, 928bd03 (the panel over the picture held in hand, no row, no sheet entry, no label) for the later steps, must fail each step on its named defect; `reglage-navigateur` is in `local`, its control left it on 2026-11-24 |
 | `--port N` | every browser driver that serves its own page, and every `-rouge` recipe: a port from 5400 to 5999; without it, a free port picked by the system (`port.mjs`) |

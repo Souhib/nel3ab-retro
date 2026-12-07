@@ -9925,8 +9925,9 @@ The owner, 2026-12-07 around 08:15 UTC, after the LittleBigPlanet workshop's
 gate: the whole `just` had taken 50 min 17 s (07:57:40 to 08:47:57 UTC),
 about 5 min 30 s for everything but Chrome and about 44 min 45 s for the
 nine Chrome proofs. The workshop, the engines and the black box touch none of
-what those proofs read, and nobody plays on a phone or a tablet. His
-decision, for the local gate (`local`) only; CI's `check` does not change:
+what those proofs read, and nobody plays on a phone or a tablet. Their
+decision, for the local gate (`local`) only. CI runs the same jobs; its
+`outils-test`, in `check`, gains this change's tests:
 
 1. When a branch touches nothing the Chrome proofs read, the gate skips them,
    and says so, never silently.
@@ -9969,9 +9970,16 @@ None reads `docs/`, `moteurs/`, `docker/`, `deploy/`, `tools/`, `bench/`,
    recipe, from `just --dump --dump-format json` of the base and of the work
    tree: it runs the proofs only when `navigateur-porte`, or a recipe it
    depends on to the end, changes its parameters, dependencies or body
-   (the comment line above a recipe does not count), or when a variable or
-   setting changes. If git, the base, either dump or the gate recipe cannot
-   be read, the proofs run. `N3_EPREUVES=toutes` forces them; any other
+   (the comment line above a recipe does not count), when `local` or
+   `default` changes (they route through the rule, and are not in
+   `navigateur-porte`'s closure: a branch that broke `local`'s switch would
+   otherwise skip its own proofs), or when anything outside the recipes
+   changes (variables, settings, `unexport`, aliases). If git, the base,
+   either dump or the gate recipe cannot be read, the proofs run. **On
+   `main` itself**, `git merge-base HEAD main` is HEAD, so commits would not
+   count and a gate run there would read « 0 fichier(s) changé(s) » whatever
+   they changed: the base there is taken against `origin/main`, unpushed
+   commits count, and without `origin/main` the proofs run. `N3_EPREUVES=toutes` forces them; any other
    value stops the gate. Exit 0 runs, 3 skips, and any other exit stops the
    gate: a rule that failed skips nothing. The skip message names the base,
    the number of changed files and the command that forces the proofs.
@@ -10001,8 +10009,8 @@ None reads `docs/`, `moteurs/`, `docker/`, `deploy/`, `tools/`, `bench/`,
 **Steps left out of the gate**, by driver (every other step stays):
 
 - `focus-navigateur`: `telephone`, `tablette`, `connexion-telephone`.
-- `etats-navigateur`: `arrivee-refusee`, `chargement-paysage`,
-  `lien-qui-cale`, `arrivee-courte`, `ouverture-tablette`.
+- `etats-navigateur`: `chargement-paysage`, `lien-qui-cale`,
+  `arrivee-courte`, `ouverture-tablette`.
 - `parcours-navigateur`: `ancres-start-cachees`, `preparation-telephone`,
   `cibles-tactiles` (held); `ancres-start`, `avant-salle-ain` (mascot).
 - `reglage-navigateur`: `place-tenu`, `feuille-reglage`.
@@ -10013,8 +10021,7 @@ None reads `docs/`, `moteurs/`, `docker/`, `deploy/`, `tools/`, `bench/`,
   `partout`: `mascotte-hors-image`. Kept as `bureau`: `ain-mise-en-page`,
   which holds the same promise at desk sizes after Ctrl enlarges the
   picture (its red page left the bubble on the enlarged picture).
-- `salon-navigateur`: `entete`, `places`, `sans-defilement-320`,
-  `carnet-320`, `rayon` (held); `ain-logo`, `attention`, `depot-scene`,
+- `salon-navigateur`: `sans-defilement-320`, `carnet-320`, `rayon` (held); `ain-logo`, `attention`, `depot-scene`,
   `demo`, `depot-glisse`, `carnet-range` (mascot).
 - `salle-telephone`: the parts `salle`, `plein-ecran`, `liaison`, `voile`,
   `arrivee-telephone`, `pastille`, `entree`, `touches`, `menu-etroit`,
@@ -10024,17 +10031,33 @@ None reads `docs/`, `moteurs/`, `docker/`, `deploy/`, `tools/`, `bench/`,
   before any part.
 - `manette-garde` and `planche-garde`: whole.
 
-Four of the steps left out run only at a phone size although what they check
-also holds on a desk, and no desk step checks it: `arrivee-refusee` (« ne
-répond pas » on a refused arrival), `lien-qui-cale` (the lighter-picture
-offer after a stalling link), `entete` (the lobby header's links on its three
-pages) and `places` (the lobby's seats). They follow the decision as
-written; tagging one `partout` puts it back in the gate.
+**Three steps read at a phone size stay in the gate, as `partout`.** The
+first version left them out with the phone; the review of the same day
+found that each is the only proof of something the desk also shows:
+`arrivee-refusee` (« La salle 1 ne répond pas. » on a refused arrival, and
+the curtain's two exits), `entete` (the lobby header's links on its three
+pages, « Tu es Nour » without an address, and its anonymous and rightless
+twins: the defect of 5fae6b0) and `places` (the links of the lobby's free
+seats). They take a few seconds (`arrivee-refusee` 5.7 s). The decision was
+to drop the phone, not what the desk shows. `lien-qui-cale` stays out:
+`offre-agrandie`, at a desk size, watches the same stalling link, the offer
+and its « proposé ». `ancres-start` runs at 1440 × 900 but stays out with
+the mascot: its defect, an anchor on the picture, makes the planner refuse
+the scene, which falls back; « Aïn never on the picture » stays held by that
+refusal and by `mascotte-hors-image`.
+
+**The cut is by step, not by size.** A desk step that also measures a phone
+keeps that size under `--porte`: `mascotte-hors-image` (three of its seven
+cases), the `arrivee` part of `salle-telephone` (three of six),
+`menu-en-colonne`, `jeux-par-console`, `fiche-lancer` and `une-seule-forme`
+in `focus-navigateur`. A defect seen only on a phone there still turns the
+gate red. Cutting those sizes would save time and was not done: each twin
+would need rereading.
 
 **Proof.**
 
 - `tools/test_epreuves_navigateur.py`, in `outils-test` and therefore in
-  `check` and CI: 36 tests on throwaway git repositories with a `main` and a
+  `check` and CI: 49 tests on throwaway git repositories with a `main` and a
   work branch, the real `git` and the real `just`. Each skip has its twin that
   runs: a docs commit skips and a page commit runs; every safe corner skips
   and every read corner runs (page, built page, consoles, lobby settings,
@@ -10044,15 +10067,29 @@ written; tagging one `partout` puts it back in the gate.
   a proof's body, a dependency of a proof, the gate's list, a proof's
   argument, a variable, a missing gate recipe, an unreadable or deleted
   `justfile` run, and a comment line above a proof skips; the forcing
-  variable, an unknown value refused with exit 2; no `main` runs.
+  variable, an unknown value refused with exit 2; no `main` runs. After the
+  review: `local`'s body, `default` and an `unexport` run, and a dependency
+  of `local` outside the proofs skips; on `main` with an `origin/main`, a
+  page commit runs and a docs commit skips with a message naming
+  `origin/main`, and without `origin/main` the proofs run.
+- **The switch itself.** `local`'s body, cut from the real `justfile`, runs
+  under the real `just` in a throwaway repository with the real rule and a
+  `navigateur-porte` that leaves a mark: a page change leaves it, a docs
+  change does not and prints `ÉPREUVES CHROME SAUTÉES`, and a failed rule
+  stops the gate without it. The first test only read `local`'s text, and
+  the review's two mutants (a `case` that skips on 0 as on 3; the rule
+  commented out and `decision=3`) stayed green on it.
 - The safe list against the real tree, at every `check`: the lobby's three
   pages assembled under an `open` audit hook open nothing in `SURS` (the hook
   must see `accueil.html` and `consoles/consoles.json`, and its twin opens a
   file of `docs/` and is caught); every relative path written in `front/` and
   `spikes/m3-browser-drive/` leads outside `SURS` (its twin, a driver that
-  names `../../docs/…`, is caught). The real `justfile`: every dependency of
-  `navigateur-porte` receives `--porte`, `local`'s body calls the rule and
-  `navigateur-porte`, and no Chrome proof is a dependency of `local`.
+  names `../../docs/…`, is caught, and so is `../../docs` written without its
+  slash). The real `justfile`: `navigateur-porte` depends on exactly the
+  seven recipes, each with `--porte`, each running its driver, and no Chrome
+  proof is a dependency of `local`. What the owner kept is pinned:
+  `theme` in `salle-telephone.mjs` and `mascotte-hors-image` in `cadre.mjs`
+  carry a kind that `porte.mjs` launches, read from the tables themselves.
 - Twenty named mutants of the rule, each applied in place and restored, each
   red on its named test: untracked files ignored; an unknown path safe; a
   prefix without its slash; the `justfile` always safe; always read;
@@ -10062,15 +10099,28 @@ written; tagging one `partout` puts it back in the gate.
   skips; the base `justfile` ignored; a missing gate recipe accepted; a
   deleted `justfile` that crashes; `consoles/`, the lobby's settings, the
   lobby's fonts made safe (these three also red in the safe-list tests).
+  Eleven more after the review, each red on its named test: the review's two
+  mutants of `local`'s switch; `theme` tagged `tenu`; `mascotte-hors-image`
+  tagged `ain`; `partout` no longer launched; `salle-telephone` and
+  `cadre-navigateur` removed from `navigateur-porte`; the base taken against
+  `main` on `main`; `local` and `default` not compared; `unexport` ignored;
+  a directory without its slash not seen; an empty `--porte` accepted.
 - `spikes/m3-browser-drive/porte-test.mjs` (`node --test`, in `outils-test`):
-  12 tests of the step choice, each choice with its twin, and the refusals of
+  14 tests of the step choice, each choice with its twin, and the refusals of
   a step without a kind, a kind without a step, an unknown kind, combined
-  options and an unknown named step.
+  options, an unknown named step, and a `--porte` that chooses nothing (a
+  driver counts its results against its chosen steps, 0 against 0, and
+  would have passed green); `--porte` prints how many steps it left out.
 - The `-rouge` recipes name 382 steps; each still exists in its driver
   (read from the drivers' step tables). No step was added, removed or
   renamed. Every driver changed how it picks its steps, so two negative
   controls ran with the new code, `reglage-navigateur-rouge` and
   `salon-navigateur-rouge`: every step still fails on its named defect.
+  After the review the five others ran too, one by one, 13:07:54 to
+  13:41:32 UTC, each green on « rouge comme attendu » with nothing missing
+  and no precondition: `focus-navigateur-rouge` (9 pages),
+  `etats-navigateur-rouge` (15), `parcours-navigateur-rouge` (20),
+  `cadre-navigateur-rouge` (14) and `mascotte-navigateur-rouge` (2).
 - Each driver run with `--lister` accepts its table (36, 38, 37, 11, 22 and
   23 desk steps in `focus`, `etats`, `parcours`, `reglage`, `cadre` and
   `salon`, six desk parts and `theme` in `salle-telephone`). A tag removed
@@ -10109,6 +10159,16 @@ One run of each, not alternated: a trend, not a comparison.
   load at most 9.1 (during `front-test`), and one LaTabdhir CI run (11:20:31
   to 11:21:41) during the first minute of `etats-navigateur`, with the
   processor's pressure under 1 %.
+- **After the review**, with its fixes and the three steps back as
+  `partout`, `just --timestamp local` again on this branch (25d1af6),
+  12:33:33 to 13:07:38 UTC, green: **34 min 5 s**. Outside Chrome 4 min
+  32 s; the Chrome proofs 29 min 33 s: `focus-navigateur` 183 s,
+  `etats-navigateur` 712 s, `parcours-navigateur` 108 s, `salle-telephone`
+  157 s, `reglage-navigateur` 52 s, `salon-navigateur` 51 s,
+  `cadre-navigateur` 510 s. No room ran; Jellyfin's transcoder ran
+  throughout. Each driver printed its count (`porte : 39 étape(s)
+  lancée(s), 4 laissée(s)` for `etats-navigateur`, 25 and 9 for
+  `salon-navigateur`).
 - Four steps make a third of what is left: `offre-agrandie` 202 s and
   `gel-sans-proposition` 68 s (both wait for the lighter-picture offer),
   `mascotte-hors-image` 195 s, and the `arrivee` part of `salle-telephone`
@@ -10142,11 +10202,10 @@ One run of each, not alternated: a trend, not a comparison.
   policy (`politiqueDe` in `salle-telephone.mjs`), not `page.rs` itself; a
   policy change runs the proofs (it is in `core/`), but the copy must still
   be changed by hand.
-- Mixed steps keep their phone views. `mascotte-hors-image`, the longest step
-  kept (195 s on `main`), plays its 16 scenes in seven cases, three of them
-  phone sizes; cutting those under `--porte` was not done, nor measured.
-- The four phone-only steps listed above leave their desk checks unproven in
-  the gate.
+- Mixed steps keep their phone views (above). `mascotte-hors-image`, the
+  longest step kept (195 s on `main`), plays its 16 scenes in seven cases,
+  three of them phone sizes; cutting those under `--porte` was not done, nor
+  measured.
 - The skip proof ran in a throwaway clone whose own `main` was this branch:
   a worktree shares `main` with the real repository, which this change must
   not move.

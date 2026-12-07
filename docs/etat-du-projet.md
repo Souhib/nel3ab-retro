@@ -6,8 +6,8 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
-**Au 7 décembre, la fin de matinée : la porte locale allégée, sur la branche
-`chantier/porte-allegee`, pas encore fusionnée.** (Carnet : « 7 décembre
+**Au 7 décembre, la fin de matinée : la porte locale allégée, fusionnée dans
+`main` à 82c83be vers 13h50 UTC, sur le go du propriétaire.** (Carnet : « 7 décembre
 2026, fin de matinée : une porte locale plus légère ». ADR D82.) Sur décision du
 propriétaire, `just` saute les épreuves Chrome quand la branche ne touche rien
 de ce qu'elles lisent, et le dit (`ÉPREUVES CHROME SAUTÉES`, avec la base, le

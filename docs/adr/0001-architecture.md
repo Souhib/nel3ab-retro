@@ -10209,3 +10209,6 @@ One run of each, not alternated: a trend, not a comparison.
 - The skip proof ran in a throwaway clone whose own `main` was this branch:
   a worktree shares `main` with the real repository, which this change must
   not move.
+
+**Merged** into `main` by fast-forward at 82c83be, around 13:50 UTC on
+2026-12-07, on the owner's go, with no room running.

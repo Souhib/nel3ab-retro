@@ -194,6 +194,14 @@ describe("le basculement en demi-format sur un lien trop étroit", () => {
   // plafond cinq fenêtres d'affilée) bascule la page seule en demi-format
   // (App.tsx). La correction ne doit ni le faire naître ni le faire taire.
   // 2, 4 et 6 Mbit/s renoncent aujourd'hui (à 54 et 90 s) ; 7 et 8 non.
+  //
+  // Deux fois 120 s simulées par cas : un délai de 30 s au lieu des 5 s de
+  // Vitest. Mesuré le 7 décembre 2026, pendant qu'une salle PS3 tournait
+  // (rpcs3 à 350 à 475 % d'un cœur, /proc/pressure/cpu « some » à 18 à 39 %
+  // sur 10 s) : 1,9 à 3,9 s par cas lancés seuls, 5,3 à 6,2 s dans la suite
+  // entière. Deux passages de suite sur deux ont rougi la porte de
+  // `chantier/ma-sauvegarde` sur ces seuls cas, sans défaut. Le délai ne
+  // juge rien : l'assertion porte sur le moment où la page renonce.
   for (const megabits of [2, 4, 6, 7, 8]) {
     it(`renonce de la même façon qu'avant à ${megabits} Mbit/s pour un flux de 8`, () => {
       const scenario = {
@@ -211,7 +219,7 @@ describe("le basculement en demi-format sur un lien trop étroit", () => {
         // 4 Mbit/s, 84 s contre 90 s à 6. L'écart vient des entrées, pas de la
         // règle : la page voit d'autres jets quand sa marge a grandi.
         expect(Math.abs(nouvelle.renonce - ancienne.renonce), dit).toBeLessThanOrEqual(6_000);
-    });
+    }, 30_000);
   }
 });
 

@@ -3404,7 +3404,13 @@ def dire_la_copie(copie: Copie | None, refus: Exception | None = None) -> None:
 #:    d'une salle ne sait pas qui les a lancées (décision 12);
 #: 4. le réseau existe, interne, à la passerelle isolée (`etat_du_reseau` du socle). C'est
 #:    la seule commande Docker de la décision, et la dernière: un départ refusé avant ne
-#:    lance rien.
+#:    lance rien;
+#: 5. aucune autre salle ne tient le compte de la personne (`tenir_le_compte`). RPCN
+#:    refuse un second login du même compte (LoginAlreadyLoggedIn), et si le joueur répond
+#:    « Yes » à « Do you want to go online? », RPCS3 meurt 0,7 s plus tard, 2 fois sur 2 au
+#:    labo final du 7 décembre 2026 (salles a2 et a3). La salle qui part en ligne tient donc
+#:    un verrou exclusif sur le fichier du compte toute sa vie, et une seconde salle de la
+#:    même personne (un autre LittleBigPlanet, ou une autre sauvegarde) part hors ligne.
 #:
 #: Une condition manque: la salle part hors ligne, comme avant l'atelier. La section Net de
 #: config.yml n'est pas écrite, et rpcn.yml et le correctif qu'un départ précédent a
@@ -3495,6 +3501,7 @@ VARIABLE_EN_LIGNE = "NEL3AB_RPCS3_EN_LIGNE"
 SANS_CLE_LBP = "ps3.json ne porte pas la clé lbp"
 SANS_PERSONNE = "la partie n'est à personne (neuve ou debloquee)"
 SANS_COMPTE = "cette personne n'a pas de compte"
+COMPTE_EN_PARTIE = "compte déjà en partie dans une autre salle"
 
 
 class Atelier(NamedTuple):
@@ -3532,7 +3539,7 @@ class Modele(NamedTuple):
 class EnLigne(NamedTuple):
     """La décision d'une salle LittleBigPlanet, prise avant toute écriture."""
 
-    #: La condition qui manque (2, 3 ou 4), None en ligne.
+    #: La condition qui manque (2, 3, 4 ou 5), None en ligne.
     condition: int | None
     raison: str | None
     atelier: Atelier | None = None
@@ -3621,6 +3628,20 @@ def lire_le_compte(atelier: Atelier, slot: Path) -> Compte | None:
     groupe ni les autres ne lisent (mode 600). Hors de ça, ou hors de sa forme, un refus:
     un NPID ou un mot de passe qui ne sont pas de leur forme iraient tels quels dans
     rpcn.yml."""
+    ouvert = ouvrir_le_compte(atelier, slot)
+    if ouvert is None:
+        return None
+    fd, lieu = ouvert
+    try:
+        return compte_du_descripteur(fd, lieu)
+    finally:
+        os.close(fd)
+
+
+def ouvrir_le_compte(atelier: Atelier, slot: Path) -> tuple[int, Path] | None:
+    """Le descripteur du fichier de compte de la personne de l'emplacement, et son chemin;
+    None s'il n'existe pas ou que l'emplacement n'est à personne. En lecture seule, sans
+    suivre de lien, et fermé à l'exec: un programme que la salle lance ne le garde pas."""
     qui = personne(slot.name)
     if qui is None:
         return None
@@ -3640,13 +3661,17 @@ def lire_le_compte(atelier: Atelier, slot: Path) -> Compte | None:
             raise
     finally:
         os.close(fd)
-    with os.fdopen(lu, "rb") as fichier:
-        etat = os.fstat(fichier.fileno())
-        if not stat.S_ISREG(etat.st_mode):
-            raise ValueError(f"{lieu} is not a regular file")
-        if stat.S_IMODE(etat.st_mode) & 0o077:
-            raise ValueError(f"{lieu} is readable by others: an account file is mode 600")
-        octets = fichier.read(COMPTE_MAX + 1)
+    return lu, lieu
+
+
+def compte_du_descripteur(fd: int, lieu: Path) -> Compte:
+    """Le compte que tient le descripteur ouvert `fd`, lu depuis son début, sans le fermer."""
+    etat = os.fstat(fd)
+    if not stat.S_ISREG(etat.st_mode):
+        raise ValueError(f"{lieu} is not a regular file")
+    if stat.S_IMODE(etat.st_mode) & 0o077:
+        raise ValueError(f"{lieu} is readable by others: an account file is mode 600")
+    octets = os.pread(fd, COMPTE_MAX + 1, 0)
     if len(octets) > COMPTE_MAX:
         raise ValueError(f"{lieu} is larger than {COMPTE_MAX} bytes")
     try:
@@ -3851,7 +3876,39 @@ def decider_l_atelier(contexte: Contexte) -> EnLigne | None:
     )
     if raison is not None:
         return EnLigne(4, raison, atelier, modele=modele, profil=etat)
+    if not tenir_le_compte(atelier, slot, compte, contexte.tenus):
+        return EnLigne(5, COMPTE_EN_PARTIE, atelier, modele=modele, profil=etat)
     return EnLigne(None, None, atelier, compte, correctif, modele, etat)
+
+
+def tenir_le_compte(
+    atelier: Atelier, slot: Path, compte: Compte, tenus: contextlib.ExitStack
+) -> bool:
+    """Le compte de la personne, tenu pour toute la vie de la salle (condition 5): un verrou
+    exclusif (flock) sur son fichier, pris sans attendre et rendu quand `principal` ferme
+    `tenus`, après l'arrêt des conteneurs et le retrait de rpcn.yml. Faux si une autre
+    salle le tient. Le verrou va avec le descripteur, ouvert fermé à l'exec: un programme
+    que la salle lance (le client docker du moteur vit toute la partie) ne le garde pas
+    après elle. Le fichier tenu est relu: il doit dire le compte déjà lu, sinon un fichier
+    remplacé entre-temps aurait son verrou à lui."""
+    ouvert = ouvrir_le_compte(atelier, slot)
+    if ouvert is None:
+        raise ValueError(f"the account of {slot.name} disappeared while the room read it")
+    fd, lieu = ouvert
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            return False
+        if compte_du_descripteur(fd, lieu) != compte:
+            raise ValueError(f"{lieu} changed while the room read it")
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.close(fd)
+        raise
+    tenus.callback(os.close, fd)
+    return True
 
 
 def creer_le_fichier(dossier: int, nom: str, octets: bytes) -> str:

@@ -4931,6 +4931,17 @@ class Atelier:
         return [a for a in self.docker.appels if a[1:3] == ["network", "inspect"]]
 
 
+def salle_d_un_autre_jeu(contexte, titre: str, choix: str = "joueur-a"):
+    """Une autre salle de la même racine: son disque, son emplacement, ses `tenus`."""
+    rom = contexte.rom.with_name(f"{titre}.iso")
+    rom.write_bytes(essai.disque(titre.upper()))
+    slot = emplacement.chemin(contexte.config["state"], titre, choix)
+    slot.mkdir(parents=True)
+    autre = replace(contexte, titre=titre, rom=rom, emplacement=slot, tenus=contextlib.ExitStack())
+    TENUS.callback(autre.tenus.close)
+    return autre
+
+
 def ligne_lbp(journal: list[dict]) -> dict:
     (ligne,) = [un for un in journal if "lbp_rpcs3" in un]
     return ligne
@@ -5192,6 +5203,71 @@ class AtelierEnLigne(unittest.TestCase):
             atelier.compte("joueur-a", NPID_A, MDP_A)
             _plan, journal = atelier.preparer(atelier.contexte())
             self.assertEqual([un for un in journal if "rpcn_yml_des_archives" in un], [])
+
+    def test_la_meme_personne_dans_une_seconde_salle_part_hors_ligne(self):
+        """Condition 5 (labo final du 7 décembre 2026, a2 et a3): RPCN refuse le second login,
+        et un « Yes » à « Do you want to go online? » fait mourir RPCS3. La seconde salle de
+        la même personne (un autre LittleBigPlanet) part hors ligne: ni Net, ni rpcn.yml, ni
+        porteur, sa ligne de journal, sans nom de compte. La première rendue, la personne
+        repart en ligne."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            atelier.compte("joueur-a", NPID_A, MDP_A)
+            premiere = atelier.contexte(titre=LBP3)
+            plan, journal = atelier.preparer(premiere)
+            self.assertEqual(ligne_lbp(journal)["lbp_rpcs3"], "en_ligne")
+            seconde = salle_d_un_autre_jeu(premiere, "bces00611")
+            plan, journal = atelier.preparer(seconde)
+            ligne = ligne_lbp(journal)
+            self.assertEqual(
+                (ligne["lbp_rpcs3"], ligne.get("condition"), ligne.get("raison")),
+                ("hors_ligne", 5, adaptateur.COMPTE_EN_PARTIE),
+            )
+            self.assertNotIn(NPID_A, json.dumps(journal))
+            self.assertIsNone(plan.porteur)
+            self.assertNotIn("NEL3AB_RPCS3_EN_LIGNE", commun.variables(plan))
+            dossier = config_rpcs3(seconde)
+            self.assertEqual((dossier / "config.yml").read_text(), adaptateur.CONFIG_YML)
+            self.assertFalse((dossier / "rpcn.yml").exists())
+            # La première salle, elle, garde son rpcn.yml tant qu'elle joue.
+            self.assertTrue((config_rpcs3(premiere) / "rpcn.yml").exists())
+            premiere.tenus.close()
+            troisieme = salle_d_un_autre_jeu(premiere, "bces00850")
+            _plan, journal = atelier.preparer(troisieme)
+            self.assertEqual(ligne_lbp(journal)["lbp_rpcs3"], "en_ligne")
+
+    def test_deux_personnes_dans_deux_salles_partent_toutes_deux_en_ligne(self):
+        """Le jumeau: le verrou est celui du compte de la personne, pas un verrou de l'atelier."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            atelier.compte("joueur-a", NPID_A, MDP_A)
+            atelier.compte("joueur-b", NPID_B, MDP_B)
+            premiere = atelier.contexte(titre=LBP3, choix="joueur-a")
+            for contexte in (premiere, salle_d_un_autre_jeu(premiere, "bces00611", "joueur-b")):
+                with self.subTest(emplacement=contexte.emplacement.name):
+                    _plan, journal = atelier.preparer(contexte)
+                    self.assertEqual(ligne_lbp(journal)["lbp_rpcs3"], "en_ligne")
+
+    def test_un_programme_lance_par_la_salle_ne_garde_pas_le_compte(self):
+        """Le client docker du moteur vit toute la partie: s'il héritait du descripteur, le
+        compte resterait tenu après la salle, et la personne ne repartirait plus en ligne. Le
+        programme est lancé sans fermer les descripteurs (close_fds=False): seul le
+        « fermé à l'exec » du descripteur le protège."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            atelier.compte("joueur-a", NPID_A, MDP_A)
+            premiere = atelier.contexte(titre=LBP3)
+            _plan, journal = atelier.preparer(premiere)
+            self.assertEqual(ligne_lbp(journal)["lbp_rpcs3"], "en_ligne")
+            enfant = subprocess.Popen(["/usr/bin/sleep", "30"], close_fds=False)
+            try:
+                premiere.tenus.close()
+                seconde = salle_d_un_autre_jeu(premiere, "bces00611")
+                _plan, journal = atelier.preparer(seconde)
+                self.assertEqual(ligne_lbp(journal)["lbp_rpcs3"], "en_ligne")
+            finally:
+                enfant.kill()
+                enfant.wait()
 
     def test_neuve_et_debloquee_restent_hors_ligne_meme_avec_un_compte_a_leur_nom(self):
         """La décision 12: le script d'une salle ne sait pas qui a lancé ces parties. Un

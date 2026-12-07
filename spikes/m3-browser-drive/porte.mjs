@@ -63,7 +63,18 @@ export function etapesChoisies(noms, sortes, args) {
     if (inconnues.length) throw new Error(`étape inconnue : ${inconnues.join(", ")}`);
     return nommees;
   }
-  if (porte) return noms.filter((nom) => SORTES[sortes[nom]]);
+  if (porte) {
+    // Une épreuve de la porte qui ne lance rien sortirait verte : chaque
+    // pilote compte ses résultats contre ses étapes choisies, 0 contre 0
+    // (relecture du 7 décembre 2026).
+    const choisies = noms.filter((nom) => SORTES[sortes[nom]]);
+    if (!choisies.length) throw new Error("porte.mjs (ADR D82) : --porte ne choisit aucune étape");
+    console.log(
+      `porte : ${choisies.length} étape(s) lancée(s), ${noms.length - choisies.length} laissée(s) ` +
+        "hors de la porte (--hors-porte, ADR D82)",
+    );
+    return choisies;
+  }
   if (hors) return noms.filter((nom) => !SORTES[sortes[nom]] && sortes[nom] !== "mesure");
   return noms.filter((nom) => sortes[nom] !== "mesure");
 }

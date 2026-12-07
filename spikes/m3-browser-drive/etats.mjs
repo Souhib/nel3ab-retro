@@ -3146,8 +3146,9 @@ const SORTES = {
   "fermee-vraie": "bureau",
   extinction: "bureau",
   "calques-attente": "bureau",
-  // Seule à lire « ne répond pas », mais au téléphone seulement (ADR D82).
-  "arrivee-refusee": "tenu",
+  // Seule à lire « La salle 1 ne répond pas. » et les deux sorties du
+  // rideau, que le bureau voit aussi : au téléphone, mais dans la porte.
+  "arrivee-refusee": "partout",
   // Aussi au téléphone.
   "premiere-image-coupe": "bureau",
   "echec-qui-relance": "bureau",

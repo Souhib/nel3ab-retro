@@ -44,6 +44,11 @@ _spec.loader.exec_module(REGLE)
 JUSTFILE = """\
 export N3_BANC := "1"
 
+default: local
+
+local: aide
+    echo local
+
 aide:
     echo aide
 
@@ -109,8 +114,12 @@ class Depot(unittest.TestCase):
             self.ecrire(chemin, f"{chemin}\n")
         self.ecrire("justfile", self.justfile)
         self.ecrire(".gitignore", "*.journal\n")
+        self.avant_la_base()
         self.commit("base")
         self.git("checkout", "--quiet", "-b", "chantier")
+
+    def avant_la_base(self) -> None:
+        """Ce qu'un essai veut dans le commit de `main`."""
 
     def git(self, *args: str) -> str:
         return subprocess.run(  # noqa: S603 - git, arguments de l'essai
@@ -286,6 +295,22 @@ class Justfile(Depot):
         self.remplacer('export N3_BANC := "1"', 'export N3_BANC := "2"')
         self.assertIn("assignments", self.lance())
 
+    def test_le_corps_de_local_lance(self) -> None:
+        self.remplacer("    echo local\n", "    echo local autrement\n")
+        self.assertIn("la recette local", self.lance())
+
+    def test_la_recette_par_defaut_lance(self) -> None:
+        self.remplacer("default: local\n", "default: aide\n")
+        self.assertIn("la recette default", self.lance())
+
+    def test_le_jumeau_une_dependance_de_local_hors_epreuve_saute(self) -> None:
+        self.remplacer("    echo aide\n", "    echo aide autrement\n")
+        self.saute()
+
+    def test_un_unexport_lance(self) -> None:
+        self.remplacer('export N3_BANC := "1"\n', 'export N3_BANC := "1"\nunexport HOME\n')
+        self.assertIn("unexports", self.lance())
+
     def test_un_justfile_illisible_lance(self) -> None:
         self.remplacer("    echo docs\n", "    echo docs\n\nrecette cassée (:\n")
         self.assertIn("ne sait pas dire", self.lance())
@@ -303,6 +328,98 @@ class Justfile(Depot):
         self.changer("front/src/App.tsx")
         self.remplacer("    echo docs\n", "    echo docs autrement\n")
         self.assertIn("front/src/App.tsx", self.lance())
+
+
+class SurMain(Depot):
+    """Sur `main` même : la base est prise contre `origin/main`."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.git("checkout", "--quiet", "main")
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+
+    def test_un_commit_de_la_page_sur_main_lance(self) -> None:
+        self.changer("front/src/App.tsx")
+        self.commit()
+        self.assertIn("front/src/App.tsx", self.lance())
+
+    def test_le_jumeau_un_commit_de_docs_sur_main_saute(self) -> None:
+        self.changer("docs/carnet-de-bord.md")
+        self.commit()
+        message = self.saute()
+        self.assertIn("1 fichier(s) changé(s)", message)
+        self.assertIn("git merge-base HEAD origin/main", message)
+
+    def test_sur_main_sans_origin_lance(self) -> None:
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.changer("docs/carnet-de-bord.md")
+        self.commit()
+        self.assertIn("ne sait pas dire", self.lance())
+
+
+def corps_de_local() -> str:
+    """Le corps de `local`, tel qu'il est écrit dans le vrai justfile."""
+    lignes = (DEPOT / "justfile").read_text(encoding="utf-8").splitlines()
+    debut = next(i for i, ligne in enumerate(lignes) if ligne.startswith("local:"))
+    corps: list[str] = []
+    for ligne in lignes[debut + 1 :]:
+        if ligne and not ligne.startswith((" ", "\t")):
+            break
+        corps.append(ligne)
+    while corps and not corps[-1].strip():
+        corps.pop()
+    return "\n".join(corps)
+
+
+class Aiguillage(Depot):
+    """Le corps de `local` du vrai justfile, lancé par le vrai `just` dans un
+    dépôt jetable avec la vraie règle. `navigateur-porte` y laisse une trace :
+    l'aiguillage doit la lancer sur une page changée, la sauter sur des docs,
+    et arrêter la porte quand la règle échoue. Un essai qui lirait seulement
+    le texte de `local` resterait vert sur un `case` qui saute toujours
+    (relecture du 7 décembre 2026)."""
+
+    TRACE = "epreuves-lancees.journal"
+
+    def avant_la_base(self) -> None:
+        corps = corps_de_local()
+        self.assertIn("tools/epreuves-navigateur.py", corps)
+        self.ecrire("justfile", f"local:\n{corps}\n\n{REGLE.RECETTE}:\n    touch {self.TRACE}\n")
+        self.ecrire("tools/epreuves-navigateur.py", OUTIL.read_text(encoding="utf-8"))
+
+    def local(self, **env: str) -> subprocess.CompletedProcess[str]:
+        environnement = {k: v for k, v in os.environ.items() if k != "N3_EPREUVES"}
+        environnement.update(env)
+        return subprocess.run(  # noqa: S603 - just, arguments écrits ici
+            ["just", "--justfile", str(self.depot / "justfile"), "local"],  # noqa: S607
+            capture_output=True,
+            text=True,
+            env=environnement,
+            check=False,
+        )
+
+    def test_une_page_changee_lance_les_epreuves(self) -> None:
+        self.changer("front/src/App.tsx")
+        self.commit()
+        r = self.local()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((self.depot / self.TRACE).exists(), r.stdout + r.stderr)
+
+    def test_le_jumeau_des_docs_les_saute_et_le_dit(self) -> None:
+        self.changer("docs/carnet-de-bord.md")
+        self.commit()
+        r = self.local()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("ÉPREUVES CHROME SAUTÉES", r.stdout)
+        self.assertFalse((self.depot / self.TRACE).exists())
+
+    def test_une_regle_qui_echoue_arrete_la_porte(self) -> None:
+        self.changer("front/src/App.tsx")
+        self.commit()
+        r = self.local(N3_EPREUVES="tout")
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("la porte s'arrête", r.stderr)
+        self.assertFalse((self.depot / self.TRACE).exists())
 
 
 class Forcer(Depot):
@@ -384,7 +501,7 @@ class ListeSure(unittest.TestCase):
         # Précondition : le balayage voit les chemins connus.
         self.assertIn("consoles/consoles.json", vus)
         self.assertIn("control/nel3ab_control/api/routes/polices", vus)
-        self.assertEqual({c: d for c, d in vus.items() if REGLE.est_sur(c)}, {})
+        self.assertEqual({c: d for c, d in vus.items() if sur_ou_dossier_sur(c)}, {})
 
     def test_le_jumeau_un_chemin_sur_ecrit_dans_un_pilote_est_vu(self) -> None:
         with tempfile.TemporaryDirectory() as dossier:
@@ -394,7 +511,20 @@ class ListeSure(unittest.TestCase):
                 'readFileSync(new URL("../../docs/carnet-de-bord.md", import.meta.url));\n'
             )
             vus = chemins_ecrits([pilote], racine=Path(dossier))
-        self.assertEqual({c for c in vus if REGLE.est_sur(c)}, {"docs/carnet-de-bord.md"})
+        self.assertEqual({c for c in vus if sur_ou_dossier_sur(c)}, {"docs/carnet-de-bord.md"})
+
+    def test_le_jumeau_un_dossier_sur_ecrit_sans_sa_barre_est_vu(self) -> None:
+        with tempfile.TemporaryDirectory() as dossier:
+            pilote = Path(dossier) / "spikes" / "m3-browser-drive" / "nouveau.mjs"
+            pilote.parent.mkdir(parents=True)
+            pilote.write_text('readdirSync(new URL("../../docs", import.meta.url));\n')
+            vus = chemins_ecrits([pilote], racine=Path(dossier))
+        self.assertEqual({c for c in vus if sur_ou_dossier_sur(c)}, {"docs"})
+
+
+def sur_ou_dossier_sur(chemin: str) -> bool:
+    """`est_sur`, ou un dossier sûr écrit sans sa barre (`"../../docs"`)."""
+    return REGLE.est_sur(chemin) or REGLE.est_sur(chemin.rstrip("/") + "/")
 
 
 #: Une chaîne qui commence par `../` : un chemin relatif écrit dans le code.
@@ -436,6 +566,66 @@ def chemins_ecrits(fichiers: list[Path], racine: Path = DEPOT) -> dict[str, str]
     return vus
 
 
+PILOTES = DEPOT / "spikes" / "m3-browser-drive"
+
+#: Les sept recettes que la porte lance, chacune avec `--porte`, et le pilote
+#: que chacune lance.
+EPREUVES_DE_LA_PORTE = {
+    "focus-navigateur": "focus.mjs",
+    "etats-navigateur": "etats.mjs",
+    "parcours-navigateur": "parcours.mjs",
+    "salle-telephone": "salle-telephone.mjs",
+    "reglage-navigateur": "reglage.mjs",
+    "salon-navigateur": "salon.mjs",
+    "cadre-navigateur": "cadre.mjs",
+}
+
+#: Ce que le propriétaire a demandé de garder dans la porte le 7 décembre
+#: 2026 : la page construite sous la politique du worker (étape 19), et « Aïn
+#: ne passe jamais sur l'image ».
+GARDEES = {"salle-telephone.mjs": ("theme",), "cadre.mjs": ("mascotte-hors-image",)}
+
+ENTREE = re.compile(r"""^\s*(?:"([^"]+)"|([\w-]+)):\s*"?(\w+)"?,?\s*(?://.*)?$""")
+
+
+def table(texte: str, ouverture: str) -> dict[str, str]:
+    """Les entrées `nom: "sorte"` (ou `nom: true`) du bloc qui suit `ouverture`."""
+    lignes = texte.splitlines()
+    debut = next(i for i, ligne in enumerate(lignes) if ligne.strip().startswith(ouverture))
+    entrees: dict[str, str] = {}
+    for ligne in lignes[debut + 1 :]:
+        if ligne.strip().startswith("}"):
+            break
+        if (m := ENTREE.match(ligne)) is not None:
+            entrees[m.group(1) or m.group(2)] = m.group(3)
+    return entrees
+
+
+def sortes_lancees() -> set[str]:
+    texte = (PILOTES / "porte.mjs").read_text(encoding="utf-8")
+    return {s for s, lance in table(texte, "export const SORTES").items() if lance == "true"}
+
+
+class CeQueLaPorteGarde(unittest.TestCase):
+    """Les étapes que le propriétaire a gardées sont dans la porte."""
+
+    def test_les_sortes_lancees_se_lisent(self) -> None:
+        # Préconditions : la lecture voit les deux valeurs.
+        self.assertEqual(sortes_lancees(), {"bureau", "partout"})
+
+    def test_les_etapes_gardees_sont_dans_la_porte(self) -> None:
+        lancees = sortes_lancees()
+        for pilote, etapes in GARDEES.items():
+            sortes = table((PILOTES / pilote).read_text(encoding="utf-8"), "const SORTES")
+            # Précondition : la table entière se lit, et elle a des étapes
+            # hors de la porte, sans quoi l'essai ne distinguerait rien.
+            self.assertGreater(len(sortes), 10, pilote)
+            self.assertTrue(any(s not in lancees for s in sortes.values()), pilote)
+            for etape in etapes:
+                with self.subTest(pilote=pilote, etape=etape):
+                    self.assertIn(sortes.get(etape), lancees)
+
+
 class VraiJustfile(unittest.TestCase):
     """La recette que la règle lit existe, et la porte passe par la règle."""
 
@@ -450,8 +640,11 @@ class VraiJustfile(unittest.TestCase):
 
     def test_chaque_epreuve_de_la_porte_recoit_porte(self) -> None:
         deps = self.recettes[REGLE.RECETTE]["dependencies"]
-        self.assertGreater(len(deps), 0)
+        self.assertEqual(sorted(d["recipe"] for d in deps), sorted(EPREUVES_DE_LA_PORTE))
         self.assertEqual([d["arguments"] for d in deps if d["arguments"] != ["--porte"]], [])
+        for recette, pilote in EPREUVES_DE_LA_PORTE.items():
+            with self.subTest(recette=recette):
+                self.assertIn(f"node {pilote} ", json.dumps(self.recettes[recette]["body"]))
 
     def test_local_passe_par_la_regle_avant_les_epreuves(self) -> None:
         local = self.recettes["local"]

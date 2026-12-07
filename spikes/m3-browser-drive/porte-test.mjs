@@ -86,3 +86,20 @@ test("la porte ne lance que « bureau » et « partout »", () => {
     ["bureau", "partout"],
   );
 });
+
+test("--porte qui ne choisit rien arrête le pilote, au lieu de passer au vert", () => {
+  const tenues = { "tenu-1": "tenu", "ain-1": "ain" };
+  assert.throws(() => etapesChoisies(["tenu-1", "ain-1"], tenues, ["--porte"]), /--porte ne choisit aucune étape/);
+  // Le jumeau : une seule étape de bureau suffit.
+  const avecBureau = { ...tenues, "bureau-1": "bureau" };
+  assert.deepEqual(etapesChoisies(["tenu-1", "ain-1", "bureau-1"], avecBureau, ["--porte"]), ["bureau-1"]);
+});
+
+test("--porte dit combien d'étapes il laisse hors de la porte", (t) => {
+  const lignes = [];
+  t.mock.method(console, "log", (ligne) => lignes.push(ligne));
+  etapesChoisies(NOMS, TABLE, ["--porte"]);
+  assert.deepEqual(lignes, [
+    "porte : 3 étape(s) lancée(s), 3 laissée(s) hors de la porte (--hors-porte, ADR D82)",
+  ]);
+});

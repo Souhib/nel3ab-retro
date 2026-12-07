@@ -11,16 +11,20 @@ recettes. La règle, décidée par le propriétaire ce jour-là :
 
 Les épreuves sont sautées seulement si CHAQUE fichier changé depuis la base est
 dans `SURS`, la liste de ce qu'aucune d'elles ne lit. La base est
-`git merge-base HEAD main`. Comptent les commits depuis la base, les changements
-non commités, indexés ou non, et les fichiers non suivis que git n'ignore pas.
-Un chemin que la liste ne nomme pas les fait lancer.
+`git merge-base HEAD main`. Sur `main` même, cette base serait HEAD, et les
+commits ne compteraient plus : la base y est `git merge-base HEAD origin/main`,
+et les commits pas encore poussés comptent. Sans `origin/main`, les épreuves
+sont lancées. Comptent les commits depuis la base, les changements non
+commités, indexés ou non, et les fichiers non suivis que git n'ignore pas. Un
+chemin que la liste ne nomme pas les fait lancer.
 
 Le justfile est lu recette par recette : il ne les fait lancer que si
 `navigateur-porte`, la recette qui les nomme, ou une recette dont elle dépend,
-jusqu'au bout, a changé (paramètres, dépendances, corps), ou si une variable ou
-un réglage du fichier a changé. Les deux arbres viennent de
-`just --dump --dump-format json`, sur la base et sur l'arbre de travail. Si l'un
-des deux ne se lit pas, les épreuves sont lancées.
+jusqu'au bout, a changé (paramètres, dépendances, corps), si `local` ou
+`default`, qui passent par cette règle, ont changé, ou si quoi que ce soit hors
+des recettes a changé (variables, réglages, `unexport`, alias). Les deux arbres
+viennent de `just --dump --dump-format json`, sur la base et sur l'arbre de
+travail. Si l'un des deux ne se lit pas, les épreuves sont lancées.
 
 `N3_EPREUVES=toutes` les fait lancer quoi qu'il arrive.
 
@@ -40,6 +44,18 @@ from pathlib import Path
 
 #: La recette de la porte qui nomme les épreuves Chrome (`justfile`).
 RECETTE = "navigateur-porte"
+
+#: Les recettes qui appellent cette règle et lancent `RECETTE` selon sa sortie.
+#: Elles ne sont pas dans la fermeture de `RECETTE` : sans elles, une branche
+#: qui casse l'aiguillage de `local` verrait sa propre porte sauter les
+#: épreuves (relecture du 7 décembre 2026). Leurs dépendances ne comptent pas
+#: au-delà d'elles-mêmes : `check` ne fait pas lancer Chrome.
+AIGUILLAGE = ("default", "local")
+
+#: Hors des recettes, ce que `just --dump` donne et qui ne change rien à ce
+#: qu'une recette lance : le chemin du justfile lu (un dossier temporaire
+#: différent à chaque lecture) et le commentaire de tête du fichier.
+HORS_COMPARAISON = ("recipes", "source", "doc")
 
 #: Ce qu'aucune épreuve Chrome de la porte ne lit. Chaque ligne a sa preuve
 #: dans la table de l'ADR D82 : les pilotes lisent la page construite
@@ -172,16 +188,31 @@ def justfile_touche(depot: Path, base: str) -> list[str]:
         raise IndecisError(f"le justfile n'a pas de recette {RECETTE}")
     raisons = [
         f"le justfile change ses {partie}"
-        for partie in ("assignments", "settings")
-        if vieux.get(partie) != neuf.get(partie)
+        for partie in sorted(set(vieux) | set(neuf))
+        if partie not in HORS_COMPARAISON and vieux.get(partie) != neuf.get(partie)
     ]
     noms = fermeture(vieux["recipes"], RECETTE) | fermeture(neuf["recipes"], RECETTE)
+    noms |= set(AIGUILLAGE)
     raisons += [
         f"le justfile change la recette {nom}"
         for nom in sorted(noms)
         if sans_commentaire(vieux["recipes"].get(nom)) != sans_commentaire(neuf["recipes"].get(nom))
     ]
     return raisons
+
+
+def la_base(depot: Path, contre: str) -> tuple[str, str]:
+    """(base, la branche contre laquelle elle est prise).
+
+    Sur la branche `contre` elle-même, `git merge-base HEAD contre` est HEAD :
+    les commits de `main` pas encore poussés ne compteraient pas, et une porte
+    relancée sur `main` dirait « 0 fichier(s) changé(s) » quoi qu'il y ait
+    (relecture du 7 décembre 2026). La base y est prise contre
+    `origin/<contre>`, et son absence rend la règle indécise."""
+    branche = commande("git", "-C", str(depot), "symbolic-ref", "--quiet", "--short", "HEAD")
+    if branche.returncode == 0 and branche.stdout.strip() == contre:
+        contre = f"origin/{contre}"
+    return git(depot, "merge-base", "HEAD", contre).strip(), contre
 
 
 def decider(depot: Path, contre: str) -> tuple[bool, str]:
@@ -193,7 +224,7 @@ def decider(depot: Path, contre: str) -> tuple[bool, str]:
         raise ValueError(f"N3_EPREUVES={forcer} : seule la valeur « toutes » est connue")
     try:
         depot = Path(git(depot, "rev-parse", "--show-toplevel").strip())
-        base = git(depot, "merge-base", "HEAD", contre).strip()
+        base, contre = la_base(depot, contre)
         fichiers = changes(depot, base)
         lus = [f for f in fichiers if not est_sur(f) and f != "justfile"]
         if lus:

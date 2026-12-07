@@ -1285,14 +1285,17 @@ ETAPES["start-focus"] = async () => {
  * d'Aïn ; les deux hors de la porte. « partout » : tenue en main, mais ce
  * qu'elle garde vaut pour tous les joueurs, dans la porte. */
 const SORTES = {
-  // L'en-tête des trois pages, lu au téléphone seulement (ADR D82).
-  entete: "tenu",
+  // L'en-tête des trois pages, « Tu es Nour » sans adresse et ses jumeaux
+  // sans identité ni droit, que le bureau voit aussi (le défaut de 5fae6b0) :
+  // lus au téléphone, mais dans la porte.
+  entete: "partout",
   // Aïn dans le logo.
   "ain-logo": "ain",
   "mire-vide": "bureau",
   "un-seul-plein": "bureau",
-  // Les places de l'accueil au téléphone.
-  places: "tenu",
+  // Les liens des places libres de l'accueil, les mêmes au bureau : lus au
+  // téléphone, mais dans la porte.
+  places: "partout",
   // Au téléphone et au bureau.
   "cibles-44": "bureau",
   // Un téléphone de 320 px.

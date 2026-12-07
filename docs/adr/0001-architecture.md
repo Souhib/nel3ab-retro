@@ -10785,18 +10785,12 @@ needs sudo.
    `journalctl -u nel3ab-control | grep "liste stricte"` stays empty;
    otherwise it names the console whose root the lobby does not read.
 
-### D83: reserved for the « ma sauvegarde » work site, written in its own branch, 2026-12-07
-
-This number belongs to `chantier/ma-sauvegarde`, which writes its decision in
-its own branch. The line holds the place so that D85 below keeps the order
-`tools/adr-numeros.py` requires. At the merge, the D83 that the « ma
-sauvegarde » work site writes replaces this line; a second `### D83` would
-stop `just docs`.
-
 ### D84: reserved for another work site of 2026-12-07, written in its own branch
 
-The task that wrote D85 named D83 and D84 as taken by other work sites. This
-line holds D84 for the same reason as D83 above, and leaves at the merge.
+This number belongs to `chantier/refresh-archive` (our Refresh), which
+writes its decision in its own branch and reaches `main` after this one. The
+line holds the place so that D85 keeps the order `tools/adr-numeros.py`
+requires; that branch's D84 replaces it at its merge.
 
 ### D85: An empty seat is an unplugged controller for RPCS3, shadPS4 and Xenia, read from the worker's `seats` file, 2026-12-07
 

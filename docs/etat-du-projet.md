@@ -6,6 +6,45 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 7 décembre, le soir : les manettes branchées, sur la branche
+`chantier/manettes-branchees` (onze commits depuis 60f43c3, le dernier
+qui change le comportement 62e2c9b), relue deux fois, éprouvée par trois labos, ni fusionnée ni en service.**
+(Carnet : « 7 décembre 2026, l'après-midi : une manette par joueur assis, pas
+quatre », « 7 décembre 2026, le soir : la relecture des manettes branchées,
+et le joueur 1 au départ » et « 7 décembre 2026, tard le soir : la deuxième
+relecture, des chiffres recomptés et quatre mutants ». ADR D85.) Une place libre est une manette
+débranchée pour RPCS3, shadPS4 et Xenia, d'après le fichier `seats` que le
+worker écrit déjà. Un suiveur de places
+(`spikes/switch-room/manettes_branchees.py`) tourne dans le conteneur du
+moteur, lancé par son lanceur. PS3 : le nœud d'une place libre passe en 0000
+après la liaison de RPCS3, tout se rouvre à l'arrêt d'un programme
+(`_sys_process_exit2(`, « Stopping emulator »), et la salle écrit « Keep pads
+connected: false » dans la configuration (34 fichiers dorés, une ligne
+chacun). PS4 et Xbox 360 : un lien par place prise dans un `/dev/input` en
+mémoire au compte du moteur (23 fichiers dorés), le départ refusé sur 150
+sans ses liens, et pendant 5 s après la mise en place du suiveur les places
+prises entrent dans l'ordre des places. Les pannes se voient : un refus du
+suiveur PS3 sur la sortie de la salle, une manette que RPCS3 n'a pas liée et
+un suiveur mort avant le moteur dans `garde.json` (pas pour la Xbox 360).
+Les labos : le mécanisme et la mise en service (rapports sous
+`~/nel3ab-labo/manettes-branchees/`) ; la branche, avec le vrai worker et de
+vraies pages (un Sackboy contre quatre au jumeau, « First Steps », la place 1
+prise par un vrai clic, la vibration jusqu'à `navigator.vibrate`) ; l'ordre
+(`labo-ordre/`, 19h22 à 19h36 UTC : sur le code d'avant la fenêtre, une place
+1 arrivée après le premier passage de la SDL était le joueur 2, dans Cuphead
+comme dans Sonic ; avec elle, le joueur 1). À dire au propriétaire : la
+réponse 3 (« la personne passe elle-même sur la manette 1 ») ne vaut sans
+réserve que pour la PS3 ; sur PS4 et Xbox 360, une manette qui arrive en
+pleine partie prend la première case libre, et changer de place bloque
+Cuphead sur « Player N disconnected ». Sur Xbox 360, une partie s'écrit sous
+le profil de la case du joueur, qui suit l'arrivée : trois options dans D85,
+à choisir avant les soirées Xbox 360. Avant la fusion : rebaser sur `main`
+(32d6b82 est venu après la base), D83 et D84 remplacés par leurs chantiers.
+Non prouvé : LittleBigPlanet au-delà du début de « First Steps », LBP2 et
+LBP3, une salle en ligne, un autre jeu qui change de programme, la vibration
+jusqu'au téléphone et celle des moteurs SDL, les profils et les sauvegardes
+vus en vrai.
+
 **Au 7 décembre, la nuit : la seconde relecture de « ma sauvegarde »
 corrigée, la branche `chantier/ma-sauvegarde` remise sur `main` 32d6b82, ni
 fusionnée ni en service.** (Carnet : « 7 décembre 2026, la nuit : la seconde
@@ -71,26 +110,6 @@ Les sources sont dans `lbp-niveaux/vierges/sources/` : à garder. Pas encore vu 
 une vraie partie en ligne avec ces modèles (un costume inexpliqué en ligne au
 labo, sur LittleBigPlanet 2).
 
-**Au 7 décembre, l'après-midi : « ma sauvegarde » dit si tu as une
-sauvegarde du jeu, sur la branche `chantier/ma-sauvegarde`, ni fusionnée ni en
-service.** (Carnet : « 7 décembre 2026, l'après-midi : « ma sauvegarde » dit
-si tu as une sauvegarde du jeu ». ADR D83.) À la demande du propriétaire, la
-fiche d'un jeu lit la liste que le salon tient des sauvegardes de la personne
-(`GET /api/me/sauvegardes`), et la relie au jeu par sa clé : une sauvegarde
-de ce jeu se propose avec sa date ; sans sauvegarde, la ligne reste grisée et
-dit « pas encore de sauvegarde de ce jeu : « nouvelle partie » la crée » ;
-une liste qui ne répond pas (5 s) retire la ligne et le dit. Sans identité,
-rien ne change. Le salon donne toutes les clés qui mènent à un même dossier
-(`Emplacement.cles`), et `begin` refuse le code 2 quand le dossier que le
-worker reprendrait n'existe pas, ou sans compte ; quand il ne sait pas juger,
-il laisse passer. Plusieurs sauvegardes par jeu restent l'autre chantier
-(`~/nel3ab-labo/sauvegardes-multiples`). Mise en service : le salon d'abord,
-puis le worker, qui porte la page. La porte entière, verte à la troisième
-fois : 34 min 49 s (16h12 à 16h47 UTC), sans salle ; les deux premières
-s'étaient arrêtées sur des essais de minutage sans rapport, pendant que des
-salles PS3 du propriétaire chargeaient la machine. Les six contrôles rouges
-des pilotes touchés, rouges comme attendu. `save-options-test` vert.
-
 **Au 7 décembre, l'après-midi : les manettes branchées, écrites sur la branche
 `chantier/manettes-branchees` (code 71dc6cc, dorés 549c266), éprouvées par
 deux labos, ni fusionnées ni en service.** (Carnet : « 7 décembre 2026,
@@ -120,44 +139,25 @@ Non prouvé : LittleBigPlanet en niveau, LBP2 et LBP3, une salle en ligne, un
 autre jeu qui change de programme, la vibration après un rebranchement
 jusqu'au téléphone, le passage à la place 1 dans une vraie page.
 
-**Au 7 décembre, le soir : les manettes branchées, sur la branche
-`chantier/manettes-branchees` (onze commits depuis 60f43c3, le dernier
-qui change le comportement 62e2c9b), relue deux fois, éprouvée par trois labos, ni fusionnée ni en service.**
-(Carnet : « 7 décembre 2026, l'après-midi : une manette par joueur assis, pas
-quatre », « 7 décembre 2026, le soir : la relecture des manettes branchées,
-et le joueur 1 au départ » et « 7 décembre 2026, tard le soir : la deuxième
-relecture, des chiffres recomptés et quatre mutants ». ADR D85.) Une place libre est une manette
-débranchée pour RPCS3, shadPS4 et Xenia, d'après le fichier `seats` que le
-worker écrit déjà. Un suiveur de places
-(`spikes/switch-room/manettes_branchees.py`) tourne dans le conteneur du
-moteur, lancé par son lanceur. PS3 : le nœud d'une place libre passe en 0000
-après la liaison de RPCS3, tout se rouvre à l'arrêt d'un programme
-(`_sys_process_exit2(`, « Stopping emulator »), et la salle écrit « Keep pads
-connected: false » dans la configuration (34 fichiers dorés, une ligne
-chacun). PS4 et Xbox 360 : un lien par place prise dans un `/dev/input` en
-mémoire au compte du moteur (23 fichiers dorés), le départ refusé sur 150
-sans ses liens, et pendant 5 s après la mise en place du suiveur les places
-prises entrent dans l'ordre des places. Les pannes se voient : un refus du
-suiveur PS3 sur la sortie de la salle, une manette que RPCS3 n'a pas liée et
-un suiveur mort avant le moteur dans `garde.json` (pas pour la Xbox 360).
-Les labos : le mécanisme et la mise en service (rapports sous
-`~/nel3ab-labo/manettes-branchees/`) ; la branche, avec le vrai worker et de
-vraies pages (un Sackboy contre quatre au jumeau, « First Steps », la place 1
-prise par un vrai clic, la vibration jusqu'à `navigator.vibrate`) ; l'ordre
-(`labo-ordre/`, 19h22 à 19h36 UTC : sur le code d'avant la fenêtre, une place
-1 arrivée après le premier passage de la SDL était le joueur 2, dans Cuphead
-comme dans Sonic ; avec elle, le joueur 1). À dire au propriétaire : la
-réponse 3 (« la personne passe elle-même sur la manette 1 ») ne vaut sans
-réserve que pour la PS3 ; sur PS4 et Xbox 360, une manette qui arrive en
-pleine partie prend la première case libre, et changer de place bloque
-Cuphead sur « Player N disconnected ». Sur Xbox 360, une partie s'écrit sous
-le profil de la case du joueur, qui suit l'arrivée : trois options dans D85,
-à choisir avant les soirées Xbox 360. Avant la fusion : rebaser sur `main`
-(32d6b82 est venu après la base), D83 et D84 remplacés par leurs chantiers.
-Non prouvé : LittleBigPlanet au-delà du début de « First Steps », LBP2 et
-LBP3, une salle en ligne, un autre jeu qui change de programme, la vibration
-jusqu'au téléphone et celle des moteurs SDL, les profils et les sauvegardes
-vus en vrai.
+**Au 7 décembre, l'après-midi : « ma sauvegarde » dit si tu as une
+sauvegarde du jeu, sur la branche `chantier/ma-sauvegarde`, ni fusionnée ni en
+service.** (Carnet : « 7 décembre 2026, l'après-midi : « ma sauvegarde » dit
+si tu as une sauvegarde du jeu ». ADR D83.) À la demande du propriétaire, la
+fiche d'un jeu lit la liste que le salon tient des sauvegardes de la personne
+(`GET /api/me/sauvegardes`), et la relie au jeu par sa clé : une sauvegarde
+de ce jeu se propose avec sa date ; sans sauvegarde, la ligne reste grisée et
+dit « pas encore de sauvegarde de ce jeu : « nouvelle partie » la crée » ;
+une liste qui ne répond pas (5 s) retire la ligne et le dit. Sans identité,
+rien ne change. Le salon donne toutes les clés qui mènent à un même dossier
+(`Emplacement.cles`), et `begin` refuse le code 2 quand le dossier que le
+worker reprendrait n'existe pas, ou sans compte ; quand il ne sait pas juger,
+il laisse passer. Plusieurs sauvegardes par jeu restent l'autre chantier
+(`~/nel3ab-labo/sauvegardes-multiples`). Mise en service : le salon d'abord,
+puis le worker, qui porte la page. La porte entière, verte à la troisième
+fois : 34 min 49 s (16h12 à 16h47 UTC), sans salle ; les deux premières
+s'étaient arrêtées sur des essais de minutage sans rapport, pendant que des
+salles PS3 du propriétaire chargeaient la machine. Les six contrôles rouges
+des pilotes touchés, rouges comme attendu. `save-options-test` vert.
 
 **Au 7 décembre, la fin de matinée : la porte locale allégée, fusionnée dans
 `main` à 82c83be vers 13h50 UTC, sur le go du propriétaire.** (Carnet : « 7 décembre

@@ -40401,6 +40401,157 @@ partie sur « reconnectez la manette », comme une vraie console. C'est ce
 que le propriétaire a demandé. ADR D85. (Le soir même, la relecture et deux
 labos ont précisé ces points : entrée suivante.)
 
+### 7 décembre 2026, le soir : un Sackboy que personne n'a habillé
+
+À sa première partie de LittleBigPlanet 1, le propriétaire a trouvé Sackboy
+déjà coiffé. Ce n'était pas une sauvegarde faite pour lui. Chaque sauvegarde
+LittleBigPlanet d'une personne part d'un modèle, un profil de départ où
+l'atelier est déjà ouvert (la Communauté, Ma lune). Ce modèle venait d'un
+profil joué par un labo du 5 décembre, qui avait mis à Sackboy la coiffure
+de Hulk pour prouver que les costumes Marvel marchaient.
+
+Le propriétaire a demandé un profil vierge, avec l'atelier quand même
+ouvert. Un labo a donc lancé chaque jeu hors ligne, dans un emplacement
+vide, et l'a arrêté au premier moment où le jeu écrit son profil, sans
+toucher à rien d'autre. LittleBigPlanet 1 l'écrit au bout de 130 secondes,
+sans qu'on appuie sur une seule touche. Puis la même retouche qu'avant a
+ouvert l'atelier.
+
+Ce que le labo a vu à la première partie, captures lues :
+- LittleBigPlanet 1 fait jouer son introduction, environ 9 minutes, sans
+  moyen de la sauter ; ensuite tout est ouvert, et Sackboy est nu ;
+- LittleBigPlanet 2 saute son introduction et ouvre tout de suite ses
+  menus ;
+- LittleBigPlanet 3 n'a pas de tutoriel, seulement une présentation d'une
+  minute, puis la lune et ses 61 niveaux.
+
+Le labo proposait aussi une variante pour LittleBigPlanet 1, avec
+l'introduction déjà jouée au labo. Le propriétaire a choisi l'introduction
+à jouer.
+
+Une chose n'est pas expliquée. En ligne, contre le serveur du labo, les
+Sackboy de LittleBigPlanet 2 portaient une tête noire à frange, alors qu'ils
+étaient nus hors ligne. Le compte du labo avait déjà servi, et son image de
+joueur pointait vers une ancienne adresse de labo. La cause n'est pas
+établie : on regardera la première vraie partie en ligne.
+
+Les nouveaux modèles sont en service depuis 18h21 UTC. Les anciens sont
+rangés à côté, pas effacés. Un piège a été évité : la commande qui construit
+les modèles réussit sans rien faire quand un modèle est déjà là. Le journal
+devait donc dire trois fois « construit », et les fichiers ont été comparés
+octet par octet à ceux du labo. Une sauvegarde qui a déjà son profil le
+garde ; pour repartir du nouveau modèle, on choisit « nouvelle partie »,
+qui range l'ancienne partie dans l'historique.
+
+### 7 décembre 2026, le soir : ce que la relecture de « ma sauvegarde » a trouvé
+
+Une relecture indépendante de la branche a trouvé sept défauts. Le plus
+sérieux était le même repli muet que celui qu'elle corrigeait, un étage
+plus bas.
+
+**Le salon qui ne regarde pas.** Pour trouver les sauvegardes Switch, Xbox
+360 ou PlayStation, le salon lit la configuration de l'adaptateur de chaque
+console, qui lui dit dans quel dossier elles sont (la « racine »). Si cette
+configuration manque au salon, ne se lit pas, ou donne un chemin relatif,
+le salon saute cette console sans rien dire. Le worker, lui, a sa propre
+configuration et reprend la sauvegarde. La liste répondait donc sans la
+partie Switch, la fiche lisait « pas encore de sauvegarde de ce jeu :
+« nouvelle partie » la crée », et « nouvelle partie » range la vraie dans
+l'historique. Le relecteur l'a reproduit avec une partie Switch sur le
+disque et une configuration absente : la liste est vide, et `begin` aurait
+laissé passer la reprise.
+
+La correction : la fiche demande la liste **stricte**
+(`/api/me/sauvegardes?strict=1`). Dans ce mode, le salon répond une erreur
+(503, « service indisponible ») qui nomme la console quand il ne lit pas la
+racine d'une console dont la bibliothèque a des jeux, ou quand aucune salle
+n'a de catalogue lisible, le cas dégradé de l'entrée d'avant. La fiche
+traite ce refus comme une liste qui ne répond pas : pas de ligne, la note
+« Tes sauvegardes ne se lisent pas pour l'instant », et les autres choix.
+Un dossier qui n'existe pas encore n'est pas une racine illisible : c'est
+une console où personne n'a encore joué. Le carnet de jeu ne change pas :
+il ne demande pas la liste stricte et montre ce qu'il trouve. Ce contrôle
+coûte 0,037 ms (médiane sur 200 essais, dossiers jetables). Une limite
+reste : le salon répond du dossier que nomme SA configuration, pas de celle
+du worker. Si elle nomme un autre chemin que celui du worker, la liste
+stricte répond encore sans la sauvegarde, dans deux cas et pas un seul
+comme écrit d'abord : un dossier que le salon lit, ou un chemin où rien
+n'existe (voir l'entrée de la nuit). Et une seule console mal lue par le
+salon retire « ma sauvegarde » de tous les jeux, même GameCube : c'est le
+prix d'un salon mal configuré, que la note dit sur chaque fiche.
+
+Une page face à un salon d'avant ce changement envoie `strict=1`, que ce
+salon ignore. C'est pour ça que le salon passe en service d'abord. (La
+première version disait que la page se comportait alors comme celle d'avant
+la relecture ; c'est faux, elle fait moins bien : voir l'entrée de la
+nuit.)
+
+**Une clé ne suffit pas.** La fiche reliait une sauvegarde à un jeu par sa
+clé, le nom de fichier. Le salon apprend les clés dans le catalogue et dans
+le journal des parties. Si quelqu'un a lancé un « Game.iso » en GameCube il
+y a des mois, et qu'un « Game.iso » est aujourd'hui un disque PS2, la
+sauvegarde Dolphin portait « Game.iso », et la fiche PS2 proposait « ma
+sauvegarde, écrite hier soir », que `begin` refusait. La fiche relie
+maintenant par la clé et par le dossier de la console : la GameCube et la
+Wii partagent celui de Dolphin, et chaque console d'adaptateur a le sien.
+Comparer les codes de console tels quels aurait cassé un autre cas : deux
+fichiers, l'un GameCube, l'autre Wii, qui mènent au même dossier, que le
+salon dit Wii. Les deux cas sont dans la réponse du vrai salon que lisent
+les essais de la page.
+
+**Trois gardes qu'aucun essai ne tenait.** Dans `presence`, un lien posé à
+la place du dossier du jeu (et pas de celui de la personne) : l'essai du
+lien ne le posait que sur le dossier de la personne. Dans `begin`, la
+console du titre : un catalogue ne porte jamais deux fois la même clé, mais
+le salon lit le plus frais, qui peut venir d'une autre salle, balayée après
+qu'un fichier est passé du dossier Switch au dossier Switch 2. Lu par la
+clé seule, le titre Switch 2 composait un chemin Switch vide, et le salon
+refusait une vraie reprise. Et la clé de lecture de la liste, qui porte
+l'identité : dans la page, l'identité ne change qu'à la réponse d'un
+changement de pseudo, qui porte l'adresse que le proxy donne à ce moment.
+Un essai change d'identité sans recharger, et la liste de la précédente ne
+compte plus. Chaque garde a été cassée exprès, et son essai a rougi.
+
+**Les petits.** Un jeu publié sans nom de fichier (un worker d'avant le
+21 novembre) disait « Tes sauvegardes ne se lisent pas », alors que la
+liste avait répondu ; il dit maintenant « La salle ne donne pas le nom de
+fichier de ce jeu ». Pendant la lecture, la ligne promettait « ta
+progression, dans cette salle comme dans une autre » ; elle dit « on
+regarde si tu as une sauvegarde de ce jeu ». Et « nouvelle partie » disait
+« la précédente reste conservée » à tout compte, même sans sauvegarde
+d'avant, un défaut déjà là avant la branche : la phrase ne vient plus que
+si la liste en a une, et ces phrases vivent dans `lib/mots.ts` avec les
+autres.
+
+**La doc.** Le mutant de `begin` sans le contrôle rougit cinq cas, pas
+quatre : rejoué, les trois refus GameCube, le refus Switch et le refus sans
+compte. Le commentaire de la marge de l'image disait que la porte avait
+rougi ; c'était la suite Vitest entière, lancée à la main.
+
+**Dans Chrome.** Le banc des parcours sait maintenant jouer un salon qui ne
+lit pas la racine de Dolphin, et l'étape `fiche-ma-sauvegarde` exige qu'on
+n'y voie ni ligne grisée ni conseil. La première page de la branche
+(082b80e, devenu 122d382 quand la branche a été remise sur main), qui
+lisait la liste sans `strict`, y rougit : « la fiche de
+Mario Party 4 grise « ma sauvegarde » ».
+
+**La porte.** Entière, `just --timestamp local`, verte du premier coup :
+34 min 20 s, de 18h09 à 18h43 UTC, dont 4 min 34 s hors de Chrome et
+29 min 46 s pour les sept épreuves (179 étapes, toutes vertes, aucune sur
+un défaut ni une précondition : 36 pour le focus, 39 pour les états de la
+liaison, 38 pour les parcours, 7 parties pour le téléphone, 11 pour le
+réglage des touches, 25 pour le salon et 23 pour le cadre ; la première
+version disait 111, le compte de quatre pilotes seulement). Jellyfin
+transcodait pendant toute la porte, et un RPCS3
+d'un autre chantier est passé quatre fois dans les relevés ; la pression du
+processeur est montée à 35 % pendant les essais Vitest de la porte
+elle-même, et elle est restée sous 16 % dans Chrome. Le contrôle rouge des
+parcours, le seul dont le pilote a changé, a rougi comme attendu à ses 22
+passages, sur 18 pages distinctes (la page de 03b21c0 sert à cinq
+passages), la page 082b80e comprise, en 2 min 20 s ; la première version
+disait « 22 pages ». Les options de sauvegarde, sur un vrai worker au
+repos, sont vertes.
+
 ### 7 décembre 2026, le soir : la relecture des manettes branchées, et le joueur 1 au départ
 
 La relecture du chantier n'a trouvé aucun défaut grave dans le code. Elle en
@@ -40575,157 +40726,6 @@ n'est pas l'heure de l'événement qu'il raconte.
   processus vit, l'alerte à sa mort.
 
 Chaque mutant a été vu rouge sur son nouvel essai. ADR D85.
-
-### 7 décembre 2026, le soir : un Sackboy que personne n'a habillé
-
-À sa première partie de LittleBigPlanet 1, le propriétaire a trouvé Sackboy
-déjà coiffé. Ce n'était pas une sauvegarde faite pour lui. Chaque sauvegarde
-LittleBigPlanet d'une personne part d'un modèle, un profil de départ où
-l'atelier est déjà ouvert (la Communauté, Ma lune). Ce modèle venait d'un
-profil joué par un labo du 5 décembre, qui avait mis à Sackboy la coiffure
-de Hulk pour prouver que les costumes Marvel marchaient.
-
-Le propriétaire a demandé un profil vierge, avec l'atelier quand même
-ouvert. Un labo a donc lancé chaque jeu hors ligne, dans un emplacement
-vide, et l'a arrêté au premier moment où le jeu écrit son profil, sans
-toucher à rien d'autre. LittleBigPlanet 1 l'écrit au bout de 130 secondes,
-sans qu'on appuie sur une seule touche. Puis la même retouche qu'avant a
-ouvert l'atelier.
-
-Ce que le labo a vu à la première partie, captures lues :
-- LittleBigPlanet 1 fait jouer son introduction, environ 9 minutes, sans
-  moyen de la sauter ; ensuite tout est ouvert, et Sackboy est nu ;
-- LittleBigPlanet 2 saute son introduction et ouvre tout de suite ses
-  menus ;
-- LittleBigPlanet 3 n'a pas de tutoriel, seulement une présentation d'une
-  minute, puis la lune et ses 61 niveaux.
-
-Le labo proposait aussi une variante pour LittleBigPlanet 1, avec
-l'introduction déjà jouée au labo. Le propriétaire a choisi l'introduction
-à jouer.
-
-Une chose n'est pas expliquée. En ligne, contre le serveur du labo, les
-Sackboy de LittleBigPlanet 2 portaient une tête noire à frange, alors qu'ils
-étaient nus hors ligne. Le compte du labo avait déjà servi, et son image de
-joueur pointait vers une ancienne adresse de labo. La cause n'est pas
-établie : on regardera la première vraie partie en ligne.
-
-Les nouveaux modèles sont en service depuis 18h21 UTC. Les anciens sont
-rangés à côté, pas effacés. Un piège a été évité : la commande qui construit
-les modèles réussit sans rien faire quand un modèle est déjà là. Le journal
-devait donc dire trois fois « construit », et les fichiers ont été comparés
-octet par octet à ceux du labo. Une sauvegarde qui a déjà son profil le
-garde ; pour repartir du nouveau modèle, on choisit « nouvelle partie »,
-qui range l'ancienne partie dans l'historique.
-
-### 7 décembre 2026, le soir : ce que la relecture de « ma sauvegarde » a trouvé
-
-Une relecture indépendante de la branche a trouvé sept défauts. Le plus
-sérieux était le même repli muet que celui qu'elle corrigeait, un étage
-plus bas.
-
-**Le salon qui ne regarde pas.** Pour trouver les sauvegardes Switch, Xbox
-360 ou PlayStation, le salon lit la configuration de l'adaptateur de chaque
-console, qui lui dit dans quel dossier elles sont (la « racine »). Si cette
-configuration manque au salon, ne se lit pas, ou donne un chemin relatif,
-le salon saute cette console sans rien dire. Le worker, lui, a sa propre
-configuration et reprend la sauvegarde. La liste répondait donc sans la
-partie Switch, la fiche lisait « pas encore de sauvegarde de ce jeu :
-« nouvelle partie » la crée », et « nouvelle partie » range la vraie dans
-l'historique. Le relecteur l'a reproduit avec une partie Switch sur le
-disque et une configuration absente : la liste est vide, et `begin` aurait
-laissé passer la reprise.
-
-La correction : la fiche demande la liste **stricte**
-(`/api/me/sauvegardes?strict=1`). Dans ce mode, le salon répond une erreur
-(503, « service indisponible ») qui nomme la console quand il ne lit pas la
-racine d'une console dont la bibliothèque a des jeux, ou quand aucune salle
-n'a de catalogue lisible, le cas dégradé de l'entrée d'avant. La fiche
-traite ce refus comme une liste qui ne répond pas : pas de ligne, la note
-« Tes sauvegardes ne se lisent pas pour l'instant », et les autres choix.
-Un dossier qui n'existe pas encore n'est pas une racine illisible : c'est
-une console où personne n'a encore joué. Le carnet de jeu ne change pas :
-il ne demande pas la liste stricte et montre ce qu'il trouve. Ce contrôle
-coûte 0,037 ms (médiane sur 200 essais, dossiers jetables). Une limite
-reste : le salon répond du dossier que nomme SA configuration, pas de celle
-du worker. Si elle nomme un autre chemin que celui du worker, la liste
-stricte répond encore sans la sauvegarde, dans deux cas et pas un seul
-comme écrit d'abord : un dossier que le salon lit, ou un chemin où rien
-n'existe (voir l'entrée de la nuit). Et une seule console mal lue par le
-salon retire « ma sauvegarde » de tous les jeux, même GameCube : c'est le
-prix d'un salon mal configuré, que la note dit sur chaque fiche.
-
-Une page face à un salon d'avant ce changement envoie `strict=1`, que ce
-salon ignore. C'est pour ça que le salon passe en service d'abord. (La
-première version disait que la page se comportait alors comme celle d'avant
-la relecture ; c'est faux, elle fait moins bien : voir l'entrée de la
-nuit.)
-
-**Une clé ne suffit pas.** La fiche reliait une sauvegarde à un jeu par sa
-clé, le nom de fichier. Le salon apprend les clés dans le catalogue et dans
-le journal des parties. Si quelqu'un a lancé un « Game.iso » en GameCube il
-y a des mois, et qu'un « Game.iso » est aujourd'hui un disque PS2, la
-sauvegarde Dolphin portait « Game.iso », et la fiche PS2 proposait « ma
-sauvegarde, écrite hier soir », que `begin` refusait. La fiche relie
-maintenant par la clé et par le dossier de la console : la GameCube et la
-Wii partagent celui de Dolphin, et chaque console d'adaptateur a le sien.
-Comparer les codes de console tels quels aurait cassé un autre cas : deux
-fichiers, l'un GameCube, l'autre Wii, qui mènent au même dossier, que le
-salon dit Wii. Les deux cas sont dans la réponse du vrai salon que lisent
-les essais de la page.
-
-**Trois gardes qu'aucun essai ne tenait.** Dans `presence`, un lien posé à
-la place du dossier du jeu (et pas de celui de la personne) : l'essai du
-lien ne le posait que sur le dossier de la personne. Dans `begin`, la
-console du titre : un catalogue ne porte jamais deux fois la même clé, mais
-le salon lit le plus frais, qui peut venir d'une autre salle, balayée après
-qu'un fichier est passé du dossier Switch au dossier Switch 2. Lu par la
-clé seule, le titre Switch 2 composait un chemin Switch vide, et le salon
-refusait une vraie reprise. Et la clé de lecture de la liste, qui porte
-l'identité : dans la page, l'identité ne change qu'à la réponse d'un
-changement de pseudo, qui porte l'adresse que le proxy donne à ce moment.
-Un essai change d'identité sans recharger, et la liste de la précédente ne
-compte plus. Chaque garde a été cassée exprès, et son essai a rougi.
-
-**Les petits.** Un jeu publié sans nom de fichier (un worker d'avant le
-21 novembre) disait « Tes sauvegardes ne se lisent pas », alors que la
-liste avait répondu ; il dit maintenant « La salle ne donne pas le nom de
-fichier de ce jeu ». Pendant la lecture, la ligne promettait « ta
-progression, dans cette salle comme dans une autre » ; elle dit « on
-regarde si tu as une sauvegarde de ce jeu ». Et « nouvelle partie » disait
-« la précédente reste conservée » à tout compte, même sans sauvegarde
-d'avant, un défaut déjà là avant la branche : la phrase ne vient plus que
-si la liste en a une, et ces phrases vivent dans `lib/mots.ts` avec les
-autres.
-
-**La doc.** Le mutant de `begin` sans le contrôle rougit cinq cas, pas
-quatre : rejoué, les trois refus GameCube, le refus Switch et le refus sans
-compte. Le commentaire de la marge de l'image disait que la porte avait
-rougi ; c'était la suite Vitest entière, lancée à la main.
-
-**Dans Chrome.** Le banc des parcours sait maintenant jouer un salon qui ne
-lit pas la racine de Dolphin, et l'étape `fiche-ma-sauvegarde` exige qu'on
-n'y voie ni ligne grisée ni conseil. La première page de la branche
-(082b80e, devenu 122d382 quand la branche a été remise sur main), qui
-lisait la liste sans `strict`, y rougit : « la fiche de
-Mario Party 4 grise « ma sauvegarde » ».
-
-**La porte.** Entière, `just --timestamp local`, verte du premier coup :
-34 min 20 s, de 18h09 à 18h43 UTC, dont 4 min 34 s hors de Chrome et
-29 min 46 s pour les sept épreuves (179 étapes, toutes vertes, aucune sur
-un défaut ni une précondition : 36 pour le focus, 39 pour les états de la
-liaison, 38 pour les parcours, 7 parties pour le téléphone, 11 pour le
-réglage des touches, 25 pour le salon et 23 pour le cadre ; la première
-version disait 111, le compte de quatre pilotes seulement). Jellyfin
-transcodait pendant toute la porte, et un RPCS3
-d'un autre chantier est passé quatre fois dans les relevés ; la pression du
-processeur est montée à 35 % pendant les essais Vitest de la porte
-elle-même, et elle est restée sous 16 % dans Chrome. Le contrôle rouge des
-parcours, le seul dont le pilote a changé, a rougi comme attendu à ses 22
-passages, sur 18 pages distinctes (la page de 03b21c0 sert à cinq
-passages), la page 082b80e comprise, en 2 min 20 s ; la première version
-disait « 22 pages ». Les options de sauvegarde, sur un vrai worker au
-repos, sont vertes.
 
 ### 7 décembre 2026, la nuit : la seconde relecture de « ma sauvegarde »
 

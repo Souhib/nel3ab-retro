@@ -527,7 +527,17 @@ class Relais(Transport):
     ) -> None:
         self._delai = delai
         self._tampon = bytearray()
-        self._erreurs = None if erreurs is None else erreurs.open("ab")
+        # Ouvert sans suivre de lien et en 600, quel que soit le masque du processus: le
+        # fichier vit à côté des secrets de l'atelier (ADR D36).
+        self._erreurs = None
+        if erreurs is not None:
+            fd = os.open(
+                erreurs,
+                os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+                0o600,
+            )
+            os.fchmod(fd, 0o600)
+            self._erreurs = os.fdopen(fd, "ab")
         self._processus = subprocess.Popen(  # noqa: S603 -- une liste de la configuration, sans shell
             argv,
             stdin=subprocess.PIPE,

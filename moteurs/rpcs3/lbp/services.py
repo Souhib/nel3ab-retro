@@ -224,6 +224,10 @@ REGLAGES_REFRESH = {
     "AllowUsersToUseIpAuthentication": False,
     # Sinon Refresh écrit les jetons et l'adresse de chaque connexion dans son journal.
     "PrintAuthenticationData": False,
+    # La vérification lit tous les utilisateurs par `/api/v3/users/newest` pour exiger qu'aucun
+    # ne garde un rôle (verifier.py); faux, la liste répond 404 (`GameServerConfig.cs:128`,
+    # vrai par défaut). Épinglé pour qu'un changement de défaut ne coupe pas ce contrôle.
+    "PermitShowingOnlineUsers": True,
 }
 
 #: Ce que la préparation écrit et que le départ exige.

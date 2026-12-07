@@ -207,6 +207,35 @@ class Relais(unittest.TestCase):
             relais.http("GET", "/api/v3/instance")
         relais.fermer()
 
+    def test_le_journal_du_relais_est_ecrit_en_600_sans_suivre_de_lien(self):
+        """Il vit à côté des secrets: un lien posé à sa place n'est pas suivi, et le masque du
+        processus ne l'ouvre pas aux autres."""
+        with tempfile.TemporaryDirectory() as dossier:
+            journal = Path(dossier) / "relais.err"
+            ancien = os.umask(0)
+            try:
+                relais = commun.Relais(
+                    ["/usr/bin/python3", "-c", "import sys; sys.stderr.write('dit')"], journal
+                )
+                relais._processus.wait(5)
+                relais.fermer()
+            finally:
+                os.umask(ancien)
+            self.assertEqual(stat.S_IMODE(journal.stat().st_mode), 0o600)
+            self.assertEqual(journal.read_text(), "dit")
+            # Déjà là en 644 (un ancien passage): ramené à 600, sans perdre ce qu'il dit.
+            journal.chmod(0o644)
+            commun.Relais(["/usr/bin/python3", "-c", "pass"], journal).fermer()
+            self.assertEqual(stat.S_IMODE(journal.stat().st_mode), 0o600)
+            # Le jumeau: le même nom devenu un lien vers un autre fichier.
+            cible = Path(dossier) / "ailleurs"
+            cible.write_text("")
+            journal.unlink()
+            journal.symlink_to(cible)
+            with self.assertRaises(OSError):
+                commun.Relais(["/usr/bin/python3", "-c", "pass"], journal)
+            self.assertEqual(cible.read_text(), "")
+
     def test_un_relais_muet_se_dit_au_bout_du_delai(self):
         relais = commun.Relais(["/usr/bin/python3", "-c", "import time; time.sleep(30)"], delai=0.5)
         with self.assertRaisesRegex(commun.RelaisError, "pas répondu"):

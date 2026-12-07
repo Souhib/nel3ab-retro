@@ -320,6 +320,101 @@ class SaveSlots(unittest.TestCase):
             self.assertNotIn(("docker", "rm", "other-container"), commands)
 
 
+class TitleContents(unittest.TestCase):
+    """Every slot of a title gets the title's update and add-on lists at start.
+
+    Until 2026-12-07 switch-dlc.py wrote `dlc.json` into `neuve` and `debloquee`
+    only, the update selection lived in those two slots too, and a personal slot
+    made from the template had neither: the three personal Smash slots of the
+    machine started v1.0.0 with no add-on, where `debloquee` started v13.0.5
+    with 99 (their emulator.log, read that day).
+    """
+
+    TITLE = "01006a800016e000"
+    UPDATES = b'{"selected": "/run-data/updates/smash-v13.nsp"}'
+    DLC = b'[{"path": "/run-data/updates/smash-dlc/joker.nsp"}]'
+
+    def start(self, root: Path, choice: str) -> dict:
+        """The room's `main` up to `serve`, which records the slot it would play."""
+        template = root / "template"
+        (template / "bis/user/save/1/0").mkdir(parents=True, exist_ok=True)
+        (template / "Config.json").write_text("{}")
+        config = root / "switch.json"
+        config.write_text(json.dumps({"state": str(root / "state"), "template": str(template)}))
+        seen: dict = {}
+
+        def serve(_config, _rom, slot, _pads):
+            games = slot / "data/games" / self.TITLE
+            seen.update(
+                {
+                    name: (games / name).read_bytes()
+                    for name in ("updates.json", "dlc.json")
+                    if (games / name).exists()
+                }
+            )
+
+        argv = ["room", str(root / "game.nsp"), self.TITLE, choice, str(root / "runtime")]
+        with (
+            patch.dict(os.environ, {"NEL3AB_SWITCH_CONFIG": str(config)}),
+            patch.object(module.sys, "argv", argv),
+            patch.object(module, "backup", lambda *a: None),
+            patch.object(module, "serve", serve),
+        ):
+            module.main()
+        return seen
+
+    def test_a_new_personal_slot_starts_with_its_title_s_lists(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            title = root / "state" / self.TITLE
+            title.mkdir(parents=True)
+            (title / "updates.json").write_bytes(self.UPDATES)
+            (title / "dlc.json").write_bytes(self.DLC)
+            seen = self.start(root, "joueur-ami-0123")
+            self.assertEqual(seen, {"updates.json": self.UPDATES, "dlc.json": self.DLC})
+
+    def test_a_list_changed_at_the_title_replaces_the_slot_s_copy_at_the_next_start(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            title = root / "state" / self.TITLE
+            games = title / "neuve/data/games" / self.TITLE
+            games.mkdir(parents=True)
+            (games / "dlc.json").write_bytes(b'[{"path": "/run-data/updates/old.nsp"}]')
+            (title / "dlc.json").write_bytes(self.DLC)
+            seen = self.start(root, "neuve")
+            self.assertEqual(seen, {"dlc.json": self.DLC})
+
+    def test_the_twin_a_title_without_lists_leaves_each_slot_as_it_was(self):
+        # A title whose lists were not raised yet: neuve keeps its own, and a
+        # personal slot gets none, as before.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            games = root / "state" / self.TITLE / "neuve/data/games" / self.TITLE
+            games.mkdir(parents=True)
+            (games / "updates.json").write_bytes(self.UPDATES)
+            self.assertEqual(self.start(root, "neuve"), {"updates.json": self.UPDATES})
+            self.assertEqual(self.start(root, "joueur-ami-0123"), {})
+
+    def test_a_list_that_is_not_a_small_regular_file_refuses_the_start(self):
+        for label in ("folder", "pipe", "too big"):
+            with self.subTest(label), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                title = root / "state" / self.TITLE
+                title.mkdir(parents=True)
+                (title / "updates.json").write_bytes(self.UPDATES)
+                if label == "folder":
+                    (title / "dlc.json").mkdir()
+                elif label == "pipe":
+                    os.mkfifo(title / "dlc.json")
+                else:
+                    (title / "dlc.json").write_bytes(b" " * (module.CONTENUS_MAX + 1))
+                with self.assertRaises((OSError, ValueError)):
+                    self.start(root, "joueur-ami-0123")
+                # Refused before any list reached the slot.
+                games = title / "joueur-ami-0123/data/games" / self.TITLE
+                self.assertFalse((games / "updates.json").exists())
+
+
 class CpuPinning(unittest.TestCase):
     def test_no_pinning_unless_the_room_asks_for_it(self):
         # Le défaut est la machine entière: une salle bridée sur trop peu de

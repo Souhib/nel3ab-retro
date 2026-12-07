@@ -4,18 +4,29 @@
 Each NSP must hold exactly one public data part (NCA) whose title belongs to
 the game. The title is read from the NCA header, decrypted with the console's
 header key, rather than trusted from a file name. Nothing is extracted or run.
+
+The list is written once for the title, beside its slots
+(`<state>/<title>/dlc.json`). The room copies it into each slot at every start
+(switch-room.py, `contenus_du_titre`): a personal slot gets it too, and a
+change reaches every slot at its next start. Until 2026-12-07 this tool wrote
+`neuve` and `debloquee` only, and a personal slot started without add-ons.
 """
 
 from __future__ import annotations
 
 import argparse
-import fcntl
+import importlib.util
 import json
+import os
 import struct
 import sys
 from pathlib import Path, PurePosixPath
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+spec = importlib.util.spec_from_file_location("adapter", Path(__file__).with_name("switch-room.py"))
+adapter = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(adapter)
 
 # Content type at 0x205 of the decrypted header: 5 is an add-on's data.
 PUBLIC_DATA = 5
@@ -95,21 +106,23 @@ def listing(updates: Path, folder: str, game: int, key: bytes) -> list[dict]:
     return result
 
 
-def install(state: Path, title: str, listed: list[dict]) -> None:
-    """Both slots see the same add-ons; the update adapter checks they exist."""
-    for choice in ("neuve", "debloquee"):
-        slot = state / title / choice
-        slot.mkdir(parents=True, exist_ok=True)
-        with (slot / "running.lock").open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise ValueError("Close this game before changing its add-ons") from None
-            games = slot / "data/games" / title
-            games.mkdir(parents=True, exist_ok=True)
-            pending = games / "dlc.json.pending"
-            pending.write_text(json.dumps(listed, indent=2))
-            pending.replace(games / "dlc.json")
+def install(state: Path, title: str, listed: list[dict]) -> Path:
+    """The title's list, written whole then renamed, without following a link.
+
+    One writer: this tool. The title folder is mounted in no container, and the
+    room only reads it. A running room keeps the list it copied at its start;
+    the rename gives any later start either the old list or the new one.
+    """
+    folder = adapter.dossier_sans_lien(state, title)
+    with adapter.ouvrir_sans_lien(folder, "dlc.json.pending") as pending:
+        pending.write(json.dumps(listed, indent=2))
+    fd = adapter.descendre(folder, ())
+    try:
+        # A rename replaces a link at the target instead of following it.
+        os.replace("dlc.json.pending", "dlc.json", src_dir_fd=fd, dst_dir_fd=fd)
+    finally:
+        os.close(fd)
+    return folder / "dlc.json"
 
 
 def header_key(template: Path) -> bytes:
@@ -138,9 +151,12 @@ def main():
             header_key(Path(config["template"])),
         )
         install(Path(config["state"]), title, listed)
-    except ValueError as error:
+    except (ValueError, OSError) as error:
+        # OSError: a link refused on the way to the title's list (ADR D36).
         parser.error(str(error))
-    sys.stdout.write(f"{len(listed)} add-ons listed for {title}\n")
+    sys.stdout.write(
+        f"{len(listed)} add-ons listed for {title}; each slot takes them at its next start\n"
+    )
 
 
 if __name__ == "__main__":

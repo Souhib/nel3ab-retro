@@ -342,8 +342,86 @@ def main() -> None:
     with ouvrir_sans_lien(slot, "running.lock") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         initialise(Path(config["template"]), slot)
+        contenus_du_titre(slot)
         backup(slot)
         serve(config, Path(rom).resolve(), slot, Path(pads).resolve())
+
+
+#: Les listes qu'un titre tient à côté de ses emplacements, `<state>/<titre>/<nom>`,
+#: et que Ryubing lit dans `data/games/<titre>/` de chaque emplacement: la mise à
+#: jour choisie, puis les contenus additionnels.
+#:
+#: Jusqu'au 7 décembre 2026, ces deux listes vivaient dans `neuve` et `debloquee`
+#: seulement (switch-dlc.py écrivait les deux, la mise à jour s'y posait à la
+#: main). Un emplacement personnel, copié du gabarit, n'en avait aucune: les trois
+#: emplacements personnels de Smash de la machine démarraient la v1.0.0 sans
+#: contenu additionnel, quand `debloquee` démarrait la v13.0.5 avec ses 99 (leurs
+#: emulator.log, lus ce jour-là).
+CONTENUS = ("updates.json", "dlc.json")
+#: La plus longue liste de la machine le 7 décembre 2026: le `dlc.json` des 99
+#: contenus de Smash, 25 742 octets. 1 Mio en tient environ 4 000.
+CONTENUS_MAX = 1 << 20
+#: Le message d'un lien refusé dans le dossier du titre, suivi de son chemin.
+REFUS_TITRE = "l'hôte ne suit aucun lien du dossier du titre"
+
+
+def lire_liste(fd_titre: int, nom: str, lieu: Path) -> bytes | None:
+    """`nom` du dossier du titre, ou None s'il n'existe pas.
+
+    Sans suivre de lien et sans attendre un tube (O_NONBLOCK): seul un fichier
+    ordinaire de CONTENUS_MAX octets au plus est lu, le reste refuse la salle.
+    """
+    drapeaux = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        fd = os.open(nom, drapeaux, dir_fd=fd_titre)
+    except FileNotFoundError:
+        return None
+    except OSError as erreur:
+        if erreur.errno != errno.ELOOP:
+            raise
+        raise OSError(erreur.errno, REFUS_TITRE, str(lieu)) from erreur
+    with os.fdopen(fd, "rb") as flux:
+        if not stat.S_ISREG(os.fstat(flux.fileno()).st_mode):
+            raise OSError(errno.EINVAL, "pas un fichier ordinaire", str(lieu))
+        contenu = flux.read(CONTENUS_MAX + 1)
+    if len(contenu) > CONTENUS_MAX:
+        raise ValueError(f"{lieu} dépasse {CONTENUS_MAX} octets")
+    return contenu
+
+
+def contenus_du_titre(slot: Path) -> list[str]:
+    """Pose dans l'emplacement les listes que son titre tient, à chaque départ.
+
+    Un seul écrivain par fichier. La liste du titre est écrite par switch-dlc.py
+    (les contenus) ou par le propriétaire (la mise à jour), dans un dossier
+    qu'aucun conteneur ne monte: un conteneur ne voit que son emplacement et les
+    caches partagés `cache` et `mesa`. La copie de l'emplacement n'est écrite
+    que par la salle, ici, emplacement verrouillé et avant tout conteneur. Elle
+    est récrite à chaque départ: une liste changée au titre atteint chaque
+    emplacement, présent ou futur, à son départ suivant, et une copie que le
+    moteur aurait changée ne survit pas à la partie.
+
+    Une liste absente du titre laisse l'emplacement tel quel: un titre dont les
+    listes ne sont pas encore remontées garde celles de `neuve` et `debloquee`.
+    Aucun lien n'est suivi (ADR D36): ni dans le dossier du titre, ni sur le
+    chemin de la copie. Tout est lu avant la première écriture, donc un refus
+    n'écrit rien. `update_mount` vérifie ensuite que chaque fichier listé existe.
+    Rend les noms posés.
+    """
+    titre = slot.parent
+    fd = descendre(titre, ())
+    try:
+        lues = {nom: lire_liste(fd, nom, titre / nom) for nom in CONTENUS}
+    finally:
+        os.close(fd)
+    posees = []
+    for nom, contenu in lues.items():
+        if contenu is None:
+            continue
+        with ouvrir_sans_lien(slot, "data", "games", titre.name, nom, mode="wb") as flux:
+            flux.write(contenu)
+        posees.append(nom)
+    return posees
 
 
 def update_mount(config: dict, slot: Path) -> list[str]:

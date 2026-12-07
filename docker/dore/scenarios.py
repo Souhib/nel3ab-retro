@@ -126,6 +126,30 @@ def switch_mises_a_jour(racine: Path) -> dict:
     return config
 
 
+def switch_contenus_du_titre(racine: Path) -> dict:
+    """Le titre tient ses deux listes à côté de ses emplacements (7 décembre 2026):
+    un emplacement personnel neuf, copié du gabarit, les reçoit avant le conteneur,
+    et le montage des mises à jour suit."""
+    config = switch(racine, updates=str(racine / "mises-a-jour"))
+    titre = racine / "state" / SWITCH
+    ecrire(titre / "updates.json", b'{"selected": "/run-data/updates/maj-v3.nsp"}')
+    ecrire(titre / "dlc.json", b'[{"path": "/run-data/updates/dlc-1.nsp"}]')
+    ecrire(racine / "mises-a-jour/maj-v3.nsp", b"mise a jour")
+    ecrire(racine / "mises-a-jour/dlc-1.nsp", b"contenu additionnel")
+    return config
+
+
+def switch_lien_du_titre(racine: Path) -> dict:
+    """Un lien à la place d'une liste du titre: la salle refuse avant tout conteneur,
+    et rien n'atteint l'emplacement ni la cible."""
+    config = switch_contenus_du_titre(racine)
+    ecrire(racine / "hote/secret", b"contenu de l'hote")
+    liste = racine / "state" / SWITCH / "dlc.json"
+    liste.unlink()
+    liste.symlink_to(racine / "hote/secret")
+    return config
+
+
 # --- Switch 2 (Eden) ------------------------------------------------------------------
 
 
@@ -909,6 +933,18 @@ SCENARIOS_SWITCH = [
     replace(SW, nom="switch-mises-a-jour", preparer=switch_mises_a_jour),
     replace(SW, nom="switch-cpuset", preparer=lambda r: switch(r, cpuset=" 0-2,6-8 ")),
     replace(SW, nom="switch-joueur", preparer=switch_joueur, emplacement="joueur-ami"),
+    replace(
+        SW,
+        nom="switch-contenus-du-titre",
+        preparer=switch_contenus_du_titre,
+        emplacement="joueur-ami",
+    ),
+    replace(
+        SW,
+        nom="switch-lien-du-titre",
+        preparer=switch_lien_du_titre,
+        emplacement="joueur-ami",
+    ),
     replace(SW, nom="switch-image-absente", preparer=lambda r: switch(r, image=ABSENT)),
     *communs(SW),
     replace(SW, nom="switch-refus-titre", titre=SONIC),

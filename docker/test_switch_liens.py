@@ -176,6 +176,45 @@ class SwitchSlot(unittest.TestCase):
                 profile.read_bytes(), (switch.TOOLS / "ryubing-pro-controller.json").read_bytes()
             )
 
+    def test_the_title_s_lists_are_never_read_or_copied_through_a_link(self):
+        # A link in the title folder, or on the slot's copy: the room refuses,
+        # the host file stays, and nothing reaches the slot.
+        for linked in ("title", "slot copy", "slot games"):
+            with self.subTest(link=linked), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                host, slot = Host(root), self.slot(root, "joueur-ami-0123")
+                witness = host.file("dlc.json")
+                games = slot / "data/games" / SWITCH_TITLE
+                (slot.parent / "updates.json").write_text('{"selected": "/run-data/updates/a.nsp"}')
+                if linked == "title":
+                    (slot.parent / "dlc.json").symlink_to(witness)
+                elif linked == "slot copy":
+                    (slot.parent / "dlc.json").write_text("[]")
+                    games.mkdir(parents=True)
+                    (games / "dlc.json").symlink_to(witness)
+                else:
+                    (slot.parent / "dlc.json").write_text("[]")
+                    (slot / "data/games").mkdir(parents=True)
+                    games.symlink_to(host.folder)
+                before = host.tree()
+                with self.assertRaises(OSError):
+                    switch.contenus_du_titre(slot)
+                self.assertEqual(host.tree(), before)
+                self.assertEqual(witness.read_text(), KEEP)
+                if linked == "title":
+                    self.assertFalse((games / "updates.json").exists())
+
+    def test_the_twin_ordinary_lists_reach_the_slot(self):
+        with tempfile.TemporaryDirectory() as temp:
+            slot = self.slot(Path(temp), "joueur-ami-0123")
+            (slot.parent / "dlc.json").write_text("[]")
+            games = slot / "data/games" / SWITCH_TITLE
+            games.mkdir(parents=True)
+            (games / "dlc.json").write_text("yesterday")
+            self.assertEqual(switch.contenus_du_titre(slot), ["dlc.json"])
+            self.assertEqual((games / "dlc.json").read_text(), "[]")
+            self.assertFalse((games / "updates.json").exists())
+
     def test_a_cache_reached_through_a_link_never_seeds_the_shared_cache(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

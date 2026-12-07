@@ -40154,6 +40154,140 @@ désormais. Un dossier sûr écrit sans sa barre finale (`"../../docs"`)
 échappait à la preuve de la liste. Chacune de ces onze corrections a son
 mutant, vu rouge sur l'essai qui la nomme.
 
+### 7 décembre 2026, l'après-midi : « ma sauvegarde » dit si tu as une sauvegarde du jeu
+
+Le propriétaire, en regardant la fiche d'un jeu : « on peut choisir "ma
+sauvegarde" alors qu'on a pas de sauvegarde ». Il avait raison, et c'était
+pire qu'une ligne de trop. La page proposait « ma sauvegarde » à toute
+personne dont le salon connaissait le compte, sans jamais demander si une
+sauvegarde existait. Choisie sans sauvegarde, la ligne partait au worker avec
+le code 2, et le worker, qui ne trouvait pas de dossier, en créait un vide.
+On croyait reprendre sa partie, on repartait de zéro, et rien ne le disait.
+C'est exactement le « repli muet » que ce projet chasse partout.
+
+Le salon savait déjà. Le carnet de jeu (`/profil`) liste les sauvegardes de
+chacun, par jeu, avec la date de leur dernière écriture, et cette liste
+portait même un champ ajouté pour ça : la clé du jeu, son nom de fichier. La
+page de la salle ne l'appelait pas.
+
+**Ce qui change dans la fiche.** Quand le salon sait qui tu es, la fiche d'un
+jeu lit maintenant cette liste, en même temps que les sauvegardes
+« tout débloqué » et l'identité, et la relit à chaque ouverture. Trois cas :
+
+- tu as une sauvegarde de ce jeu : « ma sauvegarde », avec dessous « ta
+  progression, écrite hier soir » (ou « le 28 novembre », ou « dimanche
+  soir », à l'heure de ton appareil). Si le dossier existe mais que le jeu
+  n'y a rien écrit, la fiche le dit : « encore vide » ;
+- tu n'en as pas : la ligne reste à sa place, grisée, et dit « pas encore de
+  sauvegarde de ce jeu : « nouvelle partie » la crée ». Le curseur ne s'y
+  pose pas, ni au clavier ni à la manette, et un clic ne la coche pas. Un
+  lecteur d'écran (le programme qui lit la page à voix haute) lit la raison
+  avec le nom ;
+- la liste ne répond pas, ou pas dans les cinq secondes : la ligne n'est pas
+  proposée, et la fiche écrit sous ses choix « Tes sauvegardes ne se lisent
+  pas pour l'instant ». Les autres choix restent.
+
+Sans compte reconnu, rien ne change. Le propriétaire avait aussi parlé de
+plusieurs sauvegardes, avec leur liste. Aujourd'hui une personne n'en a
+qu'une par jeu : « nouvelle partie » range l'ancienne dans un historique que
+la salle ne montre pas. Plusieurs sauvegardes nommées sont un autre chantier,
+plus gros, dont la proposition attend ses réponses. Celui-ci ne le fait pas,
+mais la page range déjà les sauvegardes du salon en liste par jeu : le jour
+venu, il y aura une ligne par sauvegarde, sans tout recâbler.
+
+**Relier un jeu à sa sauvegarde.** La fiche connaît un jeu par sa clé, le nom
+du fichier que le worker publie. Le salon, lui, part des dossiers sur le
+disque, et remonte au jeu par le catalogue que les salles écrivent à chaque
+démarrage. Pour la GameCube et la Wii, le dossier porte le nom du fichier
+nettoyé (`Melee.iso` devient `melee-iso`) ; pour la Switch et les autres
+consoles d'un adaptateur, il porte l'identifiant du titre. En lisant d'où
+venait la clé des deux côtés, un défaut est apparu : le salon ne gardait
+qu'une clé par dossier, la dernière lue. Or deux fichiers peuvent mener au
+même dossier : le même jeu Switch en deux formats, ou deux noms de fichier
+qui se nettoient pareil. La fiche de l'autre aurait dit « pas encore de
+sauvegarde », et « nouvelle partie » y aurait rangé la vraie dans
+l'historique. La liste porte maintenant toutes les clés de chaque dossier
+(`cles`). La preuve passe par un fichier écrit par le salon lui-même : un
+essai du salon fabrique de vraies sauvegardes jetables, lit sa propre route,
+et écrit la réponse dans `front/src/test/emplacements-salon.json`. Les essais
+de la page servent ce fichier-là, pas une forme recopiée à la main, et
+l'essai du salon rougit si le fichier ne correspond plus.
+
+Une sauvegarde que le salon ne relie à aucun jeu (le jeu a quitté la
+bibliothèque) ne compte pour aucune fiche. C'est juste : le worker ne la
+reprendrait pour aucun jeu de la salle. Ce serait faux dans un cas dégradé,
+lu dans le code et pas reproduit : si aucune salle n'avait de catalogue
+lisible, aucune sauvegarde ne serait reliée, et chaque fiche dirait « pas
+encore » d'un jeu qui en a une.
+
+**Le salon refuse une reprise sans sauvegarde.** Une page ouverte avant ce
+changement propose encore « ma sauvegarde » à tout le monde. Le salon, quand
+il reçoit le code 2, regarde maintenant le dossier exact où le worker
+reprendrait la partie : deux lectures de métadonnées, moins d'une
+milliseconde pour un jeu GameCube, environ 6 ms pour un jeu Switch, dont il
+lit le titre dans le catalogue. Pas de dossier : il refuse, et la page
+affiche sa phrase : « Tu n'as pas encore de sauvegarde de ce jeu. Choisis
+« nouvelle partie » : elle la commence. » Sans compte : « Sans compte
+reconnu, tu n'as pas de sauvegarde à toi. » Quand il ne sait pas juger (un
+jeu sans clé, un titre absent du catalogue), il laisse passer : refuser
+pourrait bloquer une vraie reprise, et le worker garde alors son
+comportement d'avant. C'est un choix : le doute profite au joueur qui veut
+reprendre.
+
+**Les essais.** Chaque règle a son jumeau, et chaque garde a été cassée exprès
+puis rendue (un « mutant ») pour voir l'essai qui la tient rougir. Côté
+salon, par la vraie socket et le vrai port de contrôle du worker simulé :
+neuf cas, dont celui d'une sauvegarde d'un autre jeu et celui de la
+sauvegarde d'une autre personne dans le dossier de ce jeu, qui ne doivent
+rien ouvrir. Côté page, la vraie chaîne montée d'un bout à l'autre (la
+lecture, la fiche, l'écran éteint), seul le réseau remplacé. Dans Chrome,
+une nouvelle étape, `fiche-ma-sauvegarde`, clique pour de vrai au centre de
+la ligne grisée, appuie cinq fois sur les flèches, et lit ce qui part au
+salon : `save: 0` pour le jeu sans sauvegarde, `save: 2` pour celui qui en
+a une. Lancée sur la page d'avant (60f43c3), elle rougit sur le défaut :
+« « ma sauvegarde » se propose sans sauvegarde de ce jeu ». Deux mutants du
+câblage dans `App.tsx`, construits dans des pages jetables, la font rougir
+aussi : la page qui oublie de passer l'identité à la lecture, et celle qui
+oublie de passer la liste à la fiche. Ni l'un ni l'autre ne se voyait dans
+les essais unitaires de la fiche.
+
+Les faux salons des pilotes ne servaient pas cette liste : la fiche y aurait
+dit « Tes sauvegardes ne se lisent pas ». Ils la servent maintenant, et leur
+forme est comparée, au démarrage, au fichier écrit par le vrai salon. Les
+jeux du banc des états n'avaient pas de clé, comme un worker d'avant le
+21 novembre : ils en ont une, comme tous les vrais.
+
+**Ce que la porte a rencontré.** Une salle PS3 tournait pendant tout le
+chantier, l'essai du propriétaire (RPCS3 entre 3,5 et 6,6 cœurs). Deux
+essais de minutage sont tombés à cause d'elle, sans rapport avec la
+sauvegarde. Les simulations de la marge de l'image, deux fois 120 secondes
+simulées chacune, ont dépassé la limite de 5 s de Vitest dans la suite
+entière (5,3 à 6,2 s, 1,9 à 3,9 s seules) : elles ont maintenant 30 s, une
+limite qui ne juge rien. Et un essai du transport, en Rust, a lu un silence
+de 120 ms à 119,87 ms : le fil du serveur a daté la trame d'avant le
+silence avec un peu de retard. Seul, il passe 30 fois sur 30 ; parmi les
+essais de son paquet, une fois sur dix un autre essai de minutage tombe.
+Ce chantier ne touche pas au Rust, et ces essais n'ont pas été changés.
+
+La porte a donc tourné trois fois. La première s'est arrêtée sur cet essai
+du transport, au bout d'une minute. La deuxième, avec deux à quatre salles
+PS3 jusqu'à 15h58 UTC (le processeur occupé à 62 à 78 %), a passé tout ce
+qui n'est pas Chrome, puis six épreuves Chrome dont `fiche-ma-sauvegarde`,
+et s'est arrêtée dans le cadre, sur une précondition d'une étape d'Aïn au
+téléphone (« la barre est montée »). Relancée seule deux fois une fois les
+salles arrêtées, cette étape est verte. La troisième, sans aucune salle et
+sans transcodage de Jellyfin, est verte : 34 min 49 s, de 16h12 à 16h47
+UTC, dont 4 min 30 s hors de Chrome et 30 min 19 s pour les sept épreuves.
+La simulation de la marge, avec sa nouvelle limite, est passée dans la
+deuxième porte, sous la charge des salles.
+
+Les pilotes et les bancs ont changé : leurs contrôles rouges ont tourné, un
+par un, après la porte, de 16h48 à 17h23 UTC. Celui des parcours (21 pages,
+dont la nouvelle étape sur la page d'avant), du focus (9), des états de la
+liaison (15), du réglage des touches (6), du cadre (14) et d'Aïn (2) :
+chacun a rougi sur chaque défaut attendu, sans précondition. Celui du salon
+n'a pas tourné : son banc et son pilote n'ont pas changé.
+
 ### 7 décembre 2026, le soir : un Sackboy que personne n'a habillé
 
 À sa première partie de LittleBigPlanet 1, le propriétaire a trouvé Sackboy
@@ -40220,6 +40354,14 @@ répertoire y est un arbre binaire d'entrées, rangées par nom.
 
 **XUID** : l'identifiant d'un profil de joueur Xbox, 16 chiffres
 hexadécimaux. Xenia range un profil dans un dossier qui porte ce nom.
+
+**Bouton radio (pastille)** : un choix parmi plusieurs, où cocher l'un
+décoche les autres. Grisé (`disabled`), il se voit mais ne se coche pas, et
+ni Tab ni les flèches du clavier ne s'y posent.
+
+**Lecteur d'écran** : le programme qui lit la page à voix haute, ou en
+braille, pour qui ne la voit pas. Il annonce le nom d'un élément et son état
+(coché, indisponible).
 
 **Wikimedia Commons** : la banque d'images libres de Wikipédia. Chaque fichier
 y porte sa licence ; les photos de manettes y ont servi de mesure, sans être

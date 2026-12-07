@@ -17,6 +17,26 @@ Les sources sont dans `lbp-niveaux/vierges/sources/` : à garder. Pas encore vu 
 une vraie partie en ligne avec ces modèles (un costume inexpliqué en ligne au
 labo, sur LittleBigPlanet 2).
 
+**Au 7 décembre, l'après-midi : « ma sauvegarde » dit si tu as une
+sauvegarde du jeu, sur la branche `chantier/ma-sauvegarde`, ni fusionnée ni en
+service.** (Carnet : « 7 décembre 2026, l'après-midi : « ma sauvegarde » dit
+si tu as une sauvegarde du jeu ». ADR D83.) À la demande du propriétaire, la
+fiche d'un jeu lit la liste que le salon tient des sauvegardes de la personne
+(`GET /api/me/sauvegardes`), et la relie au jeu par sa clé : une sauvegarde
+de ce jeu se propose avec sa date ; sans sauvegarde, la ligne reste grisée et
+dit « pas encore de sauvegarde de ce jeu : « nouvelle partie » la crée » ;
+une liste qui ne répond pas (5 s) retire la ligne et le dit. Sans identité,
+rien ne change. Le salon donne toutes les clés qui mènent à un même dossier
+(`Emplacement.cles`), et `begin` refuse le code 2 quand le dossier que le
+worker reprendrait n'existe pas, ou sans compte ; quand il ne sait pas juger,
+il laisse passer. Plusieurs sauvegardes par jeu restent l'autre chantier
+(`~/nel3ab-labo/sauvegardes-multiples`). Mise en service : le salon d'abord,
+puis le worker, qui porte la page. La porte entière, verte à la troisième
+fois : 34 min 49 s (16h12 à 16h47 UTC), sans salle ; les deux premières
+s'étaient arrêtées sur des essais de minutage sans rapport, pendant que des
+salles PS3 du propriétaire chargeaient la machine. Les six contrôles rouges
+des pilotes touchés, rouges comme attendu. `save-options-test` vert.
+
 **Au 7 décembre, la fin de matinée : la porte locale allégée, fusionnée dans
 `main` à 82c83be vers 13h50 UTC, sur le go du propriétaire.** (Carnet : « 7 décembre
 2026, fin de matinée : une porte locale plus légère ». ADR D82.) Sur décision du

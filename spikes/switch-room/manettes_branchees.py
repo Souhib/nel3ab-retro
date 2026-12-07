@@ -88,6 +88,29 @@ PAS = 0.1
 #: lanceur l'a vu prêt bien avant les 5 s qu'il attendait. Dix secondes, comme `serve`
 #: attend les manettes de pads.py, couvrent une machine chargée.
 DELAI_EN_PLACE = 10.0
+#: LA FENÊTRE DU DÉPART, en mode `liens` (ADR D85). shadPS4 et Xenia donnent à une manette
+#: qui arrive la première case libre de la console: shadPS4 v.0.21.0 parcourt les manettes
+#: de la SDL et prend la première case vide (controller.cpp:303-323), Xenia Edge 01ca7a5
+#: prend l'index de joueur de la SDL, la première case libre lui aussi
+#: (sdl_input_driver.cc:760-775; SDL_joystick.c:2399 de la SDL 3.4.8, :2466 de celle de
+#: shadPS4, d5af35e). Mais à son départ, la SDL ouvre d'abord les chemins de
+#: SDL_JOYSTICK_DEVICE, dans l'ordre des places (SDL_sysjoystick.c:1008-1023, le même
+#: fichier dans les deux SDL): une place prise avant ce passage, 0,44 à 0,55 s après la
+#: mise en place au labo de la branche (x2 et c1, 7 décembre 2026), entre dans l'ordre
+#: des places quel que soit l'ordre d'arrivée. Une place 1 prise APRÈS ce passage,
+#: derrière une place 2 déjà vue, serait le joueur 2. Pendant DEPART_S, une place qui
+#: arrive sous une place plus haute déjà branchée fait donc retirer et reposer les liens
+#: des places plus hautes après le sien (`Liens.appliquer`). Ensuite, plus rien ne bouge:
+#: en pleine partie, une manette qui arrive prend la première case libre, comme sur une
+#: vraie console. Mesures: au lancement d'un jeu, le worker repart et les pages déjà là
+#: reprennent leur place de 0,10 à 1,43 s après son départ (journal du worker de la
+#: salle 1, 20 novembre au 7 décembre 2026); le suiveur se met en place 1,6 à 3,5 s après
+#: le départ du worker (labo de la branche, d1 à d6). Cinq secondes couvrent une page
+#: trois fois plus lente que la plus lente vue, et finissent bien avant que Cuphead
+#: n'ouvre sa première manette (scePadOpen, 11,3 s après la mise en place, c1). Ce que ça
+#: coûte: une place plus haute retirée puis reposée dans les premières secondes, pendant
+#: les logos; quand Sonic lit ses manettes pour la première fois n'est pas mesuré.
+DEPART_S = 5.0
 #: Les places d'une salle, et les modes d'un nœud branché ou débranché pour RPCS3.
 PLACES = (1, 2, 3, 4)
 BRANCHE = 0o600
@@ -413,31 +436,53 @@ class Liens:
         except OSError:
             return False
 
-    def appliquer(self, branchees: frozenset[int]) -> bool:
-        """Rend vrai si chaque lien est comme `branchees` le veut."""
+    def appliquer(self, branchees: frozenset[int], dans_l_ordre: bool = False) -> bool:
+        """Rend vrai si chaque lien est comme `branchees` le veut.
+
+        Les liens retirés d'abord, puis les liens posés par place croissante: la SDL lit
+        les événements de son inotify dans cet ordre, et une manette ajoutée prend la
+        première case libre. `dans_l_ordre` (la fenêtre du départ, DEPART_S): une place
+        qui arrive sous une place plus haute déjà branchée fait aussi retirer puis
+        reposer les liens des places plus hautes, pour qu'elles reprennent leur case
+        après elle."""
+        posees = {place for place, (lien, cible) in self.liens.items() if self.pose(lien, cible)}
+        a_poser = sorted(branchees - posees)
+        a_retirer = [
+            (place, "debranchee")
+            for place, (lien, _cible) in self.liens.items()
+            if place not in branchees and os.path.lexists(lien)
+        ]
+        if dans_l_ordre and a_poser:
+            plus_hautes = sorted(place for place in posees & branchees if place > a_poser[0])
+            a_retirer += [(place, "retiree-pour-l-ordre") for place in plus_hautes]
+            a_poser = sorted({*a_poser, *plus_hautes})
         complet = True
-        for place, (lien, cible) in self.liens.items():
-            try:
-                if place in branchees:
-                    if self.pose(lien, cible):
-                        continue
-                    # Autre chose sous ce nom (le moteur en a les droits): remplacé.
-                    if os.path.lexists(lien):
-                        os.unlink(lien)
-                    os.symlink(cible, lien)
-                    evenement = "branchee"
-                elif os.path.lexists(lien):
+        for place, evenement in a_retirer:
+            lien, _cible = self.liens[place]
+            complet &= self.geste(place, evenement, lambda lien=lien: os.unlink(lien))
+        for place in a_poser:
+            lien, cible = self.liens[place]
+
+            def poser(lien: Path = lien, cible: str = cible) -> None:
+                # Autre chose sous ce nom (le moteur en a les droits): remplacé.
+                if os.path.lexists(lien):
                     os.unlink(lien)
-                    evenement = "debranchee"
-                else:
-                    continue
-            except OSError as erreur:
-                complet = False
-                self.trace.erreur(f"lien de la place {place}: {erreur}")
-                continue
-            self.trace.reussite()
-            self.trace.noter(evenement, place=place, lien=str(lien))
+                os.symlink(cible, lien)
+
+            complet &= self.geste(place, "branchee", poser)
         return complet
+
+    def geste(self, place: int, evenement: str, faire: Callable[[], None]) -> bool:
+        """Un lien retiré ou posé, noté dans la trace; une erreur y est dite une fois."""
+        lien, _cible = self.liens[place]
+        try:
+            faire()
+        except OSError as erreur:
+            self.trace.erreur(f"lien de la place {place}: {erreur}")
+            return False
+        self.trace.reussite()
+        self.trace.noter(evenement, place=place, lien=str(lien))
+        return True
 
 
 def suivre_les_liens(
@@ -463,8 +508,9 @@ def suivre_les_liens(
         if not liens.appliquer(places.lire()):
             raise RuntimeError(f"liens pas posés au départ: {trace.derniere_erreur}")
         en_place()
+        depart = time.monotonic()
         while vivant(options.pid):
-            liens.appliquer(places.lire())
+            liens.appliquer(places.lire(), dans_l_ordre=time.monotonic() - depart < DEPART_S)
             time.sleep(PAS)
         trace.noter("fin", raison="moteur arrêté")
     finally:

@@ -389,6 +389,84 @@ class Liens(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             mb.Liens(self.noeuds, self.racine, self.trace)
 
+    def gestes(self) -> list[tuple[str, int]]:
+        return [
+            (ligne["evenement"], ligne["place"])
+            for ligne in map(json.loads, self.trace.chemin.read_text().splitlines())
+            if "place" in ligne
+        ]
+
+    def inodes(self) -> dict[str, int]:
+        dossier = self.racine / "dev/input"
+        return {nom.name: nom.lstat().st_ino for nom in dossier.iterdir()}
+
+    def test_les_liens_partent_d_abord_puis_arrivent_par_place_croissante(self):
+        """La SDL lit son inotify dans l'ordre des gestes, et une manette ajoutée prend la
+        première case libre: une case libérée par un départ du même passage doit l'être
+        avant qu'une autre manette n'arrive."""
+        liens = mb.Liens(self.noeuds, self.racine, self.trace)
+        self.assertTrue(liens.appliquer(frozenset({3})))
+        self.assertTrue(liens.appliquer(frozenset({1, 2})))
+        self.assertEqual(
+            self.gestes(),
+            [("branchee", 3), ("debranchee", 3), ("branchee", 1), ("branchee", 2)],
+        )
+
+    def test_au_depart_une_place_basse_fait_reposer_les_places_plus_hautes(self):
+        """La fenêtre du départ (DEPART_S): la place 1 arrive derrière les places 2 et 4,
+        que la console a peut-être déjà vues. Les liens 2 et 4 partent, puis 1, 2 et 4
+        arrivent dans l'ordre: la console rend le joueur 1 à la place 1."""
+        liens = mb.Liens(self.noeuds, self.racine, self.trace)
+        self.assertTrue(liens.appliquer(frozenset({2, 4})))
+        avant = self.inodes()
+        self.assertTrue(liens.appliquer(frozenset({1, 2, 4}), dans_l_ordre=True))
+        self.assertEqual(
+            self.gestes()[2:],
+            [
+                ("retiree-pour-l-ordre", 2),
+                ("retiree-pour-l-ordre", 4),
+                ("branchee", 1),
+                ("branchee", 2),
+                ("branchee", 4),
+            ],
+        )
+        cible = str(self.racine / "dev/nel3ab")
+        self.assertEqual(
+            self.presents(),
+            {"event12": f"{cible}/p1", "event13": f"{cible}/p2", "event10": f"{cible}/p4"},
+        )
+        apres = self.inodes()
+        self.assertNotEqual(apres["event13"], avant["event13"], "le lien 2 a été reposé")
+        self.assertNotEqual(apres["event10"], avant["event10"], "le lien 4 a été reposé")
+
+    def test_au_depart_seules_les_places_plus_hautes_que_l_arrivee_bougent(self):
+        """La place 3 arrive derrière 2 et 4: seule la 4 se repose après elle; la 2 garde
+        sa case. Une place plus haute qui arrive ne fait rien bouger."""
+        liens = mb.Liens(self.noeuds, self.racine, self.trace)
+        liens.appliquer(frozenset({2, 4}))
+        avant = self.inodes()
+        liens.appliquer(frozenset({2, 3, 4}), dans_l_ordre=True)
+        self.assertEqual(
+            self.gestes()[2:],
+            [("retiree-pour-l-ordre", 4), ("branchee", 3), ("branchee", 4)],
+        )
+        self.assertEqual(self.inodes()["event13"], avant["event13"], "le lien 2 n'a pas bougé")
+        liens.appliquer(frozenset({1}))
+        liens.appliquer(frozenset({1, 3}), dans_l_ordre=True)
+        self.assertEqual(self.gestes()[-1], ("branchee", 3))
+        self.assertNotIn("retiree-pour-l-ordre", [g for g, _p in self.gestes()[5:]])
+
+    def test_en_pleine_partie_la_place_qui_arrive_ne_fait_rien_bouger(self):
+        """Le jumeau, hors de la fenêtre: une manette qui arrive prend la première case
+        libre, comme sur une vraie console; les autres gardent la leur."""
+        liens = mb.Liens(self.noeuds, self.racine, self.trace)
+        liens.appliquer(frozenset({2, 4}))
+        avant = self.inodes()
+        liens.appliquer(frozenset({1, 2, 4}))
+        self.assertEqual(self.gestes()[2:], [("branchee", 1)])
+        apres = self.inodes()
+        self.assertEqual((apres["event13"], apres["event10"]), (avant["event13"], avant["event10"]))
+
     def test_un_dossier_ou_rien_ne_se_pose_rend_faux_et_le_dit(self):
         dossier = self.racine / "dev/input"
         dossier.chmod(0o555)
@@ -467,6 +545,43 @@ class SuiviDesLiens(unittest.TestCase):
             self.suivre(pendant)
         self.assertEqual(self.passages, [["event13"]], "seule la place 2 était branchée")
         self.assertEqual(self.liens(), ["event10", "event12", "event13", "event9"])
+
+    def test_dans_la_fenetre_du_depart_la_place_1_reprend_la_premiere_case(self):
+        """La place 2 assise au départ, la place 1 qui arrive 1 s plus tard: le lien 2 part
+        et revient après le lien 1."""
+
+        def pendant(numero):
+            if numero == 1:
+                self.maintenant += 1.0
+                (self.pads / "seats").write_text("1 2\n")
+            elif numero == 2:
+                self.finir()
+
+        self.suivre(pendant)
+        self.assertEqual(
+            self.gestes()[:4],
+            [
+                ("branchee", 2),
+                ("retiree-pour-l-ordre", 2),
+                ("branchee", 1),
+                ("branchee", 2),
+            ],
+        )
+
+    def test_apres_la_fenetre_du_depart_rien_ne_bouge(self):
+        """Le jumeau: la même arrivée DEPART_S après la mise en place est une arrivée en
+        pleine partie; le lien 2 reste, la place 1 prend la première case libre."""
+
+        def pendant(numero):
+            if numero == 1:
+                self.maintenant += mb.DEPART_S
+                (self.pads / "seats").write_text("1 2\n")
+            elif numero == 2:
+                self.finir()
+
+        self.suivre(pendant)
+        self.assertEqual(self.gestes()[:2], [("branchee", 2), ("branchee", 1)])
+        self.assertNotIn("retiree-pour-l-ordre", [g for g, _p in self.gestes()])
 
 
 if __name__ == "__main__":

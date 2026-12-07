@@ -491,6 +491,17 @@ def ryubing_collector(config: dict) -> list[str]:
     return collectors[collector]
 
 
+class Porteur(NamedTuple):
+    """The container that holds an engine's network namespace (ADR D81)."""
+
+    #: An internal Docker network whose gateway is isolated (`etat_du_reseau`).
+    reseau: str
+    #: The image by digest, "name@sha256:<64 hex>".
+    image: str
+    #: The route the engine looks for at start (a UDP connect(), no packet sent).
+    route: str = "8.8.8.8/32"
+
+
 class EngineLaunch(NamedTuple):
     """Only the engine-specific arguments; the room owns the shared lifecycle."""
 
@@ -500,6 +511,10 @@ class EngineLaunch(NamedTuple):
     controllers: int
     #: Where the page's X and Y land on the virtual pads (see `pad_command`).
     pad_layout: str = "switch"
+    #: The network porter, or None: the engine keeps `--network none` (ADR D81).
+    #: This copy never reads it: only the socle's `serve` starts a porter, and a
+    #: Switch room never asks for one. test_differentiel.py keeps both copies equal.
+    porteur: Porteur | None = None
 
 
 #: The engine settings the room owns, with the values Ryubing 475615f accepts.

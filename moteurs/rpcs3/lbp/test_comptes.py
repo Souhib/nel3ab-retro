@@ -191,15 +191,35 @@ class Synchronisation(unittest.TestCase):
         self.assertEqual(list((self.comptes / "en-cours").iterdir()), [])
         self.assertEqual(self.ouvertures, 1)
 
-    def test_rien_de_personnel_ni_de_secret_dans_le_journal_ni_sur_une_ligne_de_commande(self):
-        personnes = [comptes.Membre("zoe@exemple.org", "Zoé", 1, True, False)]
-        self.lancer(personnes, {"zoe@exemple.org": "Zebulon"})
-        compte = self.compte("zoe@exemple.org")
-        for secret in (compte["mot_de_passe"], compte["npid"], "zoe@exemple.org", "Zoé"):
-            with self.subTest(secret=secret):
-                self.assertNotIn(secret, self.sortie.texte)
-                self.assertNotIn(secret, " ".join(self.banc.argv_relais()))
-        self.assertNotIn(compte["mot_de_passe"], json.dumps(self.banc.refresh.cli_appels))
+    def test_seul_le_npid_va_sur_une_ligne_de_commande_et_rien_de_personnel_au_journal(self):
+        """Le NPID est le nom en ligne public (décision 5: les autres joueurs le voient): il
+        peut être sur la ligne de commande de `--new-user`, dans le conteneur de la ligne de
+        commande de Refresh, que `ps` et `docker inspect` montrent. L'adresse de la personne,
+        le courriel que RPCN garde (tiré de l'empreinte de cette adresse) et le mot de passe
+        n'y sont jamais. Le journal n'a rien de tout cela, NPID compris. Chaque ligne de
+        commande que les outils construisent est lue: celle du relais et chaque appel de la
+        ligne de commande de Refresh."""
+        login = "zoe@exemple.org"
+        self.lancer([comptes.Membre(login, "Zoé", 1, True, False)], {login: "Zebulon"})
+        compte = self.compte(login)
+        lignes = json.dumps([self.banc.argv_relais(), *self.banc.refresh.cli_appels])
+        # Le jumeau qui prouve que la lecture voit les appels: le NPID y est.
+        self.assertIn(
+            ["--new-user", "-u", compte["npid"]], [a[:3] for a in self.banc.refresh.cli_appels]
+        )
+        jamais = {
+            "adresse": login,
+            "partie locale de l'adresse": login.split("@")[0],
+            "nom affiché": "Zoé",
+            "courriel de RPCN": comptes.email_factice(login),
+            "empreinte de l'adresse": comptes.empreinte(login)[:24],
+            "mot de passe": compte["mot_de_passe"],
+        }
+        for nom, valeur in jamais.items():
+            with self.subTest(jamais=nom):
+                self.assertNotIn(valeur, lignes)
+                self.assertNotIn(valeur, self.sortie.texte)
+        self.assertNotIn(compte["npid"], self.sortie.texte)
         self.assertIn('"etat": "cree"', self.sortie.texte)
 
     def recherches(self) -> list[int]:

@@ -301,8 +301,19 @@ def choisir(base: str, pris: set[str]) -> str:
 
 
 def email_factice(login: str) -> str:
-    """L'adresse que RPCN et Refresh exigent : unique par personne, d'un domaine inexistant."""
+    """L'adresse que RPCN exige : unique par personne, d'un domaine inexistant. Tirée de
+    l'empreinte de l'adresse de la personne, elle ne voyage que par l'entrée du relais,
+    jamais sur une ligne de commande."""
     return f"lbp-{empreinte(login)[:24]}@nel3ab.invalid"
+
+
+def email_refresh(npid: str) -> str:
+    """L'adresse que `--new-user` de Refresh exige, sur la ligne de commande de son conteneur
+    (visible dans `ps` et `docker inspect`) : tirée du seul NPID, le nom public que les autres
+    joueurs voient (décision 5), elle n'en dit pas plus que lui. Unique comme lui, sans tenir
+    compte de la casse ; le préfixe `lbp-` la tient loin de celles d'`archive` et de
+    `nel3ab-import`."""
+    return f"lbp-{npid.lower()}@nel3ab.invalid"
 
 
 def compte_valide(contenu: Any) -> bool:
@@ -460,7 +471,10 @@ class Synchronisation:
         # en-cours d'un passage d'avant l'est, il a pu être créé depuis.
         if demande["npid"] not in self._libres and self._refresh_connait(demande["npid"]):
             return
-        code, _ = self.cli(["--new-user", "-u", demande["npid"], "-e", demande["email"]])
+        # Seul le NPID, public, va sur cette ligne de commande: ni l'adresse de la personne,
+        # ni le courriel que RPCN garde, ni le mot de passe.
+        npid = demande["npid"]
+        code, _ = self.cli(["--new-user", "-u", npid, "-e", email_refresh(npid)])
         # Ce qui a été fait, relu par l'API, et pas ce qui a été demandé.
         if not self._refresh_connait(demande["npid"]):
             raise RefusError(

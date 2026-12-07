@@ -39633,8 +39633,9 @@ Les autres :
 la branche à 24851a2 (faite à 02h20 UTC), avec ses propres conteneurs
 (`ps-essai-lbpf-*`), ses propres réseaux et un dossier du labo qui tient lieu
 de dossier personnel, sans rien écrire dans la production. Ses résultats
-seront ajoutés ici ; aucun n'est écrit pour l'instant. Ce qu'il doit montrer
-(`~/nel3ab-labo/playstation/essais/lbp-niveaux/final/cahier.md`) :
+seront ajoutés ici ; aucun n'est écrit pour l'instant. (Ajout du matin :
+ses résultats, et ceux d'un second labo, sont dans l'entrée suivante.) Ce
+qu'il doit montrer (`~/nel3ab-labo/playstation/essais/lbp-niveaux/final/cahier.md`) :
 
 1. la préparation, à partir des vraies entrées du labo : dossiers et modes,
    secrets lisibles du seul compte, RPCN vérifié, le correctif de production,
@@ -39670,7 +39671,242 @@ l'import, les modèles, l'installation de l'unité (avec sudo), la
 vérification, et enfin la clé `lbp` dans `ps3.json`, le geste qui met les
 salles en ligne (les commandes exactes sont dans l'ADR D81 et dans
 [`playstation.md`](playstation.md)). Jamais `deploy/mettre-en-service.sh`,
-qui relancerait Caddy et couperait les joueurs.
+qui relancerait Caddy et couperait les joueurs. L'état au matin est à la
+fin de l'entrée suivante.
+
+### 7 décembre 2026, le matin : deux labos finaux pour l'atelier, et un verrou qui meurt avec son script
+
+L'entrée précédente finissait sur un labo final en cours, sans résultat.
+Cette nuit-là, deux labos finaux ont essayé l'atelier LittleBigPlanet sur de
+vrais conteneurs, et seize commits ont corrigé ce qu'ils ont trouvé. Un
+troisième labo tourne depuis 6h50 UTC sur le code corrigé. Rien n'est en
+service : la branche attend toujours le feu vert du propriétaire.
+
+**Comment un labo final travaille.** Il prend une copie figée de la branche,
+faite par `git archive` avec l'empreinte de chaque fichier, relue au début
+et à la fin. Le code éprouvé ne bouge donc pas, même quand on le corrige à
+côté pendant le labo. Ses conteneurs s'appellent `ps-essai-lbpf-*`. Un
+dossier du labo joue le rôle du dossier personnel, et une garde passe avant
+chaque conteneur. Rien n'est écrit dans la production. À la fin, rien du
+labo ne reste : ni conteneur, ni réseau, ni route, ni manette, ni processus.
+Une relecture indépendante, la « contre-lecture », relit ensuite chaque
+rapport contre ses fichiers de preuve. Tout est rangé sous
+`~/nel3ab-labo/playstation/essais/lbp-niveaux/final/`, et `rapport.md` y
+rassemble les parties.
+
+**Le premier labo, sur 24851a2, de 2h20 à 4h17 UTC.** Il avait deux
+parties, le serveur puis les salles. Voici ce qui marche, sur de vrais
+conteneurs :
+
+- la préparation, en 36,9 s avec un cache disque chaud ;
+- l'import complet, en 825,5 s : 2 459 publications toutes acceptées,
+  176 redémarrages de Refresh, puis une vérification bonne, où aucun
+  utilisateur ne garde de rôle ;
+- les services : un départ en 5,6 s, une copie de la base en 0,51 s, deux
+  comptes créés en 3 s chacun ;
+- les modèles : aucun profil source n'a dû être fabriqué. Trois profils
+  joués hors ligne par les labos d'avant, jamais connectés, ont servi, et
+  les trois modèles se sont construits en 1,27 s ;
+- les trois jeux en ligne, avec deux personnes et le modèle copié à la
+  première partie. LittleBigPlanet 1 annonce « 729 levels »,
+  LittleBigPlanet 2 « 2,164 NEW levels in team picks », et LittleBigPlanet 3
+  montre nos niveaux dans ses catégories et sur sa lune. Un niveau a été
+  joué par jeu, dont « Swingbop Jive », de l'aventure Return to Carnivalia,
+  à quatre manettes ;
+- la lecture seule : la publication d'un joueur est refusée, le jeu affiche
+  « There was a problem publishing your level », et les niveaux se jouent
+  quand même ;
+- chaque condition qui manque fait partir la salle hors ligne, avec sa
+  raison au journal ;
+- au repos, Refresh prend 0,18 % d'un cœur et 174 Mio ; avec deux parties,
+  0,63 % et 225 Mio.
+
+**Ce que le premier labo a trouvé.**
+
+*Le travailleur de fond de Refresh.* Refresh a un travailleur de fond : une
+partie du serveur qui se réveille à intervalles pour effacer ce qui a
+expiré, calculer les statistiques et les Cool Levels toutes les dix minutes,
+et lever les sanctions arrivées à leur terme. À son démarrage, Refresh
+inscrit son travailleur dans la base, et efface les autres. Or la commande
+qui crée un utilisateur, `--new-user`, démarre un Refresh entier, le temps
+de créer le compte. Son inscription efface celle du Refresh qui tourne.
+Celui-ci s'en aperçoit au contact suivant, écrit « Worker is shutting down
+as we've been replaced », et arrête son travail de fond jusqu'à son prochain
+redémarrage. Chaque compte créé l'arrêtait donc. Le faux Refresh des essais
+n'avait pas de travailleur : aucun essai ne pouvait le voir.
+
+*La même personne dans deux salles.* RPCN refuse le second login, comme
+prévu. Mais le jeu demande alors « Do you want to go online? ». Si le joueur
+répond « Yes », RPCS3 meurt 0,7 s plus tard, deux fois sur deux. Le labo du
+6 décembre avait vu le refus et la salle restée hors ligne ; le plantage ne
+vient qu'au « Yes » qui suit.
+
+*La garde trop pressée.* Le lanceur note dans `garde.json` une connexion à
+RPCN qui ne vient pas, et il attendait 60 s. Or le premier départ d'un
+emplacement compile le jeu, et sa connexion est venue à 1 min 08 et à 3 min
+08 : la garde écrivait « aucune connexion » à tort, et la ligne restait.
+Elle ne connaissait pas non plus « Connection to RPCN Failed! », ce que
+RPCS3 écrit quand les services sont arrêtés.
+
+*De plus petites choses.* L'import donnait ses rôles même quand il n'avait
+rien à faire. Des dossiers naissaient en 775 au lieu de 700. Et un premier
+passage des comptes à 23 personnes approcherait les 300 s que l'unité lui
+laissait : c'est une estimation, pas une mesure.
+
+*Le rapport lui-même.* La contre-lecture a corrigé une de ses conclusions :
+les temps de départ n'étaient pas « égaux en ligne et hors ligne ». Le
+seuil de ressemblance d'image qui datait l'arrivée au pod, le menu
+d'accueil du jeu, acceptait un pod vide comme un pod où le personnage est
+assis. Lus sur la même scène, les départs en ligne prennent 23,4 s, environ
+3 s de plus. Avec deux paires seulement et des pas de 3 s, l'écart vrai est
+entre 0 et 6 s.
+
+**Les correctifs.** Un commit par défaut, chacun avec ses essais et ses
+mutants vus rouges :
+
+- une synchronisation des comptes qui a lancé la ligne de commande de
+  Refresh le redémarre à la fin, une seule fois (43b62d8) ;
+- une salle qui part en ligne prend un verrou de fichier, un `flock`, sur
+  le fichier du compte de sa personne, et le garde toute sa vie. Une seconde
+  salle de la même personne ne peut pas le prendre, et part hors ligne.
+  C'est la cinquième condition (38a9698) ;
+- la garde lit « Connection to RPCN Failed! » comme un échec, et donne
+  300 s à RPCN ; le reste garde ses 60 s (eb99e08) ;
+- la synchronisation reçoit 600 s, et le départ de l'unité 1 260 s
+  (929ded9) ;
+- les rôles seulement pour ce qui reste à faire (b397519), et les dossiers
+  en 700 (2a02b22).
+
+Une relecture du code a ajouté un défaut que le labo n'avait pas vu. Le
+premier geste de l'import rend les rôles qu'un passage tué a laissés, par la
+ligne de commande de Refresh. Ce geste venait avant le contrôle de l'unité :
+lancé pendant que l'unité tournait, l'import aurait arrêté son travailleur.
+L'import refuse maintenant tant que l'unité tourne, avant toute ligne de
+commande. Il tient le verrou commun des services jusqu'à sa fin, et le
+passe à ses commandes par un descripteur hérité : l'unité ne peut pas
+partir entre-temps (291682d).
+
+**Le second labo, sur ea625b6, de 5h07 à 6h02 UTC.** Il a éprouvé les trois
+correctifs principaux, et ils tiennent :
+
+- le travailleur revient après le redémarrage. Refresh ne répond pas
+  pendant 2,5 à 3,6 s ; une salle qui jouait un niveau a simplement
+  réessayé, sans message à l'écran ;
+- une seconde salle de la même personne part hors ligne, et « Yes » y donne
+  « Failed to sign in », sans plantage ;
+- la garde lit l'échec de RPCN dans la seconde, et une connexion venue
+  101 s après le départ ne laisse plus de fausse ligne.
+
+Un travail de CI l'a arrêté 19 minutes, et ses durées ont été prises sur
+une machine chargée.
+
+**Puis le verrou meurt avec son script.** Le labo a tué le script d'une
+salle en ligne par SIGKILL, le signal qu'un programme ne peut ni attraper
+ni retarder. Le noyau a rendu le verrou du compte : il était libre deux
+secondes après. Un `flock` vit avec le fichier ouvert, et le fichier se
+ferme quand le processus meurt.
+Mais le moteur, son porteur et ses manettes sont des conteneurs. Ils vivent
+sous dockerd, le programme de fond de Docker, pas sous le script. Le moteur
+orphelin est resté connecté à RPCN. Une autre salle de la même personne a
+trouvé le verrou libre, est partie en ligne, a reçu le refus de RPCN, et a
+planté sur « Yes ». Une fois sur une.
+
+Le correctif ne s'en remet plus au seul script. Le porteur d'un moteur en
+ligne porte maintenant une étiquette Docker qui nomme le compte, par une
+valeur opaque : 16 chiffres tirés de l'empreinte du nom, jamais le nom
+lui-même. Le porteur vit autant que le moteur, qui n'a pas d'autre réseau
+que le sien. Avant de partir en ligne, une salle demande donc à Docker si un
+porteur en marche porte cette étiquette. Celui d'une autre salle la fait
+partir hors ligne. Le sien ne compte pas : une salle arrête ses propres
+orphelins avant son premier conteneur, comme avant. Un Docker qui ne répond
+pas la fait aussi partir hors ligne, parce qu'une salle hors ligne ne peut
+ni connecter le compte deux fois ni faire planter RPCS3 (02d81bd). La
+conséquence est voulue : tant que l'orphelin vit, la personne joue hors
+ligne dans ses autres salles, jusqu'au départ suivant de la salle qui l'a
+laissé.
+
+**RPCN muet.** Le labo a aussi mis RPCN en pause, par `docker pause`, qui
+gèle les processus d'un conteneur sans l'arrêter. La connexion réseau
+réussit, mais RPCN ne répond jamais. RPCS3 se fige alors tout entier, trois
+fois sur trois : plus aucune image, et l'écran bloqué sur « Building SPU
+Cache ». La salle meurt environ quatre minutes plus tard sur « Capture
+failed three times… », un message qui ne parle pas de RPCN. Quand RPCN
+reprend, le jeu reprend aussi : c'est donc bien lui. Il n'y a pas de
+correctif dans le moteur, que les règles du propriétaire excluent ; le
+commentaire du lanceur décrit le cas (a1e740f). Ce cas n'a jamais été vu
+hors du labo, qui l'a fabriqué. Un RPCN arrêté, lui, échoue en 3 s, et la
+garde le nomme.
+
+**Les petites choses du second labo**, corrigées au même tour :
+
+- un `outils.json` écrit par une version précédente bloquait la préparation
+  et les outils, sans dire pourquoi. Le refus nomme maintenant les clés qui
+  diffèrent, et le remède : retirer le fichier, puis relancer la préparation
+  (9bb52ca) ;
+- la sortie d'un redémarrage réussi de Refresh se perdait ; le journal en
+  garde maintenant les dernières lignes (4789bd2) ;
+- quand le réseau du jeu ne pouvait pas être retiré, le message accusait
+  « un porteur de salle », alors que Refresh et RPCN y étaient attachés. Il
+  nomme maintenant ce que Docker dit attaché (8f1cd59).
+
+**Les leçons.**
+
+- *La ligne de commande d'un serveur est un second serveur.* Elle démarre
+  ce que le serveur démarre, et ce démarrage peut inscrire ce que le serveur
+  en marche lit. Avant de la lancer à côté d'un serveur qui tourne, lire ce
+  que son démarrage inscrit. Un faux qui ne fait pas ce démarrage ne peut
+  pas voir le défaut.
+- *Ce que tient un script ne couvre pas ses conteneurs.* Un verrou de
+  fichier meurt avec le processus ; un conteneur vit sous dockerd. Pour
+  savoir si un conteneur vit, il faut marquer le conteneur lui-même, et le
+  demander à Docker.
+- *Suivre un refus jusqu'au geste du joueur qui le suit.* Le refus de RPCN
+  était connu depuis le 6 décembre. Le plantage ne venait qu'au « Yes ».
+- *Une image retenue par ressemblance peut montrer une autre scène.* Lire
+  l'image retenue, pas seulement son score.
+- *Un fichier de preuve peut contenir l'essai suivant.* La contre-lecture a
+  trouvé, dans la preuve d'un essai, le journal de l'essai d'après, qui
+  avait réécrit le fichier avant que la preuve soit copiée. La conclusion
+  tenait sur le vrai journal, gardé ailleurs, mais la preuve citée était
+  fausse. Copier une preuve quand l'essai finit, pas après le suivant.
+
+**Ce qui reste non prouvé.**
+
+- La vraie unité systemd, le vrai worker et la page : les salles ont tourné
+  sous un faux worker.
+- Une sortie vers Internet qu'on verrait si elle existait. Ce jumeau positif
+  de la sonde ne peut pas se construire sous les règles du propriétaire, qui
+  interdisent au labo tout réseau vers Internet. « Rien ne sort » ne repose
+  que sur des essais négatifs.
+- Le premier passage des comptes à 23 personnes, la connexion d'une
+  sauvegarde numérotée `-s2` à Refresh, la restauration d'une copie de la
+  base.
+- Ce que les labos ont vu sans le corriger :
+    - RPCN muet ;
+    - deux erreurs 500 de Refresh sur le fil d'activité de LittleBigPlanet 3,
+      de cause inconnue ;
+    - les pins du jeu, refusés par la lecture seule ;
+    - 2 164 niveaux affichés par LittleBigPlanet 2, contre 2 156 comptés par
+      la vérification ;
+    - les parties d'un niveau comptées malgré la lecture seule ;
+    - une attente de 13 s ou plus dans un menu après un redémarrage de
+      Refresh, sans jumeau pour en dire la cause ;
+    - les départs qui recompilent quand le mode change : environ 27 s de plus
+      au premier départ hors ligne après des départs en ligne, environ 3 s de
+      plus en ligne, et 173 modules pour une salle qui lit le partage d'une
+      autre ;
+    - le `rpcn.yml` d'un script tué, qui reste jusqu'au départ suivant ;
+    - une course de l'import, lue dans le code et pas reproduite.
+- Le code des seize commits sur de vrais conteneurs : c'est le travail du
+  troisième labo.
+
+**État.** Branche `chantier/atelier-lbp`, code à 8f1cd59, pas fusionnée,
+pas en service. Le troisième labo tourne sur une copie figée de 8f1cd59
+(`final/cahier-ter.md`) ; ses résultats iront dans l'ADR D81. Ensuite vient
+le feu vert du propriétaire, puis les étapes de l'ADR D81 et de
+[`playstation.md`](playstation.md). Les profils sources des modèles sont
+dans `~/nel3ab-labo/playstation/essais/lbp-niveaux/final/salles/sources/` :
+à garder jusqu'à la construction des modèles de production.
 
 ## 12. Glossaire complet
 
@@ -42605,3 +42841,40 @@ octets `PGDMP`, que l'atelier vérifie avant de garder une copie.
 puis rend la main. Avec `RemainAfterExit=yes`, systemd la tient pour active
 jusqu'à son arrêt. L'unité de l'atelier lance ses conteneurs puis rend la
 main : c'est Docker qui les garde en vie.
+
+**Travailleur de fond (Refresh)** : la partie de Refresh qui se réveille à
+intervalles pour faire le ménage du serveur : effacer ce qui a expiré,
+calculer les statistiques et les Cool Levels, lever les sanctions arrivées à
+leur terme. Un seul est inscrit dans la base à la fois. Chaque démarrage de
+Refresh, même celui de sa ligne de commande, inscrit le sien et efface les
+autres : le Refresh qui tourne arrête alors le sien, jusqu'à son redémarrage.
+
+**Cool Levels** : une catégorie de LittleBigPlanet, les niveaux en vue du
+moment. Refresh la recalcule toutes les dix minutes, par son travailleur de
+fond.
+
+**Étiquette Docker (label)** : une paire nom et valeur posée sur un conteneur
+à sa création (`--label nom=valeur`). Docker la garde tant que le conteneur
+existe, et `docker ps --filter label=…` retrouve les conteneurs qui la
+portent. Le socle marque ainsi chaque conteneur du nom de sa salle ;
+l'atelier LittleBigPlanet marque aussi le porteur d'un moteur en ligne du
+compte qu'il connecte, par une valeur opaque.
+
+**dockerd** : le programme de fond de Docker, celui qui fait vivre les
+conteneurs. Un conteneur ne dépend pas du programme qui a demandé son
+départ : il vit sous dockerd jusqu'à ce qu'on l'arrête.
+
+**`docker pause`** : la commande qui gèle tous les processus d'un conteneur
+sans l'arrêter ; `docker unpause` les relance. Le labo s'en est servi pour
+fabriquer un RPCN joignable mais muet.
+
+**Pod (LittleBigPlanet)** : l'espace d'accueil du joueur dans
+LittleBigPlanet, une sorte de vaisseau en carton. Le jeu y arrive au départ,
+et le joueur en repart vers l'histoire, la communauté ou ses propres niveaux.
+
+**Copie figée** : la copie d'une branche à un commit donné (`git archive`),
+avec l'empreinte de chaque fichier, que le labo relit au début et à la fin.
+Le code éprouvé ne bouge pas, même quand la branche avance pendant le labo.
+
+**Contre-lecture** : la relecture indépendante d'un rapport de labo, fichier
+de preuve par fichier de preuve, par quelqu'un qui n'a pas fait l'essai.

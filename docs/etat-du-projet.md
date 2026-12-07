@@ -6,46 +6,68 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
-**Dans la nuit du 7 décembre : l'atelier LittleBigPlanet, sur
-`chantier/atelier-lbp` (24851a2), pas fusionné dans `main`, pas en service ;
-il attend le rapport du labo final et le feu vert du propriétaire.** (Carnet :
-« 7 décembre 2026, la nuit : l'atelier LittleBigPlanet, construit en
-parallèle ». ADR D81. Mode d'emploi :
+**Au 7 décembre, le matin : l'atelier LittleBigPlanet, sur
+`chantier/atelier-lbp` (code à 8f1cd59), pas fusionné dans `main`, pas en
+service. Deux labos finaux faits, un troisième en cours sur 8f1cd59 ; le feu
+vert du propriétaire attendu.** (Carnet : « 7 décembre 2026, la nuit :
+l'atelier LittleBigPlanet, construit en parallèle », puis « 7 décembre 2026,
+le matin : deux labos finaux pour l'atelier, et un verrou qui meurt avec son
+script ». ADR D81. Mode d'emploi :
 [LittleBigPlanet en ligne](playstation.md#littlebigplanet-en-ligne-latelier).)
 Un serveur LittleBigPlanet local (Refresh v3.7.2, RPCN 1.12.1, PostgreSQL 17)
 sur deux réseaux Docker internes, sans sortie, lancé par l'unité
 `deploy/nel3ab-lbp.service`, toujours allumée ; un compte par personne du
 tailnet, au nom de son pseudo nettoyé ; les 2 541 niveaux retenus importés
 une fois (2 534 publications : sept partagent la racine d'un autre), Refresh
-en lecture seule, Dive In coupé ; un profil modèle par jeu
-copié à la première partie (la lune de LittleBigPlanet 3 porte 61 niveaux,
+en lecture seule, Dive In coupé ; un profil modèle par jeu copié à la
+première partie (la lune de LittleBigPlanet 3 porte 61 niveaux,
 `moteurs/rpcs3/lbp/lune-lbp3.md`). Une salle LittleBigPlanet passe en ligne
-par un « porteur », un petit conteneur qui tient le réseau du moteur, à
-quatre conditions : un des trois titres, la clé `lbp` dans `ps3.json`, un
-emplacement de personne qui a un compte, le réseau interne et isolé. Sinon
-elle part hors ligne, comme aujourd'hui ; les parties « tout débloqué » et
-neuves sans personne restent hors ligne, faute de savoir qui a lancé.
-Construit en cinq chantiers parallèles (adaptateur, services, outils,
-élagage D80, intégration), à un écrivain par fichier et sur des contrats
-écrits d'avance. L'intégration a trouvé neuf écarts entre les chantiers, sans
-compter trois erreurs de ruff (le plus grave : personne n'écrivait
-`outils.json`, que les outils exigent), une relecture indépendante
-quatorze défauts (le plus important : la limite de Refresh sur la recherche
-d'un utilisateur, qui refusait la onzième personne d'un premier passage),
-tous corrigés avec leur essai. Vert dans la copie de travail, sous
-`nice -n 19` : `moteurs-test` (635 essais), `playstation-test` (30 + 298),
-`salles-dore` (cinq scénarios nouveaux, six dorés LittleBigPlanet 2 changés
-d'une ligne, aucun autre), `deploy-check` (l'unité dite « optionnelle, pas
-installée »), `abri-test` (86 vérifications), `control` (1 874 réussis,
-22 sautés) ; les essais des moteurs aussi sous Python 3.14. Pas lancés sur la
-branche : le `just` entier et la CI. Pas prouvé : aucune commande Docker n'a
-tourné, aucun modèle n'a été ouvert dans un jeu, ni la lecture seule, ni la
-durée de l'import, ni le coût des services. Le labo final tourne sur une copie
-figée de 24851a2 (`~/nel3ab-labo/playstation/essais/lbp-niveaux/final/`) ;
-ses résultats viendront dans l'ADR D81 et le carnet. La mise en service suit
-les étapes numérotées de l'ADR D81 : fusion, préparation, import, modèles,
-unité (avec sudo), vérification, puis la clé `lbp`. Jamais
-`deploy/mettre-en-service.sh`, qui relance Caddy.
+par un « porteur », un petit conteneur qui tient le réseau du moteur, à cinq
+conditions : un des trois titres, la clé `lbp` dans `ps3.json`, un
+emplacement de personne qui a un compte, le réseau interne et isolé, et
+aucune autre salle qui tient le compte de cette personne. Sinon elle part
+hors ligne, comme aujourd'hui ; les parties « tout débloqué » et neuves sans
+personne restent hors ligne, faute de savoir qui a lancé. Construit dans la
+nuit en cinq chantiers parallèles, à un écrivain par fichier ;
+l'intégration a trouvé neuf écarts entre eux, une relecture indépendante
+quatorze défauts, tous corrigés avec leur essai.
+
+- **Les labos finaux** (`~/nel3ab-labo/playstation/essais/lbp-niveaux/final/`,
+  `rapport.md` d'abord). Le premier, sur 24851a2, a fait tourner l'atelier
+  sur de vrais conteneurs : préparation en 36,9 s, import complet en
+  825,5 s (176 redémarrages de Refresh), vérification bonne, départ des
+  services en 5,6 s, les trois jeux en ligne à deux personnes, la lecture
+  seule, Return to Carnivalia à quatre manettes. Il a trouvé trois défauts
+  sérieux : chaque création de compte arrêtait le travailleur de fond de
+  Refresh ; la même personne dans deux salles faisait planter la seconde sur
+  « Yes » (2 fois sur 2) ; la garde de RPCN attendait trop peu. Le second,
+  sur ea625b6, a vu les correctifs tenir, puis le cas B4 : le script d'une
+  salle tué par SIGKILL rend le verrou du compte, son moteur reste connecté,
+  et la seconde salle plante encore (1 fois sur 1). Le porteur porte depuis
+  une étiquette Docker du compte, que la cinquième condition lit. Le
+  troisième tourne depuis 6h50 UTC sur une copie figée de 8f1cd59
+  (`final/cahier-ter.md`), pour le code qu'aucun des deux n'a fait tourner.
+- **Seize commits** après c40772c, chacun vu rouge sur ses mutants nommés.
+  Vert à 8f1cd59 dans la copie de travail : `moteurs-test` (666 essais,
+  aussi sous Python 3.14.7), `playstation-test` (31 + 304), `salles-dore`
+  (24 scénarios ; seul le doré LittleBigPlanet en ligne change, et
+  `ps3-lbp-compte-orphelin` et `ps3-lbp-orphelin-de-la-salle` arrivent),
+  `deploy-check`. Pas lancés sur la branche : le `just` entier et la CI.
+- **Pas prouvé** : la vraie unité systemd, le vrai worker, une sortie vers
+  Internet qu'on verrait si elle existait (le jumeau positif est impossible
+  sous les règles du propriétaire), le premier passage à 23 personnes, la
+  connexion de `-s2` à Refresh, la restauration d'une copie de la base. Vu
+  et pas corrigé : un RPCN joignable mais muet fige RPCS3 (3 fois sur 3, au
+  labo seulement), deux erreurs 500 de Refresh, les pins refusés, 2 164
+  niveaux affichés contre 2 156 comptés, une attente de 13 s dans un menu
+  après un redémarrage de Refresh, et les départs qui recompilent quand le
+  mode change (ADR D81, « Not proven »).
+- **Ensuite** : le rapport du troisième labo, le feu vert du propriétaire,
+  puis les étapes numérotées de l'ADR D81 : fusion, préparation, import
+  (qui refuse tant que l'unité tourne), modèles (depuis les copies de
+  `final/salles/sources/`, à garder jusque-là), unité (avec sudo),
+  vérification, puis la clé `lbp`. Jamais `deploy/mettre-en-service.sh`, qui
+  relance Caddy.
 
 **Dans la nuit du 6 au 7 décembre : chaque emplacement ne garde que ses vingt
 copies `backups/` les plus récentes, fusionné dans `main` (6027a0d), CI verte

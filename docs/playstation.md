@@ -891,12 +891,15 @@ installation, environ 4,9 Go.
 ## LittleBigPlanet en ligne : l'atelier
 
 **Pas encore en service.** Le code est sur la branche `chantier/atelier-lbp`
-(24851a2), pas dans `main`. Il attend le rapport du labo final
-(`~/nel3ab-labo/playstation/essais/lbp-niveaux/final/`) et le feu vert du
-propriétaire. Les commandes ci-dessous suivent ce code ; le labo final les
-rejoue dans son propre dossier et peut les corriger. Les raisons sont dans
-l'ADR D81, le récit dans le carnet (« 7 décembre 2026, la nuit : l'atelier
-LittleBigPlanet, construit en parallèle »).
+(8f1cd59), pas dans `main`. Deux labos finaux l'ont fait tourner sur de vrais
+conteneurs, un troisième tourne sur 8f1cd59, et le tout attend le feu vert du
+propriétaire. Leurs rapports sont sous
+`~/nel3ab-labo/playstation/essais/lbp-niveaux/final/` (`rapport.md`
+d'abord). Les commandes ci-dessous suivent ce code ; les labos les ont jouées
+dans leur propre dossier. Les raisons sont dans l'ADR D81, le récit dans le
+carnet (« 7 décembre 2026, la nuit : l'atelier LittleBigPlanet, construit en
+parallèle », puis « 7 décembre 2026, le matin : deux labos finaux pour
+l'atelier, et un verrou qui meurt avec son script »).
 
 ### Ce qui tourne
 
@@ -920,16 +923,23 @@ publie rien, et ne donne ni cœur, ni note, ni commentaire. Dive In est coupé.
 | `~/.config/nel3ab/lbp/` (700, fichiers 600) | `lbp.json`, `outils.json`, `postgres-mot-de-passe`, `comptes/` (un fichier par personne), `import-api.json`, `relais-comptes.err` (ce que le relais des comptes a dit en erreur) |
 | `~/.local/share/nel3ab/lbp/` (700) | `rpcn/` (le binaire et ses empreintes), `correctif/` (le correctif de production), `modeles/` (les trois profils modèles), `import/` (le plan, le reçu, la vérification) |
 
-### Les quatre conditions d'une salle en ligne
+### Les cinq conditions d'une salle en ligne
 
-Une salle PS3 passe en ligne si les quatre tiennent, lues dans cet ordre :
+Une salle PS3 passe en ligne si les cinq tiennent, lues dans cet ordre :
 
 1. le titre est BCES00611 (LittleBigPlanet 1), BCES00850 (2) ou BCES01663 (3) ;
 2. `ps3.json` porte la clé `lbp`, et `lbp.json` se lit ;
 3. l'emplacement est celui d'une personne (`joueur-<clé>`, ou une sauvegarde
    numérotée `joueur-<clé>-s<n>`, qui prend le compte de sa personne), et
    `~/.config/nel3ab/lbp/comptes/joueur-<clé>.json` existe ;
-4. le réseau `nel3ab-lbp-jeu` existe, interne, à la passerelle isolée.
+4. le réseau `nel3ab-lbp-jeu` existe, interne, à la passerelle isolée ;
+5. aucune autre salle ne tient le compte de cette personne. La salle prend un
+   verrou (`flock`) sur le fichier du compte et le garde toute la partie,
+   puis demande à Docker si le porteur d'une autre salle porte l'étiquette de
+   ce compte (`nel3ab.lbp.compte`, une valeur opaque tirée du compte). Le
+   verrou déjà pris, ou un tel porteur, et la salle part hors ligne. Le
+   porteur laissé par cette même salle ne compte pas : elle l'arrête avant
+   son premier conteneur.
 
 Il en manque une : la salle part hors ligne, comme avant l'atelier, et retire
 le `rpcn.yml` et le correctif d'un départ précédent. Une partie neuve sans
@@ -947,10 +957,22 @@ En ligne, la salle écrit le compte RPCN de la personne
 (`home/.config/rpcs3/rpcn.yml`, mode 600, retiré à la fin de la partie), le
 correctif du jeu, et lance un « porteur », un petit conteneur qui tient le
 réseau du moteur. Le moteur ne reçoit aucun droit ; il garde `--cap-drop=ALL`.
-Le lanceur écrit dans `garde.json` un correctif qui n'a pas été appliqué ou
-une connexion à RPCN qui manque dans la minute, sans arrêter la partie. Un
-premier départ qui compile encore peut se connecter plus tard (jusqu'à 4 min
-21 s au labo) : sa ligne « aucune connexion » reste alors.
+Le lanceur écrit deux lignes de garde dans `garde.json`, sans arrêter la
+partie :
+
+- « Correctif » : aucun correctif du serveur local appliqué dans la minute ;
+- « RPCN » : aucune connexion à RPCN en 300 s, ou un échec dit tout de suite
+  (« RPCN login attempt failed », « Failed to discover ethernet or ip
+  address », « Connection to RPCN Failed! »). Le délai est de 300 s parce
+  qu'un premier départ compile : sa connexion est venue jusqu'à 3 min 08
+  aux labos finaux, et jusqu'à 4 min 21 au labo du 6 décembre. Au-delà,
+  la ligne « aucune connexion » reste, même si la connexion arrive après.
+
+Un RPCN joignable mais muet (la connexion réseau s'ouvre, puis rien ne
+répond) ne donne aucune de ces lignes : au labo, RPCS3 s'est figé tout
+entier, et la salle s'est arrêtée sur « Capture
+failed… » sans nommer RPCN. Ce cas n'a jamais été vu hors du labo (ADR D81,
+« Not proven »).
 
 La salle **refuse de démarrer**, avec un message, si `lbp.json` est mal formé,
 si un fichier de compte est lisible par d'autres que le compte de la machine
@@ -958,9 +980,23 @@ ou n'a pas sa forme, si un fichier du correctif n'a pas l'empreinte que
 `lbp.json` attend, ou si une personne sans profil doit recevoir un modèle
 absent ou abîmé. D'où l'ordre des étapes plus bas : les modèles avant la clé.
 
-La même personne dans deux salles : la seconde part hors ligne, car un compte
-RPCN ne se connecte qu'une fois à la fois. Dive In étant coupé, une salle ne
-rejoint pas la partie d'une autre ; le jeu entre salles n'a jamais été
+La même personne dans deux salles : la seconde part hors ligne, par la
+condition 5, car un compte RPCN ne se connecte qu'une fois à la fois. Le
+journal dit :
+
+    {"lbp_rpcs3": "hors_ligne", "condition": 5, "raison": "compte déjà en partie dans une autre salle", "profil": "deja_la"}
+
+Le joueur de cette salle joue hors ligne. S'il va vers la communauté, le jeu
+demande « Do you want to go online? » (ou d'accepter l'EULA, pour un profil
+jamais connecté) ; « Yes » donne « Failed to sign in », et la partie
+continue. Sans cette condition, la seconde salle partait en ligne, RPCN
+refusait le second login, et « Yes » faisait planter RPCS3, deux fois sur
+deux au labo final. Si le script d'une salle est tué, son moteur peut rester
+connecté jusqu'au départ suivant de cette salle : pendant ce temps, la
+personne joue hors ligne dans ses autres salles. Si Docker ne répond pas,
+la salle part hors ligne aussi, avec la raison « docker ne dit pas si le
+compte est en partie dans une autre salle ». Dive In étant coupé, une salle
+ne rejoint pas la partie d'une autre ; le jeu entre salles n'a jamais été
 essayé.
 
 ### La clé `lbp` et `lbp.json`
@@ -990,8 +1026,20 @@ de doublon. Il est fixé à la création et jamais renommé. Le fichier
 `comptes/joueur-<clé>.json` (mode 600) porte le NPID et le mot de passe sous
 sa forme dérivée ; il ne s'affiche pas. Une personne qui a déjà son fichier
 n'est pas touchée. Un passage coupé reprend au suivant (`comptes/en-cours/`).
+
+Un passage qui a lancé au moins une fois la commande de création de Refresh,
+réussie ou non, redémarre ensuite le Refresh de l'unité, une fois, par la
+commande `redemarrer_refresh` d'`outils.json`. Cette commande de création
+démarre un Refresh entier, qui
+arrête le travail de fond de celui qui tourne : nettoyage, statistiques,
+Cool Levels. Le redémarrage le lui rend. Refresh ne répond pas pendant 2,5 à
+3,6 s ; au labo, une salle en partie a réessayé sans message. Le journal de
+l'unité garde la ligne `{"etape": "refresh", "redemarre": true}` et ce que
+le redémarrage a dit. Un passage qui n'a rien créé ne redémarre rien.
+
 Codes : 0 fait ; 10 refusé (configuration, tailscaled muet, un autre passage
-en cours) ; 11 au moins une personne sans compte.
+en cours) ; 11 au moins une personne sans compte, ou le redémarrage de
+Refresh raté.
 
 ### L'unité
 
@@ -1005,11 +1053,14 @@ en cours) ; 11 au moins une personne sans compte.
 
 Codes du départ : 0 en marche ; 10 refusé avant tout conteneur (préparation
 absente, réglage de Refresh changé à la main, réseau d'une autre forme,
-sous-réseau déjà routé, service déjà en marche) ; 11 un service n'a pas
-démarré ou n'a pas répondu, et ce qui était lancé est arrêté ; 12 services en
-marche mais comptes ratés, que systemd compte comme un succès. Sans Docker au
-démarrage de la machine, systemd ne lance pas l'unité ; une fois Docker
-revenu, `sudo systemctl start nel3ab-lbp`.
+sous-réseau déjà routé, service déjà en marche, import en cours) ; 11 un
+service n'a pas démarré ou n'a pas répondu, et ce qui était lancé est
+arrêté ; 12 services en marche mais comptes ou redémarrage de Refresh ratés,
+que systemd compte comme un succès. Un départ ordinaire prend environ 6 s.
+Le premier, qui crée un compte par personne, est estimé à 250 s pour 23
+personnes (non mesuré) ; l'unité laisse 600 s aux comptes et 1 260 s au
+départ entier. Sans Docker au démarrage de la machine, systemd ne lance pas
+l'unité ; une fois Docker revenu, `sudo systemctl start nel3ab-lbp`.
 
 ### Une fois, avant la première soirée
 
@@ -1030,8 +1081,10 @@ LABO=~/nel3ab-labo/playstation/essais/lbp-niveaux
     --magasin "$LABO/selection-5000/ressources" \
     --index "$LABO/selection-5000/index/ressources.jsonl"
 
-# 2. L'import, l'unité absente ou arrêtée : 2 534 publications, 168
-#    redémarrages de son propre Refresh.
+# 2. L'import, l'unité absente ou arrêtée (sinon il refuse, code 10) :
+#    2 534 publications. Au labo final, le passage complet a pris 825,5 s
+#    et 176 redémarrages de son propre Refresh (2 459 publications, après
+#    un premier passage coupé à 75).
 mkdir -m 700 ~/.local/share/nel3ab/lbp/import
 /usr/bin/python3 -B -m moteurs.rpcs3.lbp.importer planifier \
     --selection "$LABO/selection-5000/selection-retenue.json" \
@@ -1043,15 +1096,16 @@ mkdir -m 700 ~/.local/share/nel3ab/lbp/import
     --plan ~/.local/share/nel3ab/lbp/import/plan.json \
     --recu-import ~/.local/share/nel3ab/lbp/import/recu.json
 
-# 3. Les modèles, depuis les profils sources que le labo final nomme.
+# 3. Les modèles, depuis les trois profils sources du labo final (leur
+#    provenance : final/salles/preuves/sources-provenance.md).
 /usr/bin/python3 -B -m moteurs.rpcs3.lbp.modeles construire \
     --lune moteurs/rpcs3/lbp/lune-lbp3.json \
     --archive "$LABO/base/archive/dry.db" \
     --magasin ~/.local/state/nel3ab/lbp/niveaux \
     --sortie ~/.local/share/nel3ab/lbp/modeles \
-    --source-lbp1 <profil>/BCES00141_USER1 \
-    --source-lbp2 <profil>/BCES00850_USER1 \
-    --source-lbp3 <profil>/BCES01663_USER1
+    --source-lbp1 "$LABO/final/salles/sources/lbp1/BCES00141_USER1" \
+    --source-lbp2 "$LABO/final/salles/sources/lbp2/BCES00850_USER1" \
+    --source-lbp3 "$LABO/final/salles/sources/lbp3/BCES01663_USER1"
 ```
 
 Puis l'unité (tableau plus haut), qui crée les comptes en démarrant, et la
@@ -1066,22 +1120,40 @@ vérification, l'unité en marche :
 Enfin la clé `lbp` dans `ps3.json`, et `just deploy-check`.
 
 - **La préparation** vérifie tout sans rien écrire, puis ne fait que ce qui
-  manque. Un produit déjà là mais différent est refusé, jamais écrasé. Une
-  image Docker absente est nommée avec la commande `docker pull` qui manque.
-  Le correctif de production attendu a le SHA-256 `9ccbee3f…`.
+  manque, dossiers en 700 et secrets en 600. Un produit déjà là mais
+  différent est refusé, jamais écrasé. Une image Docker absente est nommée
+  avec la commande `docker pull` qui manque. Le correctif de production
+  attendu a le SHA-256 `9ccbee3f…`. Au labo final, elle a pris 36,9 s,
+  cache chaud.
+- **Mettre à jour `outils.json`.** Une version nouvelle du code peut écrire un
+  `outils.json` différent (291682d y a ajouté `import.verifier` et
+  `import.verrou`). La préparation refuse alors l'ancien (code 10), en
+  nommant les clés qui diffèrent, jamais leurs valeurs, et le remède :
+  retirer `~/.config/nel3ab/lbp/outils.json`, puis relancer la préparation,
+  qui reste son seul écrivain. Il en va de même pour `lbp.json`.
 - **L'import** est rejouable : il lit d'abord ce que Refresh a déjà, et ne
   republie rien. Code 10 : refusé avant tout travail ; 11 : arrêté après le
-  début, relancer la même commande. Il refuse de partir pendant que l'unité
-  tourne, et l'unité refuse pendant qu'il tourne. Si un import tué net laisse
-  ses conteneurs, le suivant refuse de partir ; depuis `~/nel3ab-retro`,
+  début, relancer la même commande.
+- **L'import et l'unité.** Tant que les services de l'unité tournent,
+  l'import refuse (10) et le dit, avant toute ligne de commande de Refresh
+  et tout conteneur : une ligne de commande arrêterait le travail de fond du
+  Refresh de l'unité. Sinon il tient le verrou commun des services jusqu'à
+  sa fin, et l'unité ne peut pas partir entre-temps ; elle refuse aussi
+  tant qu'un conteneur de l'import tourne. Si un import tué net laisse ses
+  conteneurs, le suivant refuse de partir ; depuis `~/nel3ab-retro`,
   `/usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-arreter` les
-  arrête. Les rôles d'`archive` et de `nel3ab-import` sont rendus à la fin,
-  sur un signal aussi, et encore au début de l'import suivant.
+  arrête. Si le réseau du jeu reste ensuite, son message nomme les
+  conteneurs que Docker y dit attachés.
+- **Les rôles.** `archive` ne reçoit Trusted que s'il reste à publier,
+  `nel3ab-import` Curator que s'il reste à compléter. Ils sont rendus à la
+  fin, sur un signal aussi, et encore au début de l'import suivant.
 - **Les modèles** : une commande relancée garde les modèles déjà faits qui
   tiennent leur manifeste, et construit seulement ceux qui manquent. Un modèle
-  figé ne se réécrit jamais ; le refaire demande de le retirer à la main. Lire
-  `moteurs/rpcs3/lbp/lune-lbp3.md` avant le feu vert : les 61 niveaux de la
-  lune, dont des titres d'horreur.
+  figé ne se réécrit jamais ; le refaire demande de le retirer à la main. Le
+  labo final a construit les trois en 1,27 s depuis les mêmes sources.
+  Garder `final/salles/sources/` tant que les modèles de production ne sont
+  pas construits. Lire `moteurs/rpcs3/lbp/lune-lbp3.md` avant le feu vert :
+  les 61 niveaux de la lune, dont des titres d'horreur.
 - **La vérification** doit dire qu'aucun utilisateur de Refresh ne garde un
   rôle.
 
@@ -1092,7 +1164,10 @@ Enfin la clé `lbp` dans `ps3.json`, et `just deploy-check`.
 - Le journal du worker, à chaque départ LittleBigPlanet : la ligne
   `lbp_rpcs3`, et sa condition quand la salle est hors ligne.
 - `garde.json` de l'emplacement : aucun avertissement « Correctif » ou
-  « RPCN ».
+  « RPCN ». Un échec « RPCN » dit qu'une salle partie en ligne n'a pas pu se
+  connecter : services arrêtés pendant que le réseau du jeu reste, pas de
+  route, ou un login refusé. Une salle partie hors ligne, condition 5
+  comprise, n'a pas cette garde : sa raison est dans le journal du worker.
 - `~/.local/state/nel3ab-abri/etat.json` : `base_lbp` vaut « copiée » tant
   que l'unité tourne ([la copie chiffrée](abri.md)).
 - `just deploy-check` : l'unité installée identique à celle du dépôt, et
@@ -1116,7 +1191,7 @@ dernière copie de la base. Ce retour n'a pas été essayé.
 | `rpcs3-horodate.log`, `shadps4-horodate.log`, `pcsx2-horodate.log` | la sortie du moteur, chaque ligne datée ; rangée avant chaque départ, huit gardées |
 | `journaux/<heure>-<journal>` | le journal propre du moteur de chaque départ, rangé avant le suivant ; huit gardés par nom |
 | `demarrages.jsonl` | un reçu par départ : exécutable et provenance, réglages, affichage, manettes, et pour la PS2 l'empreinte du BIOS et de ses compagnons ; ses erreurs dans `demarrages.err` |
-| `garde.json` | pourquoi la garde a arrêté le moteur, s'il l'a fait (le conteneur sort alors sur 154) ; pour la PS2, sous `avertissements`, les autres erreurs que PCSX2 a signalées sans arrêter la partie (16 textes au plus) ; pour la PS3, sous `avertissements` avec `reglage`, `lu` et `attendu`, un mode de shaders appliqué autre que « Async Recompiler (multi-threaded) », ou aucune ligne « Shader Mode » dans la minute du départ (ADR D74) ; pour une salle LittleBigPlanet en ligne, les réglages « Correctif » et « RPCN » (ADR D81) |
+| `garde.json` | pourquoi la garde a arrêté le moteur, s'il l'a fait (le conteneur sort alors sur 154) ; pour la PS2, sous `avertissements`, les autres erreurs que PCSX2 a signalées sans arrêter la partie (16 textes au plus) ; pour la PS3, sous `avertissements` avec `reglage`, `lu` et `attendu`, un mode de shaders appliqué autre que « Async Recompiler (multi-threaded) », ou aucune ligne « Shader Mode » dans la minute du départ (ADR D74) ; pour une salle LittleBigPlanet en ligne, « Correctif » (aucun correctif du serveur local appliqué dans la minute) et « RPCN » (aucune connexion en 300 s, ou un échec de connexion dit tout de suite) (ADR D81) |
 | `home/.config/rpcs3/rpcn.yml`, `patches/imported_patch.yml`, `patch_config.yml` | une salle LittleBigPlanet en ligne seulement : le compte RPCN de la personne (mode 600, retiré à la fin de la partie) et le correctif du jeu ; une salle hors ligne retire ceux d'un départ précédent |
 | `bios/` | PS2 seulement : `bios.nvm`, `bios.mec` et les points de montage vides du BIOS |
 | `captures/*.png`, `captures/grim.log` | les captures toutes les `captures_s` secondes, et les erreurs de l'outil |

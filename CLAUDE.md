@@ -774,6 +774,12 @@ machine".
   stops its labelled orphans before its first container (ADR D55). A bench
   phase runs detached (`setsid`) and refuses to start beside a bench room
   still running (`banc-stabilite/nettoyer.sh`).
+  On 2026-12-07 a LittleBigPlanet room script held its person's account
+  lock, a `flock`, and the kernel released it when that script was killed
+  by SIGKILL, while its engine stayed logged in to RPCN under dockerd. A
+  second room of the same person went online, then crashed. What a script
+  holds does not cover its containers: mark the container itself with a
+  label, and ask Docker (ADR D81).
 - **Never edit a shell script while bash runs it.** Bash rereads a script by
   byte offset: the same evening, a line inserted above a running `sleep` would
   have made it resume in the middle of earlier lines. Run a frozen copy.
@@ -782,6 +788,14 @@ machine".
   runs `--no-gui`; .NET reads `DOTNET_GCLatencyMode` only in debug runtimes.
   Find the line that reads a knob, in the exact version the room runs, before
   measuring it (ADR D56).
+- **A server's command line is a second instance of that server.** On
+  2026-12-07, Refresh v3.7.2's `--new-user` built a whole server. Its start
+  registered a new background worker, and the running Refresh saw that it
+  had been replaced and stopped its own (`WorkerManager.cs:32` and `:97`,
+  `GameDatabaseContext.Workers.cs:12`): no cleanup, statistics or Cool
+  Levels until a restart. The fake Refresh had no worker, so no test could
+  see it. Before running a server's command line beside it, read what its
+  start registers (ADR D81).
 - **A class one module adds to another's element must not override its
   layout.** On 2026-11-29, Aïn's host class (`position: relative`) beat the
   panel edge's own `position: absolute` at equal specificity, later in the

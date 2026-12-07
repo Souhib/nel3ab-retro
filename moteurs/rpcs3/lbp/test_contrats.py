@@ -131,14 +131,21 @@ class Maison:
         self.lbp_json = self.r.config / "lbp.json"
         self.outils_json = self.r.config / preparer.OUTILS
 
-    def contexte(self, titre: str = "bces01663", emplacement: Path | None = None):
+    def contexte(
+        self,
+        titre: str = "bces01663",
+        emplacement: Path | None = None,
+        tenus: contextlib.ExitStack | None = None,
+    ):
         """Ce que l'adaptateur lit d'une partie: ps3.json à côté du dossier `lbp/`, comme
-        `~/.config/nel3ab/ps3.json` à côté de `~/.config/nel3ab/lbp/`."""
+        `~/.config/nel3ab/ps3.json` à côté de `~/.config/nel3ab/lbp/`, et ce que la salle
+        tient jusqu'à sa fin (`tenus`)."""
         return SimpleNamespace(
             config={"lbp": "lbp.json"},
             configuration=self.r.config.parent / "ps3.json",
             titre=titre,
             emplacement=emplacement,
+            tenus=contextlib.ExitStack() if tenus is None else tenus,
         )
 
     def atelier(self) -> adaptateur.Atelier:
@@ -511,9 +518,12 @@ class Chaine(test_modeles.Banc):
     def decider(self, emplacement: str):
         slot = self.dossier / "etat/bces00611" / emplacement
         slot.mkdir(parents=True, exist_ok=True)
-        contexte = self.maison.contexte("bces00611", slot)
-        with mock.patch.object(adaptateur, "executer", self.maison.docker):
-            return adaptateur.decider_l_atelier(contexte)
+        # Une salle qui décide puis se ferme: ce qu'elle tient (le compte) est rendu.
+        with (
+            contextlib.ExitStack() as tenus,
+            mock.patch.object(adaptateur, "executer", self.maison.docker),
+        ):
+            return adaptateur.decider_l_atelier(self.maison.contexte("bces00611", slot, tenus))
 
     def test_en_ligne_puis_hors_ligne_par_la_condition_4_quand_les_services_s_arretent(self):
         decision = self.decider(self.personne)

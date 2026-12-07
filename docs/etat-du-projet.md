@@ -6,6 +6,32 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 7 décembre, la nuit : la ligne de l'exploitant retirée du texte
+d'accueil de notre Refresh, sur la branche `chantier/refresh-archive`,
+toujours ni fusionnée ni en service.** (Carnet : « 7 décembre 2026, la
+nuit : la ligne de l'exploitant retirée du texte d'accueil ». ADR D84,
+« The operator line: the owner's decision, 2026-12-07 » et « The operator
+line removed ».) Sur décision du propriétaire, mot pour mot « Retire cette
+ligne », les conditions que LittleBigPlanet 2 affiche à la connexion ne
+disent plus « nel3ab is operated by Administrator, who you can email at
+refresh@example.com » : notre texte d'accueil, puis le copyright et l'avis
+AGPL de Refresh, rien entre les deux. La retouche le fait dans
+`Refresh.Interfaces.Game`, qu'elle changeait déjà ; un essai C# demande le
+texte entier à la vraie route de Refresh, et la ligne remise exprès le
+rougit. L'image est reconstruite depuis le worktree :
+`sha256:6effa4f8…` (étiquette
+`nel3ab/refresh:v3.7.2-archive.1-20261207T204234Z`) remplace
+`sha256:49188038…` dans `services.py` ; l'ancienne reste sur la machine
+sous son étiquette. Face à l'officielle, toujours six fichiers différents
+par leur seul contenu. `just refresh-essais` complet, 20 min 26 s : la
+suite entière, 583 réussis et les 2 que Refresh saute lui-même, les 16
+essais nel3ab verts, les 18 mutants tués. `just moteurs-test` (728) et
+`just playstation-test` verts ; la porte entière, `just`, verte en
+4 min 26 s (21h07 à 21h12 UTC), sans salle, les épreuves Chrome sautées par
+la règle de D82 (aucun des 27 fichiers changés n'est lu par elles). La mise
+en service reste celle de D84, « Going live », avec ce nouvel identifiant à
+l'étape 1.
+
 **Au 7 décembre, le soir : les manettes branchées, fusionnées dans `main` à
 94094c3 vers 20h55 UTC sur le go du propriétaire, et donc en service à la
 prochaine salle PS3, PS4 ou Xbox 360 (chaque salle lit son script au
@@ -47,32 +73,6 @@ Non prouvé : LittleBigPlanet au-delà du début de « First Steps », LBP2 et
 LBP3, une salle en ligne, un autre jeu qui change de programme, la vibration
 jusqu'au téléphone et celle des moteurs SDL, les profils et les sauvegardes
 vus en vrai.
-
-**Au 7 décembre, la nuit : la ligne de l'exploitant retirée du texte
-d'accueil de notre Refresh, sur la branche `chantier/refresh-archive`,
-toujours ni fusionnée ni en service.** (Carnet : « 7 décembre 2026, la
-nuit : la ligne de l'exploitant retirée du texte d'accueil ». ADR D84,
-« The operator line: the owner's decision, 2026-12-07 » et « The operator
-line removed ».) Sur décision du propriétaire, mot pour mot « Retire cette
-ligne », les conditions que LittleBigPlanet 2 affiche à la connexion ne
-disent plus « nel3ab is operated by Administrator, who you can email at
-refresh@example.com » : notre texte d'accueil, puis le copyright et l'avis
-AGPL de Refresh, rien entre les deux. La retouche le fait dans
-`Refresh.Interfaces.Game`, qu'elle changeait déjà ; un essai C# demande le
-texte entier à la vraie route de Refresh, et la ligne remise exprès le
-rougit. L'image est reconstruite depuis le worktree :
-`sha256:6effa4f8…` (étiquette
-`nel3ab/refresh:v3.7.2-archive.1-20261207T204234Z`) remplace
-`sha256:49188038…` dans `services.py` ; l'ancienne reste sur la machine
-sous son étiquette. Face à l'officielle, toujours six fichiers différents
-par leur seul contenu. `just refresh-essais` complet, 20 min 26 s : la
-suite entière, 583 réussis et les 2 que Refresh saute lui-même, les 16
-essais nel3ab verts, les 18 mutants tués. `just moteurs-test` (728) et
-`just playstation-test` verts ; la porte entière, `just`, verte en
-4 min 26 s (21h07 à 21h12 UTC), sans salle, les épreuves Chrome sautées par
-la règle de D82 (aucun des 27 fichiers changés n'est lu par elles). La mise
-en service reste celle de D84, « Going live », avec ce nouvel identifiant à
-l'étape 1.
 
 **Au 7 décembre, tard le soir : la licence de notre Refresh décidée, et la
 seconde relecture traitée, sur la branche `chantier/refresh-archive`,

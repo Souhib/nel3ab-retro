@@ -11426,18 +11426,14 @@ welcome text at its start only.
    not read); then `just deploy-check`. The welcome text's last line can be
    read in `refreshGameServer.json`; LittleBigPlanet 2 shows it at the next
    login.
-7. D83's reservation was replaced by the real D83 when this branch was
-   rebased onto `main` (a34d28a).
+7. The reservations for D83 and D84 were replaced by the real decisions when
+   this branch was rebased onto `main` (a34d28a, then 9dc8129).
 
 Only step 5 needs **sudo**. To go back: the previous `main`, step 4 again
 (that `main`'s `preparer` writes the old welcome text and the official
 image's command line), and the restart (**sudo**); upstream's job
 recalculates every level back to its own counts (5 min 20 s on the database
 copy).
-
-To go back: the previous `main`, step 4 again, and the restart (**sudo**);
-upstream's job recalculates every level back to its own counts (5 min 20 s
-on the database copy).
 
 ### D85: An empty seat is an unplugged controller for RPCS3, shadPS4 and Xenia, read from the worker's `seats` file, 2026-12-07
 

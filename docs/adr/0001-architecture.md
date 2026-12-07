@@ -11388,8 +11388,11 @@ welcome text at its start only.
    journal line gives the SHA-256 and the version Refresh will print.
 2. With no room container running: `git merge --ff-only` in
    `~/nel3ab-retro`. `main` moved after this branch began (60f43c3, then
-   32d6b82 on the evening of 2026-12-07): rebase the branch on it first, and
-   run the gate and `just refresh-essais` again on the rebased tree.
+   32d6b82 on the evening of 2026-12-07, then 9dc8129 that night, the
+   controllers' D85, while the operator line was removed here): rebase the
+   branch on it first, this branch's D84 taking the place of the
+   reservation that `main` keeps for it, and run the gate and
+   `just refresh-essais` again on the rebased tree.
 3. The push, the owner's decision: `git -C ~/nel3ab-retro push origin
    main`, then `git -C ~/nel3ab-retro ls-remote origin refs/heads/main` must
    print the identifier that `git -C ~/nel3ab-retro rev-parse main` prints.

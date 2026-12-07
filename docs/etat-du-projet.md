@@ -6,6 +6,42 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 7 décembre, la nuit : la seconde relecture de « ma sauvegarde »
+corrigée, la branche `chantier/ma-sauvegarde` remise sur `main` 32d6b82, ni
+fusionnée ni en service.** (Carnet : « 7 décembre 2026, la nuit : la seconde
+relecture de « ma sauvegarde » ». ADR D83, « Second review » et « Ship
+order ».) Le salon écrit dans son journal pourquoi il refuse la liste
+stricte (la console qu'il ne lit pas, rien de la personne). La garde des
+droits de `_ouvrable` et les deux gardes de lien de `trouver` ont leur essai.
+La limite de la liste stricte est dite exactement : une configuration du
+salon qui nomme un autre chemin que celui du worker, dossier lisible ou
+chemin absent, répond encore sans la sauvegarde ; ce comportement reste, la
+raison est dans l'ADR. Une nouvelle page face à un salon d'avant fait moins
+bien que la première page de la branche ; l'ordre de mise en service
+l'exclut. Le contrôle rouge des parcours lit la première page de D83 à son
+nouveau nom, 122d382 (082b80e avant la remise).
+La porte entière, verte du premier coup : 34 min 48 s (19h16 à 19h50 UTC),
+179 étapes vertes dans les sept épreuves Chrome ; le contrôle rouge des
+parcours, rouge comme attendu à ses 22 passages sur 18 pages.
+
+- **Mise en service, dans cet ordre, par le propriétaire.**
+  1. Aucune salle ouverte : aucun `nel3ab-worker@N` actif, aucun conteneur
+     de salle.
+  2. Dans `/home/souhib/nel3ab-retro`, sur `main` :
+     `git merge --ff-only chantier/ma-sauvegarde`.
+  3. `sudo bash deploy/mettre-en-service.sh` (la seule étape avec sudo) :
+     il redémarre le salon, la boîte noire et Caddy, et finit par
+     `just deploy-check`. Continuer seulement si ce contrôle est vert : il
+     dit que le salon tourne avec le code fusionné.
+  4. `cd core && cargo build --release -p nel3ab-worker`, sans sudo, toujours
+     sans salle ouverte : la page est dans ce programme, et la prochaine
+     salle le prend.
+  5. `just deploy-check` encore : aucun service ne tourne avec un code plus
+     ancien que le sien.
+  6. Dans une vraie salle : un jeu avec une sauvegarde propose « ma
+     sauvegarde » et sa date, un jeu sans montre la ligne grisée, et
+     `journalctl -u nel3ab-control | grep "liste stricte"` reste vide.
+
 **Au 7 décembre, le soir : la relecture de « ma sauvegarde » corrigée, sur la
 branche `chantier/ma-sauvegarde`, ni fusionnée ni en service.** (Carnet :
 « 7 décembre 2026, le soir : ce que la relecture de « ma sauvegarde » a
@@ -19,8 +55,10 @@ sa raison, la lecture ne promet plus rien, et « la précédente reste
 conservée » ne se dit qu'avec une sauvegarde d'avant. Les gardes sans essai
 en ont un. Un salon d'avant ignore `strict` : le salon passe en service
 d'abord. La porte entière, verte du premier coup : 34 min 20 s (18h09 à
-18h43 UTC), Jellyfin en transcodage ; le contrôle rouge des parcours,
-22 pages rouges comme attendu ; `save-options-test` vert.
+18h43 UTC), Jellyfin en transcodage, 179 étapes vertes dans les sept
+épreuves Chrome ; le contrôle rouge des parcours, rouge comme attendu à ses
+22 passages sur 18 pages distinctes (« 22 pages » dans la première
+version) ; `save-options-test` vert.
 
 **Au 7 décembre, le soir : des modèles LittleBigPlanet vierges en service
 depuis 18h21 UTC.** (Carnet : « 7 décembre 2026, le soir : un Sackboy que

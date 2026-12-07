@@ -40284,10 +40284,13 @@ La simulation de la marge, avec sa nouvelle limite, est passée dans la
 deuxième porte, sous la charge des salles.
 
 Les pilotes et les bancs ont changé : leurs contrôles rouges ont tourné, un
-par un, après la porte, de 16h48 à 17h23 UTC. Celui des parcours (21 pages,
-dont la nouvelle étape sur la page d'avant), du focus (9), des états de la
-liaison (15), du réglage des touches (6), du cadre (14) et d'Aïn (2) :
-chacun a rougi sur chaque défaut attendu, sans précondition. Celui du salon
+par un, après la porte, de 16h48 à 17h23 UTC. Celui des parcours (21
+passages sur 17 pages, dont la nouvelle étape sur la page d'avant), du
+focus (9 pages), des états de la liaison (15 passages sur 14 pages), du
+réglage des touches (6), du cadre (14, plus le passage de sa garde, qui
+doit rester verte) et d'Aïn (2) : chacun a rougi sur chaque défaut
+attendu, sans précondition. (Recomptés dans leurs journaux le soir même :
+la première version disait « 21 pages » pour 21 passages.) Celui du salon
 n'a pas tourné : son banc et son pilote n'ont pas changé.
 
 ### 7 décembre 2026, le soir : un Sackboy que personne n'a habillé
@@ -40361,16 +40364,19 @@ Un dossier qui n'existe pas encore n'est pas une racine illisible : c'est
 une console où personne n'a encore joué. Le carnet de jeu ne change pas :
 il ne demande pas la liste stricte et montre ce qu'il trouve. Ce contrôle
 coûte 0,037 ms (médiane sur 200 essais, dossiers jetables). Une limite
-reste : le salon répond de ce qu'il lit, pas de la configuration du worker.
-S'il lisait un autre dossier existant que celui du worker, la liste
-répondrait encore sans la sauvegarde. Et une seule console mal lue par le
+reste : le salon répond du dossier que nomme SA configuration, pas de celle
+du worker. Si elle nomme un autre chemin que celui du worker, la liste
+stricte répond encore sans la sauvegarde, dans deux cas et pas un seul
+comme écrit d'abord : un dossier que le salon lit, ou un chemin où rien
+n'existe (voir l'entrée de la nuit). Et une seule console mal lue par le
 salon retire « ma sauvegarde » de tous les jeux, même GameCube : c'est le
 prix d'un salon mal configuré, que la note dit sur chaque fiche.
 
 Une page face à un salon d'avant ce changement envoie `strict=1`, que ce
-salon ignore : elle se comporte alors comme la page d'avant la relecture,
-jusqu'à ce que le salon redémarre. C'est pour ça que le salon passe en
-service d'abord.
+salon ignore. C'est pour ça que le salon passe en service d'abord. (La
+première version disait que la page se comportait alors comme celle d'avant
+la relecture ; c'est faux, elle fait moins bien : voir l'entrée de la
+nuit.)
 
 **Une clé ne suffit pas.** La fiche reliait une sauvegarde à un jeu par sa
 clé, le nom de fichier. Le salon apprend les clés dans le catalogue et dans
@@ -40417,19 +40423,141 @@ rougi ; c'était la suite Vitest entière, lancée à la main.
 **Dans Chrome.** Le banc des parcours sait maintenant jouer un salon qui ne
 lit pas la racine de Dolphin, et l'étape `fiche-ma-sauvegarde` exige qu'on
 n'y voie ni ligne grisée ni conseil. La première page de la branche
-(082b80e), qui lisait la liste sans `strict`, y rougit : « la fiche de
+(082b80e, devenu 122d382 quand la branche a été remise sur main), qui
+lisait la liste sans `strict`, y rougit : « la fiche de
 Mario Party 4 grise « ma sauvegarde » ».
 
 **La porte.** Entière, `just --timestamp local`, verte du premier coup :
 34 min 20 s, de 18h09 à 18h43 UTC, dont 4 min 34 s hors de Chrome et
-29 min 46 s pour les sept épreuves (111 étapes, aucune sur un défaut ni une
-précondition). Jellyfin transcodait pendant toute la porte, et un RPCS3
+29 min 46 s pour les sept épreuves (179 étapes, toutes vertes, aucune sur
+un défaut ni une précondition : 36 pour le focus, 39 pour les états de la
+liaison, 38 pour les parcours, 7 parties pour le téléphone, 11 pour le
+réglage des touches, 25 pour le salon et 23 pour le cadre ; la première
+version disait 111, le compte de quatre pilotes seulement). Jellyfin
+transcodait pendant toute la porte, et un RPCS3
 d'un autre chantier est passé quatre fois dans les relevés ; la pression du
 processeur est montée à 35 % pendant les essais Vitest de la porte
 elle-même, et elle est restée sous 16 % dans Chrome. Le contrôle rouge des
-parcours, le seul dont le pilote a changé, a rougi sur ses 22 pages comme
-attendu, la page 082b80e comprise, en 2 min 20 s. Les options de
-sauvegarde, sur un vrai worker au repos, sont vertes.
+parcours, le seul dont le pilote a changé, a rougi comme attendu à ses 22
+passages, sur 18 pages distinctes (la page de 03b21c0 sert à cinq
+passages), la page 082b80e comprise, en 2 min 20 s ; la première version
+disait « 22 pages ». Les options de sauvegarde, sur un vrai worker au
+repos, sont vertes.
+
+### 7 décembre 2026, la nuit : la seconde relecture de « ma sauvegarde »
+
+Une seconde relecture indépendante de la branche n'a trouvé que des défauts
+faibles : deux gardes du salon sans essai, une phrase que personne ne
+lisait, et trois erreurs de la doc. Aucun ne change ce que voit un joueur
+dont le salon est bien réglé.
+
+**Le salon qui n'a pas le droit de lire.** La liste stricte refuse une
+racine que le salon ne peut pas ouvrir. Le cas d'un fichier posé à la place
+du dossier avait son essai ; celui d'un dossier dont le salon n'a pas les
+droits n'en avait pas. Un essai retire maintenant tous les droits au
+dossier Switch (le « mode 000 » de Linux : personne ne lit, n'écrit ni
+n'entre) : la liste stricte refuse, et le carnet montre ce qu'il trouve,
+rien. Son jumeau, le même dossier lisible, donne la partie aux deux.
+L'essai vérifie d'abord que le mode refuse vraiment la lecture : lancé par
+root, qui passe outre les droits, il ne prouverait rien, et il le dit au
+lieu de passer. Les droits d'origine sont rendus même si l'essai tombe.
+
+**Deux liens sans essai.** Pour lister les sauvegardes, `trouver` refuse un
+lien symbolique posé à la place du dossier d'un jeu, Dolphin ou Switch :
+sans cette garde, la partie d'un autre dossier passerait pour la sienne.
+`presence`, la lecture faite avant une reprise, avait déjà son essai pour
+ce cas ; `trouver` non. Un essai pose le lien pour Dolphin et pour Switch,
+avec chaque fois le jumeau d'un vrai dossier.
+
+**La raison que personne ne lisait.** Quand la liste stricte refuse, le
+salon dit pourquoi : « le salon ne lit pas le dossier des sauvegardes de:
+Switch ». La page ne montre pas ce détail, et personne d'autre ne le
+lisait. Le salon l'écrit maintenant dans le journal du système, comme
+avertissement : `journalctl -u nel3ab-control | grep "liste stricte"`. Le
+message ne nomme que des consoles ; un essai vérifie qu'il ne porte ni
+l'adresse, ni le pseudo, ni l'empreinte, ni le nom du dossier personnel, ni
+un chemin, et que le jumeau (le dossier lu) n'écrit rien. Il fallait le
+niveau « avertissement » : le salon ne règle pas la journalisation de
+Python, et c'est le niveau que Python écrit alors de lui-même sur la sortie
+d'erreur, que systemd range au journal. Vérifié avec la configuration
+d'uvicorn, le serveur du salon : un avertissement arrive, une simple
+information non.
+
+**La limite, dite exactement.** La doc disait que la liste stricte ne voyait
+pas un salon dont la configuration nomme « un autre dossier existant » que
+celui du worker. C'était trop étroit. Le salon lit un dossier absent comme
+« personne n'a encore joué à cette console », parce que l'adaptateur crée
+ce dossier au premier lancement. Une configuration du salon qui nomme un
+chemin où rien n'existe, même pas le dossier parent, répond donc aussi une
+liste vide, alors que le worker écrit ailleurs. Un essai jetable l'a
+montré, puis a été effacé. Ce comportement reste, et la raison est écrite :
+refuser un dossier absent couperait « ma sauvegarde » pour tous les jeux de
+toutes les salles tant qu'une console de la bibliothèque n'a jamais été
+lancée sur la machine (la PS2 avant son premier jeu, par exemple). Pour
+distinguer un dossier que le worker créera d'un chemin qu'il n'utilise
+jamais, il faudrait lire la configuration du worker, et le salon ne lit que
+la sienne.
+
+**Le salon d'avant, mal décrit.** La doc disait qu'une nouvelle page face
+à un salon d'avant se comportait comme la première page de la branche.
+C'est faux. Un salon d'avant ignore `strict` et répond la liste ordinaire,
+que la page ne distingue pas d'une liste stricte. S'il ne lit pas la racine
+d'une console, la page grise « ma sauvegarde » et conseille « nouvelle
+partie », comme avant la relecture, mais sa note dit seulement « nouvelle
+partie pour ton compte », sans un mot de la sauvegarde d'avant, que la
+première page mentionnait à tout le monde. Choisie, « nouvelle partie »
+rangerait la vraie dans l'historique, d'où on peut la sortir à la main,
+mais qu'aucune salle ne montre.
+
+Fallait-il que la page reconnaisse un salon d'avant ? Il faudrait une
+marque qu'un salon d'avant ne peut pas envoyer. La réponse est une simple
+liste, et une liste vide ne porte aucun champ : la marque serait un
+en-tête de la réponse. La page le lirait, et les quatre bancs des pilotes
+qui servent cette liste devraient l'envoyer, avec leurs contrôles rouges à
+refaire. C'est plus large que la relecture, pour un cas que l'ordre de mise
+en service exclut déjà : la page vit dans le programme du worker, elle
+n'arrive dans un navigateur qu'une fois le worker reconstruit et une salle
+lancée dessus. Si le salon redémarre avant, la nouvelle page ne le
+rencontre jamais. L'ordre est donc écrit pas à pas dans l'ADR et dans
+l'état du projet. Le seul cas qu'il ne couvre pas : revenir au salon
+d'avant seul, après le worker. Il faut alors revenir d'abord au worker.
+
+**Les chiffres.** « 111 étapes » ne comptait que quatre des sept pilotes,
+ceux qui écrivent `"resultat":"ok"` ; les sept épreuves ont passé 179
+étapes, toutes vertes. « 22 pages » étaient 22 passages sur 18 pages
+distinctes : la page de main d'avant le thème rétro sert à cinq passages,
+chacun sur d'autres étapes. Le même défaut était dans l'entrée de
+l'après-midi (« 21 pages » pour 21 passages sur 17 pages), corrigé aussi.
+
+**La remise sur main.** Pendant la relecture, `main` avait avancé d'un
+commit, de la doc seulement : les modèles LittleBigPlanet vierges. La
+branche a été remise par-dessus (`git rebase main`). Le carnet et l'état
+du projet se sont heurtés là où les deux ajoutaient une entrée ; les deux
+textes sont gardés, dans l'ordre des heures. Une remise donne un nouveau
+nom à chaque commit de la branche, et le contrôle rouge des parcours lisait
+la première page de la branche par son ancien nom, 082b80e. Ce nom marchait
+encore ici, où l'ancien commit traîne, mais aucune branche ne le contient,
+et un clone ne l'emporte pas. Il lit
+maintenant 122d382, la même page octet pour octet. Le numéro D83 est
+toujours libre sur `main`, et le contrôle des numéros de l'ADR est vert.
+
+**Les mutants.** Chaque garde a été retirée exprès, et son essai a rougi,
+lui seul : la garde des droits (le cas « sans droits » rouge, 105 autres
+essais verts), chacune des deux gardes de lien (son cas rouge, l'autre
+vert), et la ligne du journal.
+
+**La porte.** Entière, `just --timestamp local`, sur la branche remise et
+corrigée, la doc pas encore écrite : verte du premier coup, 34 min 48 s, de
+19h16 à 19h50 UTC, dont 4 min 51 s hors de Chrome et 29 min 57 s pour les
+sept épreuves, 179 étapes vertes, aucune sur un défaut ni une précondition.
+Jellyfin ne transcodait pas. La pression du processeur est restée sous
+21 % dans Chrome, sauf dans les deux dernières minutes, à 37 puis 56 %,
+pendant les essais du serveur LittleBigPlanet d'un autre chantier ; les
+dernières étapes du cadre sont passées quand même. Le contrôle rouge des
+parcours, relancé parce qu'il lit maintenant la page à son nouveau nom, a
+rougi comme attendu à ses 22 passages, sur 18 pages, en 2 min 12 s, la page
+de 122d382 comprise. Aucun pilote ni banc n'a changé : les autres contrôles
+rouges n'ont pas tourné.
 
 ## 12. Glossaire complet
 
@@ -40455,6 +40583,15 @@ répertoire y est un arbre binaire d'entrées, rangées par nom.
 
 **XUID** : l'identifiant d'un profil de joueur Xbox, 16 chiffres
 hexadécimaux. Xenia range un profil dans un dossier qui porte ce nom.
+
+**Journal du système (journald)** : le registre où systemd range ce que
+chaque service écrit sur sa sortie d'erreur, avec l'heure et le nom du
+service. `journalctl -u <service>` le relit.
+
+**Remise d'une branche (rebase)** : rejouer les commits d'une branche
+par-dessus la dernière version de `main`, comme s'ils avaient été écrits
+après elle. Chaque commit rejoué reçoit un nouveau nom (son empreinte) :
+ce qui citait l'ancien nom doit suivre.
 
 **Bouton radio (pastille)** : un choix parmi plusieurs, où cocher l'un
 décoche les autres. Grisé (`disabled`), il se voit mais ne se coche pas, et

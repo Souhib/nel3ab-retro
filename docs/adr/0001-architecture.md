@@ -10303,12 +10303,15 @@ make it, but its data path is a list per game, not a boolean.
    does not read the save root of a console the freshest catalogue has games
    of (its adapter configuration missing, unreadable, or naming a relative
    `state`; a root that exists and does not open), or when no room has a
-   readable catalogue (`sauvegardes.liste_incomplete`). `trouver` skips such
+   readable catalogue (`sauvegardes.liste_incomplete`). Since the second
+   review the lobby also writes that detail into its journal, as a WARNING
+   (`api/routes/profil.py`): the page does not show it. `trouver` skips such
    a root without a word, which the carnet can live with: it shows what it
    finds. The card cannot: it would read « no save » of a game that has one.
    The carnet (`/profil`) and the route without `strict` do not change. A
    root that does not exist yet is a console where nobody has a save (the
-   adapter creates it on the first launch), not an unreadable one. One
+   adapter creates it on the first launch), not an unreadable one; that
+   choice is also the strict list's limit (Not proven). One
    console the lobby cannot read mutes the line for every game, Dolphin
    ones included: the cost of a lobby misconfigured against its workers,
    which the note says on every card.
@@ -10407,8 +10410,9 @@ make it, but its data path is a list per game, not a boolean.
    readable catalogue) and the card says the saves do not read; the carnet
    still lists such saves as « pas relié ».
 
-**Review, 2026-12-07 evening.** An independent review of 082b80e found
-seven defects; each is fixed above or below, or said not fixed.
+**Review, 2026-12-07 evening.** An independent review of 082b80e (122d382
+since the branch was rebased onto 32d6b82, below) found seven defects; each
+is fixed above or below, or said not fixed.
 
 1. (Medium) A console whose root the lobby does not read vanished from the
    list without a word, and the card greyed « ma sauvegarde » and advised
@@ -10428,6 +10432,47 @@ seven defects; each is fixed above or below, or said not fixed.
    Fixed (point 3).
 7. (Before this branch) « la précédente reste conservée » showed with no
    previous save, written outside `lib/mots.ts`. Fixed (point 3).
+
+**Second review, 2026-12-07 night.** A second independent review, of
+05cbcd5 (0dc9ccc since the rebase), found only low defects. Each is fixed
+or said not fixed.
+
+1. (Low) `_ouvrable`'s permission guard had no test. A Switch root in mode
+   000 now answers 503 strict and `[]` without `strict`; its twin, the same
+   root readable, gives the save to both. The test restores the mode in a
+   `finally`, and first requires that the mode really refuses the read (as
+   root it would refuse nothing, and prove nothing).
+2. (Low) Documentation: the limit was written as « another existing
+   folder ». It is wider: a lobby `state` naming an absolute path that does
+   not exist answers `200 []` too. Written exactly in Not proven, with why
+   the behaviour stays.
+3. (Low) Documentation: the ship order said that a new page facing an old
+   lobby « keeps the behaviour of 082b80e ». It does not, and it is worse
+   there; corrected in Ship order, which also says why the order suffices
+   and gives the steps.
+4. (Low) Documentation: « 111 steps » counted four of the seven proofs;
+   the seven passed 179 steps. The logbook's and the state page's « 22
+   pages » were 22 runs over 18 distinct pages. Recounted in the logs,
+   corrected below (Measured).
+5. (Low) `trouver`'s two link guards, on the Dolphin game's folder
+   (`_dossier(dolphin / jeu)`) and on an adapter title's folder
+   (`_dossier(racine / titre)`), had no test. One test, a link in place of
+   the game's folder for Dolphin and for Switch, each with its ordinary
+   twin.
+6. (Trifle) The 503's detail, the console the lobby does not read, was read
+   by nobody. The lobby writes it into its journal (point 1); a test reads
+   the record, its level, and that it names no address, nickname, print,
+   personal folder or path, and its twin that a read root writes nothing.
+
+The branch was also rebased onto `main` 32d6b82 (D81's templates, documents
+only) the same night, with `git rebase main`. The logbook and state page
+conflicted where both added an entry; both texts are kept, in date order.
+The rebase renamed every commit of the branch: 082b80e is 122d382, and
+`parcours-navigateur-rouge`, which read the first D83 page with
+`git show 082b80e`, now reads it from 122d382, the same page byte for byte
+(sha256 c2000728…). The old name still resolved in this repository, from
+its reflog, but no branch or tag contains it, so a clone does not carry it. `tools/adr-numeros.py` is green; no work site holds D83 on
+`main`.
 
 **Proof.**
 
@@ -10495,21 +10540,24 @@ seven defects; each is fixed above or below, or said not fixed.
   sauvegarde de ce jeu »), added to `parcours-navigateur-rouge`. Since the
   review, the bench's « sans-racine » state answers like a lobby that does
   not read the Dolphin root, and the step requires no line and the note on
-  Mario Party 4's card. The page of 082b80e, which read the list without
-  `strict`, is red there (« le salon ne lit pas la racine GameCube, et la
-  fiche de Mario Party 4 grise « ma sauvegarde » »), and joined
-  `parcours-navigateur-rouge`.
+  Mario Party 4's card. The page of 082b80e (122d382 since the rebase),
+  which read the list without `strict`, is red there (« le salon ne lit
+  pas la racine GameCube, et la fiche de Mario Party 4 grise « ma
+  sauvegarde » »), and joined `parcours-navigateur-rouge`.
   `save-options.mjs` (real idle worker, four consoles) checks the line per
   console against the list it serves, and the mute case
   (`just save-options-test`, green).
 - The drivers and benches changed, so their negative controls ran one by
   one after the gate, 16:48:17 to 17:23:44 UTC, each « rouge comme
   attendu » with nothing missing and no precondition:
-  `parcours-navigateur-rouge` (21 runs, the new page included, 2 min 7 s),
-  `focus-navigateur-rouge` (9 pages, 1 min 57 s), `etats-navigateur-rouge`
-  (15, 15 min 50 s), `reglage-navigateur-rouge` (6, 1 min 4 s),
-  `cadre-navigateur-rouge` (14, 9 min 17 s), `mascotte-navigateur-rouge`
-  (2, 5 min 12 s). `salon-navigateur-rouge` did not run: its bench and
+  `parcours-navigateur-rouge` (21 runs over 17 distinct pages, the new
+  page included, 2 min 7 s), `focus-navigateur-rouge` (9 pages, 1 min 57 s),
+  `etats-navigateur-rouge` (15 runs over 14 pages, 15 min 50 s),
+  `reglage-navigateur-rouge` (6, 1 min 4 s), `cadre-navigateur-rouge` (14
+  red runs on 14 pages, and the guard's own green run on 03b21c0, 9 min
+  17 s), `mascotte-navigateur-rouge` (2, 5 min 12 s); counted again in
+  their logs at the second review, where the first text said « pages » of
+  runs. `salon-navigateur-rouge` did not run: its bench and
   driver did not change. `just navigateur-hors-porte` did not run either,
   though `salle-telephone.mjs`'s held parts use its changed interception.
 - The benches that give an identity (`etats-banc.mjs`, `parcours-banc.mjs`,
@@ -10557,6 +10605,25 @@ seven defects; each is fixed above or below, or said not fixed.
   removed from the read key, guard kept (« expected false to be true » in
   the identity test); an entry without a console code accepted; the keyless
   note dropped.
+- Mutants of the second review, each applied in place, seen red, then
+  restored (`git diff` empty after each). `_ouvrable` reading
+  `PermissionError` as openable (`except (FileNotFoundError,
+  PermissionError): return True`): `[sans-droits]` red at
+  `test_profil.py:1612`, « assert (200, []) == (503, 'le sal...i en ont
+  une') », the only failure of `test_profil.py` and `test_sauvegardes.py`
+  (1 failed, 105 passed). `trouver` without `_dossier(dolphin / jeu)`:
+  `[dolphin]` red at `test_sauvegardes.py:266`, « assert [('dolphin',
+  'melee-iso')] == [] », `[switch]` green. `trouver` without
+  `_dossier(racine / titre)`: `[switch]` red at the same line, « assert
+  [('switch', '...de00862a000')] == [] », `[dolphin]` green. The journal
+  line removed: `test_le_refus_de_la_liste_stricte_est_ecrit_au_journal_du_salon`
+  red at `test_profil.py:1637`, « assert [] == [(30, 'liste ... en ont
+  une')] ».
+- The limit of the second review's point 2, reproduced once in a throwaway
+  lobby test (deleted after): a Switch save on disk, the lobby's `state`
+  naming `<tmp>/nulle-part/etat-switch`, whose parent does not exist
+  either: strict `200 []`; the same with an empty existing folder:
+  `200 []`.
 
 **Measured** (synthetic folders, never the machine's saves; a PS3 room ran
 on the machine, `rpcs3` at 350 to 660 % of a core).
@@ -10588,20 +10655,49 @@ on the machine, `rpcs3` at 350 to 660 % of a core).
   pressure stayed under 33 % (read every 30 s).
 - After the review: `liste_incomplete`, the strict check, 0.037 ms median
   (max 0.070 ms) over 200 runs, eight consoles and a library of 400 games,
-  throwaway folders. The gate, `just --timestamp local` on 6dd64d2 with the
-  documentation still unwritten, **green** at the first run, 18:09:31 to
-  18:43:51 UTC: **34 min 20 s**, 4 min 34 s outside Chrome, 29 min 46 s for
-  the seven proofs (`focus-navigateur` 184 s, `etats-navigateur` 714 s,
+  throwaway folders. The gate, `just --timestamp local` on 6dd64d2 (before
+  the rebase) with the documentation still unwritten, **green** at the first
+  run, 18:09:31 to 18:43:51 UTC: **34 min 20 s**, 4 min 34 s outside
+  Chrome, 29 min 46 s for the seven proofs (`focus-navigateur` 184 s, `etats-navigateur` 714 s,
   `parcours-navigateur` 112 s, `salle-telephone` 159 s,
   `reglage-navigateur` 53 s, `salon-navigateur` 52 s, `cadre-navigateur`
-  512 s), 111 steps ok and none on a defect or a precondition. Jellyfin
+  512 s), **179 steps**, all green, none on a defect or a precondition:
+  `focus-navigateur` 36 « passe », `etats-navigateur` 39 « ok »,
+  `parcours-navigateur` 38, `salle-telephone` 7 parts, `reglage-navigateur`
+  11, `salon-navigateur` 25 and `cadre-navigateur` 23, each equal to the
+  « N étape(s) lancée(s) » line of its driver (the first text said « 111
+  steps ok », the four drivers that write `"resultat":"ok"`). Jellyfin
   transcoded during the whole run (three `jellyfin-ffmpeg` processes); an
   RPCS3 process of another work site showed in 4 of 69 readings; the
   processor's pressure (`some`, 10 s) peaked at 35 % during the gate's own
   Vitest and stayed under 16 % in Chrome. `parcours-navigateur-rouge`,
-  the only control whose driver changed, 18:44:15 to 18:46:35: 22 runs,
-  each « rouge comme attendu », none missing, none on a precondition, the
-  082b80e page included. `just save-options-test`: green.
+  the only control whose driver changed, 18:44:15 to 18:46:35: 22 runs
+  over 18 distinct pages (`main.html`, the page of 03b21c0, serves five
+  runs), 50 steps on their named defect, each run « rouge comme attendu »,
+  none missing, none on a precondition, the 082b80e page included (the
+  logbook and the state page said « 22 pages »). `just save-options-test`:
+  green.
+- After the second review: the gate, `just --timestamp local` on d7b9195
+  (the branch rebased, the lobby fixes and tests, the red control's new
+  name; the documentation still unwritten), **green** at the first run,
+  19:16:02 to 19:50:50 UTC: **34 min 48 s**, 4 min 51 s outside Chrome,
+  29 min 57 s for the seven proofs (`focus-navigateur` 187 s,
+  `etats-navigateur` 718 s, `parcours-navigateur` 112 s, `salle-telephone`
+  158 s, `reglage-navigateur` 51 s, `salon-navigateur` 53 s,
+  `cadre-navigateur` 518 s), 179 steps, all green (36, 39, 38, 7, 11, 25
+  and 23, each equal to its driver's « lancée(s) » line), none on a defect
+  or a precondition. The lobby's suite: 1,935 tests. Jellyfin did not
+  transcode; an RPCS3 process showed in 3 of 70 readings. The processor's
+  pressure (`some`, 10 s, read every 30 s) peaked at 49 % during the gate's
+  own Vitest and stayed under 21 % in Chrome, except 37 % at 19:48 and 54
+  to 56 % at 19:50, during `cadre-navigateur`'s last steps, which passed;
+  at 19:51 the busiest processes were another work site's LittleBigPlanet
+  server tests (`dotnet`, `postgres`). `parcours-navigateur-rouge`, run
+  because its recipe now reads 122d382, 19:51:10 to 19:53:22: 22 runs over
+  18 distinct pages, 50 steps on their named defect, each run « rouge comme
+  attendu », none missing, none on a precondition; its `sans-strict.html`
+  is c2000728…, the page of 082b80e. The other controls did not run: no
+  driver or bench changed.
 
 **Also.** `front/src/media/marge.test.ts`: its five replays of 2 × 120
 simulated seconds took 5.3 to 6.2 s in the whole Vitest suite while the PS3
@@ -10618,10 +10714,23 @@ assertion is on the instant the page gives up.
   player or a screen reader.
 - The degraded case of point 5 (no readable catalogue) is reproduced in a
   lobby test since the review, not on the machine.
-- The strict list vouches for what the lobby reads, not for the worker's
-  configuration: a lobby whose configuration names another existing folder
-  than the worker's would still answer a list without the save. The
-  reviewer's cases (absent, unreadable, relative) are refused.
+- The strict list vouches for the root that the lobby's own
+  configuration names, not for the worker's. When that configuration names
+  an absolute path other than the worker's, the strict list answers
+  `200` without the save in two cases (the first text named only the
+  first): the path is a folder the lobby can list, or **nothing exists at
+  that path**, even its parent: `_ouvrable` reads `FileNotFoundError` as
+  « nobody has played this console yet ». Both reproduced (Proof). Refused:
+  a configuration that is missing, not JSON, or names a relative `state`; a
+  root that is a file; a root the lobby may not list (mode 000). The
+  missing root is kept on purpose: an adapter creates its root at its first
+  launch, so a console of the library that nobody has launched on this
+  machine yet has none (the PS2's, before the first PS2 game), and
+  refusing it would mute « ma sauvegarde » for every game of every room;
+  `test_la_liste_stricte_ne_juge_que_les_consoles_de_la_bibliotheque`
+  pins it for Dolphin. Telling a root the worker will create from a path
+  the worker never uses would need the worker's own configuration, which
+  the lobby reads only through its own setting.
 - One console the lobby does not read mutes « ma sauvegarde » for every
   game of the room, Dolphin ones included. No room was seen in that state.
 - `POST /api/salles` with `sauvegarde: 2` (D17) is not checked: no page
@@ -10634,6 +10743,44 @@ lobby first, then the worker, which carries the page. An old page facing
 the new lobby still offers « ma sauvegarde » everywhere; chosen without a
 save, the launch is refused and the page shows the lobby's sentence. The
 new page facing an old lobby reads `cle` (no `cles`) and gets no refusal
-from `begin`: it works, short of the two-files case. An old lobby ignores
-`strict` and answers the plain list: the new page then keeps the behaviour
-of 082b80e, the review's first defect included, until the lobby restarts.
+from `begin`: it works, short of the two-files case. An old lobby also
+ignores `strict` and answers the plain list, which the page cannot tell
+from a new lobby's answer. If that old lobby does not read a console's
+root, the page does not « keep the behaviour of 082b80e », as first
+written: it greys « ma sauvegarde » with « pas encore de sauvegarde de ce
+jeu : « nouvelle partie » la crée », and its note says « nouvelle partie
+pour ton compte » with no word of the previous save, which 082b80e's page
+mentioned to every identity. « nouvelle partie » would then move the real
+save into `history/`, where it stays but no room shows it.
+
+That case needs the order broken. The page lives in the worker's binary:
+it reaches a browser only once the worker is rebuilt and a room starts on
+it, so a lobby restarted first never meets it. The order therefore
+suffices, and the page does not test for a strict lobby. Doing so would
+need a mark that an old lobby cannot send (a response header: the answer
+is a bare list, and an empty list carries no field), read by the page and
+served by the four benches that answer the list (`etats-banc.mjs`,
+`parcours-banc.mjs`, `salle-telephone.mjs`, `save-options.mjs`), with
+their negative controls: a wider change than this review's, for a case the
+order already excludes. A lobby rolled back alone after the worker would
+open it again: roll back the worker first.
+
+The steps, in this order. The owner runs each of them; only the third
+needs sudo.
+
+1. No room open: no `nel3ab-worker@N` active and no room container. The
+   main tree changes only by a fast-forward merge while no room runs.
+2. In `/home/souhib/nel3ab-retro`, on `main`:
+   `git merge --ff-only chantier/ma-sauvegarde`.
+3. `sudo bash deploy/mettre-en-service.sh`: it installs the units, imports
+   the lobby with the interpreter systemd will run, restarts the lobby, the
+   black box and Caddy, and ends with `just deploy-check`. Go on only if
+   that check is green, which says that the lobby runs the merged code.
+4. `cd core && cargo build --release -p nel3ab-worker`, without sudo and
+   still with no room open. The page is in this binary; the next room
+   start takes it.
+5. `just deploy-check` again: no service runs older code than it executes.
+6. In a real room, a game with a save shows « ma sauvegarde » with its
+   date, and a game without one shows the grey line.
+   `journalctl -u nel3ab-control | grep "liste stricte"` stays empty;
+   otherwise it names the console whose root the lobby does not read.

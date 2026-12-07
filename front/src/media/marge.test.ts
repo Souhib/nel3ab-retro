@@ -199,8 +199,9 @@ describe("le basculement en demi-format sur un lien trop étroit", () => {
   // Vitest. Mesuré le 7 décembre 2026, pendant qu'une salle PS3 tournait
   // (rpcs3 à 350 à 475 % d'un cœur, /proc/pressure/cpu « some » à 18 à 39 %
   // sur 10 s) : 1,9 à 3,9 s par cas lancés seuls, 5,3 à 6,2 s dans la suite
-  // entière. Deux passages de suite sur deux ont rougi la porte de
-  // `chantier/ma-sauvegarde` sur ces seuls cas, sans défaut. Le délai ne
+  // entière. Deux passages de suite sur deux de la suite Vitest entière,
+  // lancée à la main sur `chantier/ma-sauvegarde`, ont rougi sur ces seuls
+  // cas, sans défaut ; la porte n'est jamais tombée sur eux. Le délai ne
   // juge rien : l'assertion porte sur le moment où la page renonce.
   for (const megabits of [2, 4, 6, 7, 8]) {
     it(`renonce de la même façon qu'avant à ${megabits} Mbit/s pour un flux de 8`, () => {

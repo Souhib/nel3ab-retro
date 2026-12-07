@@ -50,6 +50,13 @@ EMPREINTE_FAUX_BINAIRE = hashlib.sha256(FAUX_BINAIRE).hexdigest()
 MOT_DE_PASSE = "0123456789abcdef" * 4
 
 
+#: Le fichier des chiffres de l'archive au plus court (ADR D84): ce que `demarrer` vérifie.
+CHIFFRES = {
+    "format": services.FORMAT_CHIFFRES,
+    "levels": {"1" * 40: {"hearts": 1, "plays": 1, "uniquePlays": 1, "completions": 0}},
+}
+
+
 def preparer_racines(racine: Path) -> services.Racines:
     """Ce que `preparer.py` laisse, au plus court: le départ n'en lit pas davantage."""
     r = services.racines(racine / "maison")
@@ -70,14 +77,22 @@ def preparer_racines(racine: Path) -> services.Racines:
     secret = r.config / services.MOT_DE_PASSE_POSTGRES
     secret.write_text(MOT_DE_PASSE, encoding="utf-8")
     secret.chmod(0o600)
+    (r.figes / services.CHIFFRES).write_text(json.dumps(CHIFFRES), encoding="utf-8")
     return r
 
 
-def faux_docker(**changes) -> FauxDocker:
+def etat_docker(**changes) -> dict:
+    """Le faux Docker d'une machine prête: les images présentes, la nôtre de Refresh avec ses
+    étiquettes (ADR D84)."""
     etat = essai.etat_neuf()
     etat["images"] = list(services.IMAGES.values())
+    etat["etiquettes"] = {services.IMAGES["refresh"]: dict(services.ETIQUETTES_REFRESH)}
     etat.update(changes)
-    return FauxDocker(etat)
+    return etat
+
+
+def faux_docker(**changes) -> FauxDocker:
+    return FauxDocker(etat_docker(**changes))
 
 
 def sans_attente(_secondes: float) -> None:
@@ -244,7 +259,8 @@ class Demarrer(Essai):
                 )
                 image = next(m for m in argv[2:] if not m.startswith("-"))
                 self.assertIn(image, services.IMAGES.values())
-                self.assertRegex(image, r"@sha256:[0-9a-f]{64}$")
+                # Par empreinte, ou, pour notre Refresh (ADR D84), par son identifiant.
+                self.assertRegex(image, r"(@|^)sha256:[0-9a-f]{64}$")
         # Les niveaux et le secret en lecture seule.
         refresh = next(a for a in docker.lances() if "--name=nel3ab-lbp-refresh" in a)
         self.assertIn(f"--volume={self.r.etat / 'niveaux'}:/var/dry:ro", refresh)
@@ -310,7 +326,7 @@ class Demarrer(Essai):
         avant = len(docker.appels)
         self.assertEqual(self.demarrer(docker), services.REFUS)
         apres = docker.appels[avant:]
-        self.assertEqual([a[1] for a in apres], ["version", "ps"])
+        self.assertEqual([a[1] for a in apres], ["version", "image", "ps"])
         self.assertIn("déjà en marche", self.sortie.getvalue())
 
     def test_un_conteneur_arrete_est_retire_apres_son_journal(self):
@@ -504,8 +520,7 @@ class DockerSignale(FauxDocker):
     appel donné: le signal arrive comme celui de systemd, pendant que le module attend."""
 
     def __init__(self, declencheur, numero: int):
-        etat = essai.etat_neuf()
-        etat["images"] = list(services.IMAGES.values())
+        etat = etat_docker()
         super().__init__(etat)
         self.declencheur = declencheur
         self.numero = numero
@@ -626,8 +641,7 @@ class VerrouObserve(FauxDocker):
     """Le faux docker qui note, à chaque commande, si le verrou commun est tenu par un autre."""
 
     def __init__(self, r: services.Racines):
-        etat = essai.etat_neuf()
-        etat["images"] = list(services.IMAGES.values())
+        etat = etat_docker()
         super().__init__(etat)
         self.chemin = r.etat / services.VERROU
         self.vus: list[tuple[list[str], bool]] = []
@@ -832,10 +846,91 @@ class Preparation(Essai):
 
     def test_une_image_absente_fait_echouer_sans_rien_tirer(self):
         docker = faux_docker()
-        docker.etat["images"].remove(services.IMAGES["refresh"])
+        docker.etat["images"].remove(services.IMAGES["postgres"])
         self.assertEqual(self.demarrer(docker), services.ECHEC)
         self.assertIn("No such image", self.sortie.getvalue())
         self.assertEqual(docker.etat["conteneurs"], {})
+
+    def test_notre_refresh_absent_refuse_avant_tout_conteneur_et_dit_comment_le_construire(self):
+        """ADR D84: l'image se construit sur cette machine, aucun registre ne la sert."""
+        for depart in (self.demarrer, self.import_demarrer):
+            with self.subTest(depart=depart.__name__):
+                self.sortie.morceaux.clear()
+                docker = faux_docker()
+                docker.etat["images"].remove(services.IMAGES["refresh"])
+                self.assertEqual(depart(docker), services.REFUS)
+                self.assertEqual(docker.lances(), [])
+                self.assertEqual(docker.etat["reseaux"], {})
+                self.assertIn("notre image de Refresh", self.sortie.getvalue())
+                self.assertIn("moteurs.rpcs3.lbp.refresh.construire", self.sortie.getvalue())
+
+    def test_une_autre_image_sous_notre_identifiant_refuse_par_ses_etiquettes(self):
+        """Jumeaux: chaque étiquette changée, puis absente, puis aucune; nos étiquettes passent."""
+        cas = {
+            **{
+                f"{cle} changée": {**services.ETIQUETTES_REFRESH, cle: "autre"}
+                for cle in services.ETIQUETTES_REFRESH
+            },
+            "correctif absent": {
+                k: v
+                for k, v in services.ETIQUETTES_REFRESH.items()
+                if k != "nel3ab.refresh.correctif"
+            },
+            "aucune étiquette": None,
+        }
+        for nom, etiquettes in cas.items():
+            with self.subTest(cas=nom):
+                self.sortie.morceaux.clear()
+                docker = faux_docker(etiquettes={services.IMAGES["refresh"]: etiquettes})
+                self.assertEqual(self.demarrer(docker), services.REFUS)
+                self.assertEqual(docker.lances(), [])
+                self.assertIn("n'est pas notre Refresh", self.sortie.getvalue())
+        self.assertEqual(self.demarrer(faux_docker()), 0)
+
+    def test_les_chiffres_de_l_archive_manquants_ou_mal_formes_refusent_avant_docker(self):
+        """Refresh refuserait de démarrer sans eux, mais la sonde ne le dirait qu'après 90 s."""
+        chemin = self.r.figes / services.CHIFFRES
+        bon = chemin.read_text(encoding="utf-8")
+        cas = {
+            "absent": None,
+            "pas du JSON": "{",
+            "une liste": "[]",
+            "autre format": json.dumps({**CHIFFRES, "format": "autre/1"}),
+            "aucun niveau": json.dumps({**CHIFFRES, "levels": {}}),
+            "niveaux en liste": json.dumps({**CHIFFRES, "levels": []}),
+        }
+        for nom, contenu in cas.items():
+            with self.subTest(cas=nom):
+                self.sortie.morceaux.clear()
+                chemin.unlink(missing_ok=True)
+                if contenu is not None:
+                    chemin.write_text(contenu, encoding="utf-8")
+                docker = faux_docker()
+                self.assertEqual(self.demarrer(docker), services.REFUS)
+                self.assertEqual(docker.appels, [])
+                self.assertIn("importer chiffres", self.sortie.getvalue())
+        chemin.unlink(missing_ok=True)
+        chemin.symlink_to(self.dossier / "ailleurs.json")
+        (self.dossier / "ailleurs.json").write_text(bon, encoding="utf-8")
+        self.assertEqual(self.demarrer(faux_docker()), services.REFUS)
+        chemin.unlink()
+        chemin.write_text(bon, encoding="utf-8")
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), 0)
+        refresh = next(a for a in docker.lances() if "--name=nel3ab-lbp-refresh" in a)
+        self.assertIn(f"--volume={chemin}:{services.CHIFFRES_DEDANS}:ro", refresh)
+        self.assertIn(f"--env={services.VARIABLE_CHIFFRES}={services.CHIFFRES_DEDANS}", refresh)
+
+    def import_demarrer(self, docker: FauxDocker) -> int:
+        horloge = Horloge()
+        return services.import_demarrer(
+            self.r,
+            docker,
+            utilisateur="1000:1000",
+            attendre=horloge.attendre,
+            horloge=horloge,
+            maintenant=lambda: 1_796_600_000.0,
+        )
 
 
 class Arreter(Essai):
@@ -1018,14 +1113,23 @@ class Import(Essai):
             ["nel3ab-lbp-import-postgres", "nel3ab-lbp-import-refresh"],
         )
         par_nom = {nom_lance(a): a for a in unite.lances()}
+        # Le seul écart voulu: les chiffres de l'archive (ADR D84), au seul Refresh de l'unité.
+        chiffres = [
+            f"--volume={self.r.figes / services.CHIFFRES}:{services.CHIFFRES_DEDANS}:ro",
+            f"--env={services.VARIABLE_CHIFFRES}={services.CHIFFRES_DEDANS}",
+        ]
+        for option in chiffres:
+            self.assertIn(option, par_nom["nel3ab-lbp-refresh"])
         for argv, service in zip(
             lances, ("nel3ab-lbp-postgres", "nel3ab-lbp-refresh"), strict=True
         ):
             with self.subTest(service=service):
                 self.assertEqual(
-                    sans_nom_ni_etiquette(argv), sans_nom_ni_etiquette(par_nom[service])
+                    sans_nom_ni_etiquette(argv),
+                    [m for m in sans_nom_ni_etiquette(par_nom[service]) if m not in chiffres],
                 )
                 self.assertIn("--label=nel3ab.lbp=import", argv)
+                self.assertFalse(any(services.VARIABLE_CHIFFRES in m for m in argv))
         self.assertEqual(
             {n: c["adresses"] for n, c in docker.etat["conteneurs"].items()},
             {
@@ -1352,8 +1456,7 @@ class CommeLUnite(unittest.TestCase):
         copie.write_text(texte.replace(services.RPCN_FICHIERS["rpcn"], EMPREINTE_FAUX_BINAIRE))
         self.maison = self.dossier / "maison"
         preparer_racines(self.dossier)
-        etat = essai.etat_neuf()
-        etat["images"] = list(services.IMAGES.values())
+        etat = etat_docker()
         self.env = {
             **essai.ecrire_programmes(self.dossier / "faux", etat),
             "HOME": str(self.maison),

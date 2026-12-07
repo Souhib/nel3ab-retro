@@ -102,6 +102,22 @@ class _Tampon:
         return None
 
 
+#: Le fichier des chiffres de l'archive au plus court (ADR D84).
+CHIFFRES = {
+    "format": services.FORMAT_CHIFFRES,
+    "source": {},
+    "levels": {"1" * 40: {"hearts": 1, "plays": 1, "uniquePlays": 1, "completions": 0}},
+}
+
+
+def etat_docker() -> dict:
+    """Le faux Docker d'une machine prête: les images, notre Refresh avec ses étiquettes."""
+    etat = essai_docker.etat_neuf()
+    etat["images"] = list(services.IMAGES.values())
+    etat["etiquettes"] = {services.IMAGES["refresh"]: dict(services.ETIQUETTES_REFRESH)}
+    return etat
+
+
 class Maison:
     """Une maison d'essai préparée par le vrai `preparer.preparer`, avec le faux docker."""
 
@@ -123,11 +139,11 @@ class Maison:
             "config": test_preparer.sha256(test_preparer.CONFIG),
         }
         entrees = preparer.Entrees(archive, correctif, configuration, source, index, empreintes)
-        self.docker = FauxDocker(
-            {**essai_docker.etat_neuf(), "images": list(services.IMAGES.values())}
-        )
+        self.docker = FauxDocker(etat_docker())
         with contextlib.redirect_stdout(io.StringIO()):
             preparer.preparer(self.r, entrees, self.docker, UTILISATEUR, depot=depot)
+        # Les chiffres de l'archive (ADR D84), par leur seul écrivain.
+        importer.ecrire_chiffres(CHIFFRES, dossier / "maison")
         self.lbp_json = self.r.config / "lbp.json"
         self.outils_json = self.r.config / preparer.OUTILS
 
@@ -612,8 +628,7 @@ class ImportCommeLOutil(unittest.TestCase):
         copie.write_text(texte.replace(services.RPCN_FICHIERS["rpcn"], EMPREINTE_RPCN))
         self.maison = Maison(self.dossier / "m", depot=self.depot)
         self.config = commun.lire_config(self.maison.outils_json)
-        etat = essai_docker.etat_neuf()
-        etat["images"] = list(services.IMAGES.values())
+        etat = etat_docker()
         self.env = essai_docker.ecrire_programmes(self.dossier / "faux", etat)
         environnement = mock.patch.dict(
             os.environ, {**self.env, "HOME": str(self.maison.r.etat.parents[3])}

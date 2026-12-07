@@ -25,7 +25,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from moteurs.rpcs3.lbp import commun, essai, importer, preparer
+from moteurs.rpcs3.lbp import commun, essai, importer, preparer, services
 
 
 def sha1(texte: str) -> str:
@@ -787,6 +787,208 @@ class Plan(unittest.TestCase):
         self.assertEqual(import_xml.findtext("name"), "A & <B>")
         self.assertEqual(import_xml.findtext("backgroundGUID"), "42")
         self.assertEqual(import_xml.findtext("rootLevel"), n["racine"])
+
+
+class Chiffres(unittest.TestCase):
+    """`importer.py chiffres` (ADR D84): le fichier des chiffres que notre Refresh ajoute."""
+
+    COLONNES = (
+        "heartCount",
+        "playCount",
+        "uniquePlayCount",
+        "lbp1UniquePlayCount",
+        "lbp3UniquePlayCount",
+        "completionCount",
+        "thumbsup",
+        "thumbsdown",
+    )
+
+    def setUp(self):
+        self._t = tempfile.TemporaryDirectory()
+        self.dossier = Path(self._t.name)
+        self.maison = self.dossier / "maison"
+        self.figes = services.racines(self.maison).figes
+        self.figes.mkdir(parents=True, mode=0o700)
+        self.archive = self.dossier / "dry.db"
+        base = sqlite3.connect(self.archive)
+        base.execute(
+            "CREATE TABLE slot (id INTEGER PRIMARY KEY, rootLevel BLOB, game INT, "
+            + ", ".join(f"{c} INT" for c in self.COLONNES)
+            + ", averageRating REAL)"
+        )
+        # Un niveau par jeu, et le doublon de racine du premier (jamais publié).
+        self.plan = [
+            entree(1, "lbp1"),
+            entree(2, "lbp2"),
+            entree(3, "lbp3"),
+            entree(4, "lbp1", racine=sha1("racine 1"), meme_racine_que=1),
+        ]
+        for n, jeu, valeurs, note in (
+            (self.plan[0], 0, (7769, 129862, 3462, 2152, 580, 45270, 744, 46), 4.061),
+            (self.plan[1], 1, (9005, 102668, 45689, 0, 7844, 1605, 10673, 1), 4.8),
+            (self.plan[2], 2, (5425, 143175, 0, 0, 66331, 12113, 856, 0), 3.0),
+        ):
+            base.execute(
+                "INSERT INTO slot VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (n["id_archive"], bytes.fromhex(n["racine"]), jeu, *valeurs, note),
+            )
+        base.commit()
+        base.close()
+        self.chemin_plan = self.dossier / "plan.json"
+        self.plan_sha256 = importer.ecrire_plan(self.chemin_plan, self.plan, importer.LISTE_RETENUE)
+        self.recu = self.dossier / "recu.json"
+        self.ecrire_recu()
+
+    def tearDown(self):
+        self._t.cleanup()
+
+    def ecrire_recu(self, **changes) -> None:
+        recu = {
+            "plan_sha256": self.plan_sha256,
+            "selection_sha256": importer.LISTE_RETENUE,
+            "echecs": [],
+            "publies": 3,
+            "deja_presents": 0,
+            **changes,
+        }
+        self.recu.write_text(json.dumps(recu), encoding="utf-8")
+
+    def lancer(self) -> tuple[int, list[dict], str]:
+        sortie, erreur = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur):
+            code = importer.principal(
+                [
+                    "chiffres",
+                    "--plan",
+                    str(self.chemin_plan),
+                    "--recu-import",
+                    str(self.recu),
+                    "--archive",
+                    str(self.archive),
+                ],
+                maison=self.maison,
+            )
+        lignes = [json.loads(ligne) for ligne in sortie.getvalue().splitlines()]
+        return code, lignes, erreur.getvalue()
+
+    def test_les_chiffres_d_un_import_complet_par_leur_racine(self):
+        code, lignes, _ = self.lancer()
+        self.assertEqual(code, 0)
+        chemin = self.figes / services.CHIFFRES
+        self.assertEqual(stat.S_IMODE(chemin.stat().st_mode), 0o600)
+        octets = chemin.read_bytes()
+        lu = json.loads(octets)
+        self.assertEqual(lu["format"], services.FORMAT_CHIFFRES)
+        self.assertEqual(lu["source"]["plan_sha256"], self.plan_sha256)
+        self.assertEqual(
+            lu["source"]["recu_sha256"], hashlib.sha256(self.recu.read_bytes()).hexdigest()
+        )
+        self.assertEqual(
+            lu["source"]["archive_sha256"], hashlib.sha256(self.archive.read_bytes()).hexdigest()
+        )
+        self.assertEqual(
+            lu["levels"],
+            {
+                self.plan[0]["racine"]: {
+                    "hearts": 7769,
+                    "plays": 129862,
+                    "uniquePlays": 3462 + 2152 + 580,
+                    "completions": 45270,
+                    "yay": 744,
+                    "boo": 46,
+                    "lbp1StarRating": 4.061,
+                },
+                # LBP2 et LBP3 n'affichent pas d'étoiles: la note de l'archive n'est pas portée.
+                self.plan[1]["racine"]: {
+                    "hearts": 9005,
+                    "plays": 102668,
+                    "uniquePlays": 45689 + 0 + 7844,
+                    "completions": 1605,
+                    "yay": 10673,
+                    "boo": 1,
+                    "lbp1StarRating": None,
+                },
+                self.plan[2]["racine"]: {
+                    "hearts": 5425,
+                    "plays": 143175,
+                    "uniquePlays": 66331,
+                    "completions": 12113,
+                    "yay": 856,
+                    "boo": 0,
+                    "lbp1StarRating": None,
+                },
+            },
+        )
+        (ligne,) = lignes
+        self.assertEqual(ligne["etape"], "chiffres")
+        self.assertEqual(ligne["niveaux"], 3)
+        self.assertEqual(ligne["etoiles_lbp1"], 1)
+        self.assertEqual(ligne["sha256"], hashlib.sha256(octets).hexdigest())
+        # La version de la retouche: les quatre premiers octets, le bit de signe posé.
+        premiers = bytearray(hashlib.sha256(octets).digest()[:4])
+        premiers[0] |= 0x80
+        self.assertEqual(ligne["version_des_statistiques"], int.from_bytes(premiers, signed=True))
+        self.assertLess(ligne["version_des_statistiques"], 0)
+        # Un second passage écrit les mêmes octets: la même version, aucun recalcul de trop.
+        self.assertEqual(self.lancer()[0], 0)
+        self.assertEqual(chemin.read_bytes(), octets)
+
+    def test_la_version_des_statistiques_est_celle_de_la_retouche(self):
+        """Le signe posé sur un premier octet qui l'a déjà (b"a": 0xca) ou non (b"b": 0x3e)."""
+        for contenu in (b"a", b"b", b"c", b"d"):
+            with self.subTest(contenu=contenu):
+                octets = bytearray(hashlib.sha256(contenu).digest()[:4])
+                octets[0] |= 0x80
+                attendue = int.from_bytes(octets, "big", signed=True)
+                self.assertEqual(importer.version_des_statistiques(contenu), attendue)
+                self.assertTrue(-(2**31) <= attendue < 0)
+
+    def refuse(self, motif: str) -> None:
+        code, lignes, erreur = self.lancer()
+        self.assertEqual(code, commun.REFUS)
+        self.assertEqual(lignes, [])
+        self.assertIn(motif, erreur)
+        self.assertFalse((self.figes / services.CHIFFRES).exists())
+
+    def test_un_recu_d_un_autre_plan_ou_incomplet_refuse_sans_rien_ecrire(self):
+        for changes, motif in (
+            ({"plan_sha256": "0" * 64}, "autre plan"),
+            ({"selection_sha256": "0" * 64}, "autre liste"),
+            ({"echecs": [{"id_archive": 2, "status": 500}]}, "échecs"),
+            ({"publies": 2}, "servis"),
+            ({"publies": 0, "deja_presents": 3}, None),
+            ({"publies": "3"}, "servis"),
+        ):
+            with self.subTest(changes=changes):
+                self.ecrire_recu(**changes)
+                if motif is None:
+                    # Jumeau: un second import, tout déjà présent, sert les mêmes niveaux.
+                    self.assertEqual(self.lancer()[0], 0)
+                    (self.figes / services.CHIFFRES).unlink()
+                else:
+                    self.refuse(motif)
+
+    def test_une_ligne_de_l_archive_qui_ne_suit_pas_le_plan_refuse(self):
+        for requete, motif in (
+            ("UPDATE slot SET rootLevel = ? WHERE id = 2", "racine"),
+            ("UPDATE slot SET game = 2 WHERE id = 2", "jeu"),
+            ("UPDATE slot SET heartCount = -1 WHERE id = 2", "heartCount"),
+            ("UPDATE slot SET playCount = 2147483648 WHERE id = 2", "playCount"),
+            ("DELETE FROM slot WHERE id = 3", "absent"),
+        ):
+            with self.subTest(requete=requete):
+                sauve = self.archive.read_bytes()
+                base = sqlite3.connect(self.archive)
+                base.execute(requete, (bytes(20),) if "?" in requete else ())
+                base.commit()
+                base.close()
+                self.refuse(motif)
+                self.archive.write_bytes(sauve)
+        self.assertEqual(self.lancer()[0], 0)
+
+    def test_sans_dossier_fige_rien_n_est_ecrit(self):
+        self.figes.rmdir()
+        self.refuse("preparer.py")
 
 
 if __name__ == "__main__":

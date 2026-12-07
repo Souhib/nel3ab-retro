@@ -1,6 +1,7 @@
 """Ce que Refresh sert après l'import, relu par ses API (`proposition.md` §3.9, « Vérifié après »).
 
-    /usr/bin/python3 -m moteurs.rpcs3.lbp.verifier --plan PLAN [--config CONFIG] [--sortie RAPPORT]
+    /usr/bin/python3 -m moteurs.rpcs3.lbp.verifier --plan PLAN [--config CONFIG] \\
+        [--sortie RAPPORT] [--chiffres ~/.local/share/nel3ab/lbp/chiffres-archive.json]
 
 Pour l'opérateur, les services de l'unité en marche. Aucune salle ne charge ce
 module, et il n'écrit rien dans Refresh : il lit.
@@ -23,6 +24,13 @@ module, et il n'écrit rien dans Refresh : il lit.
    LBP2, LBP3 voit les trois. Le labo serveur l'a vu sur 62 niveaux (20, 40, et
    une page de 50 pleine) ; ici, le total que Refresh annonce est comparé au
    nombre attendu.
+
+4. Avec `--chiffres` (ADR D84) : les chiffres de l'archive arrivés dans les
+   statistiques de chaque niveau titulaire, lus dans la même liste : cœurs,
+   pouces haut et bas, parties uniques, chacun au moins celui du fichier. Notre
+   Refresh les ajoute quand son travail de fond recalcule un niveau, 500 niveaux
+   par minute : un niveau encore en dessous est nommé, et la vérification est
+   fausse. La relancer quelques minutes après le départ de l'unité.
 
 Les services de l'unité ne se redémarrent pas d'ici : un 429 fait attendre la
 fin du blocage (180 s pour les listes) puis reprendre, `ESSAIS_429` fois au plus.
@@ -108,7 +116,35 @@ class Verification:
         return int(total) if total is not None else -1
 
 
-def verifier(plan: list[dict], verification: Verification) -> dict[str, Any]:
+#: Les chiffres du fichier et leur nom dans un niveau de l'API v3 (`ApiGameLevelResponse`).
+CHIFFRES_API = {
+    "hearts": "hearts",
+    "yay": "yayRatings",
+    "boo": "booRatings",
+    "uniquePlays": "uniquePlays",
+}
+
+
+def chiffres_en_dessous(publie: dict, attendus: dict) -> list[str]:
+    """Les chiffres de l'archive qu'un niveau publié n'atteint pas."""
+    return [
+        cle
+        for cle, champ in CHIFFRES_API.items()
+        if not isinstance(publie.get(champ), int) or publie[champ] < attendus[cle]
+    ]
+
+
+def ecarts_de_chiffres(publie: dict, racine: str, chiffres: dict | None) -> list[str]:
+    if chiffres is None:
+        return []
+    if racine not in chiffres:
+        return ["absent du fichier"]
+    return chiffres_en_dessous(publie, chiffres[racine])
+
+
+def verifier(
+    plan: list[dict], verification: Verification, chiffres: dict | None = None
+) -> dict[str, Any]:
     titulaires = [n for n in plan if n["meme_racine_que"] is None]
     serveur = importer.lister(f"byUser?u={importer.ARCHIVE}", verification.demander)
     par_racine = {n["rootLevelHash"]: n for n in serveur}
@@ -123,6 +159,7 @@ def verifier(plan: list[dict], verification: Verification) -> dict[str, Any]:
             continue
         lignes.append(
             {
+                "chiffres": ecarts_de_chiffres(publie, n["racine"], chiffres),
                 "titre": publie.get("title") == n["titre"],
                 "jeu": publie.get("gameVersion") == commun.VERSIONS[n["jeu"]],
                 "team_pick": bool(publie.get("teamPicked")),
@@ -162,6 +199,10 @@ def verifier(plan: list[dict], verification: Verification) -> dict[str, Any]:
         jeu: {"vus": verification.mmpicks(jeu), "attendus": sum(choisis[j] for j in VUS_PAR[jeu])}
         for jeu in commun.TITRES
     }
+    if chiffres is not None:
+        rapport["chiffres_en_dessous"] = {
+            ligne["id_archive"]: ligne["chiffres"] for ligne in lignes if ligne["chiffres"]
+        }
     rapport["attentes_429"] = verification.attentes
     rapport["bon"] = (
         not absents
@@ -174,6 +215,7 @@ def verifier(plan: list[dict], verification: Verification) -> dict[str, Any]:
         and liste_entiere
         and not rapport["roles_non_nuls"]
         and all(v["vus"] == v["attendus"] for v in rapport["jetons"].values())
+        and not rapport.get("chiffres_en_dessous")
     )
     return rapport
 
@@ -183,16 +225,20 @@ def principal(arguments: list[str]) -> int:
     analyse.add_argument("--plan", type=Path, required=True)
     analyse.add_argument("--config", type=Path, default=commun.CONFIG)
     analyse.add_argument("--sortie", type=Path)
+    analyse.add_argument("--chiffres", type=Path)
     options = analyse.parse_args(arguments)
     try:
         plan, _ = importer.lire_plan(options.plan)
         config = commun.lire_config(options.config)
-    except (importer.PlanError, commun.ConfigError, OSError, ValueError) as refus:
+        chiffres = None
+        if options.chiffres is not None:
+            chiffres = json.loads(commun.lire_sans_lien(options.chiffres))["levels"]
+    except (importer.PlanError, commun.ConfigError, OSError, ValueError, KeyError) as refus:
         sys.stderr.write(f"vérification refusée: {refus}\n")
         return commun.REFUS
     try:
         with commun.Relais(config.relais, config.comptes.parent / "relais-verifier.err") as reseau:
-            rapport = verifier(plan, Verification(reseau))
+            rapport = verifier(plan, Verification(reseau), chiffres)
     except (importer.ImportRateError, commun.RelaisError) as rate:
         sys.stderr.write(f"vérification arrêtée: {rate}\n")
         return commun.RATE

@@ -7,7 +7,8 @@ posent en tête du PATH quand ils lancent les vrais modules par `python3 -m`, co
 
 Ce que le faux joue, d'après Docker 29.3.0 au labo du 6 décembre 2026 (`serveur/journaux/
 reseau-inspect.json`) et ses messages: `version`, `ps`, `network ls|inspect|create|rm`, `run`,
-`exec` (pg_isready, pg_dump), `logs`, `stop`, `restart`, `rm`, `image inspect`; `ip -json -4
+`exec` (pg_isready, pg_dump), `logs`, `stop`, `restart`, `rm`, `image inspect` (identifiant,
+étiquettes); `ip -json -4
 route show table all` au format lu sur cette machine. La ligne de commande de Refresh (un
 `run --rm` étiqueté `cli`) ne réussit que si un PostgreSQL qui tourne a l'adresse de `db.json`
 sur un réseau qu'elle rejoint, comme le vrai, qui sinon finit sur une exception (139).
@@ -60,6 +61,8 @@ def etat_neuf() -> dict:
     return {
         "dockerd": True,
         "images": [],
+        #: Les étiquettes de chaque image présente, par sa référence (`image inspect`).
+        "etiquettes": {},
         "reseaux": {},
         "conteneurs": {},
         "routes": [
@@ -276,6 +279,17 @@ class FauxDocker:
         if argv[:3] == ["image", "inspect", "--format"] and len(argv) == 5 and argv[3] == "{{.Id}}":
             if argv[4] in self.etat["images"]:
                 return 0, f"sha256:{argv[4].rpartition(':')[2]}\n".encode(), ""
+            return 1, b"[]\n", f"Error response from daemon: No such image: {argv[4]}\n"
+        # Les étiquettes d'une image (notre Refresh, ADR D84): `null` si elle n'en a aucune,
+        # comme le vrai.
+        if (
+            argv[:3] == ["image", "inspect", "--format"]
+            and len(argv) == 5
+            and argv[3] == "{{json .Config.Labels}}"
+        ):
+            if argv[4] in self.etat["images"]:
+                etiquettes = self.etat.get("etiquettes", {}).get(argv[4])
+                return 0, f"{json.dumps(etiquettes)}\n".encode(), ""
             return 1, b"[]\n", f"Error response from daemon: No such image: {argv[4]}\n"
         raise ValueError("docker")
 

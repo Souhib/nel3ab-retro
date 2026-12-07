@@ -380,9 +380,18 @@ class Preparation(Essai):
         self.assertEqual(list(self.r.config.iterdir()), [])
 
     def test_une_image_absente_refuse_avant_toute_ecriture(self):
-        self.docker.etat["images"].remove(services.IMAGES["refresh"])
-        with self.assertRaisesRegex(RefusError, f"docker pull {services.IMAGES['refresh']}"):
+        self.docker.etat["images"].remove(services.IMAGES["postgres"])
+        with self.assertRaisesRegex(RefusError, f"docker pull {services.IMAGES['postgres']}"):
             self.preparer()
+        self.assertFalse((self.dossier / "maison").exists())
+
+    def test_notre_refresh_absent_dit_la_commande_qui_le_construit(self):
+        """ADR D84: aucun registre ne sert notre image, `docker pull` ne la donnerait pas."""
+        self.docker.etat["images"].remove(services.IMAGES["refresh"])
+        with self.assertRaises(RefusError) as refus:
+            self.preparer()
+        self.assertIn(services.CONSTRUIRE_REFRESH, str(refus.exception))
+        self.assertNotIn("docker pull", str(refus.exception))
         self.assertFalse((self.dossier / "maison").exists())
 
     def test_un_reglage_de_refresh_change_a_la_main_est_refuse(self):

@@ -1,0 +1,507 @@
+diff --git a/RefreshTests.GameServer/GameServer/ContainerPool.cs b/RefreshTests.GameServer/GameServer/ContainerPool.cs
+index a94bd95..c6a1b7d 100644
+--- a/RefreshTests.GameServer/GameServer/ContainerPool.cs
++++ b/RefreshTests.GameServer/GameServer/ContainerPool.cs
+@@ -2,35 +2,60 @@
+ 
+ namespace RefreshTests.GameServer.GameServer;
+ 
++/// <summary>
++/// A database for one test at a time: a Testcontainers PostgreSQL (upstream), or, when
++/// NEL3AB_ESSAI_PG holds a connection string without a database name (nel3ab), a database of its
++/// own on that server. nel3ab runs these tests in the .NET SDK container, without Docker inside it.
++/// </summary>
++public sealed class TestDatabase(string connectionString, PostgreSqlContainer? container)
++{
++    public string ConnectionString { get; } = connectionString;
++    public PostgreSqlContainer? Container { get; } = container;
++}
++
+ public class ContainerPool : IDisposable
+ {
+     public static readonly ContainerPool Instance = new();
+ 
+-    private readonly Queue<PostgreSqlContainer> _containers = [];
++    // nel3ab
++    public const string ServerVariable = "NEL3AB_ESSAI_PG";
++    private readonly string? _server = Environment.GetEnvironmentVariable(ServerVariable);
++    private int _databases;
++
++    private readonly Queue<TestDatabase> _containers = [];
+     private readonly List<PostgreSqlContainer> _allContainers = [];
+ 
+-    public PostgreSqlContainer Take()
++    public TestDatabase Take()
+     {
+-        // PostgreSqlContainer? container = null;
+-        if (this._containers.TryDequeue(out PostgreSqlContainer? container))
++        lock (this._containers)
+         {
+-            return container;
++            if (this._containers.TryDequeue(out TestDatabase? database))
++                return database;
+         }
+-        
+-        container = new PostgreSqlBuilder()
++
++        if (this._server != null)
++        {
++            // EnsureCreated (TestGameDatabaseProvider.Initialize) creates it on first use.
++            int number = Interlocked.Increment(ref this._databases);
++            return new TestDatabase($"{this._server};Database=refresh_essai_{number}", null);
++        }
++
++        PostgreSqlContainer container = new PostgreSqlBuilder()
+             .WithImage("postgres:latest")
+             .WithDatabase("refresh")
+             .Build();
+         
+         container.StartAsync().Wait();
+         
+-        this._allContainers.Add(container);
+-        return container;
++        lock (this._containers)
++            this._allContainers.Add(container);
++        return new TestDatabase(container.GetConnectionString(), container);
+     }
+ 
+-    public void Return(PostgreSqlContainer container)
++    public void Return(TestDatabase database)
+     {
+-        this._containers.Enqueue(container);
++        lock (this._containers)
++            this._containers.Enqueue(database);
+     }
+ 
+     public void Dispose()
+@@ -46,4 +71,4 @@ public class ContainerPool : IDisposable
+         
+         GC.SuppressFinalize(this);
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/RefreshTests.GameServer/GameServer/GameServerTest.cs b/RefreshTests.GameServer/GameServer/GameServerTest.cs
+index 54cc8ec..a4a29e2 100644
+--- a/RefreshTests.GameServer/GameServer/GameServerTest.cs
++++ b/RefreshTests.GameServer/GameServer/GameServerTest.cs
+@@ -1,6 +1,7 @@
+ using Bunkum.Core.Storage;
+ using Bunkum.Protocols.Http.Direct;
+ using NotEnoughLogs;
++using Refresh.Database.Nel3ab;
+ using RefreshTests.GameServer.Logging;
+ using RefreshTests.GameServer.Time;
+ 
+@@ -16,13 +17,13 @@ public class GameServerTest
+     ]);
+     
+     // ReSharper disable once MemberCanBeMadeStatic.Global
+-    protected TestContext GetServer(bool startServer = true, IDataStore? dataStore = null)
++    protected TestContext GetServer(bool startServer = true, IDataStore? dataStore = null, ArchiveLevelStatistics? archive = null)
+     {
+         DirectHttpListener listener = new(Logger);
+         HttpClient client = listener.GetClient();
+         MockDateTimeProvider time = new();
+ 
+-        TestGameDatabaseProvider provider = new(Logger, time);
++        TestGameDatabaseProvider provider = new(Logger, time) { Archive = archive }; // nel3ab
+ 
+         Lazy<TestRefreshGameServer> gameServer = new(() =>
+         {
+diff --git a/RefreshTests.GameServer/GameServer/TestDatabaseConfig.cs b/RefreshTests.GameServer/GameServer/TestDatabaseConfig.cs
+index 567d6fb..d6a1994 100644
+--- a/RefreshTests.GameServer/GameServer/TestDatabaseConfig.cs
++++ b/RefreshTests.GameServer/GameServer/TestDatabaseConfig.cs
+@@ -4,9 +4,9 @@ namespace RefreshTests.GameServer.GameServer;
+ 
+ public class TestDatabaseConfig : IDatabaseConfig
+ {
+-    public TestDatabaseConfig(Testcontainers.PostgreSql.PostgreSqlContainer container)
++    public TestDatabaseConfig(TestDatabase database)
+     {
+-        this.ConnectionString = container.GetConnectionString() + ";Include Error Detail=true";
++        this.ConnectionString = database.ConnectionString + ";Include Error Detail=true";
+         this.PreferConnectionStringEnvironmentVariable = false;
+     }
+     
+diff --git a/RefreshTests.GameServer/GameServer/TestGameDatabaseContext.cs b/RefreshTests.GameServer/GameServer/TestGameDatabaseContext.cs
+index c68270b..2139f00 100644
+--- a/RefreshTests.GameServer/GameServer/TestGameDatabaseContext.cs
++++ b/RefreshTests.GameServer/GameServer/TestGameDatabaseContext.cs
+@@ -1,13 +1,18 @@
+ ﻿using NotEnoughLogs;
+ using Refresh.Common.Time;
+ using Refresh.Database;
+-using Testcontainers.PostgreSql;
++using Refresh.Database.Nel3ab;
+ 
+ namespace RefreshTests.GameServer.GameServer;
+ 
+ public class TestGameDatabaseContext : GameDatabaseContext
+ {
+-    public TestGameDatabaseContext(Logger logger, IDateTimeProvider time, PostgreSqlContainer container) :
+-        base(logger, time, new TestDatabaseConfig(container))
++    public TestGameDatabaseContext(Logger logger, IDateTimeProvider time, TestDatabase database) :
++        base(logger, time, new TestDatabaseConfig(database))
++    {}
++
++    // nel3ab
++    public TestGameDatabaseContext(Logger logger, IDateTimeProvider time, TestDatabase database, ArchiveLevelStatistics? archive) :
++        base(logger, time, new TestDatabaseConfig(database), archive)
+     {}
+ }
+\ No newline at end of file
+diff --git a/RefreshTests.GameServer/GameServer/TestGameDatabaseProvider.cs b/RefreshTests.GameServer/GameServer/TestGameDatabaseProvider.cs
+index 9bd2a68..314520d 100644
+--- a/RefreshTests.GameServer/GameServer/TestGameDatabaseProvider.cs
++++ b/RefreshTests.GameServer/GameServer/TestGameDatabaseProvider.cs
+@@ -1,24 +1,27 @@
+ using NotEnoughLogs;
+ using Refresh.Database;
++using Refresh.Database.Nel3ab;
+ using RefreshTests.GameServer.Time;
+-using Testcontainers.PostgreSql;
+ 
+ namespace RefreshTests.GameServer.GameServer;
+ 
+ public class TestGameDatabaseProvider : GameDatabaseProvider
+ {
+     private readonly MockDateTimeProvider _time;
+-    private readonly PostgreSqlContainer _container;
++    private readonly TestDatabase _container;
+ 
+     public TestGameDatabaseProvider(Logger logger, MockDateTimeProvider time) : base(logger, time)
+     {
+         this._time = time;
+         this._container = ContainerPool.Instance.Take();
+     }
++
++    // nel3ab: the archive counters of the contexts made from now on; null is upstream.
++    public ArchiveLevelStatistics? Archive { get; set; }
+     
+     public override TestGameDatabaseContext GetContext()
+     {
+-        return new TestGameDatabaseContext(this.Logger, this._time, this._container);
++        return new TestGameDatabaseContext(this.Logger, this._time, this._container, this.Archive);
+     }
+ 
+     public override void Initialize()
+diff --git a/RefreshTests.GameServer/Tests/Nel3ab/ArchiveStatisticsTests.cs b/RefreshTests.GameServer/Tests/Nel3ab/ArchiveStatisticsTests.cs
+new file mode 100644
+index 0000000..36920e0
+--- /dev/null
++++ b/RefreshTests.GameServer/Tests/Nel3ab/ArchiveStatisticsTests.cs
+@@ -0,0 +1,312 @@
++using System.Text;
++using Refresh.Database;
++using Refresh.Database.Models.Authentication;
++using Refresh.Database.Models.Levels;
++using Refresh.Database.Models.Statistics;
++using Refresh.Database.Models.Users;
++using Refresh.Database.Nel3ab;
++using Refresh.Interfaces.Game.Endpoints.DataTypes.Request;
++using Refresh.Interfaces.Game.Endpoints.DataTypes.Response;
++using Refresh.Interfaces.Game.Types.Lists;
++using Refresh.Interfaces.Workers.Repeating;
++using Refresh.Workers;
++using RefreshTests.GameServer.Extensions;
++
++namespace RefreshTests.GameServer.Tests.Nel3ab;
++
++/// <summary>
++/// nel3ab: the archive's counters (NEL3AB_ARCHIVE_STATISTICS) added to Refresh's own, so that the
++/// rankings (most hearted, highest rated, most played) order the 2023 archive's levels.
++/// </summary>
++public class ArchiveStatisticsTests : GameServerTest
++{
++    private const string Popular = "1111111111111111111111111111111111111111";
++    private const string LessPopular = "2222222222222222222222222222222222222222";
++    private const string NotRated = "3333333333333333333333333333333333333333";
++    private const string Absent = "4444444444444444444444444444444444444444";
++
++    private static readonly ArchiveLevelCounts PopularCounts = new(7769, 129862, 6194, 45270, 744, 46, 4.25);
++    private static readonly ArchiveLevelCounts LessPopularCounts = new(555, 12201, 591, 21, 67, 3, 2.875);
++    private static readonly ArchiveLevelCounts NotRatedCounts = new(881, 3534, 16, 0, 81, 9, null);
++
++    private static string Entry(string root, ArchiveLevelCounts c) =>
++        $"\"{root}\": {{\"hearts\": {c.Hearts}, \"plays\": {c.Plays}, \"uniquePlays\": {c.UniquePlays}, " +
++        $"\"completions\": {c.Completions}, \"yay\": {c.Yay}, \"boo\": {c.Boo}, " +
++        $"\"lbp1StarRating\": {(c.Lbp1StarRating == null ? "null" : c.Lbp1StarRating.Value.ToString(System.Globalization.CultureInfo.InvariantCulture))}}}";
++
++    private static string FileText(string levels) =>
++        "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"plan_sha256\": \"essai\"}, " +
++        $"\"levels\": {{{levels}}}}}";
++
++    private static readonly string ValidText = FileText(string.Join(", ",
++        Entry(Popular, PopularCounts), Entry(LessPopular, LessPopularCounts), Entry(NotRated, NotRatedCounts)));
++
++    private static ArchiveLevelStatistics Archive() => ArchiveLevelStatistics.Parse(Encoding.UTF8.GetBytes(ValidText), "essai");
++
++    private static GameLevel Publish(TestContext context, GameUser author, string root, TokenGame game = TokenGame.LittleBigPlanet2)
++        => context.Database.AddLevel(new GameLevelRequest { Title = root[..4], RootResource = root }, game, author);
++
++    private static GameLevelStatistics Reload(TestContext context, GameLevel level)
++        => context.Database.GetLevelById(level.LevelId)!.Statistics!;
++
++    private static void AssertArchiveCounts(GameLevelStatistics s, ArchiveLevelCounts c, int livePlays = 0)
++    {
++        Assert.Multiple(() =>
++        {
++            Assert.That(s.FavouriteCount, Is.EqualTo(c.Hearts));
++            Assert.That(s.FavouriteCountExcludingPublisher, Is.EqualTo(c.Hearts));
++            Assert.That(s.PlayCount, Is.EqualTo(c.Plays + livePlays));
++            Assert.That(s.UniquePlayCount, Is.EqualTo(c.UniquePlays + livePlays));
++            Assert.That(s.UniquePlayCountExcludingPublisher, Is.EqualTo(c.UniquePlays + livePlays));
++            Assert.That(s.CompletionCount, Is.EqualTo(c.Completions));
++            Assert.That(s.YayCount, Is.EqualTo(c.Yay));
++            Assert.That(s.YayCountExcludingPublisher, Is.EqualTo(c.Yay));
++            Assert.That(s.BooCount, Is.EqualTo(c.Boo));
++            Assert.That(s.BooCountExcludingPublisher, Is.EqualTo(c.Boo));
++            Assert.That(s.Karma, Is.EqualTo(c.Yay - c.Boo));
++        });
++    }
++
++    private static void AssertNoCounts(GameLevelStatistics s, int livePlays = 0)
++    {
++        Assert.Multiple(() =>
++        {
++            Assert.That(s.FavouriteCount, Is.Zero);
++            Assert.That(s.FavouriteCountExcludingPublisher, Is.Zero);
++            Assert.That(s.PlayCount, Is.EqualTo(livePlays));
++            Assert.That(s.UniquePlayCount, Is.EqualTo(livePlays));
++            Assert.That(s.CompletionCount, Is.Zero);
++            Assert.That(s.YayCount, Is.Zero);
++            Assert.That(s.BooCount, Is.Zero);
++            Assert.That(s.Karma, Is.Zero);
++        });
++    }
++
++    private static List<int> MostHearted(HttpClient client)
++    {
++        HttpResponseMessage message = client.GetAsync("/lbp/slots/mostHearted").Result;
++        Assert.That(message.StatusCode, Is.EqualTo(OK));
++        return message.Content.ReadAsXML<SerializedMinimalLevelList>().Items.Select(l => l.LevelId).ToList();
++    }
++
++    private static WorkContext Work(TestContext context, GameDatabaseContext database) => new()
++    {
++        Database = database,
++        Logger = context.Server.Value.Logger,
++        DataStore = context.GetDataStore(),
++    };
++
++    [Test]
++    public void ArchiveCountersAreAddedAndRanked()
++    {
++        ArchiveLevelStatistics archive = Archive();
++        using TestContext context = this.GetServer(archive: archive);
++        GameUser publisher = context.CreateUser();
++        GameLevel lessPopular = Publish(context, publisher, LessPopular);
++        GameLevel popular = Publish(context, publisher, Popular);
++
++        context.Database.RecalculateLevelStatistics(lessPopular);
++        context.Database.RecalculateLevelStatistics(popular);
++
++        GameLevelStatistics statistics = Reload(context, popular);
++        AssertArchiveCounts(statistics, PopularCounts);
++        AssertArchiveCounts(Reload(context, lessPopular), LessPopularCounts);
++        Assert.That(statistics.Version, Is.EqualTo(archive.StatisticsVersion));
++        Assert.That(statistics.Version, Is.Negative);
++
++        // The ranking the owner asked for: the archive's hearts order the list, with nobody's heart here.
++        using HttpClient client = context.GetAuthenticatedClient(TokenType.Game, publisher);
++        Assert.That(MostHearted(client), Is.EqualTo(new[] { popular.LevelId, lessPopular.LevelId }));
++    }
++
++    [Test]
++    public void WithoutTheVariableRefreshIsUpstream()
++    {
++        Assert.That(ArchiveLevelStatistics.FromEnvironment(_ => null), Is.Null);
++
++        using TestContext context = this.GetServer();
++        GameUser publisher = context.CreateUser();
++        GameLevel popular = Publish(context, publisher, Popular);
++        context.Database.RecalculateLevelStatistics(popular);
++
++        GameLevelStatistics statistics = Reload(context, popular);
++        AssertNoCounts(statistics);
++        Assert.That(statistics.Version, Is.EqualTo(GameDatabaseContext.LevelStatisticsVersion));
++
++        using HttpClient client = context.GetAuthenticatedClient(TokenType.Game, publisher);
++        Assert.That(MostHearted(client), Is.Empty);
++    }
++
++    [Test]
++    public void APlayAfterTheArchiveCountsOnceAfterRecalculation()
++    {
++        ArchiveLevelStatistics archive = Archive();
++        using TestContext context = this.GetServer(archive: archive);
++        GameUser publisher = context.CreateUser();
++        GameUser player = context.CreateUser();
++        GameLevel level = Publish(context, publisher, Popular);
++        context.Database.RecalculateLevelStatistics(level);
++        AssertArchiveCounts(Reload(context, level), PopularCounts);
++
++        level = context.Database.GetLevelById(level.LevelId)!;
++        context.Database.PlayLevel(level, player, 1);
++        Assert.That(Reload(context, level).PlayCount, Is.EqualTo(PopularCounts.Plays + 1));
++
++        // The play marks the level for the statistics job, five minutes later (MarkLevelStatisticsDirty).
++        context.Time.TimestampMilliseconds += (long)TimeSpan.FromMinutes(6).TotalMilliseconds;
++        Assert.That(context.Database.GetLevelsWithStatisticsNeedingUpdates().Select(l => l.LevelId), Does.Contain(level.LevelId));
++        new ObjectStatisticsJob().ExecuteJob(Work(context, context.Database));
++
++        AssertArchiveCounts(Reload(context, level), PopularCounts, livePlays: 1);
++        Assert.That(context.Database.GetLevelsWithStatisticsNeedingUpdates(), Is.Empty);
++
++        // A recalculation starts again from the live relations: the archive is never added twice.
++        context.Database.RecalculateLevelStatistics(context.Database.GetLevelById(level.LevelId)!);
++        AssertArchiveCounts(Reload(context, level), PopularCounts, livePlays: 1);
++    }
++
++    [Test]
++    public void ALevelAbsentFromTheFileKeepsUpstreamCounts()
++    {
++        ArchiveLevelStatistics archive = Archive();
++        using TestContext context = this.GetServer(archive: archive);
++        GameUser publisher = context.CreateUser();
++        GameUser player = context.CreateUser();
++        GameLevel absent = Publish(context, publisher, Absent, TokenGame.LittleBigPlanet1);
++        GameLevel popular = Publish(context, publisher, Popular);
++        context.Database.PlayLevel(absent, player, 1);
++
++        context.Database.RecalculateLevelStatistics(context.Database.GetLevelById(absent.LevelId)!);
++        context.Database.RecalculateLevelStatistics(popular);
++
++        GameLevelStatistics statistics = Reload(context, absent);
++        AssertNoCounts(statistics, livePlays: 1);
++        Assert.That(statistics.Version, Is.EqualTo(archive.StatisticsVersion));
++        Assert.That(context.Database.CalculateAverageStarRating(context.Database.GetLevelById(absent.LevelId)!), Is.Zero);
++        AssertArchiveCounts(Reload(context, popular), PopularCounts);
++    }
++
++    [Test]
++    public void TheStatisticsJobRecalculatesOnceWhenTheArchiveArrivesAndWhenItLeaves()
++    {
++        ArchiveLevelStatistics archive = Archive();
++        using TestContext context = this.GetServer();
++        GameUser publisher = context.CreateUser();
++        GameLevel level = Publish(context, publisher, Popular);
++        context.Database.RecalculateLevelStatistics(level);
++        Assert.That(context.Database.GetLevelsWithStatisticsNeedingUpdates(), Is.Empty);
++
++        // Our Refresh starts with the file: nothing is dirty, yet every level is recalculated once.
++        context.DatabaseProvider.Archive = archive;
++        using (GameDatabaseContext withArchive = context.DatabaseProvider.GetContext())
++        {
++            Assert.That(withArchive.GetLevelsWithStatisticsNeedingUpdates().Select(l => l.LevelId), Is.EqualTo(new[] { level.LevelId }));
++            new ObjectStatisticsJob().ExecuteJob(Work(context, withArchive));
++            Assert.That(withArchive.GetLevelsWithStatisticsNeedingUpdates(), Is.Empty);
++            AssertArchiveCounts(withArchive.GetLevelById(level.LevelId)!.Statistics!, PopularCounts);
++        }
++
++        // Upstream again (the variable removed): back to Refresh's own counts, by the same job.
++        context.DatabaseProvider.Archive = null;
++        using (GameDatabaseContext upstream = context.DatabaseProvider.GetContext())
++        {
++            Assert.That(upstream.GetLevelsWithStatisticsNeedingUpdates().Select(l => l.LevelId), Is.EqualTo(new[] { level.LevelId }));
++            new ObjectStatisticsJob().ExecuteJob(Work(context, upstream));
++            GameLevelStatistics statistics = upstream.GetLevelById(level.LevelId)!.Statistics!;
++            AssertNoCounts(statistics);
++            Assert.That(statistics.Version, Is.EqualTo(GameDatabaseContext.LevelStatisticsVersion));
++        }
++    }
++
++    [Test]
++    public void Lbp1ShowsTheArchiveStarRating()
++    {
++        ArchiveLevelStatistics archive = Archive();
++        using TestContext context = this.GetServer(archive: archive);
++        GameUser publisher = context.CreateUser();
++        GameLevel rated = Publish(context, publisher, Popular, TokenGame.LittleBigPlanet1);
++        GameLevel notRated = Publish(context, publisher, NotRated, TokenGame.LittleBigPlanet1);
++        GameLevel absent = Publish(context, publisher, Absent, TokenGame.LittleBigPlanet1);
++        foreach (GameLevel level in new[] { rated, notRated, absent })
++            context.Database.RecalculateLevelStatistics(level);
++
++        using HttpClient client = context.GetAuthenticatedClient(TokenType.Game, TokenGame.LittleBigPlanet1, TokenPlatform.PS3, publisher);
++        double Shown(GameLevel level)
++        {
++            HttpResponseMessage message = client.GetAsync($"/lbp/s/user/{level.LevelId}").Result;
++            Assert.That(message.StatusCode, Is.EqualTo(OK));
++            return message.Content.ReadAsXML<GameLevelResponse>().AverageStarRating;
++        }
++
++        Assert.Multiple(() =>
++        {
++            Assert.That(Shown(rated), Is.EqualTo(4.25));
++            // No LBP1 average in the archive: Refresh's own formula, over the archive's thumbs (5 up, 1 down).
++            Assert.That(Shown(notRated), Is.EqualTo((5.0 * NotRatedCounts.Yay + NotRatedCounts.Boo) / (NotRatedCounts.Yay + NotRatedCounts.Boo)));
++            Assert.That(Shown(absent), Is.Zero);
++        });
++    }
++
++    [Test]
++    public void AFileThatCannotBeUsedStopsTheStartup()
++    {
++        string folder = Path.Combine(Path.GetTempPath(), "nel3ab-archive-" + Guid.NewGuid().ToString("N"));
++        Directory.CreateDirectory(folder);
++        try
++        {
++            string valid = Path.Combine(folder, "valid.json");
++            File.WriteAllText(valid, ValidText);
++            string? Lookup(string name) => name == ArchiveLevelStatistics.EnvironmentVariable ? valid : null;
++            ArchiveLevelStatistics? loaded = ArchiveLevelStatistics.FromEnvironment(Lookup);
++            Assert.That(loaded, Is.Not.Null);
++            Assert.That(loaded!.Count, Is.EqualTo(3));
++            Assert.That(loaded.Get(Popular), Is.EqualTo(PopularCounts));
++            Assert.That(loaded.Get(Absent), Is.Null);
++            Assert.That(loaded.StatisticsVersion, Is.EqualTo(Archive().StatisticsVersion));
++
++            Assert.Throws<ArchiveStatisticsException>(() => ArchiveLevelStatistics.FromEnvironment(_ => ""));
++            ArchiveStatisticsException missing = Assert.Throws<ArchiveStatisticsException>(
++                () => ArchiveLevelStatistics.FromEnvironment(_ => Path.Combine(folder, "absent.json")))!;
++            Assert.That(missing.Message, Does.Contain("n'existe pas"));
++
++            string good = Entry(Popular, PopularCounts);
++            string[] invalid =
++            [
++                "",
++                "[]",
++                "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"levels\": {" + good + "}",
++                FileText(good).Replace("statistics/1", "statistics/2"),
++                "{\"levels\": {" + good + "}}",
++                "{\"format\": \"nel3ab-refresh-archive-statistics/1\"}",
++                FileText(good).Replace("\"source\"", "\"autre\""),
++                FileText(good).Replace("\"source\": {", "\"format\": \"x\", \"source\": {"),
++                FileText(""),
++                FileText(Entry("ABCDEF0123456789ABCDEF0123456789ABCDEF01", PopularCounts)),
++                FileText(Entry(Popular[..39], PopularCounts)),
++                FileText(good + ", " + good),
++                FileText(good.Replace("\"boo\": 46, ", "")),
++                FileText(good.Replace("\"boo\": 46", "\"boo\": 46, \"comments\": 3")),
++                FileText(good.Replace("\"hearts\": 7769", "\"hearts\": -1")),
++                FileText(good.Replace("\"hearts\": 7769", "\"hearts\": 1.5")),
++                FileText(good.Replace("\"hearts\": 7769", "\"hearts\": 2147483648")),
++                FileText(good.Replace("\"hearts\": 7769", "\"hearts\": \"7769\"")),
++                FileText(good.Replace("4.25", "0.5")),
++                FileText(good.Replace("4.25", "5.5")),
++                FileText(good.Replace("4.25", "\"4.25\"")),
++                FileText(good) + " {}",
++            ];
++            for (int i = 0; i < invalid.Length; i++)
++            {
++                string path = Path.Combine(folder, $"invalid-{i}.json");
++                File.WriteAllText(path, invalid[i]);
++                ArchiveStatisticsException refused = Assert.Throws<ArchiveStatisticsException>(
++                    () => ArchiveLevelStatistics.FromEnvironment(_ => path), $"invalid file {i} was accepted: {invalid[i]}")!;
++                Assert.That(refused.Message, Does.StartWith(path), $"invalid file {i}");
++            }
++        }
++        finally
++        {
++            Directory.Delete(folder, true);
++        }
++    }
++}

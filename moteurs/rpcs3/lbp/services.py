@@ -68,6 +68,18 @@ dont le limiteur de publications vit en mémoire; `import-arreter` arrête les d
 journaux et retire le réseau du jeu comme `arreter`. Pendant l'import, ce réseau existe et
 RPCN n'y est pas: une salle LittleBigPlanet qui part à ce moment passe la condition 4.
 
+Notre Refresh (ADR D84): l'image de Refresh est la nôtre, construite par `refresh/construire.py`
+sur l'image officielle v3.7.2, avec les chiffres de l'archive 2023 ajoutés aux statistiques des
+niveaux. `demarrer` et `import-demarrer` vérifient, avant tout conteneur, qu'elle est là et
+qu'elle porte nos étiquettes (ETIQUETTES_REFRESH): sinon un refus (10) qui dit comment la
+construire. Le Refresh de l'unité, et lui seul, reçoit le fichier des chiffres (CHIFFRES, écrit
+par `importer.py chiffres`, son seul écrivain) en lecture seule, et la variable qui le nomme;
+`demarrer` refuse avant Docker s'il manque ou n'a pas la forme attendue. Le Refresh de l'import
+et la ligne de commande ne le reçoivent pas: l'import publie avant que le fichier existe (il se
+tire de son reçu), et leur Refresh se comporte alors comme l'amont. Les statistiques qu'il
+recalcule portent la version de l'amont; le Refresh de l'unité, qui attend celle du fichier,
+recalcule ensuite chaque niveau une fois.
+
 Chaque conteneur: `--cap-drop=ALL`, `no-new-privileges`, le compte de la machine, une limite
 de processus et de mémoire, aucun port publié, l'image par empreinte et `--pull=never`: le
 démarrage de la machine ne tire rien d'Internet. Aucun secret sur une ligne de commande: le mot
@@ -108,11 +120,12 @@ REFUS, ECHEC, SANS_COMPTES = 10, 11, 12
 
 #: Les images, par empreinte (labo serveur du 6 décembre 2026, `serveur/plans/images.txt`,
 #: tirées par empreinte à 07:35 UTC). RPCN tourne dans l'image python: son binaire de la
-#: release n'est lié qu'à la libc (`serveur/rapport.md:48`).
+#: release n'est lié qu'à la libc (`serveur/rapport.md:48`). Refresh est le nôtre (ADR D84),
+#: construit sur cette machine et désigné par son identifiant, que `refresh/manifeste.json`
+#: note: aucun registre ne le sert.
 IMAGES = {
     "postgres": "postgres@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b",
-    "refresh": "ghcr.io/littlebigrefresh/refresh@sha256:"
-    "ffa399f3829981b314e61a9fb4f1882d502cfe495ec98ae118a3fc6a97bb66c4",
+    "refresh": "sha256:43c0c21df6a65e750c6ea0fe87af234ccc07427f177c67ba68e7c77b222c4fd4",
     "python": "python@sha256:51dafde81dbdb6ebde285137a295cf18a47ca95234fe388a343719cb97305b3d",
     "busybox": "busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616",
 }
@@ -128,6 +141,30 @@ RPCN_FICHIERS = {
     "scoreboards.cfg": "f759d9b055ee6e9e668a51f4a7b472e1e28ebdf767f7598b675cc28736eae26b",
     "server_redirs.cfg": "147e747507ad8b6b37fa4d14428634a66e52c417bd0dc94c85434fcc388ea9e7",
 }
+
+
+#: Ce que notre image de Refresh porte (`refresh/Dockerfile`, `construire.py`): la recette, le
+#: SHA-256 de la retouche et celui de l'archive de la source. Un essai exige que ces valeurs soient
+#: celles du manifeste et du fichier de la retouche.
+ETIQUETTES_REFRESH = {
+    "nel3ab.refresh.recette": "v3.7.2-archive.1",
+    "nel3ab.refresh.correctif": "19a9c37c83c82801a3adcaff76704dcf293a111bf8f459c1663c1a233de769c6",
+    "nel3ab.refresh.source": "7ce940cdab7c2d25184dbdad72bee34b113f777248742df55fb81e025220697a",
+}
+#: La commande qui la construit, dite par chaque refus.
+CONSTRUIRE_REFRESH = (
+    "/usr/bin/python3 -B -m moteurs.rpcs3.lbp.refresh.construire --archive <archive de la "
+    "révision 4060ec45> --travail <dossier>"
+)
+
+#: Les chiffres de l'archive 2023 que notre Refresh ajoute aux siens (ADR D84), rangés par la
+#: racine de chaque niveau: écrits dans le dossier figé par `importer.py chiffres`, leur seul
+#: écrivain, et montés en lecture seule dans le seul Refresh de l'unité.
+CHIFFRES = "chiffres-archive.json"
+CHIFFRES_DEDANS = "/refresh/chiffres-archive.json"
+#: `ArchiveLevelStatistics.EnvironmentVariable` et `.Format` de la retouche.
+VARIABLE_CHIFFRES = "NEL3AB_ARCHIVE_STATISTICS"
+FORMAT_CHIFFRES = "nel3ab-refresh-archive-statistics/1"
 
 
 class Reseau(NamedTuple):
@@ -389,6 +426,27 @@ def verifier_preparation(r: Racines) -> None:
         raise RefusError(f"réglages de Refresh changés: {', '.join(ecarts)}")
 
 
+def verifier_chiffres(r: Racines) -> int:
+    """Le fichier des chiffres que le Refresh de l'unité lira, avant toute commande Docker: un
+    fichier ordinaire, du JSON au format de la retouche, au moins un niveau. Refresh refuserait de
+    démarrer sans lui, mais la sonde ne le dirait qu'après 90 s, sous « refresh ne répond pas ».
+    Rend le nombre de niveaux."""
+    chemin = r.figes / CHIFFRES
+    remede = "lancer `/usr/bin/python3 -B -m moteurs.rpcs3.lbp.importer chiffres` (ADR D84)"
+    if chemin.is_symlink() or not chemin.is_file():
+        raise RefusError(f"{chemin} manque: {remede}")
+    try:
+        lu = json.loads(chemin.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as erreur:
+        raise RefusError(f"{chemin} illisible ({erreur.__class__.__name__}): {remede}") from erreur
+    if not isinstance(lu, dict):
+        raise RefusError(f"{chemin} n'est pas un objet JSON: {remede}")
+    niveaux = lu.get("levels")
+    if lu.get("format") != FORMAT_CHIFFRES or not isinstance(niveaux, dict) or not niveaux:
+        raise RefusError(f"{chemin} n'a pas la forme {FORMAT_CHIFFRES} ou aucun niveau: {remede}")
+    return len(niveaux)
+
+
 def ecarts_refresh(chemin: Path) -> list[str]:
     """Les réglages décidés que ce fichier ne porte pas: un nom par écart, jamais la valeur."""
     try:
@@ -407,6 +465,26 @@ def docker_repond(lancer: Executer) -> None:
     fini = lancer(["docker", "version", "--format", "{{.Server.Version}}"], 30)
     if fini.returncode != 0:
         raise RefusError(f"dockerd ne répond pas ({fini.returncode}): {fini.stderr.strip()}")
+
+
+def verifier_image_refresh(lancer: Executer) -> None:
+    """Notre image de Refresh présente, avec nos étiquettes: sinon un refus qui dit comment la
+    construire. Le démarrage de la machine ne construit rien (`--pull=never`, aucun registre)."""
+    image = IMAGES["refresh"]
+    fini = lancer(["docker", "image", "inspect", "--format", "{{json .Config.Labels}}", image], 60)
+    if fini.returncode != 0:
+        raise RefusError(
+            f"notre image de Refresh {image} est absente: la construire, {CONSTRUIRE_REFRESH}"
+        )
+    try:
+        lues = json.loads(fini.stdout) or {}
+    except ValueError as erreur:
+        raise RefusError(f"étiquettes de {image} illisibles") from erreur
+    if ecarts := [cle for cle, voulu in ETIQUETTES_REFRESH.items() if lues.get(cle) != voulu]:
+        raise RefusError(
+            f"{image} n'est pas notre Refresh: étiquettes {', '.join(ecarts)} différentes; "
+            f"la construire, {CONSTRUIRE_REFRESH}"
+        )
 
 
 def conteneurs(lancer: Executer, role: str = UNITE) -> dict[str, str]:
@@ -613,12 +691,20 @@ def refresh_dedans(r: Racines) -> list[str]:
 def argv_refresh(
     r: Racines, utilisateur: str, service: Service = REFRESH, role: str = UNITE
 ) -> list[str]:
-    """Refresh rejoint les deux réseaux dès sa création (forme longue de `--network`)."""
+    """Refresh rejoint les deux réseaux dès sa création (forme longue de `--network`). Celui de
+    l'unité, et lui seul, reçoit les chiffres de l'archive (CHIFFRES), en lecture seule."""
+    chiffres = []
+    if role == UNITE:
+        chiffres = [
+            f"--volume={r.figes / CHIFFRES}:{CHIFFRES_DEDANS}:ro",
+            f"--env={VARIABLE_CHIFFRES}={CHIFFRES_DEDANS}",
+        ]
     return [
         *commun(service, utilisateur, role),
         f"--network=name={JEU.nom},ip={ADRESSE_REFRESH}",
         f"--network=name={BASE.nom},ip={ADRESSE_REFRESH_BASE}",
         *refresh_dedans(r),
+        *chiffres,
         IMAGES["refresh"],
     ]
 
@@ -965,7 +1051,9 @@ def _demarrer(
     """Les contrôles puis les trois lancements et la sonde; 0 quand les services répondent."""
     try:
         verifier_preparation(r)
+        verifier_chiffres(r)
         docker_repond(lancer)
+        verifier_image_refresh(lancer)
         presents = conteneurs(lancer)
         if en_marche := tournent(presents):
             raise RefusError(f"déjà en marche, lancer `arreter` d'abord: {', '.join(en_marche)}")
@@ -1310,6 +1398,7 @@ def _import_demarrer(
     try:
         verifier_preparation(r)
         presents = sans_l_unite(lancer)
+        verifier_image_refresh(lancer)
         if en_marche := tournent(presents):
             raise RefusError(
                 f"l'import tourne déjà, `import-arreter` d'abord: {', '.join(en_marche)}"

@@ -13,7 +13,8 @@ module, et aucun essai ne le lance contre le vrai dossier personnel ni avec le v
 
 D'abord, sans rien écrire: l'empreinte de chaque entrée (l'archive de RPCN, le correctif et sa
 configuration du labo), l'index du magasin, et la présence des quatre images (`docker image
-inspect`): l'unité part avec `--pull=never`, l'outil dit la commande `docker pull` qui manque.
+inspect`): l'unité part avec `--pull=never`, l'outil dit la commande `docker pull` qui manque
+(pour notre Refresh, ADR D84, la commande qui le construit).
 
 Puis, chaque étape seulement si son produit manque, et un produit présent mais différent est
 refusé, jamais écrasé (un mot de passe refait couperait Refresh de sa base):
@@ -704,8 +705,13 @@ def preparer(
 ) -> None:
     if absentes := images_absentes(lancer):
         raise RefusError(
-            "images absentes, à tirer par empreinte: "
-            + "; ".join(f"docker pull {image}" for image in absentes)
+            "images absentes, à tirer par empreinte ou, pour notre Refresh, à construire: "
+            + "; ".join(
+                services.CONSTRUIRE_REFRESH
+                if image == services.IMAGES["refresh"]
+                else f"docker pull {image}"
+                for image in absentes
+            )
         )
     dossiers(r)
     dire({"secrets": {"postgres": ecrire_secrets(r)}})

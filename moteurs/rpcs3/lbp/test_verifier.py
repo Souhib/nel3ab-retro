@@ -4,7 +4,15 @@ Chaque écart qu'elle doit voir a son jumeau : un team pick absent, un titre
 changé, un niveau absent ou hors du plan, un rôle resté Trusted, un 429.
 """
 
+import contextlib
+import io
+import json
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from moteurs.rpcs3.lbp import commun, essai, importer, verifier
 from moteurs.rpcs3.lbp.test_importer import LanceurFaux, _Tampon, entree, plan_de
@@ -179,6 +187,88 @@ class Verifier(unittest.TestCase):
         self.assertTrue(rapport["bon"], rapport)
         self.assertGreaterEqual(rapport["attentes_429"], 1)
         self.assertIn(verifier.ATTENTE_429_S, self.banc.horloge.sommes)
+
+
+class Chiffres(unittest.TestCase):
+    """ADR D84: les chiffres de l'archive arrivés dans les statistiques de chaque niveau."""
+
+    setUp = Verifier.setUp
+    tearDown = Verifier.tearDown
+
+    def chiffres(self) -> dict:
+        return {
+            n["racine"]: {"hearts": 10 + i, "yay": 5, "boo": 1, "uniquePlays": 7}
+            for i, n in enumerate(self.plan)
+            if n["meme_racine_que"] is None
+        }
+
+    def arrives(self, chiffres: dict) -> None:
+        for racine, c in chiffres.items():
+            self.banc.refresh.niveaux[self.idents[racine]].update(
+                hearts=c["hearts"], yayRatings=c["yay"], booRatings=c["boo"], uniquePlays=9
+            )
+
+    def verifier_avec(self, chiffres: dict) -> dict:
+        with self.banc.relais() as reseau:
+            return verifier.verifier(
+                self.plan, verifier.Verification(reseau, self.banc.horloge.dormir), chiffres
+            )
+
+    def test_les_chiffres_arrives_sont_bons(self):
+        chiffres = self.chiffres()
+        self.arrives(chiffres)
+        rapport = self.verifier_avec(chiffres)
+        self.assertTrue(rapport["bon"], rapport)
+        self.assertEqual(rapport["chiffres_en_dessous"], {})
+
+    def test_jumeaux_un_niveau_pas_encore_recalcule_ou_absent_du_fichier(self):
+        chiffres = self.chiffres()
+        self.arrives(chiffres)
+        a, b, c = self.plan[1], self.plan[8], self.plan[15]
+        self.banc.refresh.niveaux[self.idents[a["racine"]]]["hearts"] = 0
+        self.banc.refresh.niveaux[self.idents[b["racine"]]].update(booRatings=0, uniquePlays=6)
+        del chiffres[c["racine"]]
+        rapport = self.verifier_avec(chiffres)
+        self.assertFalse(rapport["bon"])
+        self.assertEqual(
+            rapport["chiffres_en_dessous"],
+            {
+                a["id_archive"]: ["hearts"],
+                b["id_archive"]: ["boo", "uniquePlays"],
+                c["id_archive"]: ["absent du fichier"],
+            },
+        )
+
+    def test_sans_les_chiffres_le_rapport_est_celui_d_avant(self):
+        rapport = self.verifier_avec(None)
+        self.assertTrue(rapport["bon"], rapport)
+        self.assertNotIn("chiffres_en_dessous", rapport)
+        self.assertFalse(self.verifier_avec(self.chiffres())["bon"])
+
+    def test_l_option_chiffres_passe_les_niveaux_du_fichier(self):
+        dossier = Path(tempfile.mkdtemp(prefix="lbp-verifier-"))
+        self.addCleanup(shutil.rmtree, dossier, True)
+        chemin_plan = dossier / "plan.json"
+        importer.ecrire_plan(chemin_plan, self.plan, importer.LISTE_RETENUE)
+        fichier = dossier / "chiffres.json"
+        fichier.write_text(json.dumps({"format": "x", "levels": self.chiffres()}))
+        vus = []
+
+        def verifier_espion(plan, verification, chiffres=None):
+            vus.append(chiffres)
+            return {"bon": True}
+
+        config = SimpleNamespace(relais=["true"], comptes=dossier / "comptes")
+        with (
+            mock.patch.object(commun, "lire_config", return_value=config),
+            mock.patch.object(commun, "Relais", return_value=contextlib.nullcontext(None)),
+            mock.patch.object(verifier, "verifier", verifier_espion),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            arguments = ["--plan", str(chemin_plan)]
+            self.assertEqual(verifier.principal([*arguments, "--chiffres", str(fichier)]), 0)
+            self.assertEqual(verifier.principal(arguments), 0)
+        self.assertEqual(vus, [self.chiffres(), None])
 
 
 class ImportPuisVerification(unittest.TestCase):

@@ -4,6 +4,8 @@
         --archive dry.db --magasin NIVEAUX --sortie PLAN
     /usr/bin/python3 -m moteurs.rpcs3.lbp.importer importer --plan PLAN --recu-import RECU \\
         [--config CONFIG] [--secrets DOSSIER]
+    /usr/bin/python3 -m moteurs.rpcs3.lbp.importer chiffres --plan PLAN --recu-import RECU \\
+        --archive dry.db
 
 Pour l'opérateur, une fois, avant le premier allumage de l'unité des services.
 Aucune salle ne charge ce module.
@@ -54,6 +56,33 @@ Refresh refuse une racine déjà publiée.
 Le mot de passe de l'API de `nel3ab-import` est tiré au hasard et gardé dans
 `<secrets>/import-api.json` (mode 600) avant d'être posé : un passage coupé le
 retrouve. Aucun secret dans le journal ni sur une ligne de commande.
+
+# chiffres
+
+Le fichier des chiffres de l'archive que notre Refresh ajoute aux siens (ADR
+D84), écrit dans `~/.local/share/nel3ab/lbp/chiffres-archive.json`
+(`services.CHIFFRES`, dans le dossier figé de la maison) : cette commande en est
+le seul écrivain. Les services n'ont pas à être arrêtés : le Refresh de l'unité
+lit le fichier à son départ.
+
+Il faut le reçu d'un import complet du même plan (`plan_sha256`), sans échec,
+qui compte chaque niveau titulaire du plan comme publié ou déjà présent : les
+chiffres ne couvrent que des niveaux que Refresh sert. Pour chacun, la ligne de
+l'archive (ouverte en lecture seule) doit avoir sa racine et son jeu. Les
+chiffres, rangés par la racine :
+
+- `hearts` : `heartCount` ; `plays` : `playCount` (la somme des parties des
+  trois jeux, vérifiée sur les 2 534 niveaux le 7 décembre 2026) ;
+- `uniquePlays` : `uniquePlayCount` (celui de LBP2) plus `lbp1UniquePlayCount`
+  et `lbp3UniquePlayCount` : l'archive ne garde pas qui a joué, un joueur venu
+  de deux jeux compte deux fois ;
+- `completions` : `completionCount` ; `yay` et `boo` : `thumbsup` et
+  `thumbsdown` ;
+- `lbp1StarRating` : `averageRating`, pour un niveau de LBP1 seulement, et
+  seulement de 1 à 5 ; sinon null (LBP1 ne voit que ses niveaux, et LBP2 et LBP3
+  n'affichent pas d'étoiles).
+
+Pas de nombre d'avis, de commentaires ni de photos : aucun contenu derrière.
 """
 
 import argparse
@@ -73,7 +102,7 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
-from moteurs.rpcs3.lbp import commun, signaux
+from moteurs.rpcs3.lbp import commun, services, signaux
 
 #: L'empreinte de `selection-retenue.json`, décidée le 6 décembre 2026 à 16:31 UTC.
 LISTE_RETENUE = "fd020b65ac7fe954128de92a97a607dcb4a66bbdad92440aa8e71d9fadaebea5"
@@ -795,6 +824,93 @@ def importer(
     return commun.RATE if bilan["echecs"] or bilan["echecs_completer"] else 0
 
 
+#: Le plus grand compte que Refresh range (un `int` de C#).
+COMPTE_MAX = 2**31 - 1
+
+
+def version_des_statistiques(contenu: bytes) -> int:
+    """`ArchiveLevelStatistics.StatisticsVersion` de la retouche : les quatre premiers octets du
+    SHA-256 du fichier, le bit de signe posé. Refresh l'écrit dans son journal au départ."""
+    brut = int.from_bytes(hashlib.sha256(contenu).digest()[:4], "big") | 0x8000_0000
+    return brut - 2**32
+
+
+def compte(ligne: sqlite3.Row, *colonnes: str) -> int:
+    valeurs = [ligne[c] for c in colonnes]
+    if not all(isinstance(v, int) and v >= 0 for v in valeurs) or sum(valeurs) > COMPTE_MAX:
+        raise PlanError(f"{ligne['id']}: {'+'.join(colonnes)} vaut {valeurs}")
+    return sum(valeurs)
+
+
+def chiffres(
+    plan: list[dict], plan_sha256: str, recu_brut: bytes, archive: Path
+) -> tuple[dict, dict]:
+    """Le contenu du fichier des chiffres, et son bilan pour le journal."""
+    recu = json.loads(recu_brut)
+    titulaires = [n for n in plan if n["meme_racine_que"] is None]
+    if not isinstance(recu, dict) or recu.get("plan_sha256") != plan_sha256:
+        raise PlanError("reçu d'import d'un autre plan")
+    if recu.get("selection_sha256") != LISTE_RETENUE:
+        raise PlanError("reçu d'import d'une autre liste que celle décidée")
+    if recu.get("echecs") != []:
+        raise PlanError(f"l'import a des échecs ({len(recu.get('echecs') or [])}) : le relancer")
+    servis = [recu.get("publies"), recu.get("deja_presents")]
+    if not all(isinstance(v, int) for v in servis) or sum(servis) != len(titulaires):
+        raise PlanError(f"le reçu compte {servis} niveaux servis, le plan {len(titulaires)}")
+    niveaux: dict[str, dict] = {}
+    etoiles = 0
+    connexion = sqlite3.connect(f"file:{archive}?mode=ro&immutable=1", uri=True)
+    connexion.row_factory = sqlite3.Row
+    try:
+        for n in titulaires:
+            ligne = connexion.execute(
+                "SELECT * FROM slot WHERE id = ?", (n["id_archive"],)
+            ).fetchone()
+            if ligne is None or ligne["rootLevel"] is None:
+                raise PlanError(f"{n['id_archive']} : absent de l'archive")
+            if bytes(ligne["rootLevel"]).hex() != n["racine"] or n["racine"] in niveaux:
+                raise PlanError(f"{n['id_archive']} : racine différente du plan, ou en double")
+            if ligne["game"] != commun.VERSIONS[n["jeu"]]:
+                raise PlanError(f"{n['id_archive']} : jeu {ligne['game']}, pas {n['jeu']}")
+            note = ligne["averageRating"]
+            lbp1 = n["jeu"] == "lbp1" and isinstance(note, float) and 1 <= note <= 5
+            etoiles += lbp1
+            niveaux[n["racine"]] = {
+                "hearts": compte(ligne, "heartCount"),
+                "plays": compte(ligne, "playCount"),
+                "uniquePlays": compte(
+                    ligne, "uniquePlayCount", "lbp1UniquePlayCount", "lbp3UniquePlayCount"
+                ),
+                "completions": compte(ligne, "completionCount"),
+                "yay": compte(ligne, "thumbsup"),
+                "boo": compte(ligne, "thumbsdown"),
+                "lbp1StarRating": note if lbp1 else None,
+            }
+    finally:
+        connexion.close()
+    contenu = {
+        "format": services.FORMAT_CHIFFRES,
+        "source": {
+            "plan_sha256": plan_sha256,
+            "recu_sha256": hashlib.sha256(recu_brut).hexdigest(),
+            "selection_sha256": LISTE_RETENUE,
+            "archive_sha256": commun.sha256_fichier(archive),
+        },
+        "levels": niveaux,
+    }
+    bilan = {"niveaux": len(niveaux), "par_jeu": compter(titulaires), "etoiles_lbp1": etoiles}
+    return contenu, bilan
+
+
+def ecrire_chiffres(contenu: dict, maison: Path) -> tuple[Path, bytes]:
+    """Le fichier dans le dossier figé de la maison, préparé par `preparer.py` (700)."""
+    figes = services.racines(maison).figes
+    if figes.is_symlink() or not figes.is_dir():
+        raise PlanError(f"{figes} manque : lancer preparer.py d'abord")
+    octets = (json.dumps(contenu, ensure_ascii=False, indent=1, sort_keys=True) + "\n").encode()
+    return commun.ecrire_prive(figes, services.CHIFFRES, octets), octets
+
+
 def lots(nombre: int) -> int:
     """Le nombre de redémarrages de publication pour `nombre` niveaux."""
     return max(0, math.ceil(nombre / PUBLICATIONS_PAR_VIE) - 1)
@@ -804,7 +920,27 @@ def compter(plan: Iterable[dict]) -> dict[str, int]:
     return {jeu: sum(1 for n in plan if n["jeu"] == jeu) for jeu in commun.TITRES}
 
 
-def principal(arguments: list[str]) -> int:
+def principal_chiffres(options: argparse.Namespace, maison: Path, journal: commun.Journal) -> int:
+    """`chiffres` : 0 écrit, 10 refusé (rien n'est écrit)."""
+    try:
+        plan, empreinte = lire_plan(options.plan)
+        recu = commun.lire_sans_lien(options.recu_import)
+        contenu, bilan = chiffres(plan, empreinte, recu, options.archive)
+        chemin, octets = ecrire_chiffres(contenu, maison)
+    except (PlanError, OSError, ValueError, sqlite3.Error) as refus:
+        sys.stderr.write(f"chiffres refusés, rien n'est écrit: {refus}\n")
+        return commun.REFUS
+    journal(
+        etape="chiffres",
+        fichier=str(chemin),
+        sha256=hashlib.sha256(octets).hexdigest(),
+        version_des_statistiques=version_des_statistiques(octets),
+        **bilan,
+    )
+    return 0
+
+
+def principal(arguments: list[str], maison: Path | None = None) -> int:
     analyse = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sous = analyse.add_subparsers(dest="action", required=True)
     p = sous.add_parser("planifier")
@@ -818,6 +954,10 @@ def principal(arguments: list[str]) -> int:
     i.add_argument("--recu-import", type=Path, required=True)
     i.add_argument("--config", type=Path, default=commun.CONFIG)
     i.add_argument("--secrets", type=Path, default=commun.CONFIG.parent)
+    c = sous.add_parser("chiffres")
+    c.add_argument("--plan", type=Path, required=True)
+    c.add_argument("--recu-import", type=Path, required=True)
+    c.add_argument("--archive", type=Path, required=True)
     options = analyse.parse_args(arguments)
     journal = commun.Journal()
     try:
@@ -837,6 +977,8 @@ def principal(arguments: list[str]) -> int:
                 sha256=empreinte,
             )
             return 0
+        if options.action == "chiffres":
+            return principal_chiffres(options, maison or Path.home(), journal)
         plan, empreinte = lire_plan(options.plan)
         config = commun.lire_config(options.config)
         lanceur = LanceurCommandes(config, options.recu_import.parent / "relais-import.err")

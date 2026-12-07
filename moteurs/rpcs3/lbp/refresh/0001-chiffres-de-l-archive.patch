@@ -1,0 +1,452 @@
+diff --git a/Refresh.Database/GameDatabaseContext.Statistics.cs b/Refresh.Database/GameDatabaseContext.Statistics.cs
+index 4fe080d..87804a8 100644
+--- a/Refresh.Database/GameDatabaseContext.Statistics.cs
++++ b/Refresh.Database/GameDatabaseContext.Statistics.cs
+@@ -8,6 +8,7 @@ using Refresh.Database.Models.Levels.Scores;
+ using Refresh.Database.Models.Playlists;
+ using Refresh.Database.Models.Statistics;
+ using Refresh.Database.Models.Users;
++using Refresh.Database.Nel3ab;
+ 
+ namespace Refresh.Database;
+ 
+@@ -89,15 +90,21 @@ public partial class GameDatabaseContext // Statistics
+     
+     #region Levels
+     internal const int LevelStatisticsVersion = 4;
++
++    // nel3ab: the version stamped on recalculated level statistics, and the one the statistics job
++    // expects: upstream's without the archive, the archive file's own with it. Each change between
++    // the two, or of file, has the job recalculate every level once, by itself.
++    internal int CurrentLevelStatisticsVersion => this._archive?.StatisticsVersion ?? LevelStatisticsVersion;
+     
+     public IEnumerable<GameLevel> GetLevelsWithStatisticsNeedingUpdates()
+     {
+         DateTimeOffset now = this._time.Now;
++        int version = this.CurrentLevelStatisticsVersion; // nel3ab
+ 
+         return this.GameLevels
+             .Include(l => l.Statistics)
+             .Where(l => l.Statistics != null)
+-            .Where(l => l.Statistics!.RecalculateAt <= now || l.Statistics.Version != LevelStatisticsVersion);
++            .Where(l => l.Statistics!.RecalculateAt <= now || l.Statistics.Version != version);
+     }
+ 
+     public bool EnsureLevelStatisticsCreated(GameLevel level)
+@@ -170,11 +177,12 @@ public partial class GameDatabaseContext // Statistics
+         level.Statistics.PhotoInLevelCount = this.GetTotalPhotosInLevel(level);
+         level.Statistics.PhotoByPublisherCount = this.GetTotalPhotosInLevelByUser(level, level.Publisher);
+         level.Statistics.ParentPlaylistCount = this.GetTotalPlaylistsContainingLevel(level);
++        this.AddArchiveCounts(level); // nel3ab
+         this.RecalculateLevelRatingStatisticsInternal(level);
+         this.RecalculateLevelRecurringLabels(level);
+ 
+         level.Statistics.RecalculateAt = null;
+-        level.Statistics.Version = LevelStatisticsVersion;
++        level.Statistics.Version = this.CurrentLevelStatisticsVersion; // nel3ab
+     }
+ 
+     private void RecalculateLevelRatingStatisticsInternal(GameLevel level)
+@@ -187,9 +195,55 @@ public partial class GameDatabaseContext // Statistics
+         level.Statistics.BooCountExcludingPublisher = this.GetTotalRatingsForLevel(level, RatingType.Boo, false);
+         level.Statistics.NeutralCount = this.GetTotalRatingsForLevel(level, RatingType.Neutral);
+         level.Statistics.NeutralCountExcludingPublisher = this.GetTotalRatingsForLevel(level, RatingType.Neutral, false);
++        this.AddArchiveRatings(level); // nel3ab
+         level.Statistics.Karma = level.Statistics.YayCount - level.Statistics.BooCount;
+     }
+ 
++    // nel3ab: the archive's counters for this level, if the file names its root resource.
++    private ArchiveLevelCounts? GetArchiveCounts(GameLevel level) => this._archive?.Get(level.RootResource);
++
++    // nel3ab: hearts, plays and completions of the archive, added to Refresh's own. The archive does
++    // not say whether its author hearted or played the level: its numbers go to both counts.
++    private void AddArchiveCounts(GameLevel level)
++    {
++        Debug.Assert(level.Statistics != null);
++        ArchiveLevelCounts? archived = this.GetArchiveCounts(level);
++        if (archived == null) return;
++
++        GameLevelStatistics statistics = level.Statistics;
++        statistics.FavouriteCount = AddCount(statistics.FavouriteCount, archived.Hearts);
++        statistics.FavouriteCountExcludingPublisher = AddCount(statistics.FavouriteCountExcludingPublisher, archived.Hearts);
++        statistics.PlayCount = AddCount(statistics.PlayCount, archived.Plays);
++        statistics.UniquePlayCount = AddCount(statistics.UniquePlayCount, archived.UniquePlays);
++        statistics.UniquePlayCountExcludingPublisher = AddCount(statistics.UniquePlayCountExcludingPublisher, archived.UniquePlays);
++        statistics.CompletionCount = AddCount(statistics.CompletionCount, archived.Completions);
++    }
++
++    // nel3ab: the archive's thumbs, here so that a rating (RateLevel) keeps them too; karma follows.
++    private void AddArchiveRatings(GameLevel level)
++    {
++        Debug.Assert(level.Statistics != null);
++        ArchiveLevelCounts? archived = this.GetArchiveCounts(level);
++        if (archived == null) return;
++
++        GameLevelStatistics statistics = level.Statistics;
++        statistics.YayCount = AddCount(statistics.YayCount, archived.Yay);
++        statistics.YayCountExcludingPublisher = AddCount(statistics.YayCountExcludingPublisher, archived.Yay);
++        statistics.BooCount = AddCount(statistics.BooCount, archived.Boo);
++        statistics.BooCountExcludingPublisher = AddCount(statistics.BooCountExcludingPublisher, archived.Boo);
++    }
++
++    // nel3ab: saturates instead of overflowing; the largest archive count of 2026-12-07 is under ten million.
++    private static int AddCount(int live, int archived) => (int)Math.Min((long)live + archived, int.MaxValue);
++
++    /// <summary>
++    /// nel3ab: the star rating LBP1 shows: the archive's average for a level it rated, otherwise
++    /// Refresh's own (<see cref="GameLevel.CalculateAverageStarRating"/>). The archive gives no count
++    /// of the ratings behind its average, so a rating given here cannot be weighed against it.
++    /// </summary>
++    public double CalculateAverageStarRating(GameLevel level)
++        => this.GetArchiveCounts(level)?.Lbp1StarRating ?? level.CalculateAverageStarRating();
++
+     private void RecalculateLevelRecurringLabels(GameLevel level)
+     {
+         Debug.Assert(level.Statistics != null);
+diff --git a/Refresh.Database/GameDatabaseContext.cs b/Refresh.Database/GameDatabaseContext.cs
+index 2acf5b1..72b9db6 100644
+--- a/Refresh.Database/GameDatabaseContext.cs
++++ b/Refresh.Database/GameDatabaseContext.cs
+@@ -23,6 +23,7 @@ using Refresh.Database.Models.Statistics;
+ using Refresh.Database.Models.Workers;
+ using LogLevel = Microsoft.Extensions.Logging.LogLevel;
+ using Refresh.Database.Models.Moderation;
++using Refresh.Database.Nel3ab;
+ 
+ namespace Refresh.Database;
+ 
+@@ -32,6 +33,8 @@ public partial class GameDatabaseContext : DbContext, IDatabaseContext
+     private readonly IDateTimeProvider _time;
+     private readonly IDatabaseConfig _dbConfig;
+     private readonly Logger _logger;
++    // nel3ab: the archive's counters, added to level statistics (GameDatabaseContext.Statistics.cs).
++    private readonly ArchiveLevelStatistics? _archive;
+ 
+     internal DbSet<GameUser> GameUsers { get; set; }
+     internal DbSet<PreviousUsername> PreviousUsernames { get; set; }
+@@ -93,6 +96,13 @@ public partial class GameDatabaseContext : DbContext, IDatabaseContext
+         this._dbConfig = dbConfig;
+     }
+ 
++    // nel3ab
++    internal GameDatabaseContext(Logger logger, IDateTimeProvider time, IDatabaseConfig dbConfig, ArchiveLevelStatistics? archive)
++        : this(logger, time, dbConfig)
++    {
++        this._archive = archive;
++    }
++
+     [Obsolete("For use by the `dotnet ef` tool only.", true)]
+     public GameDatabaseContext() : this(new Logger(), new SystemDateTimeProvider(), new EmptyDatabaseConfig())
+     {}
+diff --git a/Refresh.Database/GameDatabaseProvider.cs b/Refresh.Database/GameDatabaseProvider.cs
+index 905501e..4a6376f 100644
+--- a/Refresh.Database/GameDatabaseProvider.cs
++++ b/Refresh.Database/GameDatabaseProvider.cs
+@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
+ using NotEnoughLogs;
+ using Refresh.Common.Time;
+ using Refresh.Database.Configuration;
++using Refresh.Database.Nel3ab;
+ 
+ namespace Refresh.Database;
+ 
+@@ -11,6 +12,8 @@ public class GameDatabaseProvider :
+     private readonly IDateTimeProvider _time;
+     private readonly IDatabaseConfig _dbConfig;
+     protected readonly Logger Logger;
++    // nel3ab: given to every context this provider makes.
++    private readonly ArchiveLevelStatistics? _archive;
+ 
+     public GameDatabaseProvider(Logger logger, IDatabaseConfig dbConfig)
+     {
+@@ -19,6 +22,13 @@ public class GameDatabaseProvider :
+         this._dbConfig = dbConfig;
+     }
+ 
++    // nel3ab
++    public GameDatabaseProvider(Logger logger, IDatabaseConfig dbConfig, ArchiveLevelStatistics? archive)
++        : this(logger, dbConfig)
++    {
++        this._archive = archive;
++    }
++
+     protected GameDatabaseProvider(Logger logger, IDateTimeProvider time)
+     {
+         this.Logger = logger;
+@@ -46,6 +56,6 @@ public class GameDatabaseProvider :
+ 
+     public virtual GameDatabaseContext GetContext()
+     {
+-        return new GameDatabaseContext(this.Logger, this._time, this._dbConfig);
++        return new GameDatabaseContext(this.Logger, this._time, this._dbConfig, this._archive);
+     }
+ }
+diff --git a/Refresh.Database/Nel3ab/ArchiveLevelStatistics.cs b/Refresh.Database/Nel3ab/ArchiveLevelStatistics.cs
+new file mode 100644
+index 0000000..cb2a848
+--- /dev/null
++++ b/Refresh.Database/Nel3ab/ArchiveLevelStatistics.cs
+@@ -0,0 +1,211 @@
++using System.Buffers.Binary;
++using System.Security.Cryptography;
++using JsonDocument = System.Text.Json.JsonDocument;
++using JsonDocumentOptions = System.Text.Json.JsonDocumentOptions;
++using JsonElement = System.Text.Json.JsonElement;
++using JsonProperty = System.Text.Json.JsonProperty;
++using JsonValueKind = System.Text.Json.JsonValueKind;
++using SystemJsonException = System.Text.Json.JsonException;
++
++namespace Refresh.Database.Nel3ab;
++
++/// <summary>
++/// nel3ab: what a level had in the 2023 archive of LittleBigPlanet's servers. Refresh adds these
++/// counters to its own each time it recalculates the level's statistics.
++/// </summary>
++/// <param name="Lbp1StarRating">The archive's LBP1 star average (1 to 5), or null if none.</param>
++public sealed record ArchiveLevelCounts(
++    int Hearts,
++    int Plays,
++    int UniquePlays,
++    int Completions,
++    int Yay,
++    int Boo,
++    double? Lbp1StarRating);
++
++/// <summary>A file of archive counters that cannot be used: the server must not start.</summary>
++public sealed class ArchiveStatisticsException(string message, Exception? inner = null)
++    : Exception(message, inner);
++
++/// <summary>
++/// nel3ab: the archive's counters, read once at startup from the JSON file that
++/// <see cref="EnvironmentVariable"/> names, and keyed by each level's root resource (its SHA-1).
++/// Without the variable, nothing changes from upstream. With it, a missing or invalid file stops
++/// the server: a silent fallback would publish rankings without the archive and say nothing.
++/// </summary>
++public sealed class ArchiveLevelStatistics
++{
++    public const string EnvironmentVariable = "NEL3AB_ARCHIVE_STATISTICS";
++    public const string Format = "nel3ab-refresh-archive-statistics/1";
++
++    /// <summary>A bound on the file read. The file of 2026-12-07 holds 2,534 levels in under 500 KB.</summary>
++    public const int MaximumBytes = 64 * 1024 * 1024;
++
++    private static readonly string[] Fields =
++        ["hearts", "plays", "uniquePlays", "completions", "yay", "boo", "lbp1StarRating"];
++
++    private readonly Dictionary<string, ArchiveLevelCounts> _levels;
++
++    private ArchiveLevelStatistics(Dictionary<string, ArchiveLevelCounts> levels, byte[] sha256, string source)
++    {
++        this._levels = levels;
++        this.Sha256 = Convert.ToHexStringLower(sha256);
++        this.Source = source;
++        // Negative: upstream's version is a small positive number that only counts up (4 in
++        // v3.7.2), so a statistics row stamped by upstream, or under another file, never matches.
++        this.StatisticsVersion = unchecked((int)(BinaryPrimitives.ReadUInt32BigEndian(sha256) | 0x8000_0000u));
++    }
++
++    public int Count => this._levels.Count;
++    public string Sha256 { get; }
++    public string Source { get; }
++
++    /// <summary>The level statistics version under this file: negative, and changed with the file.</summary>
++    public int StatisticsVersion { get; }
++
++    public ArchiveLevelCounts? Get(string rootResource) => this._levels.GetValueOrDefault(rootResource);
++
++    /// <summary>Null when the variable is absent; the counters when it names a valid file.</summary>
++    /// <exception cref="ArchiveStatisticsException">The variable is set but empty, or its file cannot be used.</exception>
++    public static ArchiveLevelStatistics? FromEnvironment(Func<string, string?> getVariable)
++    {
++        string? path = getVariable(EnvironmentVariable);
++        if (path == null) return null;
++        if (path.Length == 0)
++            throw new ArchiveStatisticsException($"{EnvironmentVariable} est posée mais vide");
++
++        return Load(path);
++    }
++
++    /// <exception cref="ArchiveStatisticsException">The file is missing, unreadable or invalid.</exception>
++    public static ArchiveLevelStatistics Load(string path)
++    {
++        byte[] bytes;
++        try
++        {
++            FileInfo info = new(path);
++            if (!info.Exists)
++                throw new ArchiveStatisticsException($"{path} n'existe pas");
++            if (info.Length > MaximumBytes)
++                throw new ArchiveStatisticsException($"{path} dépasse {MaximumBytes} octets");
++            bytes = File.ReadAllBytes(path);
++        }
++        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
++        {
++            throw new ArchiveStatisticsException($"{path} illisible ({ex.Message})", ex);
++        }
++
++        return Parse(bytes, path);
++    }
++
++    /// <exception cref="ArchiveStatisticsException">The bytes are not a valid file of counters.</exception>
++    public static ArchiveLevelStatistics Parse(byte[] bytes, string source)
++    {
++        try
++        {
++            return new ArchiveLevelStatistics(ReadLevels(bytes), SHA256.HashData(bytes), source);
++        }
++        catch (ArchiveStatisticsException ex)
++        {
++            throw new ArchiveStatisticsException($"{source}: {ex.Message}", ex);
++        }
++        catch (SystemJsonException ex)
++        {
++            throw new ArchiveStatisticsException($"{source}: JSON illisible ({ex.Message})", ex);
++        }
++    }
++
++    private static Dictionary<string, ArchiveLevelCounts> ReadLevels(byte[] bytes)
++    {
++        using JsonDocument document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 8 });
++        JsonElement root = document.RootElement;
++        Require(root.ValueKind == JsonValueKind.Object, "le fichier n'est pas un objet JSON");
++
++        string? format = null;
++        JsonElement? levels = null;
++        HashSet<string> seen = [];
++        foreach (JsonProperty property in root.EnumerateObject())
++        {
++            Require(seen.Add(property.Name), $"clé « {property.Name} » en double");
++            switch (property.Name)
++            {
++                case "format":
++                    Require(property.Value.ValueKind == JsonValueKind.String, "« format » n'est pas un texte");
++                    format = property.Value.GetString();
++                    break;
++                case "source":
++                    // Where the counters come from, for the reader of the file; not used here.
++                    Require(property.Value.ValueKind == JsonValueKind.Object, "« source » n'est pas un objet");
++                    break;
++                case "levels":
++                    Require(property.Value.ValueKind == JsonValueKind.Object, "« levels » n'est pas un objet");
++                    levels = property.Value;
++                    break;
++                default:
++                    throw new ArchiveStatisticsException($"clé inconnue « {property.Name} »");
++            }
++        }
++
++        Require(format == Format, $"format « {format ?? "absent"} » au lieu de « {Format} »");
++        Require(levels != null, "« levels » manque");
++
++        Dictionary<string, ArchiveLevelCounts> counts = new(StringComparer.Ordinal);
++        foreach (JsonProperty level in levels!.Value.EnumerateObject())
++        {
++            Require(IsSha1(level.Name), $"la racine « {level.Name} » n'est pas un SHA-1 en hexadécimal minuscule");
++            Require(!counts.ContainsKey(level.Name), $"la racine {level.Name} est en double");
++            counts.Add(level.Name, ReadCounts(level.Name, level.Value));
++        }
++
++        Require(counts.Count > 0, "aucun niveau");
++        return counts;
++    }
++
++    private static ArchiveLevelCounts ReadCounts(string root, JsonElement element)
++    {
++        Require(element.ValueKind == JsonValueKind.Object, $"{root} n'est pas un objet");
++        Dictionary<string, JsonElement> values = new(StringComparer.Ordinal);
++        foreach (JsonProperty property in element.EnumerateObject())
++        {
++            Require(Fields.Contains(property.Name), $"{root}: clé inconnue « {property.Name} »");
++            Require(values.TryAdd(property.Name, property.Value), $"{root}: clé « {property.Name} » en double");
++        }
++
++        foreach (string field in Fields)
++            Require(values.ContainsKey(field), $"{root}: « {field} » manque");
++
++        return new ArchiveLevelCounts(
++            ReadCount(root, values, "hearts"),
++            ReadCount(root, values, "plays"),
++            ReadCount(root, values, "uniquePlays"),
++            ReadCount(root, values, "completions"),
++            ReadCount(root, values, "yay"),
++            ReadCount(root, values, "boo"),
++            ReadStarRating(root, values["lbp1StarRating"]));
++    }
++
++    private static int ReadCount(string root, Dictionary<string, JsonElement> values, string field)
++    {
++        JsonElement value = values[field];
++        Require(value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int count) && count >= 0,
++            $"{root}: « {field} » n'est pas un entier de 0 à {int.MaxValue}");
++        return value.GetInt32();
++    }
++
++    private static double? ReadStarRating(string root, JsonElement value)
++    {
++        if (value.ValueKind == JsonValueKind.Null) return null;
++        Require(value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out double rating)
++                && double.IsFinite(rating) && rating is >= 1 and <= 5,
++            $"{root}: « lbp1StarRating » n'est ni null ni un nombre de 1 à 5");
++        return value.GetDouble();
++    }
++
++    private static bool IsSha1(string text) =>
++        text.Length == 40 && text.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
++
++    private static void Require(bool condition, string message)
++    {
++        if (!condition) throw new ArchiveStatisticsException(message);
++    }
++}
+diff --git a/Refresh.GameServer/RefreshGameServer.cs b/Refresh.GameServer/RefreshGameServer.cs
+index a78ba4c..5ad3a89 100644
+--- a/Refresh.GameServer/RefreshGameServer.cs
++++ b/Refresh.GameServer/RefreshGameServer.cs
+@@ -25,6 +25,7 @@ using Refresh.Database;
+ using Refresh.GameServer.Middlewares;
+ using Refresh.Database.Models.Users;
+ using Refresh.Database.Models.Levels;
++using Refresh.Database.Nel3ab;
+ using Refresh.Interfaces.APIv3;
+ using Refresh.Interfaces.APIv3.Documentation;
+ using Refresh.Interfaces.Game;
+@@ -69,7 +70,25 @@ public class RefreshGameServer : RefreshServer
+         if (this._configStore.DryArchive.Enabled)
+             dataStores.Add(new DownloadingDataStore(dataStore, new DryDataStore(this._configStore.DryArchive)));
+ 
+-        databaseProvider ??= () => new GameDatabaseProvider(this.Logger, this._configStore.Database);
++        // nel3ab: the archive's counters, when NEL3AB_ARCHIVE_STATISTICS names their file. A file named
++        // but missing or invalid stops the server here, before the database, like a broken config.
++        ArchiveLevelStatistics? archive = null;
++        try
++        {
++            archive = ArchiveLevelStatistics.FromEnvironment(Environment.GetEnvironmentVariable);
++        }
++        catch (ArchiveStatisticsException ex)
++        {
++            this.Logger.LogCritical(RefreshContext.Startup, "nel3ab: chiffres de l'archive refusés, Refresh ne démarre pas: " + ex.Message);
++            this.Logger.Dispose();
++            Environment.Exit(1);
++        }
++
++        if (archive != null)
++            this.Logger.LogInfo(RefreshContext.Startup, $"nel3ab: chiffres de l'archive pour {archive.Count} niveaux, " +
++                                                         $"{archive.Source}, sha256 {archive.Sha256}, version des statistiques {archive.StatisticsVersion}");
++
++        databaseProvider ??= () => new GameDatabaseProvider(this.Logger, this._configStore.Database, archive);
+         
+         this._databaseProvider = databaseProvider.Invoke();
+         this._databaseProvider.Initialize();
+diff --git a/Refresh.Interfaces.Game/Types/Levels/GameMinimalLevelResponse.cs b/Refresh.Interfaces.Game/Types/Levels/GameMinimalLevelResponse.cs
+index 9e7b46b..8115eef 100644
+--- a/Refresh.Interfaces.Game/Types/Levels/GameMinimalLevelResponse.cs
++++ b/Refresh.Interfaces.Game/Types/Levels/GameMinimalLevelResponse.cs
+@@ -154,7 +154,7 @@ public class GameMinimalLevelResponse : IDataConvertableFrom<GameMinimalLevelRes
+             IsLocked = old.IsLocked,
+             IsSubLevel = old.IsSubLevel,
+             RequiresMoveController = old.RequiresMoveController,
+-            AverageStarRating = old.CalculateAverageStarRating(),
++            AverageStarRating = dataContext.Database.CalculateAverageStarRating(old), // nel3ab
+             ReviewCount = old.Statistics.ReviewCount,
+             CommentCount = old.Statistics.CommentCount,
+             Type = old.SlotType.ToGameType(),

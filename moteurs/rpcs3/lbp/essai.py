@@ -452,6 +452,12 @@ class FauxRefresh:
                 "teamPicked": False,
                 "isAdventure": False,
                 "isSubLevel": sous_niveau,
+                # Les statistiques que `ApiGameLevelResponse` donne; zéro sans les chiffres de
+                # l'archive (ADR D84), comme l'amont pour un niveau que personne n'a joué.
+                "hearts": 0,
+                "yayRatings": 0,
+                "booRatings": 0,
+                "uniquePlays": 0,
             }
             return ident
 

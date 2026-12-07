@@ -12,11 +12,14 @@ import contextlib
 import errno
 import fcntl
 import hashlib
+import importlib
 import io
 import json
 import os
 import shutil
+import stat
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -24,7 +27,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from moteurs.rpcs3 import adaptateur, contenus, essai
+from moteurs.rpcs3 import adaptateur, contenus, essai, reglages_par_jeu
 from moteurs.socle import consoles, disque, emplacement, fiche, lancement, salle
 from moteurs.socle import essai as commun
 from moteurs.socle.lancement import DEPOT, EngineLaunch
@@ -91,6 +94,9 @@ def setUpModule():
     remplace = patch.object(adaptateur, "executer", SANS_CONTENEUR)
     remplace.start()
     TENUS.callback(remplace.stop)
+    # La garde de production (`garde_de_production`): active pour tout le module.
+    GARDE_ACTIVE[0] = True
+    TENUS.callback(GARDE_ACTIVE.__setitem__, 0, False)
 
 
 def tearDownModule():
@@ -469,16 +475,50 @@ class ReglagesDuJeu(unittest.TestCase):
                 self.assertFalse((contexte.emplacement / RPCS3).exists())
 
     def test_les_cles_imposees_sont_celles_de_config_yml(self):
-        """Une clé ajoutée à config.yml sans l'être au filtre serait défaite par la base."""
+        """Une clé ajoutée à config.yml sans l'être au filtre serait défaite par la base:
+        celles de CONFIG_YML, et depuis le 7 décembre 2026 celles de la section Net
+        qu'une salle LittleBigPlanet en ligne y ajoute (ADR D81)."""
         self.assertEqual(
             sorted(
                 ligne.split(":")[0].strip()
-                for ligne in adaptateur.CONFIG_YML.splitlines()
+                for ligne in (adaptateur.CONFIG_YML + adaptateur.NET_YML).splitlines()
                 if ligne.startswith("  ")
             ),
             sorted(adaptateur.CLES_IMPOSEES),
         )
-        self.assertEqual(sorted(adaptateur.CLES_IMPOSEES), ["Renderer", "Shader Mode"])
+        self.assertEqual(
+            sorted(adaptateur.CLES_IMPOSEES),
+            [
+                "Clans Enabled",
+                "DNS address",
+                "IP swap list",
+                "Internet enabled",
+                "PSN status",
+                "Renderer",
+                "Shader Mode",
+                "UPNP Enabled",
+            ],
+        )
+
+    def test_une_entree_qui_nomme_une_cle_net_ne_la_garde_pas(self):
+        """Mutant g (une clé retirée de CLES_IMPOSEES): une entrée de la base qui couperait
+        Internet ou changerait de serveur PSN perd ces lignes au filtre, et une base
+        retouchée à la main qui les porte refuse la partie (ADR D81)."""
+        for ligne in (
+            "Internet enabled: Disconnected",
+            "PSN status: Disabled",
+            "DNS address: 1.1.1.1",
+            "IP swap list: 10.0.0.1=8.8.8.8",
+            "UPNP Enabled: true",
+            "Clans Enabled: true",
+        ):
+            with self.subTest(ligne=ligne):
+                entree = f"Net:\n  {ligne}\nVideo:\n  Write Color Buffers: true\n"
+                texte, retirees = reglages_par_jeu.filtrer(entree)
+                self.assertEqual(texte, "Video:\n  Write Color Buffers: true\n")
+                self.assertEqual(retirees, [f"Net/{ligne}"])
+                with self.assertRaisesRegex(ValueError, "which config.yml imposes"):
+                    adaptateur.reglages_du_jeu("bces01663", {"BCES01663": entree})
 
     def test_un_lien_sur_le_chemin_des_reglages_du_jeu_est_refuse(self):
         """D36: un conteneur écrit le dossier de RPCS3 de son emplacement. Un lien n'y
@@ -4765,6 +4805,712 @@ class Principal(unittest.TestCase):
         self.assertEqual(fini.returncode, 1)
         self.assertIn("ValueError: Invalid PlayStation 3 title or save slot", fini.stderr)
         self.assertIn("in principal", fini.stderr)
+
+
+# --- L'atelier LittleBigPlanet (ADR D81) -----------------------------------------------
+
+#: LittleBigPlanet 3, le disque, en minuscules comme le worker l'envoie.
+LBP3 = "bces01663"
+RESEAU_LBP = "nel3ab-lbp-jeu"
+PORTEUR_LBP = "busybox@sha256:" + "dc2d74b2" * 8
+#: Deux comptes d'essai: un NPID de chaque forme permise, un mot de passe dérivé chacun.
+NPID_A, MDP_A = "Essai-A", "A1B2" * 16
+NPID_B, MDP_B = "Essai_B", "C3D4" * 16
+#: Un correctif d'essai, pas le fichier de Patchwork (sa licence n'est pas établie): ses
+#: octets non ASCII doivent arriver tels quels.
+CORRECTIF_ESSAI = {
+    "imported_patch.yml": "Version: 1.2\n# Serveur local ™\n".encode(),
+    "patch_config.yml": b"PPU-essai:\n  Serveur local:\n    Enabled: true\n",
+}
+#: Le correctif publié de LBP3 écrit aussi en 0x00d8429c et 0x00d842ec, au milieu de notre
+#: exécutable: LBP3 s'est arrêté à 4:03 au labo (serveur/rapport.md, section 4).
+CORRECTIF_QUI_PLANTE = b"Version: 1.2\n# Serveur local\n# 0x00d8429c 0x00d842ec\n"
+#: Un modèle d'essai, relatif à `<profil>_USER1`.
+MODELE_ESSAI = {
+    "PARAM.SFO": b"PSF\x00 du modele",
+    "USRDIR/bigfart8": b"la lune du modele",
+    "USRDIR/littlefart14": b"la progression du modele",
+}
+#: Les dossiers de production qu'aucun essai de ce module n'ouvre (proposition de
+#: l'atelier, section 3.11): ni la configuration de l'opérateur, ni l'état des salles.
+PRODUCTION = tuple(
+    str(Path.home() / dossier)
+    for dossier in (".config/nel3ab", ".local/state/nel3ab", ".local/share/nel3ab")
+)
+#: Les événements d'audit d'une ouverture ou d'une écriture par chemin.
+TOUCHES = ("open", "os.mkdir", "os.rename", "os.remove", "os.rmdir", "os.listdir", "os.scandir")
+GARDE_ACTIVE = [False]
+#: Le banc doré, pour relire ses scénarios LittleBigPlanet (docker/dore, posé par essai).
+SCENARIOS = importlib.import_module("scenarios")
+
+
+def garde_de_production(evenement: str, arguments: tuple) -> None:
+    """Le crochet d'audit de ce module: tant qu'il est actif, toute ouverture sous un
+    dossier de production lève avant que le système ne la fasse."""
+    if not GARDE_ACTIVE[0] or evenement not in TOUCHES or not arguments:
+        return
+    chemin = arguments[0]
+    if isinstance(chemin, str | bytes | os.PathLike):
+        texte = os.path.abspath(os.fsdecode(chemin))
+        if any(texte == dossier or texte.startswith(dossier + os.sep) for dossier in PRODUCTION):
+            raise PermissionError(f"un essai de l'adaptateur a touché {texte}")
+
+
+sys.addaudithook(garde_de_production)
+
+
+class Atelier:
+    """L'atelier d'essai sous `racine`: lbp.json dans `lbp/` à côté d'un ps3.json, le
+    correctif, les trois modèles, le dossier des comptes, et le dockerd qui connaît (ou
+    pas) le réseau."""
+
+    def __init__(self, racine: Path, reseau: dict | None = None) -> None:
+        self.racine = racine
+        self.dossier = racine / "lbp"
+        self.comptes = self.dossier / "comptes"
+        self.correctif = racine / "share" / "correctif"
+        self.modeles = racine / "share" / "modeles"
+        self.comptes.mkdir(parents=True)
+        self.dossier.chmod(0o700)
+        self.correctif.mkdir(parents=True)
+        for nom, octets in CORRECTIF_ESSAI.items():
+            (self.correctif / nom).write_bytes(octets)
+        for profil in sorted(set(adaptateur.PROFILS_LBP.values())):
+            self.modele(profil)
+        self.ecrire_lbp_json()
+        bon = commun.reseau_inspecte(RESEAU_LBP)
+        self.docker = essai.Dockerd({RESEAU_LBP: bon if reseau is None else reseau})
+
+    def modele(self, profil: str, fichiers: dict[str, bytes] = MODELE_ESSAI) -> Path:
+        dossier = self.modeles / profil
+        for relatif, octets in fichiers.items():
+            chemin = dossier / f"{profil}_USER1" / relatif
+            chemin.parent.mkdir(parents=True, exist_ok=True)
+            chemin.write_bytes(octets)
+        manifeste = {
+            f"{profil}_USER1/{relatif}": hashlib.sha256(octets).hexdigest()
+            for relatif, octets in fichiers.items()
+        }
+        (dossier / "manifeste.json").write_text(json.dumps({"fichiers": manifeste}))
+        return dossier / f"{profil}_USER1"
+
+    def valeurs(self) -> dict:
+        return {
+            "reseau": RESEAU_LBP,
+            "porteur": PORTEUR_LBP,
+            "rpcn": "10.213.62.12",
+            "correctif": {
+                nom: hashlib.sha256(octets).hexdigest() for nom, octets in CORRECTIF_ESSAI.items()
+            },
+            "dossier_correctif": str(self.correctif),
+            "modeles": str(self.modeles),
+            "comptes": str(self.comptes),
+        }
+
+    def ecrire_lbp_json(self, **changes) -> None:
+        (self.dossier / "lbp.json").write_text(json.dumps({**self.valeurs(), **changes}))
+
+    def compte(self, emplacement: str, npid: str, mot_de_passe: str, mode: int = 0o600) -> Path:
+        chemin = self.comptes / f"{emplacement}.json"
+        chemin.write_text(json.dumps({"npid": npid, "mot_de_passe": mot_de_passe}))
+        chemin.chmod(mode)
+        return chemin
+
+    def contexte(self, titre: str = LBP3, choix: str = "joueur-a", lbp: str | None = "lbp.json"):
+        changes = {} if lbp is None else {"lbp": lbp}
+        contexte = preparation(self.racine, titre=titre, choix=choix, **changes)
+        return replace(contexte, configuration=self.racine / "ps3.json")
+
+    def preparer(self, contexte) -> tuple[EngineLaunch, list[dict]]:
+        with patch.object(adaptateur, "executer", self.docker):
+            plan, journal = preparer(contexte)
+        return vu(plan), journal
+
+    def inspections(self) -> list[list[str]]:
+        return [a for a in self.docker.appels if a[1:3] == ["network", "inspect"]]
+
+
+def ligne_lbp(journal: list[dict]) -> dict:
+    (ligne,) = [un for un in journal if "lbp_rpcs3" in un]
+    return ligne
+
+
+def config_rpcs3(contexte) -> Path:
+    return contexte.emplacement / RPCS3
+
+
+def poser_hier(contexte) -> None:
+    """Ce qu'un départ en ligne d'hier laisse: rpcn.yml (une salle tuée ne le retire
+    pas) et le correctif."""
+    dossier = config_rpcs3(contexte)
+    (dossier / "patches").mkdir(parents=True)
+    (dossier / "rpcn.yml").write_text("Version: 2\nNPID: d'hier\n")
+    (dossier / "patches/imported_patch.yml").write_bytes(CORRECTIF_ESSAI["imported_patch.yml"])
+    (dossier / "patch_config.yml").write_bytes(CORRECTIF_ESSAI["patch_config.yml"])
+
+
+class AtelierEnLigne(unittest.TestCase):
+    """Les quatre conditions (contrat du 7 décembre 2026, section 3.3)."""
+
+    def test_une_salle_en_ligne_ecrit_net_rpcn_et_le_correctif(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            atelier.compte("joueur-a", NPID_A, MDP_A)
+            contexte = atelier.contexte()
+            plan, journal = atelier.preparer(contexte)
+            dossier = config_rpcs3(contexte)
+            self.assertEqual(
+                (dossier / "config.yml").read_text(), adaptateur.CONFIG_YML + adaptateur.NET_YML
+            )
+            rpcn = dossier / "rpcn.yml"
+            self.assertEqual(
+                rpcn.read_text(),
+                "Version: 2\nHost: 10.213.62.12\n"
+                f'NPID: "{NPID_A}"\nPassword: "{MDP_A}"\nToken: ""\n'
+                'Hosts: "nel3ab|10.213.62.12"\nExperimental IPv6 support: false\n',
+            )
+            self.assertEqual(stat.S_IMODE(rpcn.stat().st_mode), 0o600)
+            self.assertEqual(
+                (dossier / "patches/imported_patch.yml").read_bytes(),
+                CORRECTIF_ESSAI["imported_patch.yml"],
+            )
+            self.assertEqual(
+                (dossier / "patch_config.yml").read_bytes(), CORRECTIF_ESSAI["patch_config.yml"]
+            )
+            self.assertEqual(plan.porteur, lancement.Porteur(RESEAU_LBP, PORTEUR_LBP))
+            self.assertEqual(commun.variables(plan)["NEL3AB_RPCS3_EN_LIGNE"], "1")
+            self.assertEqual(ligne_lbp(journal), {"lbp_rpcs3": "en_ligne", "profil": "copie"})
+            self.assertEqual(len(atelier.inspections()), 1)
+
+    def test_rpcn_yml_part_quand_la_salle_se_ferme_et_le_correctif_reste(self):
+        """Le mot de passe dérivé ne reste dans l'emplacement que le temps de la partie:
+        `principal` ferme `tenus` après l'arrêt des conteneurs."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            atelier.compte("joueur-a", NPID_A, MDP_A)
+            contexte = atelier.contexte()
+            atelier.preparer(contexte)
+            self.assertTrue((config_rpcs3(contexte) / "rpcn.yml").exists())
+            contexte.tenus.close()
+            self.assertFalse((config_rpcs3(contexte) / "rpcn.yml").exists())
+            self.assertTrue((config_rpcs3(contexte) / "patch_config.yml").exists())
+
+    def test_une_condition_qui_manque_n_ecrit_rien_et_retire_hier(self):
+        """Mutant b (la condition 3 oubliée): sans clé, sans compte ou sans réseau, ni Net,
+        ni rpcn.yml, ni correctif, et ceux d'un départ en ligne d'hier partent. Sans clé ou
+        sans compte, aucune commande Docker."""
+        for nom, condition, raison in (
+            ("sans clé", 2, adaptateur.SANS_CLE_LBP),
+            ("sans compte", 3, adaptateur.SANS_COMPTE),
+            ("sans réseau", 4, lancement.RESEAU_ABSENT),
+        ):
+            with self.subTest(cas=nom), tempfile.TemporaryDirectory() as temporaire:
+                atelier = Atelier(Path(temporaire))
+                if condition != 3:
+                    atelier.compte("joueur-a", NPID_A, MDP_A)
+                if condition == 4:
+                    atelier.docker.reseaux.clear()
+                contexte = atelier.contexte(lbp=None if condition == 2 else "lbp.json")
+                poser_hier(contexte)
+                plan, journal = atelier.preparer(contexte)
+                dossier = config_rpcs3(contexte)
+                self.assertEqual((dossier / "config.yml").read_text(), adaptateur.CONFIG_YML)
+                for chemin in ("rpcn.yml", "patches/imported_patch.yml", "patch_config.yml"):
+                    self.assertFalse((dossier / chemin).exists(), chemin)
+                self.assertIsNone(plan.porteur)
+                self.assertNotIn("NEL3AB_RPCS3_EN_LIGNE", commun.variables(plan))
+                ligne = ligne_lbp(journal)
+                self.assertEqual(
+                    (ligne["lbp_rpcs3"], ligne["condition"], ligne["raison"]),
+                    ("hors_ligne", condition, raison),
+                )
+                self.assertEqual(len(atelier.inspections()), 1 if condition == 4 else 0)
+
+    def test_un_reseau_qui_existe_sans_etre_interne_et_isole_part_hors_ligne(self):
+        """Mutant c (seule l'existence du réseau est lue): un réseau ouvert, ou à la
+        passerelle ordinaire, laisse la salle hors ligne."""
+        for nom, reseau, raison in (
+            (
+                "ouvert",
+                commun.reseau_inspecte(RESEAU_LBP, interne=False),
+                lancement.RESEAU_OUVERT,
+            ),
+            (
+                "passerelle ordinaire",
+                commun.reseau_inspecte(RESEAU_LBP, passerelle=None),
+                lancement.RESEAU_NON_ISOLE,
+            ),
+            (
+                "passerelle nat",
+                commun.reseau_inspecte(RESEAU_LBP, passerelle="nat"),
+                lancement.RESEAU_NON_ISOLE,
+            ),
+        ):
+            with self.subTest(reseau=nom), tempfile.TemporaryDirectory() as temporaire:
+                atelier = Atelier(Path(temporaire), reseau=reseau)
+                atelier.compte("joueur-a", NPID_A, MDP_A)
+                contexte = atelier.contexte()
+                plan, journal = atelier.preparer(contexte)
+                self.assertIsNone(plan.porteur)
+                self.assertEqual(ligne_lbp(journal)["condition"], 4)
+                self.assertEqual(ligne_lbp(journal)["raison"], raison)
+                self.assertFalse((config_rpcs3(contexte) / "rpcn.yml").exists())
+
+    def test_un_autre_titre_n_est_pas_touche(self):
+        """Naruto avec la clé `lbp` et un correctif que le propriétaire aurait posé: aucune
+        ligne, aucun retrait, aucune commande, aucun porteur."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            atelier.compte("joueur-a", NPID_A, MDP_A)
+            contexte = atelier.contexte(titre=NARUTO)
+            dossier = config_rpcs3(contexte)
+            (dossier / "patches").mkdir(parents=True)
+            (dossier / "patches/imported_patch.yml").write_text("le correctif du propriétaire\n")
+            plan, journal = atelier.preparer(contexte)
+            self.assertEqual((dossier / "config.yml").read_text(), adaptateur.CONFIG_YML)
+            self.assertTrue((dossier / "patches/imported_patch.yml").exists())
+            self.assertEqual([un for un in journal if "lbp_rpcs3" in un], [])
+            self.assertIsNone(plan.porteur)
+            self.assertEqual(atelier.docker.appels, [])
+
+    def test_deux_personnes_ont_deux_comptes(self):
+        """Mutant h (le compte tiré du numéro de salle): deux personnes dans la même salle,
+        l'une après l'autre, reçoivent chacune le sien."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            atelier.compte("joueur-a", NPID_A, MDP_A)
+            atelier.compte("joueur-b", NPID_B, MDP_B)
+            premiere = atelier.contexte()
+            atelier.preparer(premiere)
+            lu_a = (config_rpcs3(premiere) / "rpcn.yml").read_text()
+            premiere.tenus.close()
+            seconde = replace(
+                premiere,
+                emplacement=premiere.emplacement.with_name("joueur-b"),
+                tenus=contextlib.ExitStack(),
+            )
+            TENUS.callback(seconde.tenus.close)
+            seconde.emplacement.mkdir()
+            atelier.preparer(seconde)
+            lu_b = (config_rpcs3(seconde) / "rpcn.yml").read_text()
+            self.assertIn(f'NPID: "{NPID_A}"', lu_a)
+            self.assertIn(f'Password: "{MDP_A}"', lu_a)
+            self.assertIn(f'NPID: "{NPID_B}"', lu_b)
+            self.assertIn(f'Password: "{MDP_B}"', lu_b)
+
+    def test_neuve_et_debloquee_restent_hors_ligne_meme_avec_un_compte_a_leur_nom(self):
+        """La décision 12: le script d'une salle ne sait pas qui a lancé ces parties. Un
+        fichier de compte nommé comme elles n'y change rien, et aucune ne reçoit le modèle."""
+        for choix in ("neuve", "debloquee"):
+            with self.subTest(emplacement=choix), tempfile.TemporaryDirectory() as temporaire:
+                atelier = Atelier(Path(temporaire))
+                atelier.compte(choix, NPID_A, MDP_A)
+                contexte = atelier.contexte(choix=choix)
+                plan, journal = atelier.preparer(contexte)
+                self.assertIsNone(plan.porteur)
+                self.assertEqual(
+                    ligne_lbp(journal),
+                    {
+                        "lbp_rpcs3": "hors_ligne",
+                        "condition": 3,
+                        "raison": adaptateur.SANS_PERSONNE,
+                        "profil": None,
+                    },
+                )
+                self.assertEqual(atelier.inspections(), [])
+                self.assertFalse(
+                    (config_rpcs3(contexte) / "dev_hdd0/game/BCES01663_USER1").exists()
+                )
+
+    def test_aucun_nom_de_compte_ni_mot_de_passe_dans_le_journal_ni_le_dore(self):
+        """Mutant l (la ligne porte le NPID et le mot de passe): la sortie d'erreur de la
+        salle, que le journal du worker garde, n'a ni l'un ni l'autre; les dorés des
+        scénarios LittleBigPlanet non plus."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            atelier.compte("joueur-a", NPID_A, MDP_A)
+            sortie = io.StringIO()
+            with (
+                patch.object(adaptateur, "executer", atelier.docker),
+                contextlib.redirect_stderr(sortie),
+            ):
+                adaptateur.preparer(atelier.contexte())
+            self.assertIn('"lbp_rpcs3": "en_ligne"', sortie.getvalue())
+            self.assertNotIn(NPID_A, sortie.getvalue())
+            self.assertNotIn(MDP_A, sortie.getvalue())
+        dores = sorted((DEPOT / "docker/dore").glob("ps3-lbp-*.json"))
+        self.assertGreaterEqual(len(dores), 5)
+        for dore in dores:
+            texte = dore.read_text(encoding="utf-8")
+            self.assertNotIn(SCENARIOS.NPID_LBP, texte, dore.name)
+            self.assertNotIn(SCENARIOS.MOT_DE_PASSE_LBP, texte, dore.name)
+        # Le jumeau: le NPID du banc est bien celui que ses scénarios écrivent au compte.
+        self.assertIn(SCENARIOS.NPID_LBP, Path(SCENARIOS.__file__).read_text(encoding="utf-8"))
+
+
+class AtelierRefus(unittest.TestCase):
+    """Un fichier de l'opérateur hors de sa forme refuse le départ, avant toute écriture."""
+
+    def refuse(self, atelier: Atelier, contexte, motif: str, erreur=ValueError) -> None:
+        with self.assertRaisesRegex(erreur, motif):
+            atelier.preparer(contexte)
+        self.assertFalse(config_rpcs3(contexte).exists(), "rien n'est écrit")
+        self.assertEqual(atelier.docker.appels, [], "aucune commande Docker")
+
+    def test_le_correctif_qui_plante_lbp3_est_refuse_et_le_bon_passe(self):
+        """Mutant i (aucune vérification d'empreinte): un correctif d'une autre empreinte
+        que lbp.json est refusé avant le départ, comme celui qui a planté LBP3 au labo."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            atelier.compte("joueur-a", NPID_A, MDP_A)
+            (atelier.correctif / "imported_patch.yml").write_bytes(CORRECTIF_QUI_PLANTE)
+            self.refuse(atelier, atelier.contexte(), "is not the patch lbp.json names")
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            atelier.compte("joueur-a", NPID_A, MDP_A)
+            plan, _ = atelier.preparer(atelier.contexte())
+            self.assertIsNotNone(plan.porteur)
+
+    def test_un_lbp_json_hors_de_sa_forme_est_refuse(self):
+        for nom, changes, motif in (
+            ("réseau d'un conteneur", {"reseau": "container:autre"}, "Docker network name"),
+            ("image par étiquette", {"porteur": "busybox:latest"}, "sha256"),
+            ("RPCN qui ajoute une ligne", {"rpcn": "10.213.62.12\nNPID: x"}, "IPv4 address"),
+            ("RPCN en nom", {"rpcn": "rpcn.local"}, "IPv4 address"),
+            (
+                "un seul fichier du correctif",
+                {"correctif": {"patch_config.yml": "0" * 64}},
+                "sha256",
+            ),
+            (
+                "empreinte en majuscules",
+                {"correctif": dict.fromkeys(adaptateur.CORRECTIF, "A" * 64)},
+                "sha256",
+            ),
+            ("chemin relatif", {"comptes": "lbp/comptes"}, "absolute normalized path"),
+            ("chemin qui remonte", {"modeles": "/srv/../etc"}, "absolute normalized path"),
+            ("clé absente", {"dossier_correctif": None}, "absolute normalized path"),
+        ):
+            with self.subTest(cas=nom), tempfile.TemporaryDirectory() as temporaire:
+                atelier = Atelier(Path(temporaire))
+                atelier.compte("joueur-a", NPID_A, MDP_A)
+                atelier.ecrire_lbp_json(**changes)
+                self.refuse(atelier, atelier.contexte(), motif)
+        for nom, valeur in (("un chemin", "../lbp.json"), ("pas du json", "lbp.yml")):
+            with self.subTest(cle=nom), tempfile.TemporaryDirectory() as temporaire:
+                atelier = Atelier(Path(temporaire))
+                self.refuse(atelier, atelier.contexte(lbp=valeur), "file name like lbp.json")
+
+    def test_le_jumeau_une_cle_de_plus_est_ignoree(self):
+        """Un outil d'opérateur peut ajouter une clé à lbp.json sans arrêter les salles."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            atelier.compte("joueur-a", NPID_A, MDP_A)
+            atelier.ecrire_lbp_json(refresh="10.213.62.11")
+            _plan, journal = atelier.preparer(atelier.contexte())
+            self.assertEqual(ligne_lbp(journal)["lbp_rpcs3"], "en_ligne")
+
+    def test_un_compte_hors_de_sa_forme_ou_lisible_par_d_autres_est_refuse(self):
+        """Un NPID ou un mot de passe d'une autre forme irait tel quel dans rpcn.yml. Le
+        message ne cite jamais la valeur lue."""
+        for nom, npid, mot_de_passe, mode, motif in (
+            ("lisible par le groupe", NPID_A, MDP_A, 0o640, "mode 600"),
+            ("NPID qui ajoute une clé", 'a": 1\nPassword: "x', MDP_A, 0o600, "npid"),
+            ("NPID trop court", "ab", MDP_A, 0o600, "npid"),
+            ("mot de passe en minuscules", NPID_A, MDP_A.lower(), 0o600, "mot_de_passe"),
+            ("mot de passe en clair", NPID_A, "motdepasse", 0o600, "mot_de_passe"),
+        ):
+            with self.subTest(cas=nom), tempfile.TemporaryDirectory() as temporaire:
+                atelier = Atelier(Path(temporaire))
+                atelier.compte("joueur-a", npid, mot_de_passe, mode)
+                contexte = atelier.contexte()
+                with self.assertRaisesRegex(ValueError, motif) as refus:
+                    atelier.preparer(contexte)
+                self.assertNotIn(mot_de_passe, str(refus.exception))
+                if npid != NPID_A:
+                    self.assertNotIn(npid, str(refus.exception))
+
+    def test_un_lien_a_la_place_du_compte_est_refuse_sans_etre_suivi(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            ailleurs = atelier.racine / "ailleurs.json"
+            ailleurs.write_text(json.dumps({"npid": NPID_A, "mot_de_passe": MDP_A}))
+            ailleurs.chmod(0o600)
+            (atelier.comptes / "joueur-a.json").symlink_to(ailleurs)
+            contexte = atelier.contexte()
+            with self.assertRaisesRegex(OSError, "aucun lien"):
+                atelier.preparer(contexte)
+            self.assertFalse((config_rpcs3(contexte) / "rpcn.yml").exists())
+
+
+class AtelierLiens(unittest.TestCase):
+    """Mutant d (écriture par write_text): D36, un lien à la place de chaque fichier
+    nouveau est refusé et laissé où il est, en ligne (écriture) comme hors ligne (retrait).
+    Le jumeau ordinaire: `AtelierEnLigne`, qui écrit et retire les mêmes fichiers."""
+
+    LIEUX = ("rpcn.yml", "patches", "patches/imported_patch.yml", "patch_config.yml")
+
+    def test_un_lien_a_la_place_d_un_fichier_de_l_atelier_est_refuse(self):
+        for en_ligne in (True, False):
+            for lieu in self.LIEUX:
+                with (
+                    self.subTest(en_ligne=en_ligne, lien=lieu),
+                    tempfile.TemporaryDirectory() as temporaire,
+                ):
+                    atelier = Atelier(Path(temporaire))
+                    if en_ligne:
+                        atelier.compte("joueur-a", NPID_A, MDP_A)
+                    contexte = atelier.contexte()
+                    ailleurs = atelier.racine / "ailleurs"
+                    ailleurs.mkdir()
+                    hote = ailleurs / "hote.yml"
+                    hote.write_text("fichier de l'hôte\n")
+                    chemin = config_rpcs3(contexte) / lieu
+                    chemin.parent.mkdir(parents=True, exist_ok=True)
+                    chemin.symlink_to(ailleurs if lieu == "patches" else hote)
+                    with self.assertRaisesRegex(OSError, "aucun lien"):
+                        atelier.preparer(contexte)
+                    self.assertEqual(hote.read_text(), "fichier de l'hôte\n")
+                    self.assertEqual(sorted(p.name for p in ailleurs.iterdir()), ["hote.yml"])
+                    self.assertTrue(chemin.is_symlink())
+
+
+class ProfilModele(unittest.TestCase):
+    """Mutant k (la copie ignore le prêt): le modèle va dans un emplacement sans dossier
+    `<profil>_USER1`, jamais par-dessus un dossier qui existe, jamais pendant qu'une salle
+    tuée le tient prêté au partage."""
+
+    def profil(self, contexte, nom: str = "BCES01663_USER1") -> Path:
+        return config_rpcs3(contexte) / "dev_hdd0/game" / nom
+
+    def contenu(self, dossier: Path) -> dict[str, bytes]:
+        return {
+            chemin.relative_to(dossier).as_posix(): chemin.read_bytes()
+            for chemin in sorted(dossier.rglob("*"))
+            if chemin.is_file()
+        }
+
+    def test_une_personne_sans_profil_recoit_le_modele_et_la_salle_le_prete(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            contexte = atelier.contexte()
+            _plan, journal = atelier.preparer(contexte)
+            self.assertEqual(self.contenu(self.profil(contexte)), MODELE_ESSAI)
+            self.assertEqual(ligne_lbp(journal)["profil"], "copie")
+            # La salle écrit le partage: elle prête ce dossier comme celui de toute personne.
+            (personnels,) = [un for un in journal if "personnels_rpcs3" in un]
+            self.assertEqual(personnels["personnels_rpcs3"], ["BCES01663_USER1"])
+            self.assertEqual(
+                sorted(p.name for p in self.profil(contexte).parent.iterdir()),
+                ["BCES01663_USER1"],
+                "aucun dossier provisoire ne reste",
+            )
+
+    def test_le_disque_de_lbp1_recoit_le_profil_bces00141(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            contexte = atelier.contexte(titre="bces00611")
+            atelier.preparer(contexte)
+            self.assertEqual(self.contenu(self.profil(contexte, "BCES00141_USER1")), MODELE_ESSAI)
+
+    def test_un_profil_qui_existe_reste_octet_pour_octet(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            contexte = atelier.contexte()
+            sien = {"USRDIR/bigfart8": b"la lune de la personne", "USRDIR/littlefart3": b"x"}
+            for relatif, octets in sien.items():
+                chemin = self.profil(contexte) / relatif
+                chemin.parent.mkdir(parents=True, exist_ok=True)
+                chemin.write_bytes(octets)
+            _, journal = atelier.preparer(contexte)
+            self.assertEqual(self.contenu(self.profil(contexte)), sien)
+            self.assertEqual(ligne_lbp(journal)["profil"], "deja_la")
+
+    def test_un_profil_qui_existe_ne_lit_meme_pas_le_modele(self):
+        """La première garde, seule: une personne qui a son profil part même si le modèle de
+        l'opérateur est cassé, car il n'est pas lu."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            (atelier.modeles / "BCES01663/BCES01663_USER1/USRDIR/bigfart8").write_bytes(b"x")
+            contexte = atelier.contexte()
+            chemin = self.profil(contexte) / "USRDIR/bigfart8"
+            chemin.parent.mkdir(parents=True)
+            chemin.write_bytes(b"la lune de la personne")
+            _, journal = atelier.preparer(contexte)
+            self.assertEqual(ligne_lbp(journal)["profil"], "deja_la")
+
+    def test_la_copie_ne_remplace_pas_un_profil_apparu_entre_temps(self):
+        """La seconde garde, seule: un dossier apparu après la décision (la salle qui écrit
+        rend un prêt) reste tel quel, et la copie provisoire part."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            contexte = atelier.contexte()
+            modele = adaptateur.verifier_le_modele(atelier.modeles, "BCES01663")
+            chemin = self.profil(contexte) / "USRDIR/bigfart8"
+            chemin.parent.mkdir(parents=True)
+            chemin.write_bytes(b"rendu entre-temps")
+            self.assertEqual(adaptateur.copier_le_modele(contexte.emplacement, modele), "deja_la")
+            self.assertEqual(
+                self.contenu(self.profil(contexte)), {"USRDIR/bigfart8": b"rendu entre-temps"}
+            )
+            self.assertEqual(
+                sorted(p.name for p in self.profil(contexte).parent.iterdir()), ["BCES01663_USER1"]
+            )
+
+    def test_un_profil_apparu_au_renommage_meme_reste_tel_quel(self):
+        """Le dossier apparaît plein entre le dernier contrôle et le renommage (une salle qui
+        écrit rend un prêt): le renommage échoue, rien n'est remplacé, la copie part."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            contexte = atelier.contexte()
+            modele = adaptateur.verifier_le_modele(atelier.modeles, "BCES01663")
+            vrai = adaptateur.existe
+
+            def rendu_juste_apres(dossier, nom):
+                vu = vrai(dossier, nom)
+                if nom == "BCES01663_USER1":
+                    chemin = self.profil(contexte) / "USRDIR/bigfart8"
+                    chemin.parent.mkdir(parents=True)
+                    chemin.write_bytes(b"rendu au renommage")
+                return vu
+
+            with patch.object(adaptateur, "existe", rendu_juste_apres):
+                self.assertEqual(
+                    adaptateur.copier_le_modele(contexte.emplacement, modele), "deja_la"
+                )
+            self.assertEqual(
+                self.contenu(self.profil(contexte)), {"USRDIR/bigfart8": b"rendu au renommage"}
+            )
+            self.assertEqual(
+                sorted(p.name for p in self.profil(contexte).parent.iterdir()), ["BCES01663_USER1"]
+            )
+
+    def pret_d_une_salle_tuee(self, contexte, jeton_de_l_emplacement: str) -> Path:
+        """Le registre d'une salle tuée de cette personne: son dossier est au partage, et
+        l'emplacement tient (ou non) le jeton du prêt."""
+        jeton = "20261206T230000-1796598000000000000"
+        racine = partage(contexte)
+        prete = racine / "game/BCES01663_USER1/USRDIR"
+        prete.mkdir(parents=True)
+        (prete / "bigfart8").write_bytes(b"la lune de la personne, pretee")
+        (racine / "prets.json").write_text(
+            json.dumps(
+                {
+                    "format": 1,
+                    "emplacement": contexte.emplacement.name,
+                    "jeton": jeton,
+                    "dossiers": ["BCES01663_USER1"],
+                }
+            )
+        )
+        (contexte.emplacement / "pret-au-partage").write_text(jeton_de_l_emplacement + "\n")
+        return jeton
+
+    def test_rien_n_est_copie_pendant_qu_une_salle_tuee_tient_le_profil(self):
+        """La salle qui écrit le partage rend d'abord le dossier prêté: la personne joue
+        son profil, et le modèle n'est pas copié."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            contexte = atelier.contexte()
+            jeton = self.pret_d_une_salle_tuee(contexte, "")
+            (contexte.emplacement / "pret-au-partage").write_text(jeton + "\n")
+            _, journal = atelier.preparer(contexte)
+            self.assertEqual(ligne_lbp(journal)["profil"], "pret_en_attente")
+            (rendus,) = [un for un in journal if "prets_rendus_rpcs3" in un]
+            self.assertEqual(rendus["prets_rendus_rpcs3"], ["BCES01663_USER1"])
+            self.assertEqual(
+                self.contenu(self.profil(contexte)),
+                {"USRDIR/bigfart8": b"la lune de la personne, pretee"},
+            )
+
+    def test_le_jumeau_le_registre_d_une_partie_neuve_n_empeche_pas_la_copie(self):
+        """Le registre nomme cet emplacement, mais l'emplacement ne tient plus son jeton:
+        une partie neuve l'a archivé, et ses dossiers iront à l'archive."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            contexte = atelier.contexte()
+            self.pret_d_une_salle_tuee(contexte, "20261207T000000-1")
+            _, journal = atelier.preparer(contexte)
+            self.assertEqual(ligne_lbp(journal)["profil"], "copie")
+
+    def test_un_modele_qui_ne_tient_pas_son_manifeste_est_refuse_avant_toute_ecriture(self):
+        for nom, alterer in (
+            ("un fichier changé", lambda d: (d / "USRDIR/bigfart8").write_bytes(b"autre lune")),
+            ("un fichier en plus", lambda d: (d / "USRDIR/intrus").write_bytes(b"x")),
+            ("un fichier en moins", lambda d: (d / "USRDIR/littlefart14").unlink()),
+            ("un lien", lambda d: (d / "USRDIR/lien").symlink_to("/etc/hostname")),
+            ("un dossier vide en plus", lambda d: (d / "vide").mkdir()),
+        ):
+            with self.subTest(cas=nom), tempfile.TemporaryDirectory() as temporaire:
+                atelier = Atelier(Path(temporaire))
+                alterer(atelier.modeles / "BCES01663/BCES01663_USER1")
+                contexte = atelier.contexte()
+                with self.assertRaisesRegex(ValueError, "profile template"):
+                    atelier.preparer(contexte)
+                self.assertFalse(config_rpcs3(contexte).exists())
+
+    def test_une_copie_coupee_est_refaite_entiere(self):
+        """Une salle tuée au milieu de la copie laisse son dossier provisoire, jamais un
+        profil coupé: le départ suivant le retire et copie le modèle entier."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            contexte = atelier.contexte()
+            jeu = config_rpcs3(contexte) / "dev_hdd0/game"
+            coupee = jeu / ".BCES01663_USER1.modele-partiel/USRDIR"
+            coupee.mkdir(parents=True)
+            (coupee / "bigfart8").write_bytes(b"la moiti")
+            (coupee.parent / "lien").symlink_to(atelier.racine)
+            atelier.preparer(contexte)
+            self.assertEqual(self.contenu(self.profil(contexte)), MODELE_ESSAI)
+            self.assertEqual(sorted(p.name for p in jeu.iterdir()), ["BCES01663_USER1"])
+
+    def test_une_copie_qui_echoue_ne_laisse_rien(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            contexte = atelier.contexte()
+            vrai = adaptateur.creer_le_fichier
+            appels = []
+
+            def disque_plein(dossier, nom, octets):
+                appels.append(nom)
+                if len(appels) == 2:
+                    raise OSError(errno.ENOSPC, "disque plein")
+                return vrai(dossier, nom, octets)
+
+            with (
+                patch.object(adaptateur, "creer_le_fichier", disque_plein),
+                self.assertRaises(OSError),
+            ):
+                atelier.preparer(contexte)
+            jeu = config_rpcs3(contexte) / "dev_hdd0/game"
+            self.assertEqual(sorted(p.name for p in jeu.iterdir()), [])
+
+
+class GardeDeProduction(unittest.TestCase):
+    """La garde du module: aucun essai n'ouvre la configuration ni l'état de production.
+    Elle lève avant que le système n'ouvre quoi que ce soit."""
+
+    def test_une_ouverture_sous_un_dossier_de_production_leve(self):
+        self.assertTrue(GARDE_ACTIVE[0], "setUpModule l'allume pour tout le module")
+        for nom, toucher in (
+            ("lire lbp.json", lambda: (Path.home() / ".config/nel3ab/lbp/lbp.json").read_bytes()),
+            ("lister l'état", lambda: os.listdir(Path.home() / ".local/state/nel3ab/lbp")),
+            ("créer un dossier", lambda: os.mkdir(Path.home() / ".local/share/nel3ab/essai")),
+        ):
+            with self.subTest(cas=nom), self.assertRaisesRegex(PermissionError, "un essai"):
+                toucher()
+
+    def test_le_jumeau_un_dossier_d_essai_passe_et_la_garde_eteinte_ne_leve_plus(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            (Path(temporaire) / "lbp.json").write_text("{}")
+            self.assertEqual((Path(temporaire) / "lbp.json").read_text(), "{}")
+        GARDE_ACTIVE[0] = False
+        try:
+            # Un nom qui n'existe pas: éteinte, la garde laisse le système répondre.
+            with self.assertRaises(FileNotFoundError):
+                os.listdir(Path.home() / ".config/nel3ab/lbp-garde-essai-absent")
+        finally:
+            GARDE_ACTIVE[0] = True
 
 
 if __name__ == "__main__":

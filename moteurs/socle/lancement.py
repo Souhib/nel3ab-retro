@@ -6,13 +6,20 @@ Déplacé de `docker/switch-room.py` octet pour octet (`run`, `pad_command`,
 jusqu'à la bascule de la Switch. `test_differentiel.py` tient les deux égales:
 même arbre syntaxique pour chaque fonction, mêmes commandes pour chaque scénario
 doré.
+
+Le porteur (ADR D81, 7 décembre 2026) est né ici: `Porteur` et le champ `porteur`
+d'`EngineLaunch` ont leur copie dans switch-room.py, comparée comme le reste; ses
+fonctions (`verifier_le_porteur`, `lancer_le_porteur`, `dans_le_porteur`,
+`retirer_le_porteur`) n'existent que dans le socle, que seul son `serve` appelle.
 """
 
 from __future__ import annotations
 
 import fcntl
+import ipaddress
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -250,6 +257,17 @@ def mangohud(config: dict) -> list[str]:
     return ["-e", "NEL3AB_MANGOHUD=1"] if voulu else []
 
 
+class Porteur(NamedTuple):
+    """The container that holds an engine's network namespace (ADR D81)."""
+
+    #: An internal Docker network whose gateway is isolated (`etat_du_reseau`).
+    reseau: str
+    #: The image by digest, "name@sha256:<64 hex>".
+    image: str
+    #: The route the engine looks for at start (a UDP connect(), no packet sent).
+    route: str = "8.8.8.8/32"
+
+
 class EngineLaunch(NamedTuple):
     """Only the engine-specific arguments; the room owns the shared lifecycle."""
 
@@ -259,6 +277,176 @@ class EngineLaunch(NamedTuple):
     controllers: int
     #: Where the page's X and Y land on the virtual pads (see `pad_command`).
     pad_layout: str = "switch"
+    #: The network porter, or None: the engine keeps `--network none` (ADR D81).
+    porteur: Porteur | None = None
+
+
+#: LE PORTEUR (ADR D81, décision du propriétaire du 7 décembre 2026). Un moteur ne quitte
+#: `--network none` que par lui: un petit conteneur par partie, sur un réseau Docker
+#: interne dont la passerelle n'a aucune adresse côté hôte, qui ajoute UNE route à son
+#: espace réseau puis dort. Le moteur part avec `--network container:<porteur>`: il voit
+#: ce réseau et rien d'autre, sans aucun droit (`--cap-drop=ALL` reste le sien), et le
+#: droit d'ajouter la route (NET_ADMIN) reste au porteur.
+#:
+#: POURQUOI une route. Au départ, RPCS3 fait un connect() UDP vers 8.8.8.8 pour connaître
+#: sa propre adresse; ce connect() n'envoie aucun paquet. Sans route, il écrit « NPHandler:
+#: connect to discover local ip failed: 101 » et se déclare hors ligne pour toute la
+#: partie (labo lbp-niveaux/serveur, jumeau n4, 6 décembre 2026). Un réseau interne n'a pas
+#: de route par défaut.
+#:
+#: POURQUOI `serve` le lance, et pas l'adaptateur. `room_held` prend le verrou de la salle
+#: et arrête ses orphelins; un départ refusé ne lance aucun conteneur. Un porteur lancé
+#: dans `preparer` partait avant ce verrou (contre-lecture du 6 décembre 2026). Il porte
+#: l'étiquette de la salle et le nom du moteur suivi de PORTEUR: celui qu'un adaptateur
+#: tué laisse est un orphelin comme un autre, que `stop_orphans` arrête au départ suivant
+#: de la MÊME salle (son filtre est l'étiquette), jamais celui d'une autre salle.
+#:
+#: Ce que le labo a prouvé (6 décembre 2026, Docker 29.3.0): la forme de la commande, sauf
+#: trois écarts. La route y était ajoutée par la commande du conteneur (`sh -c "ip route
+#: add ... && exec sleep 86400"`); ici par un `docker exec` qui rend la main quand la route
+#: est là, sans course avec le départ du moteur et sans borne d'un jour. `--init` fait
+#: finir le sommeil sur SIGTERM (un `sleep` en processus 1 l'ignore, et `stop_orphans`
+#: attendrait 40 s). `--pull=never`: une image absente refuse le départ au lieu d'aller la
+#: chercher sur Internet. Aucun des trois n'a tourné: le labo final les essaie.
+PORTEUR = "-porteur"
+#: L'option d'un réseau bridge dont la passerelle n'a aucune adresse côté hôte, et la
+#: valeur qui le dit: `docker network inspect` du labo (journaux/reseau-inspect.json).
+PASSERELLE = "com.docker.network.bridge.gateway_mode_ipv4"
+ISOLEE = "isolated"
+#: Un nom de réseau Docker (`[a-zA-Z0-9][a-zA-Z0-9_.-]`), sans deux-points: jamais
+#: « container:… », jamais un chemin.
+NOM_DE_RESEAU = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+#: Une image tirée par empreinte, jamais par étiquette: « busybox@sha256:<64 hex> ».
+IMAGE_PAR_EMPREINTE = re.compile(r"[a-z0-9]+(?:[._/-][a-z0-9]+)*@sha256:[0-9a-f]{64}")
+#: Ce que `etat_du_reseau` répond quand le réseau ne convient pas.
+RESEAU_ABSENT = "docker ne connaît pas ce réseau, ou ne répond pas"
+RESEAU_ILLISIBLE = "la réponse de docker network inspect ne se lit pas"
+RESEAU_OUVERT = "le réseau n'est pas interne"
+RESEAU_NON_ISOLE = "la passerelle du réseau n'est pas isolée"
+
+
+def forme_du_porteur(porteur: Porteur) -> None:
+    """Un porteur bien formé, ou un refus avant toute commande Docker."""
+    if not isinstance(porteur.reseau, str) or not NOM_DE_RESEAU.fullmatch(porteur.reseau):
+        raise ValueError(f"porter network must be a Docker network name, not {porteur.reseau!r}")
+    if not isinstance(porteur.image, str) or not IMAGE_PAR_EMPREINTE.fullmatch(porteur.image):
+        raise ValueError(f"porter image must be name@sha256:<64 hex>, not {porteur.image!r}")
+    try:
+        route = ipaddress.IPv4Network(porteur.route)
+    except (TypeError, ValueError):
+        route = None
+    if route is None or str(route) != porteur.route:
+        raise ValueError(
+            f"porter route must be an IPv4 network like 8.8.8.8/32, not {porteur.route!r}"
+        )
+
+
+def demander(*args: str) -> subprocess.CompletedProcess:
+    """Comme `run`, sans lever: la réponse de docker se lit, son échec compris."""
+    return subprocess.run(args, capture_output=True, text=True, check=False)  # noqa: S603 -- programme fixe, tableau d'arguments
+
+
+def etat_du_reseau(nom: str, reponse: subprocess.CompletedProcess) -> str | None:
+    """None si `docker network inspect <nom>` dit un réseau interne à la passerelle isolée;
+    sinon ce qui manque (RESEAU_*). Lit la réponse, ne lance rien.
+
+    Docker 29.3 répond une liste d'un objet (`Name`, `Internal`, `Options`). Le nom est
+    relu: `inspect` accepte aussi le début d'un identifiant de réseau."""
+    if reponse.returncode != 0:
+        return RESEAU_ABSENT
+    try:
+        lus = json.loads(reponse.stdout)
+    except ValueError:
+        return RESEAU_ILLISIBLE
+    if not (isinstance(lus, list) and len(lus) == 1 and isinstance(lus[0], dict)):
+        return RESEAU_ILLISIBLE
+    (lu,) = lus
+    if lu.get("Name") != nom:
+        return RESEAU_ILLISIBLE
+    if lu.get("Internal") is not True:
+        return RESEAU_OUVERT
+    options = lu.get("Options")
+    if not isinstance(options, dict) or options.get(PASSERELLE) != ISOLEE:
+        return RESEAU_NON_ISOLE
+    return None
+
+
+def verifier_le_porteur(porteur: Porteur) -> None:
+    """Le porteur bien formé et son réseau interne et isolé, ou un refus.
+
+    `serve` l'appelle avant `room_held` et avant tout `docker run`: un départ refusé ici
+    n'a lancé que cette lecture. L'adaptateur l'a déjà lu dans `preparer` pour choisir
+    d'être en ligne; ceci est la garde du socle, qui ne fait confiance à aucun plan."""
+    forme_du_porteur(porteur)
+    raison = etat_du_reseau(
+        porteur.reseau, demander("docker", "network", "inspect", porteur.reseau)
+    )
+    if raison is not None:
+        raise RuntimeError(f"Engine network {porteur.reseau} refused: {raison}")
+
+
+def commande_du_porteur(porteur: Porteur, nom: str, salle: Path) -> list[str]:
+    """Le `docker run` du porteur: root dans son conteneur avec NET_ADMIN seul, sans
+    montage, sur son réseau, avec l'étiquette de la salle (labo: `service.py hote`)."""
+    return [
+        "docker",
+        "run",
+        "-d",
+        "--init",
+        "--pull=never",
+        "--name",
+        nom,
+        "--label",
+        f"{ROOM_LABEL}={salle}",
+        "--network",
+        porteur.reseau,
+        "--cap-drop=ALL",
+        "--cap-add=NET_ADMIN",
+        "--security-opt=no-new-privileges",
+        "--pids-limit=16",
+        "--memory=32m",
+        porteur.image,
+        "sleep",
+        "2147483647",
+    ]
+
+
+def lancer_le_porteur(porteur: Porteur, nom: str, salle: Path) -> None:
+    """Le porteur parti, puis sa route ajoutée; rend la main quand la route est là.
+
+    Le `docker exec` prend les droits du conteneur (NET_ADMIN, root dans le conteneur).
+    Un échec lève: le moteur ne part pas, et `serve` retire le porteur."""
+    run(*commande_du_porteur(porteur, nom, salle), stdout=subprocess.DEVNULL)
+    run("docker", "exec", nom, "ip", "route", "add", porteur.route, "dev", "eth0")
+
+
+def dans_le_porteur(args: list[str], nom: str) -> list[str]:
+    """La commande du moteur, son unique `--network none` remplacé par l'espace réseau du
+    porteur. Autre chose qu'un seul `--network none` est une faute du socle: un refus."""
+    places = [n for n, valeur in enumerate(args[:-1]) if valeur == "--network"]
+    if len(places) != 1 or args[places[0] + 1] != "none":
+        raise RuntimeError("the engine command must hold exactly one --network none")
+    (place,) = places
+    return [*args[: place + 1], f"container:{nom}", *args[place + 2 :]]
+
+
+def retirer_le_porteur(nom: str) -> None:
+    """Le porteur arrêté puis retiré, après le moteur. Ne lève jamais: il tourne pendant
+    l'arrêt de la salle, parfois sur une autre erreur, qu'il ne doit pas remplacer. Son
+    échec va sur la sortie d'erreur de la salle, que le journal du worker garde; le
+    porteur reste alors un orphelin, que le départ suivant de la salle arrête."""
+    for argv in (("docker", "stop", "--timeout", "5", nom), ("docker", "rm", nom)):
+        try:
+            fini = demander(*argv)
+        except OSError as erreur:
+            raison = str(erreur)
+        else:
+            if fini.returncode == 0:
+                continue
+            raison = f"{argv[1]}: {fini.returncode} {fini.stderr.strip()}"
+        sys.stderr.write(json.dumps({"porteur_non_retire": nom, "raison": raison}) + "\n")
+        sys.stderr.flush()
+        return
 
 
 class EngineWatch:

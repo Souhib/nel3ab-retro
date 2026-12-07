@@ -44,15 +44,20 @@ from moteurs.socle import consoles, emplacement, fiche
 from moteurs.socle.emplacement import ouvrir_sans_lien
 from moteurs.socle.lancement import (
     DEPOT,
+    PORTEUR,
     ROOM_LABEL,
     TOOLS,
     CaptureRestarts,
     EngineLaunch,
     EngineWatch,
     cpu_pinning,
+    dans_le_porteur,
+    lancer_le_porteur,
     pad_command,
+    retirer_le_porteur,
     room_held,
     run,
+    verifier_le_porteur,
 )
 
 #: Ce qu'un module de moteur fournit au socle (moteurs/<moteur>/adaptateur.py).
@@ -78,6 +83,10 @@ class Contexte:
     tenus: contextlib.ExitStack = field(
         default_factory=contextlib.ExitStack, compare=False, repr=False
     )
+    #: Le fichier de configuration de la console, tel que le worker le nomme
+    #: (`NEL3AB_PS3_CONFIG`...), sans suivre de lien: un moteur y range ses
+    #: fichiers voisins (le `lbp/` de RPCS3, ADR D81). None hors de `principal`.
+    configuration: Path | None = None
 
 
 def charger_adaptateur(moteur: str) -> ModuleType:
@@ -126,14 +135,23 @@ def principal(
     rom, titre, choix, pads = argv
     if not module.TITRE.fullmatch(titre) or not emplacement.valide(choix):
         raise ValueError(f"Invalid {console.label} title or save slot")
-    config = module.choisir(json.loads(Path(environ[console.config_env]).read_text()), titre)
+    configuration = Path(environ[console.config_env]).absolute()
+    config = module.choisir(json.loads(configuration.read_text()), titre)
     slot = emplacement.chemin(config["state"], titre, choix)
     # Ce que le moteur tient se rend ici, après `serve` et l'arrêt de ses
     # conteneurs, même quand `serve` lève: l'exception qui remonte garderait
     # sinon `contexte` en vie, et avec lui un verrou ouvert.
     with emplacement.tenu(slot), contextlib.ExitStack() as tenus:
         contexte = Contexte(
-            console, lue, config, Path(rom).resolve(), titre, slot, Path(pads).resolve(), tenus
+            console,
+            lue,
+            config,
+            Path(rom).resolve(),
+            titre,
+            slot,
+            Path(pads).resolve(),
+            tenus,
+            configuration,
         )
         # Tout contrôle et toute écriture du moteur AVANT la première copie: le
         # banc doré l'a vu, une copie faite plus tôt ne contient pas la même chose.
@@ -176,6 +194,15 @@ def serve(
     launch = launch() if callable(launch) else launch
     if launch.controllers not in (1, 4):
         raise ValueError("A room must launch one or four controllers")
+    # Le porteur de l'espace réseau du moteur (ADR D81), vérifié avant room_held et avant
+    # tout `docker run`: son réseau doit être interne, à la passerelle isolée. Sans
+    # porteur, rien de ceci ne s'exécute et le moteur garde `--network none`. Chaque
+    # instruction qui le nomme est l'écart documenté de test_differentiel.py.
+    porteur = launch.porteur
+    porteur_nom = f"{engine}{PORTEUR}"
+    porteur_parti = False
+    if porteur is not None:
+        verifier_le_porteur(porteur)
     uid, gid = str(os.getuid()), str(os.getgid())
     # Helper has no DAC override: share this one directory with the host group.
     pads.chmod(0o770)
@@ -248,6 +275,13 @@ def serve(
         )
         # Avoid accepting yesterday's display as the new compositor's readiness.
         (slot / "display.json").unlink(missing_ok=True)
+        if porteur is not None:
+            # Après room_held et les manettes, juste avant le moteur: un départ refusé
+            # plus haut n'a lancé aucun porteur. Noté avant son `docker run`: un
+            # conteneur créé dont le départ échoue reste à retirer.
+            porteur_parti = True
+            lancer_le_porteur(porteur, porteur_nom, pads.parent)
+            args = dans_le_porteur(args, porteur_nom)
         run(*args, stdout=subprocess.DEVNULL)
         started_engine = True
         restarts = CaptureRestarts()
@@ -281,6 +315,10 @@ def serve(
             if started_engine:
                 stop_engine(engine, slot, capture, snapshot)
         finally:
+            # Le porteur après le moteur, qui vit dans son espace réseau. Ne lève jamais:
+            # les manettes et le verrou ci-dessous se rendent quand même.
+            if porteur_parti:
+                retirer_le_porteur(porteur_nom)
             # A failed capture wait or a save-copy error must not retain inputs.
             if started_helper:
                 run(

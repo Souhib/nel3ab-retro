@@ -11,13 +11,22 @@ tiennent égales:
   `launch` qui diffère exprès. Le 22 novembre 2026, les délais (10 s pour les
   manettes, 60 s pour les relances de capture) et le retrait du `display.json`
   d'hier pouvaient changer dans le socle seul sans qu'aucun essai ne rougisse:
-  aucun scénario ne les rend visibles.
+  aucun scénario ne les rend visibles;
+- le second écart documenté, depuis le 7 décembre 2026 (ADR D81): les
+  instructions du porteur, que seul le `serve` du socle lance. Chacune nomme le
+  porteur (`porteur`, `porteur_nom`, `porteur_parti`, `PORTEUR`); elles sont
+  retirées du socle, à toute profondeur, avant la comparaison
+  (`sans_le_porteur`), et rien d'autre. Leur effet est prouvé ailleurs:
+  `test_porteur.py` pour le socle, les scénarios `ps3-lbp-*` pour le doré.
+  Switch-room.py ne reçoit que le champ `porteur` d'`EngineLaunch`, et le
+  `Porteur` qu'il annonce: une salle Switch ne demande jamais de porteur.
 
 Et le jumeau: un socle modifié exprès est vu, donc le script d'essai sert bien
 le `serve` du socle et pas celui d'origine.
 """
 
 import ast
+import copy
 import os
 import sys
 import tempfile
@@ -145,15 +154,76 @@ def affecte_launch(noeud: ast.AST) -> bool:
     ]
 
 
-def ecarts_de_serve(socle: str, origine: str) -> list[str]:
-    """Ce qui distingue le `serve` du socle de celui de switch-room.py, hors l'écart
-    documenté: les noms des paramètres, puis chaque instruction de son corps.
+def du_porteur(*noeuds: ast.AST) -> bool:
+    """Un nœud qui nomme le porteur: un nom ou un attribut qui contient « porteur »."""
+    return any(
+        "porteur" in (sous.id if isinstance(sous, ast.Name) else sous.attr).lower()
+        for noeud in noeuds
+        for sous in ast.walk(noeud)
+        if isinstance(sous, ast.Name | ast.Attribute)
+    )
+
+
+#: Les instructions composées, et ce qui forme leur en-tête: une en-tête qui nomme le
+#: porteur retire l'instruction entière, sinon chaque corps est filtré à son tour.
+EN_TETES = {
+    ast.If: ("test",),
+    ast.While: ("test",),
+    ast.For: ("target", "iter"),
+    ast.With: ("items",),
+    ast.Try: (),
+}
+
+
+def sans_le_porteur(corps: list[ast.stmt]) -> list[ast.stmt]:
+    """`corps` sans les instructions du porteur, à toute profondeur (l'écart du 7 décembre
+    2026). Les nœuds rendus sont des copies: l'arbre lu reste tel quel."""
+    gardees = []
+    for instruction in corps:
+        champs = EN_TETES.get(type(instruction))
+        if champs is None:
+            if not du_porteur(instruction):
+                gardees.append(instruction)
+            continue
+        en_tete = [
+            sous
+            for champ in champs
+            for sous in (
+                getattr(instruction, champ)
+                if isinstance(getattr(instruction, champ), list)
+                else [getattr(instruction, champ)]
+            )
+        ]
+        if du_porteur(*en_tete):
+            continue
+        copie = copy.copy(instruction)
+        for champ in ("body", "orelse", "finalbody"):
+            if hasattr(copie, champ):
+                setattr(copie, champ, sans_le_porteur(getattr(instruction, champ)))
+        if isinstance(copie, ast.Try):
+            copie.handlers = [
+                ast.ExceptHandler(
+                    type=gestion.type, name=gestion.name, body=sans_le_porteur(gestion.body)
+                )
+                for gestion in instruction.handlers
+            ]
+        gardees.append(copie)
+    return gardees
+
+
+def ecarts_de_serve(socle: str, origine: str, masque: bool = True) -> list[str]:
+    """Ce qui distingue le `serve` du socle de celui de switch-room.py, hors les écarts
+    documentés: les noms des paramètres, puis chaque instruction de son corps.
 
     Les annotations et les valeurs par défaut diffèrent exprès (`launch` et
     `snapshot` exigés): elles ne sont pas comparées. L'affectation de `launch` est
-    masquée seulement si elle est unique et à la même place des deux côtés.
+    masquée seulement si elle est unique et à la même place des deux côtés. Les
+    instructions du porteur sont retirées du socle seul (`masque`): jamais de
+    switch-room.py, qui n'en a aucune.
     """
     nouveau, ancien = definitions_du_texte(socle)["serve"], definitions_du_texte(origine)["serve"]
+    if masque:
+        nouveau.body = sans_le_porteur(nouveau.body)
     ecarts = []
     if [a.arg for a in nouveau.args.args] != [a.arg for a in ancien.args.args]:
         ecarts.append("paramètres")
@@ -187,6 +257,8 @@ class MemeTexte(unittest.TestCase):
             "cpu_pinning",
             "engine_environment",
             "EngineLaunch",
+            # Le 7 décembre 2026: le type du champ `porteur` d'EngineLaunch (ADR D81).
+            "Porteur",
             # Le 27 novembre 2026: la règle des relances de capture (CAP-7), le
             # `docker wait` du moteur (MACH-2), et les orphelins de la salle
             # arrêtés sous son verrou.
@@ -242,10 +314,40 @@ class MemeTexte(unittest.TestCase):
                 "    uid, gid = str(",
                 "    launch = launch\n    uid, gid = str(",
             ),
+            # Le masque du porteur ne couvre que ses instructions: ses voisines dans le
+            # même bloc de fin restent comparées.
+            (
+                "verrou gardé à la fin",
+                "            held.close()\n",
+                "            pass\n",
+            ),
+            (
+                "manettes gardées à la fin",
+                '                    "5",\n                    helper,\n',
+                '                    "50",\n                    helper,\n',
+            ),
         ):
             with self.subTest(ecart=nom):
                 self.assertEqual(socle.count(avant), 1)
                 self.assertNotEqual(ecarts_de_serve(socle.replace(avant, apres), origine), [])
+
+    def test_le_masque_du_porteur_retire_un_ecart_qui_existe(self):
+        """Le jumeau du masque: sans lui, le socle d'aujourd'hui diffère bien de
+        switch-room.py, et le porteur est la seule différence qu'il retire."""
+        socle = (DEPOT / "moteurs/socle/salle.py").read_text(encoding="utf-8")
+        origine = (DEPOT / SWITCH).read_text(encoding="utf-8")
+        self.assertNotEqual(ecarts_de_serve(socle, origine, masque=False), [])
+        self.assertEqual(ecarts_de_serve(socle, origine), [])
+
+    def test_le_masque_ne_s_applique_qu_au_socle(self):
+        """Une instruction du porteur glissée dans switch-room.py seul est nommée: le
+        masque ne retire rien de l'origine."""
+        socle = (DEPOT / "moteurs/socle/salle.py").read_text(encoding="utf-8")
+        origine = (DEPOT / SWITCH).read_text(encoding="utf-8")
+        avant = "    pads.chmod(0o770)\n"
+        self.assertEqual(origine.count(avant), 1)
+        derive = origine.replace(avant, avant + "    porteur = None\n")
+        self.assertNotEqual(ecarts_de_serve(socle, derive), [])
 
     def test_une_fonction_qui_derive_est_nommee(self):
         """Le jumeau: le même garde sur un `pad_command` changé d'un seul côté, et

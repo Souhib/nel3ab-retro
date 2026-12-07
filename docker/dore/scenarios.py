@@ -708,6 +708,84 @@ def ps3_c_vers_prive(racine: Path) -> dict:
 # --- PlayStation 4 (shadPS4) ----------------------------------------------------------
 
 
+#: L'ATELIER LITTLEBIGPLANET (ADR D81, 7 décembre 2026): LittleBigPlanet 3, une personne
+#: qui a un compte, le réseau interne et isolé que le porteur rejoint. Tout est factice:
+#: le compte (NPID et mot de passe d'essai), le correctif (deux petits textes, pas le
+#: fichier de Patchwork) et le profil modèle (deux fichiers).
+LBP3 = "bces01663"
+RESEAU_LBP = "nel3ab-lbp-jeu"
+PORTEUR_LBP = "busybox@sha256:" + "dc2d74b2" * 8
+#: Le compte d'essai: aucun doré ne doit porter l'un ou l'autre (`test_adaptateur.py`).
+NPID_LBP = "Essai-Dore"
+MOT_DE_PASSE_LBP = "D0E5" * 16
+CORRECTIF_LBP = {
+    "imported_patch.yml": b'Version: 1.2\nPPU-essai:\n  "Serveur local": {}\n',
+    "patch_config.yml": b'PPU-essai:\n  "Serveur local":\n    Enabled: true\n',
+}
+MODELE_LBP3 = {
+    "BCES01663_USER1/PARAM.SFO": b"PSF\x00 du profil modele",
+    "BCES01663_USER1/USRDIR/bigfart8": b"la lune du modele",
+}
+
+
+def ps3_lbp(
+    racine: Path,
+    compte: bool = True,
+    correctif: dict[str, bytes] = CORRECTIF_LBP,
+    emplacement: str = "joueur-ami",
+) -> dict:
+    """LittleBigPlanet 3 avec la clé `lbp` de ps3.json: lbp.json dans `lbp/` à côté de
+    config.json, le correctif et le modèle de l'opérateur, le compte de `emplacement`."""
+    config = ps3(racine, rom=disque_ps3("BCES01663"), lbp="lbp.json")
+    partage = racine / "partage-lbp"
+    for nom, octets in correctif.items():
+        ecrire(partage / "correctif" / nom, octets)
+    modele = partage / "modeles/BCES01663"
+    for relatif, octets in MODELE_LBP3.items():
+        ecrire(modele / relatif, octets)
+    ecrire(
+        modele / "manifeste.json",
+        json.dumps(
+            {"fichiers": {r: hashlib.sha256(o).hexdigest() for r, o in MODELE_LBP3.items()}}
+        ).encode(),
+    )
+    comptes = racine / "lbp/comptes"
+    comptes.mkdir(parents=True)
+    if compte:
+        ecrire(
+            comptes / f"{emplacement}.json",
+            json.dumps({"npid": NPID_LBP, "mot_de_passe": MOT_DE_PASSE_LBP}).encode(),
+        )
+        (comptes / f"{emplacement}.json").chmod(0o600)
+    ecrire(
+        racine / "lbp/lbp.json",
+        json.dumps(
+            {
+                "reseau": RESEAU_LBP,
+                "porteur": PORTEUR_LBP,
+                "rpcn": "10.213.62.12",
+                "correctif": {n: hashlib.sha256(o).hexdigest() for n, o in CORRECTIF_LBP.items()},
+                "dossier_correctif": str(partage / "correctif"),
+                "modeles": str(partage / "modeles"),
+                "comptes": str(comptes),
+            }
+        ).encode(),
+    )
+    return config
+
+
+def ps3_lbp_d_hier_en_ligne(racine: Path) -> dict:
+    """La même personne, partie en ligne hier: rpcn.yml et le correctif sont encore dans son
+    emplacement (une salle tuée ne retire pas rpcn.yml), et elle a déjà son profil."""
+    config = ps3_lbp(racine)
+    rpcs3 = racine / "state" / LBP3 / "joueur-ami/home/.config/rpcs3"
+    ecrire(rpcs3 / "rpcn.yml", b"Version: 2\nNPID: d'hier\n")
+    ecrire(rpcs3 / "patches/imported_patch.yml", CORRECTIF_LBP["imported_patch.yml"])
+    ecrire(rpcs3 / "patch_config.yml", CORRECTIF_LBP["patch_config.yml"])
+    ecrire(rpcs3 / "dev_hdd0/game/BCES01663_USER1/USRDIR/bigfart8", b"la lune de la personne")
+    return config
+
+
 def jeu_ps4(dossier: Path, titre: str = "CUSA20499", categorie: str = "gd") -> None:
     ecrire(dossier / "eboot.bin", b"\x7fELF faux")
     ecrire(
@@ -1059,6 +1137,51 @@ SCENARIOS_PS3 = [
         emplacement="joueur-ami",
         preparer=ps3_lecture_c,
         tenus=(VERROU_LBP2, LECTEURS_LBP2),
+    ),
+    # L'atelier LittleBigPlanet (ADR D81): en ligne, la personne reçoit le profil modèle,
+    # le porteur part juste avant le moteur et part après lui. Hors ligne: sans compte,
+    # partie sans personne (même un fichier de compte « neuve »), réseau ouvert (ce qu'un
+    # départ d'hier a laissé est retiré, le profil de la personne reste).
+    replace(
+        P3,
+        nom="ps3-lbp-en-ligne",
+        titre=LBP3,
+        emplacement="joueur-ami",
+        preparer=ps3_lbp,
+        reseaux={RESEAU_LBP: (True, "isolated")},
+    ),
+    replace(
+        P3,
+        nom="ps3-lbp-sans-compte",
+        titre=LBP3,
+        emplacement="joueur-ami",
+        preparer=lambda r: ps3_lbp(r, compte=False),
+        reseaux={RESEAU_LBP: (True, "isolated")},
+    ),
+    replace(
+        P3,
+        nom="ps3-lbp-neuve",
+        titre=LBP3,
+        preparer=lambda r: ps3_lbp(r, emplacement="neuve"),
+        reseaux={RESEAU_LBP: (True, "isolated")},
+    ),
+    replace(
+        P3,
+        nom="ps3-lbp-reseau-ouvert",
+        titre=LBP3,
+        emplacement="joueur-ami",
+        preparer=ps3_lbp_d_hier_en_ligne,
+        reseaux={RESEAU_LBP: (False, "isolated")},
+    ),
+    replace(
+        P3,
+        nom="ps3-lbp-refus-correctif",
+        titre=LBP3,
+        emplacement="joueur-ami",
+        preparer=lambda r: ps3_lbp(
+            r, correctif={**CORRECTIF_LBP, "imported_patch.yml": b"0x00d8429c 0x00d842ec\n"}
+        ),
+        reseaux={RESEAU_LBP: (True, "isolated")},
     ),
     *communs(P3),
     replace(P3, nom="ps3-refus-titre", titre=SWITCH),

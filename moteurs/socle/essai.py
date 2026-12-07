@@ -126,3 +126,207 @@ def charges_avant_serve(
         text=True,
         check=False,
     )
+
+
+#: Le `docker network inspect` de Docker 29.3 pour le réseau du labo lbp-niveaux/serveur
+#: (journaux/reseau-inspect.json, 6 décembre 2026), réduit aux champs que le socle lit et
+#: à ceux qui les entourent: une liste d'un objet.
+def reseau_inspecte(nom: str, interne: bool = True, passerelle: str | None = "isolated") -> dict:
+    options = {"com.docker.network.bridge.name": "br-essai"}
+    if passerelle is not None:
+        options["com.docker.network.bridge.gateway_mode_ipv4"] = passerelle
+    return {
+        "Name": nom,
+        "Id": "0123456789ab" * 5 + "0123",
+        "Driver": "bridge",
+        "EnableIPv4": True,
+        "EnableIPv6": False,
+        "Internal": interne,
+        "Attachable": False,
+        "Ingress": False,
+        "Options": options,
+        "Labels": {},
+    }
+
+
+class Conteneur:
+    """Ce que Docker sait d'un conteneur: étiquettes, réseau, droits, montages, état."""
+
+    def __init__(self, argv: list[str]) -> None:
+        self.argv = argv
+        self.nom = argv[argv.index("--name") + 1]
+        self.etiquettes = dict(
+            argv[n + 1].split("=", 1) for n, valeur in enumerate(argv) if valeur == "--label"
+        )
+        self.reseau = argv[argv.index("--network") + 1] if "--network" in argv else "default"
+        self.droits = {v.split("=", 1)[1] for v in argv if v.startswith("--cap-add=")}
+        self.montages = {
+            argv[n + 1].split(":")[1]: argv[n + 1].split(":")[0]
+            for n, valeur in enumerate(argv)
+            if valeur == "-v"
+        }
+        self.en_marche = True
+        self.routes: list[str] = []
+
+
+class Dockerd:
+    """Un dockerd réduit à ce que `serve` et `room_held` lui demandent, aussi strict que le
+    vrai sur ce qui compte ici (Docker 29.3):
+
+    - `docker run` refuse un nom pris (125); `--network container:<nom>` exige ce
+      conteneur EN MARCHE (125: « cannot join network of a non running container »);
+      un réseau nommé doit exister (125); l'assistant des manettes écrit devices.json;
+    - `docker exec` exige un conteneur en marche (1); `ip route add` exige NET_ADMIN et
+      un réseau, et refuse une route déjà là (2); `python3` n'existe pas dans le porteur
+      (126), comme dans busybox;
+    - `docker ps --all --filter label=K=V` ne liste que cette étiquette; `docker stop` et
+      `docker rm` d'un conteneur absent sortent sur 1, `rm` d'un conteneur en marche aussi;
+    - `docker network inspect` d'un réseau absent sort sur 1.
+
+    `check=True` lève, comme `subprocess.run`. `echecs` force la sortie d'une commande:
+    (« run », nom) ou (« exec », nom) ou (« stop », nom) → code.
+    """
+
+    def __init__(self, reseaux: dict[str, dict] | None = None) -> None:
+        self.reseaux = dict(reseaux or {})
+        self.conteneurs: dict[str, Conteneur] = {}
+        self.appels: list[list[str]] = []
+        self.echecs: dict[tuple[str, str], int] = {}
+
+    def ajouter(self, argv: list[str], en_marche: bool = True) -> Conteneur:
+        """Un conteneur que Docker connaît déjà: celui d'un adaptateur tué, par exemple."""
+        conteneur = Conteneur(argv)
+        conteneur.en_marche = en_marche
+        self.conteneurs[conteneur.nom] = conteneur
+        return conteneur
+
+    def commandes(self, verbe: str) -> list[list[str]]:
+        return [argv for argv in self.appels if argv[1:2] == [verbe]]
+
+    def run(self, args, check=False, capture_output=False, text=False, **options):
+        argv = [str(valeur) for valeur in args]
+        self.appels.append(argv)
+        code, sortie, erreur = self.repondre(argv, options.get("stdout"))
+        if check and code != 0:
+            raise subprocess.CalledProcessError(code, argv, sortie, erreur)
+        if not text:
+            sortie, erreur = sortie.encode(), erreur.encode()
+        return subprocess.CompletedProcess(argv, code, sortie, erreur)
+
+    def repondre(self, argv: list[str], flux) -> tuple[int, str, str]:
+        if argv[0] not in ("docker", "/usr/bin/docker"):
+            raise AssertionError(f"commande inattendue: {argv}")
+        verbe, *reste = argv[1:]
+        if verbe == "network" and reste[0] == "inspect":
+            nom = reste[1]
+            if nom not in self.reseaux:
+                return 1, "[]\n", f"Error response from daemon: network {nom} not found\n"
+            return 0, json.dumps([self.reseaux[nom]]) + "\n", ""
+        if verbe == "run":
+            return self.lancer(argv)
+        nom = reste[-1] if verbe in ("stop", "rm", "logs", "inspect") else None
+        if verbe == "exec":
+            return self.executer(reste[0], reste[1:])
+        if verbe == "ps":
+            filtre = reste[reste.index("--filter") + 1] if "--filter" in reste else None
+            noms = []
+            for conteneur in self.conteneurs.values():
+                if not (conteneur.en_marche or "--all" in reste):
+                    continue
+                if filtre is not None:
+                    cle, valeur = filtre.removeprefix("label=").split("=", 1)
+                    if conteneur.etiquettes.get(cle) != valeur:
+                        continue
+                noms.append(conteneur.nom)
+            return 0, "".join(f"{n}\n" for n in noms), ""
+        if nom not in self.conteneurs:
+            return 1, "", f"Error response from daemon: No such container: {nom}\n"
+        conteneur = self.conteneurs[nom]
+        if (forcee := self.echecs.get((verbe, nom))) is not None:
+            return forcee, "", f"Error response from daemon: {verbe} {nom} refusé\n"
+        if verbe == "stop":
+            conteneur.en_marche = False
+            return 0, f"{nom}\n", ""
+        if verbe == "rm":
+            if conteneur.en_marche:
+                return 1, "", f"Error response from daemon: {nom} is running\n"
+            del self.conteneurs[nom]
+            return 0, f"{nom}\n", ""
+        if verbe == "logs":
+            if hasattr(flux, "write"):
+                flux.write(f"journal de {nom}\n")
+            return 0, "", ""
+        if reste[:2] == ["-f", "{{json .State}}"]:
+            return 0, '{"Status":"exited","ExitCode":0}', ""
+        if reste[:2] == ["-f", "{{.State.Running}}"]:
+            return 0, "true\n" if conteneur.en_marche else "false\n", ""
+        raise AssertionError(f"commande inattendue: {argv}")
+
+    def lancer(self, argv: list[str]) -> tuple[int, str, str]:
+        conteneur = Conteneur(argv)
+        if conteneur.nom in self.conteneurs:
+            return 125, "", f"docker: Error response from daemon: Conflict. {conteneur.nom}\n"
+        if conteneur.reseau.startswith("container:"):
+            hote = self.conteneurs.get(conteneur.reseau.removeprefix("container:"))
+            if hote is None or not hote.en_marche:
+                return (
+                    125,
+                    "",
+                    "docker: Error response from daemon: cannot join network of a non running "
+                    "container\n",
+                )
+        elif conteneur.reseau not in ("none", "default") and conteneur.reseau not in self.reseaux:
+            return (
+                125,
+                "",
+                f"docker: Error response from daemon: network {conteneur.reseau} not found\n",
+            )
+        if (forcee := self.echecs.get(("run", conteneur.nom))) is not None:
+            # Créé, puis le départ échoue: Docker garde le conteneur, arrêté.
+            conteneur.en_marche = False
+            self.conteneurs[conteneur.nom] = conteneur
+            return forcee, "", "docker: Error response from daemon: failed to start\n"
+        self.conteneurs[conteneur.nom] = conteneur
+        if "/probe/pads.py" in argv:
+            dossier = Path(conteneur.montages["/run-data"])
+            (dossier / "devices.json").write_text(
+                json.dumps([f"/dev/input/event{n}" for n in range(4)])
+            )
+        return 0, "0123456789abcdef\n", ""
+
+    def executer(self, nom: str, commande: list[str]) -> tuple[int, str, str]:
+        conteneur = self.conteneurs.get(nom)
+        if conteneur is None:
+            return 1, "", f"Error response from daemon: No such container: {nom}\n"
+        if not conteneur.en_marche:
+            return 1, "", f"Error response from daemon: container {nom} is not running\n"
+        if (forcee := self.echecs.get(("exec", nom))) is not None:
+            return forcee, "", "RTNETLINK answers: Operation not permitted\n"
+        if commande[:3] == ["ip", "route", "add"]:
+            if "NET_ADMIN" not in conteneur.droits or conteneur.reseau in ("none", "default"):
+                return 2, "", "RTNETLINK answers: Operation not permitted\n"
+            if commande[3] in conteneur.routes:
+                return 2, "", "RTNETLINK answers: File exists\n"
+            conteneur.routes.append(commande[3])
+            return 0, "", ""
+        if commande[0] == "python3" and nom.endswith("-porteur"):
+            return 126, "", 'OCI runtime exec failed: exec: "python3": executable file not found\n'
+        return 0, "", ""
+
+    def popen(self, args, **_options):
+        argv = [str(valeur) for valeur in args]
+        self.appels.append(argv)
+        return Attente()
+
+
+class Attente:
+    """Le `docker wait` de la salle, ou une capture: il tourne jusqu'à ce qu'on l'arrête."""
+
+    def poll(self):
+        return None
+
+    def kill(self):
+        return None
+
+    def wait(self, timeout=None):
+        return 0

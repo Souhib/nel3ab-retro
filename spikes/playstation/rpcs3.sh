@@ -37,6 +37,28 @@ if [ -n "$jeu" ]; then
         "les réglages du jeu ne sont pas ceux que la salle a écrits (ADR D75)"
         "les réglages du jeu que la salle a écrits ne sont pas vérifiés (ADR D75)")
 fi
+# Une salle LittleBigPlanet en ligne (ADR D81), que l'adaptateur annonce par
+# NEL3AB_RPCS3_EN_LIGNE=1: le correctif appliqué, puis la connexion à RPCN, dits
+# sans arrêter la partie. Dans les journaux des labos lbp-niveaux (serveur, menus,
+# ps4; 6 décembre 2026, relus le 7), chaque entrée appliquée a sa ligne « PAT:
+# Applied patch », 47 fois deux; seule celle qui n'est pas « Patchwork Combined
+# Patch » porte l'adresse du serveur local, entre 0,28 et 3,3 s après le départ.
+# Sans elle, le jeu cherche le serveur de Sony et aucune requête n'arrive au
+# nôtre (jumeau n3). Le groupe lu est un texte fixe: aucun nom de compte ne passe
+# par ce que le garde peut noter. « rpcn: You are now logged in RPCN » est venu
+# dans 46 salles: 42 entre 9,4 et 21,7 s, puis 54,5 s, 1:48, 4:01 et 4:21, des
+# premiers départs qui compilaient. Au-delà du délai (60 s), la ligne « aucune »
+# peut donc venir d'un départ lent, et elle le dit. Un échec dit son nom tout de
+# suite: « RPCN login attempt failed » (le même compte dans une autre salle, d2)
+# ou « Failed to discover ethernet or ip address » (pas de route, n4).
+if [ "${NEL3AB_RPCS3_EN_LIGNE:-0}" = 1 ]; then
+    verifies+=(--reglage "Correctif" "PAT: (Applied patch) \(hash='PPU-[0-9a-f]+', description='(?!Patchwork Combined Patch')" "Applied patch"
+        "le correctif du serveur local n'est pas vérifié (ADR D81)"
+        "le correctif du serveur local n'est pas appliqué: le jeu ne joindra pas le serveur local (ADR D81)")
+    verifies+=(--reglage "RPCN" '(?:rpcn|NPHandler): (You are now logged in RPCN|RPCN login attempt failed|Failed to discover ethernet or ip address)' "You are now logged in RPCN"
+        "la connexion à RPCN a échoué: la salle joue hors ligne (ADR D81)"
+        "aucune connexion à RPCN lue: la salle joue hors ligne, ou son premier départ compile encore (ADR D81)")
+fi
 recu rpcs3 "$rpcs3" "${textes[@]}" \
     --ligne firmware="$reglages/dev_flash/vsh/etc/version.txt" \
     --empreinte manettes="$reglages/input_configs/global/salle.yml"

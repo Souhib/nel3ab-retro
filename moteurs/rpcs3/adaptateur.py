@@ -19,6 +19,11 @@ Les clés de la configuration (`NEL3AB_PS3_CONFIG`, ~/.config/nel3ab/ps3.json):
 - `licences` (facultatif): un dossier de l'hôte qui ne tient que des licences
   `<content ID>.rap` de 16 octets, celles du propriétaire. Sans cette clé,
   aucune licence n'est copiée et la salle démarre comme avant (ADR D76).
+- `lbp` (facultatif): le nom d'un fichier du dossier `lbp/` à côté de ps3.json,
+  qui dit le réseau, le porteur, RPCN, le correctif, les modèles de profil et
+  les comptes de l'atelier LittleBigPlanet (ADR D81, voir L'ATELIER
+  LITTLEBIGPLANET). Sans cette clé, les trois LittleBigPlanet partent hors ligne,
+  comme avant.
 
 Chaque réglage de RPCS3 écrit ici vient de la configuration qui a marché au
 labo le 2 décembre 2026 (essais/ps3-jeu), et le journal de RPCS3 montre qu'il
@@ -287,6 +292,7 @@ import contextlib
 import errno
 import fcntl
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -310,11 +316,15 @@ from moteurs.socle.emplacement import (
 from moteurs.socle.emplacement import valide as emplacement_valide
 from moteurs.socle.lancement import (
     DEPOT,
+    IMAGE_PAR_EMPREINTE,
+    NOM_DE_RESEAU,
     ROOM_LABEL,
     ROOM_LOCK,
     EngineLaunch,
+    Porteur,
     captures_s,
     engine_environment,
+    etat_du_reseau,
     jeu_dans_le_conteneur,
     mangohud,
     stop_orphans,
@@ -555,10 +565,23 @@ APP_VER = re.compile(r"[0-9]{2}\.[0-9]{2}")
 
 #: essais/ps3-jeu/plans/config-async.yml, tel quel.
 CONFIG_YML = "Video:\n  Renderer: Vulkan\n  Shader Mode: Async Recompiler (multi-threaded)\n"
-#: Les clés de CONFIG_YML, qu'aucun réglage par jeu ne peut défaire: RPCS3
+#: Les clés de CONFIG_YML et de NET_YML, qu'aucun réglage par jeu ne peut défaire: RPCS3
 #: applique custom_configs/config_<titre>.yml APRÈS config.yml (System.cpp:1813-1840
-#: de la 26c0f450). Un essai les tient égales aux clés de CONFIG_YML.
-CLES_IMPOSEES = ("Renderer", "Shader Mode")
+#: de la 26c0f450). Un essai les tient égales aux clés de ces deux textes. Les six clés
+#: Net (ADR D81): une entrée qui couperait Internet ou changerait de serveur PSN ferait
+#: partir hors ligne une salle LittleBigPlanet que l'adaptateur a mise en ligne. La base
+#: du 30 novembre 2026 n'en nomme aucune (relu le 7 décembre 2026): la filtrer ne change
+#: aucune entrée.
+CLES_IMPOSEES = (
+    "Renderer",
+    "Shader Mode",
+    "Internet enabled",
+    "DNS address",
+    "IP swap list",
+    "UPNP Enabled",
+    "PSN status",
+    "Clans Enabled",
+)
 #: La base de réglages par jeu de RPCS3, sans CLES_IMPOSEES (ADR D75). Refaite
 #: depuis son original par moteurs/rpcs3/reglages_par_jeu.py, jamais à la main.
 #: La lire et y chercher un titre: 1,42 ms (221 Kio, médiane de 50 sous
@@ -3364,6 +3387,623 @@ def dire_la_copie(copie: Copie | None, refus: Exception | None = None) -> None:
     sys.stderr.flush()
 
 
+#: L'ATELIER LITTLEBIGPLANET (ADR D81, décisions du propriétaire du 7 décembre 2026). Une
+#: salle LittleBigPlanet 1, 2 ou 3 d'une personne qui a un compte se connecte au serveur
+#: local (RPCN, Refresh) par un réseau Docker interne, par le porteur du socle
+#: (`Porteur`, lancé par `serve`). Elle est EN LIGNE si quatre conditions tiennent, dans
+#: cet ordre:
+#:
+#: 1. le titre est l'un de PROFILS_LBP, les trois LittleBigPlanet du propriétaire;
+#: 2. ps3.json porte la clé `lbp`, et le fichier qu'elle nomme se lit (`lire_l_atelier`);
+#: 3. l'emplacement est celui d'une personne (`joueur-<clé>`) et son compte existe,
+#:    `<comptes>/<emplacement>.json` (`lire_le_compte`). `neuve` et `debloquee` restent
+#:    hors ligne: le script d'une salle ne sait pas qui les a lancées (décision 12);
+#: 4. le réseau existe, interne, à la passerelle isolée (`etat_du_reseau` du socle). C'est
+#:    la seule commande Docker de la décision, et la dernière: un départ refusé avant ne
+#:    lance rien.
+#:
+#: Une condition manque: la salle part hors ligne, comme avant l'atelier. La section Net de
+#: config.yml n'est pas écrite, et rpcn.yml et le correctif qu'un départ précédent a
+#: laissés sont retirés. Un titre hors de PROFILS_LBP n'est pas touché du tout: aucune
+#: ligne, aucun retrait (un correctif que le propriétaire poserait pour un autre jeu
+#: reste le sien). Une ligne du journal du worker dit en ligne ou hors ligne, la
+#: condition qui manque et le sort du profil modèle (`dire_l_atelier`); jamais un nom de
+#: compte, jamais un mot de passe.
+#:
+#: Ce qui n'est pas « hors ligne » mais un refus, avant toute écriture: un `lbp.json` hors
+#: de sa forme (comme une clé `licences` fausse, D76), un fichier de compte hors de sa
+#: forme ou lisible par d'autres, un correctif dont l'empreinte n'est pas celle de
+#: `lbp.json`, un profil modèle qui ne tient pas son manifeste. Un fichier de l'opérateur
+#: qui ment est une erreur à lire, pas une partie à jouer autrement.
+#:
+#: LE PROFIL MODÈLE (décision 6, « communauté débloquée »). Une personne qui n'a pas
+#: encore de dossier `<profil>_USER1` dans son emplacement reçoit celui du modèle de son
+#: titre, copié une fois, avant le partage (la salle qui écrit le prête alors comme le
+#: sien). Jamais par-dessus un dossier qui existe, quel qu'il soit; jamais pendant qu'une
+#: salle tuée le tient encore prêté au partage (le registre PRETS nomme cet emplacement et
+#: son jeton): la salle qui écrit le rendra, et le départ suivant n'aura rien à copier.
+#: Les conditions 3 et 4 n'y comptent pas: une personne sans compte ou un réseau absent
+#: jouent hors ligne avec le même départ, et le profil qu'un jeu crée seul ne recevrait
+#: plus jamais le modèle.
+PROFILS_LBP = {"BCES00611": "BCES00141", "BCES00850": "BCES00850", "BCES01663": "BCES01663"}
+#: La clé de ps3.json et le dossier, à côté de ps3.json, où vit le fichier qu'elle nomme.
+CLE_LBP = "lbp"
+DOSSIER_LBP = "lbp"
+#: Le nom de ce fichier: un nom seul, jamais un chemin.
+NOM_LBP = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\.json")
+#: lbp.json et un fichier de compte pèsent quelques centaines d'octets.
+LBP_MAX = 64 << 10
+COMPTE_MAX = 4096
+#: Les clés de lbp.json, toutes exigées; une autre clé est ignorée (un outil d'opérateur
+#: peut en ajouter sans arrêter les salles).
+CHEMINS_LBP = ("dossier_correctif", "modeles", "comptes")
+#: Les deux fichiers du correctif, et là où RPCS3 les lit dans l'emplacement:
+#: <config>/patches/imported_patch.yml et <config>/patch_config.yml (bin_patch.cpp:130-151
+#: et 895-900 de la 26c0f450, relus par le labo lbp-niveaux/serveur, rapport section 4).
+CORRECTIF = {
+    "imported_patch.yml": (*RPCS3, "patches", "imported_patch.yml"),
+    "patch_config.yml": (*RPCS3, "patch_config.yml"),
+}
+#: Au labo: 6 589 et 740 octets.
+CORRECTIF_MAX = 1 << 20
+#: Là où RPCS3 lit son compte RPCN (« rpcn: Loading RPCN config. Path:
+#: /run-data/home/.config/rpcs3/rpcn.yml », journaux du labo lbp-niveaux/serveur).
+RPCN_YML = (*RPCS3, "rpcn.yml")
+#: La section Net du labo (serveur/outils/salle.py, `NET`), écrite après la section Video
+#: de CONFIG_YML. Ses six clés sont dans CLES_IMPOSEES: un réglage par jeu ne les défait pas.
+NET_YML = (
+    "Net:\n"
+    "  Internet enabled: Connected\n"
+    "  DNS address: 8.8.8.8\n"
+    '  IP swap list: ""\n'
+    "  UPNP Enabled: false\n"
+    "  PSN status: RPCN\n"
+    "  Clans Enabled: false\n"
+)
+#: Un NPID: 3 à 16 caractères parmi A-Z a-z 0-9 _ - (rpcn.txt:43 du labo).
+NPID = re.compile(r"[A-Za-z0-9_-]{3,16}")
+#: La forme dérivée du mot de passe que rpcn.yml attend: PBKDF2-SHA3-256, 200 000 tours,
+#: sel de RPCS3, en hexadécimal majuscule (serveur/outils/rpcn_comptes.py du labo).
+MOT_DE_PASSE = re.compile(r"[0-9A-F]{64}")
+EMPREINTE = re.compile(r"[0-9a-f]{64}")
+#: Le manifeste d'un modèle, à côté de son dossier `<profil>_USER1`: {"fichiers":
+#: {"<profil>_USER1/USRDIR/bigfart8": "<sha256>", ...}}, chemins relatifs au dossier du
+#: modèle, comme profil/profils/modele-lbp3.sha256 du labo (sans son « ./ »).
+MANIFESTE = "manifeste.json"
+MANIFESTE_MAX = 1 << 20
+#: Un nom de fichier ou de dossier du modèle. Le modèle LBP3 du labo: PARAM.SFO,
+#: ICON0.PNG, USRDIR/bigfart8, USRDIR/littlefart14.
+NOM_DU_MODELE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+#: Les fichiers d'un modèle, au plus, et leur poids: le modèle LBP3 du labo en tient 4, et
+#: son profil de 61 niveaux pèse 43,6 Mo (profil/rapport.md:231). Seize fichiers, 128 Mio
+#: chacun et 256 Mio en tout laissent de la marge et bornent ce que l'hôte copie.
+MODELE_FICHIERS_MAX = 16
+MODELE_FICHIER_MAX = 128 << 20
+MODELE_MAX = 256 << 20
+MODELE_PROFONDEUR = 4
+#: Le dossier où la copie s'écrit, renommé d'un coup en `<profil>_USER1` quand elle est
+#: entière et vérifiée: une salle tuée au milieu ne laisse jamais un profil coupé.
+PROVISOIRE_MODELE = ".{}.modele-partiel"
+#: La variable qui dit au lanceur que la salle est en ligne: rpcs3.sh vérifie alors que
+#: RPCS3 applique le correctif et se connecte à RPCN (deux lignes `--reglage`).
+VARIABLE_EN_LIGNE = "NEL3AB_RPCS3_EN_LIGNE"
+#: Les raisons d'une salle hors ligne, par condition.
+SANS_CLE_LBP = "ps3.json ne porte pas la clé lbp"
+SANS_PERSONNE = "la partie n'est à personne (neuve ou debloquee)"
+SANS_COMPTE = "cette personne n'a pas de compte"
+
+
+class Atelier(NamedTuple):
+    """Ce que lbp.json dit (contrat du 7 décembre 2026, section 3.2)."""
+
+    reseau: str
+    porteur: str
+    rpcn: str
+    #: L'empreinte de chaque fichier du correctif, par nom (CORRECTIF).
+    correctif: dict[str, str]
+    dossier_correctif: Path
+    modeles: Path
+    comptes: Path
+
+
+class Compte(NamedTuple):
+    """Le compte RPCN d'une personne. Jamais affiché: `repr` ne montre aucun champ."""
+
+    npid: str
+    mot_de_passe: str
+
+    def __repr__(self) -> str:
+        return "Compte(…)"
+
+
+class Modele(NamedTuple):
+    """Un profil modèle vérifié: son dossier, le nom `<profil>_USER1`, et l'empreinte de
+    chaque fichier, par chemin relatif à `<profil>_USER1`."""
+
+    dossier: Path
+    nom: str
+    fichiers: dict[str, str]
+
+
+class EnLigne(NamedTuple):
+    """La décision d'une salle LittleBigPlanet, prise avant toute écriture."""
+
+    #: La condition qui manque (2, 3 ou 4), None en ligne.
+    condition: int | None
+    raison: str | None
+    atelier: Atelier | None = None
+    compte: Compte | None = None
+    #: Les octets vérifiés de chaque fichier du correctif, par nom (en ligne seulement).
+    correctif: dict[str, bytes] | None = None
+    #: Le modèle à copier, ou None; et ce que la ligne du journal dira du profil.
+    modele: Modele | None = None
+    profil: str | None = None
+
+    @property
+    def en_ligne(self) -> bool:
+        return self.condition is None
+
+
+def chemin_absolu(valeur: object, cle: str) -> Path:
+    """Un chemin absolu déjà normalisé (ni `..`, ni `//`, ni `/` final), ou un refus."""
+    if (
+        not isinstance(valeur, str)
+        or not valeur.startswith("/")
+        or os.path.normpath(valeur) != valeur
+    ):
+        raise ValueError(f"lbp.json: {cle} must be an absolute normalized path, not {valeur!r}")
+    return Path(valeur)
+
+
+def lire_l_atelier(contexte: Contexte) -> Atelier | None:
+    """lbp.json, que la clé `lbp` de ps3.json nomme dans le dossier `lbp/` à côté de
+    ps3.json; None sans la clé (la salle d'avant). Hors de sa forme: un refus, avant tout."""
+    nom = contexte.config.get(CLE_LBP)
+    if nom is None:
+        return None
+    if not isinstance(nom, str) or not NOM_LBP.fullmatch(nom):
+        raise ValueError(f"lbp must be a file name like lbp.json, not {nom!r}")
+    if contexte.configuration is None:
+        raise ValueError("lbp is set, but the room does not know where its configuration lives")
+    dossier = contexte.configuration.parent / DOSSIER_LBP
+    fd = ouvrir_dossier(dossier)
+    if fd is None:
+        raise ValueError(f"lbp: {dossier} is not a folder")
+    try:
+        octets = lire_sans_lien(fd, nom, LBP_MAX, dossier / nom)
+    finally:
+        os.close(fd)
+    try:
+        brut = json.loads(octets)
+    except ValueError:
+        raise ValueError(f"{dossier / nom} is not JSON") from None
+    if not isinstance(brut, dict):
+        raise ValueError(f"{dossier / nom} is not a JSON object")
+    reseau, porteur, rpcn = brut.get("reseau"), brut.get("porteur"), brut.get("rpcn")
+    if not isinstance(reseau, str) or not NOM_DE_RESEAU.fullmatch(reseau):
+        raise ValueError(f"lbp.json: reseau must be a Docker network name, not {reseau!r}")
+    if not isinstance(porteur, str) or not IMAGE_PAR_EMPREINTE.fullmatch(porteur):
+        raise ValueError(f"lbp.json: porteur must be name@sha256:<64 hex>, not {porteur!r}")
+    try:
+        adresse = str(ipaddress.IPv4Address(rpcn))
+    except (TypeError, ValueError):
+        adresse = None
+    if adresse is None or adresse != rpcn:
+        raise ValueError(f"lbp.json: rpcn must be an IPv4 address, not {rpcn!r}")
+    correctif = brut.get("correctif")
+    if (
+        not isinstance(correctif, dict)
+        or sorted(correctif) != sorted(CORRECTIF)
+        or not all(isinstance(e, str) and EMPREINTE.fullmatch(e) for e in correctif.values())
+    ):
+        raise ValueError(
+            f"lbp.json: correctif must give the sha256 of {' and '.join(CORRECTIF)}, in lower case"
+        )
+    chemins = {cle: chemin_absolu(brut.get(cle), cle) for cle in CHEMINS_LBP}
+    return Atelier(reseau, porteur, rpcn, dict(correctif), **chemins)
+
+
+def lire_le_compte(atelier: Atelier, slot: Path) -> Compte | None:
+    """Le compte de l'emplacement, `<comptes>/<emplacement>.json`, ou None s'il n'existe pas.
+
+    Un secret de l'opérateur: un fichier ordinaire, lu sans suivre de lien, que ni le
+    groupe ni les autres ne lisent (mode 600). Hors de ça, ou hors de sa forme, un refus:
+    un NPID ou un mot de passe qui ne sont pas de leur forme iraient tels quels dans
+    rpcn.yml."""
+    fd = ouvrir_dossier(atelier.comptes)
+    if fd is None:
+        raise ValueError(f"lbp.json: comptes {atelier.comptes} is not a folder")
+    nom = f"{slot.name}.json"
+    lieu = atelier.comptes / nom
+    try:
+        try:
+            lu = os.open(nom, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=fd)
+        except FileNotFoundError:
+            return None
+        except OSError as erreur:
+            if erreur.errno == errno.ELOOP:
+                raise OSError(errno.ELOOP, REFUS, str(lieu)) from erreur
+            raise
+    finally:
+        os.close(fd)
+    with os.fdopen(lu, "rb") as fichier:
+        etat = os.fstat(fichier.fileno())
+        if not stat.S_ISREG(etat.st_mode):
+            raise ValueError(f"{lieu} is not a regular file")
+        if stat.S_IMODE(etat.st_mode) & 0o077:
+            raise ValueError(f"{lieu} is readable by others: an account file is mode 600")
+        octets = fichier.read(COMPTE_MAX + 1)
+    if len(octets) > COMPTE_MAX:
+        raise ValueError(f"{lieu} is larger than {COMPTE_MAX} bytes")
+    try:
+        brut = json.loads(octets)
+    except ValueError:
+        raise ValueError(f"{lieu} is not JSON") from None
+    npid = brut.get("npid") if isinstance(brut, dict) else None
+    mot_de_passe = brut.get("mot_de_passe") if isinstance(brut, dict) else None
+    # Le message ne cite jamais la valeur lue: ce serait un nom de compte, ou un secret.
+    if not isinstance(npid, str) or not NPID.fullmatch(npid):
+        raise ValueError(f"{lieu}: npid is not 3 to 16 of A-Z a-z 0-9 _ -")
+    if not isinstance(mot_de_passe, str) or not MOT_DE_PASSE.fullmatch(mot_de_passe):
+        raise ValueError(f"{lieu}: mot_de_passe is not 64 upper case hex digits")
+    return Compte(npid, mot_de_passe)
+
+
+def lire_le_correctif(atelier: Atelier) -> dict[str, bytes]:
+    """Les octets de chaque fichier du correctif, d'empreinte celle de lbp.json, ou un
+    refus: aucun autre contenu n'entre dans un emplacement (le correctif publié de LBP3,
+    qui écrit en 0x00d8429c et 0x00d842ec, l'a fait planter à 4:03 au labo)."""
+    fd = ouvrir_dossier(atelier.dossier_correctif)
+    if fd is None:
+        raise ValueError(f"lbp.json: dossier_correctif {atelier.dossier_correctif} is not a folder")
+    lus = {}
+    try:
+        for nom, attendue in atelier.correctif.items():
+            octets = lire_sans_lien(fd, nom, CORRECTIF_MAX, atelier.dossier_correctif / nom)
+            if hashlib.sha256(octets).hexdigest() != attendue:
+                raise ValueError(
+                    f"{atelier.dossier_correctif / nom} is not the patch lbp.json names "
+                    f"(sha256 {attendue[:12]}…): the room does not apply another"
+                )
+            lus[nom] = octets
+    finally:
+        os.close(fd)
+    return lus
+
+
+def fichiers_du_modele(dossier: int, prefixe: str, profondeur: int, trouves: dict) -> int:
+    """Chaque fichier ordinaire sous le dossier ouvert en `dossier`, par chemin relatif
+    (`prefixe/...`), sans suivre de lien; rend leur nombre. Un lien, un fichier spécial, un
+    dossier sans aucun fichier (la copie ne le referait pas), un nom hors de NOM_DU_MODELE
+    ou trop de niveaux ou de fichiers: un refus."""
+    nombre = 0
+    for nom in sorted(os.listdir(dossier)):
+        relatif = f"{prefixe}/{nom}"
+        if not NOM_DU_MODELE.fullmatch(nom):
+            raise ValueError(f"profile template entry {relatif!r} has a name the room refuses")
+        mode = os.stat(nom, dir_fd=dossier, follow_symlinks=False).st_mode
+        if stat.S_ISREG(mode):
+            trouves[relatif] = None
+            nombre += 1
+            if len(trouves) > MODELE_FICHIERS_MAX:
+                raise ValueError(f"profile template holds more than {MODELE_FICHIERS_MAX} files")
+        elif stat.S_ISDIR(mode):
+            if profondeur <= 0:
+                raise ValueError(
+                    f"profile template folder {relatif!r} is deeper than {MODELE_PROFONDEUR} levels"
+                )
+            sous = os.open(nom, DOSSIER, dir_fd=dossier)
+            try:
+                if fichiers_du_modele(sous, relatif, profondeur - 1, trouves) == 0:
+                    raise ValueError(f"profile template folder {relatif!r} holds no file")
+                nombre += 1
+            finally:
+                os.close(sous)
+        else:
+            raise ValueError(f"profile template entry {relatif!r} is not a file or a folder")
+    return nombre
+
+
+def lire_un_fichier_du_modele(racine: int, relatif: str, lieu: Path) -> bytes:
+    """Les octets de `relatif` sous le dossier ouvert en `racine`, chaque niveau ouvert sans
+    suivre de lien, MODELE_FICHIER_MAX au plus."""
+    *parties, nom = relatif.split("/")
+    fd = os.dup(racine)
+    try:
+        for partie in parties:
+            suivant = os.open(partie, DOSSIER, dir_fd=fd)
+            os.close(fd)
+            fd = suivant
+        return lire_sans_lien(fd, nom, MODELE_FICHIER_MAX, lieu)
+    finally:
+        os.close(fd)
+
+
+def verifier_le_modele(modeles: Path, profil: str) -> Modele:
+    """Le modèle du titre de profil `profil`, vérifié fichier par fichier contre son
+    manifeste, ou un refus. Le dossier `<profil>_USER1` ne tient que les fichiers du
+    manifeste, chacun de son empreinte; aucun lien, aucun autre contenu."""
+    dossier = modeles / profil
+    nom = f"{profil}_USER1"
+    fd = ouvrir_dossier(dossier)
+    if fd is None:
+        raise ValueError(f"no profile template for {profil}: {dossier} is not a folder")
+    try:
+        brut = json.loads(lire_sans_lien(fd, MANIFESTE, MANIFESTE_MAX, dossier / MANIFESTE))
+        fichiers = brut.get("fichiers") if isinstance(brut, dict) else None
+        if (
+            not isinstance(fichiers, dict)
+            or not fichiers
+            or not all(isinstance(e, str) and EMPREINTE.fullmatch(e) for e in fichiers.values())
+        ):
+            raise ValueError(f"{dossier / MANIFESTE}: fichiers must map paths to sha256")
+        racine = ouvrir_dossier(dossier, nom)
+        if racine is None:
+            raise ValueError(f"profile template {dossier / nom} is not a folder")
+        try:
+            trouves: dict[str, None] = {}
+            fichiers_du_modele(racine, nom, MODELE_PROFONDEUR, trouves)
+            if sorted(trouves) != sorted(fichiers):
+                raise ValueError(
+                    f"profile template {dossier / nom} does not hold exactly the files of "
+                    f"{MANIFESTE}: {sorted(set(trouves) ^ set(fichiers))}"
+                )
+            total = 0
+            for relatif, attendue in fichiers.items():
+                octets = lire_un_fichier_du_modele(
+                    racine, relatif.split("/", 1)[1], dossier / relatif
+                )
+                total += len(octets)
+                if total > MODELE_MAX:
+                    raise ValueError(
+                        f"profile template {dossier / nom} weighs more than {MODELE_MAX} bytes"
+                    )
+                if hashlib.sha256(octets).hexdigest() != attendue:
+                    raise ValueError(
+                        f"profile template file {dossier / relatif} is not the one "
+                        f"{MANIFESTE} names"
+                    )
+        finally:
+            os.close(racine)
+    except json.JSONDecodeError:
+        raise ValueError(f"{dossier / MANIFESTE} is not JSON") from None
+    finally:
+        os.close(fd)
+    return Modele(dossier, nom, {r.split("/", 1)[1]: e for r, e in fichiers.items()})
+
+
+def pret_en_attente(slot: Path) -> str | None:
+    """Pourquoi le modèle ne se copie pas maintenant, ou None: le registre d'une salle tuée
+    nomme cet emplacement et le jeton qu'il tient encore. Ses dossiers sont alors encore au
+    partage, et la salle qui écrit les lui rendra (`rendre_les_prets`); un modèle copié
+    avant les y mettrait de côté. Un registre qui nomme cet emplacement sans son jeton va
+    à l'archive d'une partie neuve, jamais ici: la copie ne gêne rien."""
+    try:
+        pret = lire_les_prets(slot.parent / PARTAGE)
+    except (OSError, ValueError):
+        return "registre_illisible"
+    if pret is None or pret.emplacement != slot.name:
+        return None
+    fd = ouvrir_dossier(slot)
+    if fd is None:
+        return None
+    try:
+        return "pret_en_attente" if jeton_de(fd, slot) == pret.jeton else None
+    finally:
+        os.close(fd)
+
+
+def profil_present(slot: Path, nom: str) -> bool:
+    """`nom` existe dans le dev_hdd0/game de l'emplacement, quoi qu'il soit (lien compris)."""
+    sans_lien(slot, *PARTAGES["game"])
+    fd = ouvrir_dossier(slot, *PARTAGES["game"])
+    if fd is None:
+        return False
+    try:
+        return existe(fd, nom)
+    finally:
+        os.close(fd)
+
+
+def decider_l_atelier(contexte: Contexte) -> EnLigne | None:
+    """En ligne ou hors ligne, et le modèle à copier: tous les contrôles, avant toute
+    écriture. None pour un titre qui n'est pas un LittleBigPlanet (condition 1)."""
+    profil = PROFILS_LBP.get(contexte.titre.upper())
+    if profil is None:
+        return None
+    slot = contexte.emplacement
+    atelier = lire_l_atelier(contexte)
+    if atelier is None:
+        return EnLigne(2, SANS_CLE_LBP)
+    # Le modèle d'abord: il ne dépend ni du compte ni du réseau (décision 6).
+    modele, etat = None, None
+    if slot.name.startswith("joueur-"):
+        nom = f"{profil}_USER1"
+        etat = pret_en_attente(slot)
+        if etat is None:
+            if profil_present(slot, nom):
+                etat = "deja_la"
+            else:
+                modele, etat = verifier_le_modele(atelier.modeles, profil), "copie"
+    if not slot.name.startswith("joueur-"):
+        return EnLigne(3, SANS_PERSONNE, atelier, modele=modele, profil=etat)
+    compte = lire_le_compte(atelier, slot)
+    if compte is None:
+        return EnLigne(3, SANS_COMPTE, atelier, modele=modele, profil=etat)
+    correctif = lire_le_correctif(atelier)
+    raison = etat_du_reseau(
+        atelier.reseau, executer(["docker", "network", "inspect", atelier.reseau])
+    )
+    if raison is not None:
+        return EnLigne(4, raison, atelier, modele=modele, profil=etat)
+    return EnLigne(None, None, atelier, compte, correctif, modele, etat)
+
+
+def creer_le_fichier(dossier: int, nom: str, octets: bytes) -> str:
+    """`octets` dans un fichier neuf `nom` du dossier ouvert en `dossier`, sans suivre de
+    lien, synchronisé; rend son empreinte."""
+    fd = os.open(
+        nom,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+        0o644,
+        dir_fd=dossier,
+    )
+    try:
+        vue = memoryview(octets)
+        while vue:
+            vue = vue[os.write(fd, vue) :]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return hashlib.sha256(octets).hexdigest()
+
+
+def retirer_le_provisoire(jeu: int, nom: str, lieu: Path) -> None:
+    """Le dossier provisoire d'une copie coupée, retiré sans rien suivre: un lien ou un
+    fichier à sa place part comme une entrée, un dossier après avoir été mesuré (VIDER_MAX)."""
+    nature_lue = nature(jeu, nom)
+    if nature_lue == "absente":
+        return
+    if nature_lue != "un dossier":
+        os.unlink(nom, dir_fd=jeu)
+        return
+    fd = os.open(nom, DOSSIER, dir_fd=jeu)
+    try:
+        try:
+            mesurer(fd, VIDER_PROFONDEUR, VIDER_MAX)
+        except ValueError as refus:
+            raise ValueError(f"{lieu}: {refus}") from None
+        vider(fd, VIDER_PROFONDEUR)
+    finally:
+        os.close(fd)
+    os.rmdir(nom, dir_fd=jeu)
+
+
+def copier_le_modele(slot: Path, modele: Modele) -> str:
+    """Le modèle dans le dev_hdd0/game de l'emplacement, sous `<profil>_USER1`: écrit dans
+    un dossier provisoire, chaque octet relu de la source et revérifié (le modèle peut avoir
+    changé depuis `verifier_le_modele`), puis renommé d'un coup. Jamais par-dessus un dossier
+    qui existe: s'il est apparu entre-temps, la copie est retirée et le sien reste."""
+    jeu = descendre(slot, PARTAGES["game"])
+    provisoire = PROVISOIRE_MODELE.format(modele.nom)
+    try:
+        retirer_le_provisoire(jeu, provisoire, slot.joinpath(*PARTAGES["game"], provisoire))
+        os.mkdir(provisoire, 0o755, dir_fd=jeu)
+        source = ouvrir_dossier(modele.dossier, modele.nom)
+        if source is None:
+            raise ValueError(f"profile template {modele.dossier / modele.nom} disappeared")
+        try:
+            for relatif, attendue in sorted(modele.fichiers.items()):
+                *parties, nom = relatif.split("/")
+                cible = descendre(slot, (*PARTAGES["game"], provisoire, *parties))
+                try:
+                    octets = lire_un_fichier_du_modele(source, relatif, modele.dossier / relatif)
+                    if creer_le_fichier(cible, nom, octets) != attendue:
+                        raise ValueError(
+                            f"profile template file {modele.dossier / relatif} changed while it "
+                            "was copied: nothing was copied"
+                        )
+                finally:
+                    os.close(cible)
+        finally:
+            os.close(source)
+        if existe(jeu, modele.nom):
+            retirer_le_provisoire(jeu, provisoire, slot.joinpath(*PARTAGES["game"], provisoire))
+            return "deja_la"
+        try:
+            os.rename(provisoire, modele.nom, src_dir_fd=jeu, dst_dir_fd=jeu)
+        except OSError as erreur:
+            # Apparu entre le contrôle et le renommage, et plein: rien n'est remplacé.
+            if erreur.errno not in (errno.EEXIST, errno.ENOTEMPTY, errno.ENOTDIR):
+                raise
+            retirer_le_provisoire(jeu, provisoire, slot.joinpath(*PARTAGES["game"], provisoire))
+            return "deja_la"
+        os.fsync(jeu)
+        return "copie"
+    except BaseException:
+        with contextlib.suppress(OSError, ValueError):
+            retirer_le_provisoire(jeu, provisoire, slot.joinpath(*PARTAGES["game"], provisoire))
+        raise
+    finally:
+        os.close(jeu)
+
+
+def ecrire_octets(slot: Path, chemin: tuple[str, ...], octets: bytes, mode: int = 0o644) -> None:
+    """`ecrire`, en octets et au mode donné, posé avant le premier octet: un lien sur le
+    chemin est refusé sous son nom, rien n'est suivi (D36)."""
+    sans_lien(slot, *chemin)
+    with ouvrir_sans_lien(slot, *chemin, mode="wb") as fichier:
+        os.fchmod(fichier.fileno(), mode)
+        fichier.write(octets)
+
+
+def rpcn_yml(compte: Compte, hote: str) -> str:
+    """rpcn.yml du labo (serveur/outils/salle.py:262-269), le NPID et le mot de passe entre
+    guillemets: leurs formes (NPID, MOT_DE_PASSE) n'ont rien à y échapper."""
+    return (
+        "Version: 2\n"
+        f"Host: {hote}\n"
+        f'NPID: "{compte.npid}"\n'
+        f'Password: "{compte.mot_de_passe}"\n'
+        'Token: ""\n'
+        f'Hosts: "nel3ab|{hote}"\n'
+        "Experimental IPv6 support: false\n"
+    )
+
+
+def ecrire_l_atelier(slot: Path, decision: EnLigne | None, tenus: contextlib.ExitStack) -> None:
+    """En ligne: rpcn.yml (mode 600) et le correctif. Hors ligne: ceux d'un départ précédent
+    retirés. Un titre qui n'est pas un LittleBigPlanet: rien. rpcn.yml porte le mot de
+    passe dérivé: il est retiré après la partie, quand `principal` ferme `tenus`, après
+    l'arrêt des conteneurs; une salle tuée le laisse jusqu'à son départ suivant."""
+    if decision is None:
+        return
+    if not decision.en_ligne:
+        for chemin in (RPCN_YML, *CORRECTIF.values()):
+            retirer(slot, chemin)
+        return
+    tenus.callback(retirer_apres_la_partie, slot, RPCN_YML)
+    ecrire_octets(slot, RPCN_YML, rpcn_yml(decision.compte, decision.atelier.rpcn).encode(), 0o600)
+    for nom, chemin in CORRECTIF.items():
+        ecrire_octets(slot, chemin, decision.correctif[nom])
+
+
+def retirer_apres_la_partie(slot: Path, chemin: tuple[str, ...]) -> None:
+    """`retirer`, sans lever: la salle s'arrête, parfois sur une autre erreur, qu'un échec
+    ici ne doit pas remplacer. Il va sur la sortie d'erreur, que le journal du worker garde."""
+    try:
+        retirer(slot, chemin)
+    except OSError as erreur:
+        sys.stderr.write(
+            json.dumps(
+                {"non_retire_rpcs3": "/".join(chemin), "raison": str(erreur)}, ensure_ascii=False
+            )
+            + "\n"
+        )
+        sys.stderr.flush()
+
+
+def dire_l_atelier(decision: EnLigne | None) -> None:
+    """La ligne du journal du worker d'une salle LittleBigPlanet: en ligne ou hors ligne, la
+    condition qui manque, et le sort du profil modèle. Jamais un nom de compte ni un mot de
+    passe: la décision n'en passe aucun ici."""
+    if decision is None:
+        return
+    ligne = {"lbp_rpcs3": "en_ligne" if decision.en_ligne else "hors_ligne"}
+    if not decision.en_ligne:
+        ligne |= {"condition": decision.condition, "raison": decision.raison}
+    ligne["profil"] = decision.profil
+    sys.stderr.write(json.dumps(ligne, ensure_ascii=False) + "\n")
+    sys.stderr.flush()
+
+
+def porteur_de(decision: EnLigne | None) -> Porteur | None:
+    """Le porteur du plan: seulement en ligne."""
+    if decision is None or not decision.en_ligne:
+        return None
+    return Porteur(decision.atelier.reseau, decision.atelier.porteur)
+
+
 def preparer(contexte: Contexte) -> EngineLaunch | Callable[[], EngineLaunch]:
     """Tous les contrôles, puis toutes les écritures, avant la première copie.
 
@@ -3382,6 +4022,11 @@ def preparer(contexte: Contexte) -> EngineLaunch | Callable[[], EngineLaunch]:
     recu = lire_le_recu(slot.parent / PARTAGE, serie)
     contenus = recu.contenus
     licences = lire_licences(config, {serie, *(contenu.titre for contenu in contenus)})
+    # L'atelier LittleBigPlanet (ADR D81), le dernier des contrôles: sa lecture du réseau
+    # est la seule commande Docker avant les écritures, et un refus plus haut n'en lance
+    # aucune. None pour tout autre titre.
+    atelier = decider_l_atelier(contexte)
+    en_ligne = atelier is not None and atelier.en_ligne
     par_jeu = (*PAR_JEU, f"config_{serie}.yml")
     environment = [
         *engine_environment(config),
@@ -3390,10 +4035,16 @@ def preparer(contexte: Contexte) -> EngineLaunch | Callable[[], EngineLaunch]:
         *(["-e", "NEL3AB_SWAY_X11=1"] if contexte.fiche.display == "x11" else []),
         *mangohud(config),
         *(["-e", f"{VARIABLE_DU_JEU}={dans_le_conteneur(par_jeu)}"] if reglages else []),
+        *(["-e", f"{VARIABLE_EN_LIGNE}=1"] if en_ligne else []),
     ]
     creer_sans_lien(slot, *DEV_FLASH)
+    # Le profil modèle avant le partage: la salle qui écrit prête alors ce dossier au
+    # partage comme celui de toute personne (`preparer_les_personnels`).
+    if atelier is not None and atelier.modele is not None:
+        atelier = atelier._replace(profil=copier_le_modele(slot, atelier.modele))
     partage = partager(contexte, [contenu.dossier for contenu in contenus])
-    ecrire(slot, (*RPCS3, "config.yml"), CONFIG_YML)
+    ecrire(slot, (*RPCS3, "config.yml"), CONFIG_YML + (NET_YML if en_ligne else ""))
+    ecrire_l_atelier(slot, atelier, contexte.tenus)
     # Réécrits ou retirés à chaque départ, comme config.yml: un fichier laissé
     # dans l'emplacement ne décide jamais à la place de la base.
     if reglages is None:
@@ -3416,6 +4067,7 @@ def preparer(contexte: Contexte) -> EngineLaunch | Callable[[], EngineLaunch]:
     if partage.disposition is not None:
         sys.stderr.write(json.dumps(partage.disposition, ensure_ascii=False) + "\n")
     sys.stderr.flush()
+    dire_l_atelier(atelier)
     dire_les_prets_rendus(partage.retour, slot)
     dire_les_personnels(partage.personnels)
     copie = None
@@ -3454,6 +4106,7 @@ def preparer(contexte: Contexte) -> EngineLaunch | Callable[[], EngineLaunch]:
         command,
         contexte.console.players,
         contexte.fiche.pad_layout,
+        porteur_de(atelier),
     )
     if partage.personnels is not None:
         # Toute partie de la salle qui écrit a son registre, même sans dossier à prêter: une

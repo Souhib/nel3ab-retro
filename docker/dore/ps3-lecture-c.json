@@ -281,7 +281,7 @@
  "sortie": 0,
  "flux": {
   "stdout": "",
-  "stderr": "{\"partage_rpcs3\": \"lecture-c\", \"raison\": \"une autre salle écrit le partage: son installation à jour est lue dans la disposition C, USRDIR/output privé et USRDIR/EBOOT.BIN copié\"}\n{\"disposition_c_rpcs3\": \"faite\", \"liens\": 9, \"eboot\": \"copie\", \"output_relies\": [\"brg_patch.map\"], \"output_gardes\": [], \"semes\": [\"dl\"]}\n{\"contenus_rpcs3\": [\"EP9000-BCES00850_00-LBPDLCDSTRCO0001\"], \"dossiers\": [\"BCES00850DLC0\"], \"vus\": true, \"relies\": [\"BCES00850\", \"BCES00850DLC0\"], \"licences\": 1, \"sans_licence\": []}\n"
+  "stderr": "{\"partage_rpcs3\": \"lecture-c\", \"raison\": \"une autre salle écrit le partage: son installation à jour est lue dans la disposition C, USRDIR/output privé et USRDIR/EBOOT.BIN copié\"}\n{\"disposition_c_rpcs3\": \"faite\", \"liens\": 9, \"eboot\": \"copie\", \"output_relies\": [\"brg_patch.map\"], \"output_gardes\": [], \"semes\": [\"dl\"]}\n{\"lbp_rpcs3\": \"hors_ligne\", \"condition\": 2, \"raison\": \"ps3.json ne porte pas la clé lbp\", \"profil\": null}\n{\"contenus_rpcs3\": [\"EP9000-BCES00850_00-LBPDLCDSTRCO0001\"], \"dossiers\": [\"BCES00850DLC0\"], \"vus\": true, \"relies\": [\"BCES00850\", \"BCES00850DLC0\"], \"licences\": 1, \"sans_licence\": []}\n"
  },
  "arbre": [
   "f 644 68338d352a6e10ee config.json",

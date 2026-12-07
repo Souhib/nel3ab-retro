@@ -375,7 +375,7 @@
  "sortie": 0,
  "flux": {
   "stdout": "",
-  "stderr": "{\"orphelins_arretes\": [\"nel3ab-switch-room-switch-tuee\"]}\n{\"partage_rpcs3\": \"ecriture\", \"raison\": \"cette salle est la seule à écrire le partage du titre\"}\n{\"prets_rendus_rpcs3\": [\"BCES00850_USER1\"], \"crees\": [\"BCES00850_USER2\"], \"a_cet_emplacement\": false, \"a_son_archive\": false, \"mis_de_cote\": [], \"vers\": null, \"raisons\": {}}\n{\"personnels_rpcs3\": [\"BCES00850_USER1\"], \"mis_de_cote\": [], \"vers\": null, \"points_retires\": []}\n{\"prets_rendus_rpcs3\": [\"BCES00850_USER1\"], \"crees\": [], \"a_cet_emplacement\": true, \"a_son_archive\": false, \"mis_de_cote\": [], \"vers\": null, \"raisons\": {}}\n"
+  "stderr": "{\"orphelins_arretes\": [\"nel3ab-switch-room-switch-tuee\"]}\n{\"partage_rpcs3\": \"ecriture\", \"raison\": \"cette salle est la seule à écrire le partage du titre\"}\n{\"lbp_rpcs3\": \"hors_ligne\", \"condition\": 2, \"raison\": \"ps3.json ne porte pas la clé lbp\", \"profil\": null}\n{\"prets_rendus_rpcs3\": [\"BCES00850_USER1\"], \"crees\": [\"BCES00850_USER2\"], \"a_cet_emplacement\": false, \"a_son_archive\": false, \"mis_de_cote\": [], \"vers\": null, \"raisons\": {}}\n{\"personnels_rpcs3\": [\"BCES00850_USER1\"], \"mis_de_cote\": [], \"vers\": null, \"points_retires\": []}\n{\"prets_rendus_rpcs3\": [\"BCES00850_USER1\"], \"crees\": [], \"a_cet_emplacement\": true, \"a_son_archive\": false, \"mis_de_cote\": [], \"vers\": null, \"raisons\": {}}\n"
  },
  "arbre": [
   "f 644 a0e6edca9daaed4c config.json",

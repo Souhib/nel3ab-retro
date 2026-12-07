@@ -6,9 +6,11 @@ dossiers jetables, aux noms que le worker leur donne.
 """
 
 import json
+import logging
 import os
 import re
 import shutil
+import stat
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -1543,3 +1545,108 @@ async def test_la_liste_stricte_refuse_sans_bibliotheque(
     )
     carnet = await client.get("/api/me/sauvegardes", headers=ALICE)
     assert [vue["relie"] for vue in carnet.json()] == [False]
+
+
+# ---- La seconde relecture du 7 décembre 2026 ----
+
+#: Le détail du 503 quand le salon ne lit pas la racine Switch.
+SWITCH_ILLISIBLE = (
+    "le salon ne lit pas le dossier des sauvegardes de: Switch. La liste dirait "
+    "« aucune sauvegarde » de jeux qui en ont une"
+)
+
+
+def _resume(reponse: httpx.Response) -> tuple[int, object]:
+    """Le code, puis le détail d'un refus ou la liste réduite à (console, clés)."""
+    corps = reponse.json()
+    if reponse.status_code != 200:
+        return reponse.status_code, corps["detail"]
+    return 200, [(vue["console"]["code"], vue["cles"]) for vue in corps]
+
+
+@pytest.mark.parametrize(
+    ("mode", "stricte", "carnet"),
+    [
+        pytest.param(0o000, (503, SWITCH_ILLISIBLE), (200, []), id="sans-droits"),
+        pytest.param(
+            0o755,
+            (200, [("switch", ["Tennis.xci"])]),
+            (200, [("switch", ["Tennis.xci"])]),
+            id="lisible",
+        ),
+    ],
+)
+async def test_la_liste_stricte_refuse_une_racine_que_le_salon_n_a_pas_le_droit_d_ouvrir(
+    client: httpx.AsyncClient,
+    settings: Settings,
+    mode: int,
+    stricte: tuple[int, object],
+    carnet: tuple[int, object],
+) -> None:
+    """La garde « droits » de `_ouvrable`: la configuration du salon nomme la
+    bonne racine Switch, mais le salon n'a pas le droit de la lister (mode
+    000). `trouver` la sauterait sans le dire, comme une racine absente de la
+    configuration: la liste stricte refuse et nomme la console, le carnet
+    montre ce qu'il trouve (rien). Le jumeau: la même racine, lisible, la
+    partie listée par les deux (seconde relecture du 7 décembre 2026)."""
+    catalogue_de(settings, ("Mario Tennis Aces", "switch", "Tennis.xci", "0100bde00862a000"))
+    partie = switch(settings, "alice@example.com", "0100bde00862a000") / "data/bis/user"
+    partie.mkdir(parents=True)
+    racine = settings.personal_save_root.parent / "etat-switch"
+    origine = stat.S_IMODE(racine.stat().st_mode)
+    racine.chmod(mode)
+    try:
+        # La précondition, sans branche: sous root, le mode ne refuserait
+        # rien, et le cas « sans droits » ne prouverait rien.
+        try:
+            os.listdir(racine)
+            refusee = False
+        except PermissionError:
+            refusee = True
+        assert refusee is (mode == 0o000), "le mode de la racine ne fait pas ce que l'essai dit"
+        lue_stricte = await client.get("/api/me/sauvegardes", params={"strict": 1}, headers=ALICE)
+        lue = await client.get("/api/me/sauvegardes", headers=ALICE)
+    finally:
+        racine.chmod(origine)
+
+    assert _resume(lue_stricte) == stricte, lue_stricte.text
+    assert _resume(lue) == carnet, lue.text
+
+
+async def test_le_refus_de_la_liste_stricte_est_ecrit_au_journal_du_salon(
+    client: httpx.AsyncClient, settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    """La page ne montre pas le détail du 503: elle dit seulement que tes
+    sauvegardes ne se lisent pas. Le journal du salon garde la console en
+    cause, et rien de la personne qui a demandé. Le jumeau: la racine lue,
+    la liste répond et le journal ne dit rien (seconde relecture du
+    7 décembre 2026)."""
+    alice = "alice@example.com"
+    catalogue_de(settings, ("Mario Tennis Aces", "switch", "Tennis.xci", "0100bde00862a000"))
+    partie = switch(settings, alice, "0100bde00862a000") / "data/bis/user"
+    partie.mkdir(parents=True)
+    configuration = settings.switch_config.read_text()
+    settings.switch_config.unlink()
+
+    def du_salon() -> list[logging.LogRecord]:
+        return [une for une in caplog.records if une.name == "nel3ab_control.api.routes.profil"]
+
+    with caplog.at_level(logging.WARNING, logger="nel3ab_control"):
+        refusee = await client.get("/api/me/sauvegardes", params={"strict": 1}, headers=ALICE)
+    assert refusee.status_code == 503, refusee.text
+    assert [(une.levelno, une.getMessage()) for une in du_salon()] == [
+        (logging.WARNING, f"liste stricte des sauvegardes refusée (503): {SWITCH_ILLISIBLE}")
+    ]
+    nom = dossier_personnel(alice)
+    assert nom is not None
+    ecrit = du_salon()[0].getMessage()
+    for personnel in ("alice", "Alice", "@", nom, "joueur-", empreinte(alice)):
+        assert personnel not in ecrit, personnel
+    assert str(settings.personal_save_root.parent) not in ecrit
+
+    caplog.clear()
+    settings.switch_config.write_text(configuration)
+    with caplog.at_level(logging.WARNING, logger="nel3ab_control"):
+        lue = await client.get("/api/me/sauvegardes", params={"strict": 1}, headers=ALICE)
+    assert lue.status_code == 200, lue.text
+    assert du_salon() == []

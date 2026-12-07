@@ -9,6 +9,7 @@ fil: il lit des fichiers, et une lecture de disque sur la boucle retarderait
 chaque page de la salle.
 """
 
+import logging
 from pathlib import Path
 from typing import Annotated
 
@@ -28,6 +29,8 @@ from nel3ab_control.parties import JeuJoue, Parties
 from nel3ab_control.personnes import empreinte
 from nel3ab_control.sauvegardes import liste_incomplete, mesurer, racines, trouver
 from nel3ab_control.settings import Settings
+
+LOG = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/me", tags=["profil"])
 page = APIRouter(tags=["profil"])
@@ -71,6 +74,14 @@ def _assembler(
             adaptateurs,
         )
     ):
+        # La page ne montre pas le détail: elle dit seulement que tes
+        # sauvegardes ne se lisent pas. Le journal du salon garde la console
+        # en cause, pour qui cherche pourquoi « ma sauvegarde » ne se propose
+        # plus (seconde relecture du 7 décembre 2026). `pourquoi` ne nomme
+        # que des consoles: ni adresse, ni pseudo, ni chemin. En WARNING:
+        # le salon ne configure pas `logging`, et c'est le niveau que le
+        # dernier recours de Python écrit sur stderr, donc au journal.
+        LOG.warning("liste stricte des sauvegardes refusée (503): %s", pourquoi)
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=pourquoi)
     trouvees = trouver(login, settings.personal_save_root, adaptateurs)
     jeux = (

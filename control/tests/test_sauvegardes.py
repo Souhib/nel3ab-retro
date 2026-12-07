@@ -16,7 +16,7 @@ import pytest
 
 from nel3ab_control.consoles import CONSOLES
 from nel3ab_control.personnes import dossier_personnel
-from nel3ab_control.sauvegardes import PARTIE, presence, racines
+from nel3ab_control.sauvegardes import PARTIE, presence, racines, trouver
 from nel3ab_control.settings import Settings
 
 EXTERNES = [one for one in CONSOLES.consoles if one.form == "external"]
@@ -234,3 +234,37 @@ def test_un_lien_a_la_place_du_dossier_du_jeu_n_en_est_pas_un(tmp_path: Path, fa
     jeu.unlink()
     (jeu / nom).mkdir(parents=True)
     assert lire() == "presente"
+
+
+@pytest.mark.parametrize("famille", ["dolphin", "switch"])
+def test_trouver_ne_suit_pas_un_lien_a_la_place_du_dossier_du_jeu(
+    tmp_path: Path, famille: str
+) -> None:
+    """Le carnet comme la reprise: un lien posé sur le dossier du JEU
+    (`<racine Dolphin>/<clé>` ou `<state>/<titre>`), pas sur celui de la
+    personne. `_dossier(<jeu>/joueur-…)` fait un `lstat` qui traverse le lien
+    sans le voir: sans la garde du dossier du jeu, la partie d'ailleurs
+    serait listée et mesurée comme la sienne (seconde relecture du
+    7 décembre 2026). Le jumeau ordinaire, le même dossier sans lien, est
+    trouvé."""
+    nom = dossier_personnel("alice@example.com")
+    assert nom is not None
+    dolphin, etat = tmp_path / "personal", tmp_path / "switch"
+    jeu = dolphin / "melee-iso" if famille == "dolphin" else etat / "0100bde00862a000"
+    ailleurs = tmp_path / "ailleurs"
+    (ailleurs / nom).mkdir(parents=True)
+    dolphin.mkdir()
+    etat.mkdir()
+    jeu.symlink_to(ailleurs, target_is_directory=True)
+
+    def lire() -> list[tuple[str, str]]:
+        return [
+            (une.famille, une.jeu)
+            for une in trouver("alice@example.com", dolphin, {"switch": etat})
+        ]
+
+    assert lire() == []
+
+    jeu.unlink()
+    (jeu / nom).mkdir(parents=True)
+    assert lire() == [(famille, jeu.name)]

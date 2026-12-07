@@ -9,6 +9,7 @@ C'est `just refresh-essais` lui-même, dans le conteneur du SDK.
 
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -200,39 +201,82 @@ class Orphelins(unittest.TestCase):
 
 class FauxDocker:
     """Docker et `dotnet test` joués: chaque `dotnet test` écrit son rapport TRX dans la source,
-    rouge sur l'essai nommé quand le texte d'un mutant est dans le fichier surveillé."""
+    rouge sur l'essai nommé quand le texte d'un mutant est dans le fichier surveillé.
 
-    def __init__(self, interrompre_sur: str | None = None):
+    Il tient ses conteneurs comme Docker: un `docker run` en crée un, nommé et étiqueté par ses
+    arguments, que `--rm` retire quand la commande se termine (pas quand elle est interrompue);
+    `docker ps` les rend, filtrés par l'étiquette comme le vrai; `docker rm --force` les retire
+    par nom ou par identifiant. `autres` sont ceux d'autres passages, déjà là."""
+
+    def __init__(self, interrompre_sur: str | None = None, autres: dict[str, str] | None = None):
         self.appels: list[list[str]] = []
         self.interrompre_sur = interrompre_sur
-        self.retires: list[str] = []
+        self.retires: list[list[str]] = []
+        #: Nom: (identifiant, valeur de l'étiquette du passage), ceux qui existent encore.
+        self.conteneurs: dict[str, tuple[str, str]] = {}
+        #: Nom: identifiant, chaque conteneur créé.
+        self.crees: dict[str, str] = {}
+        for nom, valeur in (autres or {}).items():
+            self.creer(nom, valeur)
+
+    def creer(self, nom: str, valeur: str) -> None:
+        self.crees[nom] = f"{len(self.crees):012x}"
+        self.conteneurs[nom] = (self.crees[nom], valeur)
+
+    def ps(self, argv: list[str]) -> subprocess.CompletedProcess:
+        filtre = next(a for a in argv if a.startswith("--filter=label="))
+        cle, egal, voulu = filtre.removeprefix("--filter=label=").partition("=")
+        if cle != essais.ETIQUETTE:
+            raise AssertionError(f"filtre inattendu: {filtre}")
+        choisis = {
+            nom: (ident, valeur)
+            for nom, (ident, valeur) in self.conteneurs.items()
+            if not egal or valeur == voulu
+        }
+        if "--quiet" in argv:
+            sortie = "".join(f"{ident}\n" for ident, _ in choisis.values())
+        else:
+            format_ = argv[argv.index("--format") + 1]
+            if format_ != f'{{{{.Names}}}} {{{{.Label "{essais.ETIQUETTE}"}}}}':
+                raise AssertionError(f"format inattendu: {format_}")
+            sortie = "".join(f"{nom} {valeur}\n" for nom, (_, valeur) in choisis.items())
+        return subprocess.CompletedProcess(argv, 0, sortie, "")
 
     def __call__(self, argv, **options):
         self.appels.append(argv)
         if argv[0] == "patch":
             return subprocess.run(argv, check=False, **options)  # noqa: S603 -- le vrai patch
         if argv[:2] == ["docker", "ps"]:
-            return subprocess.CompletedProcess(argv, 0, "", "")
+            return self.ps(argv)
         if argv[:3] == ["docker", "rm", "--force"]:
-            self.retires += argv[3:]
+            self.retires.append(argv[3:])
+            for cible in argv[3:]:
+                nom = next(n for n, (ident, _) in self.conteneurs.items() if cible in (n, ident))
+                del self.conteneurs[nom]
             return subprocess.CompletedProcess(argv, 0)
         if argv[:2] == ["docker", "exec"]:
             return subprocess.CompletedProcess(argv, 0)
-        if argv[:2] == ["docker", "run"] and "test" in argv:
+        if argv[:2] != ["docker", "run"]:
+            raise AssertionError(f"appel inattendu: {argv}")
+        nom = next(a for a in argv if a.startswith("--name=")).removeprefix("--name=")
+        etiquette = next(a for a in argv if a.startswith(f"--label={essais.ETIQUETTE}="))
+        self.creer(nom, etiquette.partition(f"{essais.ETIQUETTE}=")[2])
+        fini = subprocess.CompletedProcess(argv, 0)
+        if "test" in argv:
             source = Path(next(a for a in argv if a.endswith(":/build"))[len("--volume=") : -7])
-            nom = next(a for a in argv if a.startswith("--logger=trx"))
-            nom = nom.rpartition("/build/")[2]
+            rapport = next(a for a in argv if a.startswith("--logger=trx"))
+            rapport = rapport.rpartition("/build/")[2]
             mute = "MUTE" in (source / "a.txt").read_text()
-            if self.interrompre_sur and self.interrompre_sur in nom:
+            if self.interrompre_sur and self.interrompre_sur in rapport:
                 raise KeyboardInterrupt
             issues = dict.fromkeys(essais.ESSAIS_NEL3AB, "Passed")
             if mute:
                 issues[essais.ESSAIS_NEL3AB[0]] = "Failed"
-            (source / nom).write_text(trx(**issues))
-            return subprocess.CompletedProcess(argv, 1 if mute else 0)
-        if argv[:2] == ["docker", "run"]:
-            return subprocess.CompletedProcess(argv, 0)
-        raise AssertionError(f"appel inattendu: {argv}")
+            (source / rapport).write_text(trx(**issues))
+            fini = subprocess.CompletedProcess(argv, 1 if mute else 0)
+        if "--rm" in argv:
+            del self.conteneurs[nom]
+        return fini
 
 
 class Passage(unittest.TestCase):
@@ -286,10 +330,42 @@ class Passage(unittest.TestCase):
             [n.split("=")[1].split("-")[3] for n in noms],
             ["restauration", "pg", "essais", "essais", "essais"],
         )
+        self.assertEqual(faux.conteneurs, {})
         # La source est retirée à la fin; les journaux et le rapport restent.
         (dossier,) = (self.dossier / "cache" / "passages").iterdir()
         self.assertFalse((dossier / "source").exists())
         self.assertTrue((dossier / "essais-mutant-M1.log").exists())
+
+    def autres_passages(self) -> tuple[str, str]:
+        """Le PostgreSQL de deux autres passages, laissés par un SIGKILL ou encore en cours: l'un
+        vivant (ce processus même, comme un passage d'un second worktree), l'autre mort (le même
+        pid avec un autre départ: un pid repris)."""
+        pid = os.getpid()
+        depart = essais.depart_du_processus(pid)
+        self.assertIsNotNone(depart)
+        vivant = essais.nom_du_passage(pid, depart, "aaaaaa")
+        mort = essais.nom_du_passage(pid, depart + 1, "bbbbbb")
+        self.assertTrue(essais.passage_vivant(vivant))
+        self.assertFalse(essais.passage_vivant(mort))
+        return f"{essais.PREFIXE}-pg-{vivant}", f"{essais.PREFIXE}-pg-{mort}"
+
+    def test_le_menage_retire_un_passage_mort_garde_un_vivant_et_retire_le_sien(self):
+        vivant, mort = self.autres_passages()
+        faux = FauxDocker(
+            autres={vivant: vivant.rpartition("-pg-")[2], mort: mort.rpartition("-pg-")[2]}
+        )
+        code, _ = self.lancer(faux)
+        self.assertEqual(code, 0)
+        (passage,) = [
+            n
+            for n in faux.crees
+            if n.startswith(f"{essais.PREFIXE}-pg-") and n not in (vivant, mort)
+        ]
+        # Le mort au départ, par son nom; le PostgreSQL du passage (`--detach`) à la fin, par son
+        # identifiant; les autres conteneurs du passage (`--rm`) sont partis d'eux-mêmes.
+        self.assertEqual(faux.retires, [[mort], [faux.crees[passage]]])
+        self.assertEqual(self.rapport()["orphelins_retires"], [mort])
+        self.assertEqual(set(faux.conteneurs), {vivant})
 
     def test_un_mutant_vivant_rend_le_passage_rouge(self):
         self.mutant = self.mutant._replace(attendus=(essais.ESSAIS_NEL3AB[1],))
@@ -301,7 +377,8 @@ class Passage(unittest.TestCase):
 
     def test_interrompu_pendant_un_mutant_le_fichier_est_rendu_et_les_conteneurs_retires(self):
         vus = []
-        faux = FauxDocker(interrompre_sur="mutant-M1")
+        vivant, _ = self.autres_passages()
+        faux = FauxDocker("mutant-M1", {vivant: vivant.rpartition("-pg-")[2]})
         original = essais.Passage.retirer
 
         def retirer(passage):
@@ -313,13 +390,12 @@ class Passage(unittest.TestCase):
         self.assertEqual(code, essais.ECHEC)
         # Le fichier rendu avant le retrait des conteneurs, puis la source retirée.
         self.assertEqual(vus, ["un\nDEUX\n"])
-        self.assertTrue(
-            any(
-                argv[:2] == ["docker", "ps"]
-                and any(a.startswith(f"--filter=label={essais.ETIQUETTE}=") for a in argv)
-                for argv in faux.appels
-            )
-        )
+        # Le PostgreSQL et le conteneur d'essai interrompu (son `--rm` n'a pas joué), seuls, et
+        # tous deux; celui d'un autre passage vivant reste.
+        self.assertEqual(set(faux.conteneurs), {vivant})
+        interrompu = next(n for n in faux.crees if "-essais-mutant-M1-" in n)
+        pg = next(n for n in faux.crees if n.startswith(f"{essais.PREFIXE}-pg-") and n != vivant)
+        self.assertEqual(sorted(faux.retires[-1]), sorted([faux.crees[pg], faux.crees[interrompu]]))
 
     def test_une_archive_d_une_autre_revision_refuse_avant_tout_conteneur(self):
         self.archive.write_bytes(b"autre")

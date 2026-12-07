@@ -87,6 +87,11 @@
    "accepte": true
   },
   {
+   "nom": "profondeur-8-tableaux",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"a\": [[[[[[]]]]]]}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": true
+  },
+  {
    "nom": "vide",
    "texte": "",
    "accepte": false
@@ -294,6 +299,11 @@
   {
    "nom": "profondeur-9",
    "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"a\": {\"b\": {\"c\": {\"d\": {\"e\": {\"f\": {\"g\": {}}}}}}}}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
+   "accepte": false
+  },
+  {
+   "nom": "profondeur-9-tableaux",
+   "texte": "{\"format\": \"nel3ab-refresh-archive-statistics/1\", \"source\": {\"a\": [[[[[[[]]]]]]]}, \"levels\": {\"1111111111111111111111111111111111111111\": {\"hearts\": 7769, \"plays\": 129862, \"uniquePlays\": 6194, \"completions\": 45270, \"yay\": 744, \"boo\": 46, \"lbp1StarRating\": 4.25}}}",
    "accepte": false
   }
  ]

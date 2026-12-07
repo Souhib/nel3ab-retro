@@ -292,6 +292,26 @@ class Chiffres(unittest.TestCase):
             },
         )
 
+    def test_les_parties_se_lisent_page_apres_page(self):
+        """Plus de niveaux qu'une page de la liste du jeu (`importer.PAGE`, 100): la production en
+        a 2 534. Le plus ancien est au bout de la seconde page, et ses parties y sont lues."""
+        self.banc.fermer()
+        self.plan = plan_de({"lbp1": 40, "lbp2": 45, "lbp3": 50})
+        self.banc = essai.Banc(magasin={n["racine"] for n in self.plan})
+        self.idents = remplir(self.banc.refresh, self.plan)
+        chiffres = self.chiffres()
+        self.arrives(chiffres)
+        self.assertGreater(len(chiffres), importer.PAGE)
+        rapport = self.verifier_avec(chiffres)
+        self.assertTrue(rapport["bon"], rapport)
+        self.assertEqual((rapport["attendus"], rapport["chiffres_ecarts"]), (135, {}))
+        # Le jumeau: le plus ancien a une partie de moins que le fichier, et c'est dit.
+        ancien = self.plan[0]
+        self.niveau(ancien)["playCount"] -= 1
+        rapport = self.verifier_avec(chiffres)
+        self.assertFalse(rapport["bon"])
+        self.assertEqual(rapport["chiffres_ecarts"], {ancien["id_archive"]: ["plays"]})
+
     def test_des_parties_que_la_liste_ne_montre_pas_sont_nommees(self):
         """Un chiffre non mesuré est dit absent, jamais compté juste."""
         chiffres = self.chiffres()

@@ -11,15 +11,19 @@ niveaux, ni qu'un vrai Refresh redémarré par les commandes des services
 réponde ensuite (le labo final le mesure).
 """
 
+import contextlib
 import fcntl
 import hashlib
+import io
 import json
 import os
+import signal
 import sqlite3
 import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from moteurs.rpcs3.lbp import commun, essai, importer, preparer
 
@@ -86,6 +90,34 @@ class LanceurFaux(importer.Lanceur):
         return self.banc.relais()
 
 
+class LanceurSignale(LanceurFaux):
+    """Envoie une fois un signal au processus de l'essai au premier redémarrage de Refresh,
+    au milieu de la publication, rôles donnés."""
+
+    def __init__(self, banc: essai.Banc, numero: int) -> None:
+        super().__init__(banc)
+        self.numero = numero
+        self.envoyes: list[int] = []
+
+    def redemarrer_refresh(self) -> None:
+        super().redemarrer_refresh()
+        if not self.envoyes:
+            self.envoyes.append(self.numero)
+            os.kill(os.getpid(), self.numero)
+
+
+class LanceurQuiRefuse(LanceurFaux):
+    """Les conteneurs d'un passage tué tournent encore: `import-demarrer` refuse."""
+
+    def cli(self, arguments: list[str]) -> tuple[int, str]:
+        self.etapes.append("cli")
+        return super().cli(arguments)
+
+    def demarrer(self) -> None:
+        self.etapes.append("demarrer")
+        raise commun.RelaisError("/usr/bin/env a rendu 10: l'import tourne déjà")
+
+
 class _Tampon:
     def __init__(self) -> None:
         self.texte = ""
@@ -149,8 +181,15 @@ class Import(unittest.TestCase):
         self.lancer()
         self.assertEqual(self.banc.refresh.utilisateur("archive")["role"], essai.UTILISATEUR)
         self.assertEqual(self.banc.refresh.utilisateur("nel3ab-import")["role"], essai.UTILISATEUR)
-        appels = [a[0] for a in self.banc.refresh.cli_appels]
-        self.assertLess(appels.index("--set-trusted"), appels.index("--set-default"))
+        appels = [(a[0], a[-1]) for a in self.banc.refresh.cli_appels]
+        trusted = appels.index(("--set-trusted", "archive"))
+        rendus = [i for i, a in enumerate(appels) if a[0] == "--set-default"]
+        # Deux avant tout (les rôles d'un passage d'avant), puis ceux de ce passage, après.
+        self.assertEqual(
+            [appels[i][1] for i in rendus if i < trusted], ["nel3ab-import", "archive"]
+        )
+        self.assertIn(("--set-default", "nel3ab-import"), appels[trusted:])
+        self.assertIn(("--set-default", "archive"), appels[trusted:])
 
     def test_les_roles_de_l_import_sont_ceux_que_disent_la_preparation_et_l_import(self):
         """Les rôles vraiment donnés pendant l'import, lus dans la ligne de commande du faux
@@ -286,12 +325,76 @@ class Import(unittest.TestCase):
                 self.assertEqual(self.lanceur.etapes[-1], "arreter")
         self.banc.refresh.cli = vrai
 
+    def test_un_signal_rend_les_roles_et_arrete_les_conteneurs_comme_une_exception(self):
+        """Une session SSH coupée (SIGHUP), un `kill` (SIGTERM), un Ctrl-C: pendant la
+        publication, `archive` est Trusted et `nel3ab-import` Curator. Sans gestionnaire,
+        python mourait sans passer par les `finally` (relecture du 7 décembre 2026)."""
+        for numero in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+            with self.subTest(signal=numero.name):
+                self.banc.refresh.utilisateurs.clear()
+                self.banc.refresh.niveaux.clear()
+                avant = signal.getsignal(numero)
+                lanceur = LanceurSignale(self.banc, numero)
+                with self.assertRaisesRegex(
+                    importer.ImportRateError, f"interrompu par {numero.name}"
+                ):
+                    importer.importer(
+                        self.plan,
+                        "e" * 64,
+                        lanceur,
+                        self.secrets,
+                        self.recu,
+                        commun.Journal(self.sortie),
+                        self.banc.horloge.dormir,
+                        self.banc.horloge,
+                    )
+                self.assertEqual(lanceur.envoyes, [numero])
+                self.assertEqual(self.roles(), {"archive": 0, "nel3ab-import": 0})
+                self.assertEqual(lanceur.etapes[-1], "arreter")
+                self.assertFalse(self.recu.exists())
+                self.assertEqual(signal.getsignal(numero), avant)
+
+    def test_un_passage_rend_d_abord_les_roles_qu_un_passage_tue_a_laisses(self):
+        """Un passage tué (SIGKILL) a laissé les rôles et ses conteneurs: le suivant rend les
+        rôles avant tout, même quand `import-demarrer` refuse ensuite (« l'import tourne
+        déjà »). Le jumeau: sans rôle laissé, le même refus ne change rien."""
+        for laisses in (True, False):
+            with self.subTest(roles_laisses=laisses):
+                self.banc.refresh.utilisateurs.clear()
+                self.banc.refresh.cli(
+                    ["--new-user", "-u", "archive", "-e", "archive@nel3ab.invalid"]
+                )
+                self.banc.refresh.cli(
+                    ["--new-user", "-u", "nel3ab-import", "-e", "import@nel3ab.invalid"]
+                )
+                if laisses:
+                    self.banc.refresh.cli(["--set-trusted", "-u", "archive"])
+                    self.banc.refresh.cli(["--set-curator", "-u", "nel3ab-import"])
+                lanceur = LanceurQuiRefuse(self.banc)
+                with self.assertRaisesRegex(importer.ImportRefuseError, "l'import tourne déjà"):
+                    self.lancer_avec(lanceur)
+                self.assertEqual(self.roles(), {"archive": 0, "nel3ab-import": 0})
+                self.assertEqual(lanceur.etapes, ["cli", "cli", "demarrer"])
+                self.assertEqual(self.banc.refresh.publications(), [])
+
+    def lancer_avec(self, lanceur):
+        return importer.importer(
+            self.plan,
+            "e" * 64,
+            lanceur,
+            self.secrets,
+            self.recu,
+            commun.Journal(self.sortie),
+            self.banc.horloge.dormir,
+            self.banc.horloge,
+        )
+
     def test_un_second_import_pendant_le_premier_est_refuse_avant_tout_conteneur(self):
         commun.dossier_prive(self.secrets)
         fd = os.open(self.secrets / ".verrou-import", os.O_RDWR | os.O_CREAT, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
-            with self.assertRaises(commun.OccupeError):
+            with self.assertRaisesRegex(importer.ImportRefuseError, "un autre passage"):
                 self.lancer()
         finally:
             os.close(fd)
@@ -331,6 +434,92 @@ class Import(unittest.TestCase):
         )
         with self.assertRaisesRegex(importer.ImportRateError, "autre mot de passe"):
             self.lancer()
+
+
+class Principal(unittest.TestCase):
+    """Le code de sortie de l'outil: 10 refusé avant tout travail, 11 arrêté après le début
+    du travail, et le message dit lequel. Jamais le 1 d'une trace de python. Le 7 décembre
+    2026, un import-api.json abîmé lu après toute la publication sortait « import refusé »
+    (10), ou sur une trace (1) s'il valait {}."""
+
+    def setUp(self):
+        self.plan = plan_de({"lbp1": 2, "lbp2": 2, "lbp3": 1})
+        self.banc = essai.Banc(magasin={n["racine"] for n in self.plan})
+        self.addCleanup(self.banc.fermer)
+        self.dossier = self.banc.dossier
+        self.secrets = self.dossier / "secrets"
+        importer.ecrire_plan(self.dossier / "plan.json", self.plan, importer.LISTE_RETENUE)
+        config = {
+            "relais": ["inutilise"],
+            "refresh_cli": ["inutilise"],
+            "comptes": "/nulle/part/comptes",
+            "personnes": "/nulle/part/people.json",
+            "tailscaled": "/nulle/part/tailscaled.sock",
+            "import": {nom: ["inutilise"] for nom in commun.COMMANDES_IMPORT},
+        }
+        (self.dossier / "outils.json").write_text(json.dumps(config))
+        self.lanceur = LanceurFaux(self.banc)
+
+    def principal(self) -> tuple[int, str]:
+        erreurs = io.StringIO()
+        with (
+            mock.patch.object(importer, "LanceurCommandes", lambda _config, _err: self.lanceur),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(erreurs),
+        ):
+            code = importer.principal(
+                [
+                    "importer",
+                    "--plan",
+                    str(self.dossier / "plan.json"),
+                    "--recu-import",
+                    str(self.dossier / "recu.json"),
+                    "--config",
+                    str(self.dossier / "outils.json"),
+                    "--secrets",
+                    str(self.secrets),
+                ]
+            )
+        return code, erreurs.getvalue()
+
+    def roles(self) -> dict[str, int]:
+        return {u["nom"]: u["role"] for u in self.banc.refresh.utilisateurs.values()}
+
+    def test_un_import_complet_sort_sur_0(self):
+        self.assertEqual(self.principal(), (0, ""))
+
+    def test_un_secret_abime_lu_apres_la_publication_est_un_import_arrete(self):
+        for nom, contenu, cause in (
+            ("objet vide", b"{}", "KeyError"),
+            ("pas du JSON", b"{pas du json", "JSONDecodeError"),
+        ):
+            with self.subTest(secret=nom):
+                commun.dossier_prive(self.secrets)
+                commun.ecrire_prive(self.secrets, importer.SECRET_API, contenu)
+                code, erreurs = self.principal()
+                self.assertEqual(code, commun.RATE, erreurs)
+                self.assertIn(f"import arrêté après le début du travail: {cause}", erreurs)
+                self.assertNotIn("Traceback", erreurs)
+                self.assertEqual(self.roles(), {"archive": 0, "nel3ab-import": 0})
+                self.assertGreater(len(self.banc.refresh.publications()), 0)
+                os.unlink(self.secrets / importer.SECRET_API)
+                self.banc.refresh.niveaux.clear()
+
+    def test_jumeaux_ce_qui_arrete_avant_tout_travail_est_un_refus(self):
+        commun.dossier_prive(self.secrets)
+        fd = os.open(self.secrets / ".verrou-import", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            code, erreurs = self.principal()
+        finally:
+            os.close(fd)
+        self.assertEqual(code, commun.REFUS, erreurs)
+        self.assertIn("import refusé avant tout travail: un autre passage", erreurs)
+        self.lanceur = LanceurQuiRefuse(self.banc)
+        code, erreurs = self.principal()
+        self.assertEqual(code, commun.REFUS, erreurs)
+        self.assertIn("refusé avant tout travail: les conteneurs de l'import", erreurs)
+        self.assertEqual(self.banc.refresh.publications(), [])
 
 
 class Plan(unittest.TestCase):

@@ -52,6 +52,7 @@ retrouve. Aucun secret dans le journal ni sur une ligne de commande.
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import math
@@ -67,7 +68,7 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
-from moteurs.rpcs3.lbp import commun
+from moteurs.rpcs3.lbp import commun, signaux
 
 #: L'empreinte de `selection-retenue.json`, décidée le 6 décembre 2026 à 16:31 UTC.
 LISTE_RETENUE = "fd020b65ac7fe954128de92a97a607dcb4a66bbdad92440aa8e71d9fadaebea5"
@@ -92,8 +93,14 @@ class PlanError(ValueError):
     """La liste, l'archive ou le magasin ne permettent pas un plan sûr."""
 
 
+class ImportRefuseError(RuntimeError):
+    """L'import n'a rien commencé : aucun conteneur lancé par lui, aucun rôle donné, rien
+    publié. Code 10 (`commun.REFUS`)."""
+
+
 class ImportRateError(RuntimeError):
-    """L'import s'arrête : Refresh, le relais ou une commande a échoué."""
+    """L'import s'arrête après avoir commencé : Refresh, le relais, une commande ou un signal
+    l'a arrêté. Les rôles sont rendus et les conteneurs arrêtés. Code 11 (`commun.RATE`)."""
 
 
 # --- le plan -------------------------------------------------------------------------------------
@@ -397,6 +404,9 @@ class Import:
         self.jetons: dict[str, str] = {}
         self.redemarrages = 0
         self.publiees_dans_cette_vie = 0
+        #: Vrai dès que les conteneurs de l'import sont partis : ce qui l'arrête ensuite est un
+        #: import arrêté (11), plus un refus (10).
+        self.commence = False
 
     # -- outils -------------------------------------------------------------------------------
 
@@ -443,6 +453,19 @@ class Import:
         self.cli(["--new-user", "-u", nom, "-e", email])
         if self.demander("GET", chemin).status != 200:
             raise ImportRateError(f"l'utilisateur {nom} n'existe pas après sa création")
+
+    def rendre_les_roles_laisses(self) -> None:
+        """Avant tout, les rôles qu'un passage tué (SIGKILL, une machine qui s'éteint) n'a pas
+        rendus. Ses conteneurs tournent peut-être encore, et `demarrer` refusera plus bas :
+        c'est sur leur base que la ligne de commande de Refresh les rend. Un utilisateur qui
+        n'existe pas encore (1), ou une base qu'aucun PostgreSQL ne sert (139 : rien ne
+        tourne, ce passage les rendra lui-même à sa fin), ne sont pas des fautes."""
+        for nom in (IMPORT, ARCHIVE):
+            try:
+                code, _ = self.lanceur.cli(["--set-default", "-u", nom])
+            except (OSError, subprocess.SubprocessError) as erreur:
+                code = f"{type(erreur).__name__}"
+            self.journal(etape="role-d-un-passage-d-avant", utilisateur=nom, code=code)
 
     def rendre_les_roles(self) -> None:
         """`nel3ab-import` et `archive` au rôle ordinaire, chacun tenté même si l'autre
@@ -568,9 +591,34 @@ class Import:
             bilan["completes"] += 1
 
     def lancer(self) -> dict:
-        """Un passage à la fois : deux imports lanceraient deux Refresh sur la même base."""
-        with commun.verrou(self.secrets, ".verrou-import"):
-            return self._lancer()
+        """Un passage à la fois : deux imports lanceraient deux Refresh sur la même base.
+
+        Un SIGTERM, SIGHUP ou SIGINT (une session SSH coupée, un `kill`) rend les rôles et
+        arrête les conteneurs comme une exception : le premier devient `signaux.Interrompu`,
+        les suivants sont tus jusqu'à la fin du nettoyage. Tout ce qui arrête l'import sort en
+        ImportRefuseError s'il n'avait rien commencé, en ImportRateError sinon, avec le type
+        et le message de la cause : jamais une trace de python ni son code 1."""
+        try:
+            with signaux.interruptible(), commun.verrou(self.secrets, ".verrou-import"):
+                return self._lancer()
+        except commun.OccupeError as occupe:
+            raise ImportRefuseError(str(occupe)) from occupe
+        except (ImportRefuseError, ImportRateError):
+            raise
+        except signaux.Interrompu as interruption:
+            if self.commence:
+                raise ImportRateError(
+                    f"import {interruption} : rôles rendus et conteneurs arrêtés"
+                ) from interruption
+            raise ImportRefuseError(f"import {interruption} avant tout travail") from interruption
+        # Large exprès : après le début, n'importe quelle erreur (un KeyError d'un secret
+        # abîmé, un ParseError d'une réponse qui n'est pas du XML) est un import arrêté, que
+        # l'opérateur doit lire avec son type, et pas le 1 d'une trace de python.
+        except Exception as erreur:
+            cause = f"{type(erreur).__name__}: {erreur}"
+            if self.commence:
+                raise ImportRateError(cause) from erreur
+            raise ImportRefuseError(cause) from erreur
 
     def _lancer(self) -> dict:
         debut = self.horloge()
@@ -586,7 +634,20 @@ class Import:
                 self.journal(
                     etape="meme-racine", id_archive=n["id_archive"], racine_de=n["meme_racine_que"]
                 )
-        self.lanceur.demarrer()
+        self.rendre_les_roles_laisses()
+        try:
+            self.lanceur.demarrer()
+        except signaux.Interrompu:
+            # La commande coupée a pu lancer un conteneur avant d'être tuée: `import-arreter`
+            # n'arrête que ce qui existe.
+            with contextlib.suppress(Exception):
+                self.lanceur.arreter()
+            raise
+        except (commun.RelaisError, OSError, subprocess.SubprocessError) as erreur:
+            raise ImportRefuseError(
+                f"les conteneurs de l'import ne sont pas partis : {erreur}"
+            ) from erreur
+        self.commence = True
         try:
             with self.lanceur.relais() as reseau:
                 self.reseau = reseau
@@ -644,7 +705,10 @@ def importer(
         "selection_sha256": LISTE_RETENUE,
         **bilan,
     }
-    commun.ecrire_prive(recu.parent, recu.name, json.dumps(contenu, indent=1).encode())
+    try:
+        commun.ecrire_prive(recu.parent, recu.name, json.dumps(contenu, indent=1).encode())
+    except OSError as erreur:
+        raise ImportRateError(f"import fait, reçu non écrit : {erreur}") from erreur
     journal(etape="recu", **{k: v for k, v in contenu.items() if not isinstance(v, list)})
     return commun.RATE if bilan["echecs"] or bilan["echecs_completer"] else 0
 
@@ -695,11 +759,12 @@ def principal(arguments: list[str]) -> int:
         config = commun.lire_config(options.config)
         lanceur = LanceurCommandes(config, options.recu_import.parent / "relais-import.err")
         return importer(plan, empreinte, lanceur, options.secrets, options.recu_import, journal)
-    except (PlanError, commun.ConfigError, commun.OccupeError, OSError, ValueError) as refus:
-        sys.stderr.write(f"import refusé: {refus}\n")
+    except (PlanError, commun.ConfigError, ImportRefuseError, OSError, ValueError) as refus:
+        # Avant `importer`, ou dans lui avant le départ des conteneurs: rien n'a commencé.
+        sys.stderr.write(f"import refusé avant tout travail: {refus}\n")
         return commun.REFUS
-    except (ImportRateError, commun.RelaisError) as rate:
-        sys.stderr.write(f"import arrêté: {rate}\n")
+    except ImportRateError as rate:
+        sys.stderr.write(f"import arrêté après le début du travail: {rate}\n")
         return commun.RATE
 
 

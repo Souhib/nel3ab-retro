@@ -3970,9 +3970,14 @@ def ecrire_l_atelier(slot: Path, decision: EnLigne | None, tenus: contextlib.Exi
     """En ligne: rpcn.yml (mode 600) et le correctif. Hors ligne: ceux d'un départ précédent
     retirés. Un titre qui n'est pas un LittleBigPlanet: rien. rpcn.yml porte le mot de
     passe dérivé: il est retiré après la partie, quand `principal` ferme `tenus`, après
-    l'arrêt des conteneurs; une salle tuée le laisse jusqu'à son départ suivant."""
+    l'arrêt des conteneurs. Une salle tuée le laisse dans l'emplacement jusqu'à son départ
+    suivant; et si ce départ est une « partie neuve », le worker a d'abord rangé tout
+    l'emplacement dans HISTORIQUE, rpcn.yml compris: chaque départ d'une personne retire
+    donc aussi ceux des archives de son emplacement (`retirer_les_rpcn_des_archives`)."""
     if decision is None:
         return
+    if personne(slot.name) is not None:
+        dire_les_archives(retirer_les_rpcn_des_archives(slot))
     if not decision.en_ligne:
         for chemin in (RPCN_YML, *CORRECTIF.values()):
             retirer(slot, chemin)
@@ -3981,6 +3986,80 @@ def ecrire_l_atelier(slot: Path, decision: EnLigne | None, tenus: contextlib.Exi
     ecrire_octets(slot, RPCN_YML, rpcn_yml(decision.compte, decision.atelier.rpcn).encode(), 0o600)
     for nom, chemin in CORRECTIF.items():
         ecrire_octets(slot, chemin, decision.correctif[nom])
+
+
+def retirer_les_rpcn_des_archives(slot: Path) -> tuple[int, list[str]]:
+    """Le rpcn.yml que chaque archive de CET emplacement (`<titre>/history/<emplacement>-
+    <chiffres>`, rangée par une « partie neuve », personal.rs) tient encore, retiré. Rend
+    le nombre retiré et les archives où un lien était à sa place, laissé où il est.
+
+    Chaque niveau s'ouvre depuis le précédent sans suivre de lien (D36): l'archive est
+    l'ancien emplacement, que le conteneur du moteur montait en écriture, et un lien qu'il
+    y a laissé n'est jamais suivi. Les archives d'une autre personne, et celles d'une autre
+    sauvegarde de la même personne (`<emplacement>-s<n>-<chiffres>`), ne sont pas lues."""
+    titre = ouvrir_dossier(slot.parent)
+    if titre is None:
+        return 0, []
+    retires, liens = 0, []
+    try:
+        try:
+            historique = os.open(HISTORIQUE, DOSSIER, dir_fd=titre)
+        except OSError as erreur:
+            if erreur.errno in ABSENT:
+                return 0, []
+            raise
+        try:
+            forme = re.compile(re.escape(slot.name) + r"-[0-9]+")
+            for nom in sorted(n for n in os.listdir(historique) if forme.fullmatch(n)):
+                fd = descendre_sans_lien(historique, (nom, *RPCN_YML[:-1]))
+                if fd is None:
+                    continue
+                try:
+                    try:
+                        mode = os.stat(RPCN_YML[-1], dir_fd=fd, follow_symlinks=False).st_mode
+                    except FileNotFoundError:
+                        continue
+                    if not stat.S_ISREG(mode):
+                        liens.append(nom)
+                        continue
+                    os.unlink(RPCN_YML[-1], dir_fd=fd)
+                    retires += 1
+                finally:
+                    os.close(fd)
+        finally:
+            os.close(historique)
+    finally:
+        os.close(titre)
+    return retires, liens
+
+
+def descendre_sans_lien(racine: int, parties: tuple[str, ...]) -> int | None:
+    """Le descripteur de `parties` sous le dossier ouvert en `racine`, chaque niveau ouvert
+    depuis le précédent sans suivre de lien; None si un niveau manque, est un lien ou n'est
+    pas un dossier. Ne crée rien."""
+    fd = os.dup(racine)
+    for partie in parties:
+        try:
+            suivant = os.open(partie, DOSSIER, dir_fd=fd)
+        except OSError as erreur:
+            os.close(fd)
+            if erreur.errno in ABSENT:
+                return None
+            raise
+        os.close(fd)
+        fd = suivant
+    return fd
+
+
+def dire_les_archives(retires_et_liens: tuple[int, list[str]]) -> None:
+    """Une ligne du journal du worker si une archive tenait un rpcn.yml; aucune sinon. Le
+    nom d'une archive porte celui de l'emplacement, déjà dans ce journal; jamais le compte."""
+    retires, liens = retires_et_liens
+    if not retires and not liens:
+        return
+    ligne = {"rpcn_yml_des_archives": {"retires": retires, "liens_laisses": liens}}
+    sys.stderr.write(json.dumps(ligne, ensure_ascii=False) + "\n")
+    sys.stderr.flush()
 
 
 def retirer_apres_la_partie(slot: Path, chemin: tuple[str, ...]) -> None:

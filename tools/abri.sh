@@ -59,8 +59,10 @@
 # le binaire de RPCN, le correctif de production et les profils modèles) sont
 # copiés: les refaire demande les sources du labo. Aucun `rpcn.yml` ne part:
 # l'adaptateur y écrit le mot de passe dérivé d'une personne le temps d'une
-# partie, et une salle tuée le laisse dans l'emplacement jusqu'à son départ
-# suivant. Le compte lui-même est dans `~/.config/nel3ab/lbp/comptes`, copié.
+# partie. Une salle tuée le laisse dans l'emplacement, ou dans l'archive qu'une
+# « partie neuve » en fait sous history/, jusqu'au départ suivant de la même
+# personne à ce jeu. Le compte lui-même est dans `~/.config/nel3ab/lbp/comptes`,
+# copié.
 #
 # Les tubes nommés (`*.fifo`) sont enregistrés comme des tubes, sans être lus:
 # un lecteur qui en ouvre un reste bloqué tant que personne n'écrit dedans.

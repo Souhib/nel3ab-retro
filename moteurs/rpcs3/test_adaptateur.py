@@ -5134,6 +5134,65 @@ class AtelierEnLigne(unittest.TestCase):
                 # Chaque sauvegarde d'une personne reçoit le modèle (décision 6).
                 self.assertEqual(ligne["profil"], "copie")
 
+    def test_un_rpcn_yml_laisse_dans_une_archive_de_cet_emplacement_est_retire(self):
+        """Une salle tuée laisse rpcn.yml; une « partie neuve » range ensuite tout
+        l'emplacement dans history/ avant l'adaptateur (personal.rs). Chaque départ de la
+        personne, en ligne ou non, retire celui de ses archives. Les jumeaux: l'archive d'une
+        autre personne et celle d'une autre sauvegarde de la même personne ne sont pas
+        touchées; un lien n'est jamais suivi, ni à la place d'un dossier ni à la place du
+        fichier."""
+        for avec_compte in (True, False):
+            with (
+                self.subTest(en_ligne=avec_compte),
+                tempfile.TemporaryDirectory() as temporaire,
+            ):
+                atelier = Atelier(Path(temporaire))
+                if avec_compte:
+                    atelier.compte("joueur-a", NPID_A, MDP_A)
+                contexte = atelier.contexte()
+                historique = contexte.emplacement.parent / "history"
+                dehors = atelier.racine / "dehors"
+                (dehors / ".config/rpcs3").mkdir(parents=True)
+                (dehors / ".config/rpcs3/rpcn.yml").write_text("hors de l'archive\n")
+                (dehors / "fichier.yml").write_text("hors de l'archive\n")
+
+                def archive(nom: str, historique: Path = historique) -> Path:
+                    dossier = historique / nom / "home/.config/rpcs3"
+                    dossier.mkdir(parents=True)
+                    (dossier / "rpcn.yml").write_text('Password: "secret"\n')
+                    (dossier / "config.yml").write_text("Video:\n")
+                    return dossier
+
+                a1, a2 = archive("joueur-a-1796428800000000000"), archive("joueur-a-17")
+                b = archive("joueur-b-1796428800000000000")
+                s2 = archive("joueur-a-s2-1796428800000000000")
+                lien = archive("joueur-a-18")
+                (lien / "rpcn.yml").unlink()
+                (lien / "rpcn.yml").symlink_to(dehors / "fichier.yml")
+                (historique / "joueur-a-19").mkdir()
+                (historique / "joueur-a-19/home").symlink_to(dehors)
+                _plan, journal = atelier.preparer(contexte)
+                for dossier in (a1, a2):
+                    self.assertFalse((dossier / "rpcn.yml").exists(), dossier)
+                    self.assertTrue((dossier / "config.yml").exists(), dossier)
+                for dossier in (b, s2):
+                    self.assertTrue((dossier / "rpcn.yml").exists(), dossier)
+                self.assertTrue((lien / "rpcn.yml").is_symlink())
+                self.assertTrue((dehors / "fichier.yml").exists())
+                self.assertTrue((dehors / ".config/rpcs3/rpcn.yml").exists())
+                self.assertIn(
+                    {"rpcn_yml_des_archives": {"retires": 2, "liens_laisses": ["joueur-a-18"]}},
+                    journal,
+                )
+                self.assertNotIn(NPID_A, json.dumps(journal))
+
+    def test_sans_archive_aucune_ligne(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            atelier.compte("joueur-a", NPID_A, MDP_A)
+            _plan, journal = atelier.preparer(atelier.contexte())
+            self.assertEqual([un for un in journal if "rpcn_yml_des_archives" in un], [])
+
     def test_neuve_et_debloquee_restent_hors_ligne_meme_avec_un_compte_a_leur_nom(self):
         """La décision 12: le script d'une salle ne sait pas qui a lancé ces parties. Un
         fichier de compte nommé comme elles n'y change rien, et aucune ne reçoit le modèle."""

@@ -6,8 +6,13 @@
 // Les refus portent sur la table elle-même : une étape sans sorte, une sorte
 // sans étape, une sorte inconnue.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { etapesChoisies, SORTES } from "./porte.mjs";
+
+// `--porte` écrit une ligne de compte ; dans la porte, elle se mêlerait à la
+// sortie d'`outils-test`. Les essais qui la lisent la mettent sous leur
+// propre écoute.
+mock.method(console, "log", () => {});
 
 const NOMS = ["bureau-1", "tenu-1", "ain-1", "partout-1", "mesure-1", "bureau-2"];
 const TABLE = {

@@ -1155,7 +1155,10 @@ Enfin la clé `lbp` dans `ps3.json`, et `just deploy-check`.
   n'existe que dans le Docker de la machine, et se perd par `docker image
   prune -a`, une réinstallation, ou une reconstruction qui lui prend son
   étiquette (vu le 7 décembre 2026) : chaque construction a donc la sienne,
-  la recette suivie de l'instant UTC. Ses essais C# et leurs mutants :
+  la recette suivie de l'instant UTC. L'image d'aujourd'hui :
+  `sha256:6effa4f8…`, étiquette
+  `nel3ab/refresh:v3.7.2-archive.1-20261207T204234Z` (le manifeste dit
+  l'identifiant entier). Ses essais C# et leurs mutants :
   `just refresh-essais`, à chaque changement de la retouche (hors de
   `local`, il demande Docker et le réseau pour NuGet).
 - **La préparation** vérifie tout sans rien écrire, puis ne fait que ce qui
@@ -1176,8 +1179,13 @@ Enfin la clé `lbp` dans `ps3.json`, et `just deploy-check`.
   affiche à la connexion. Depuis ADR D84, sa dernière ligne dit que ce
   Refresh est une version modifiée (licence AGPL-3.0) et donne l'adresse du
   dépôt public, où `main` est poussé avant le redémarrage qui met une
-  version en service. Une version du code qui change ce texte trouve
-  l'ancien : la préparation refuse (code 10) en nommant `LicenseText`. Le
+  version en service. Notre Refresh n'ajoute plus après lui la ligne « …
+  is operated by Administrator, who you can email at refresh@example.com »
+  (décision du propriétaire du 7 décembre 2026, ADR D84) : les conditions
+  sont ce texte, puis le copyright et l'avis AGPL de Refresh. Les deux
+  lignes Discord de Refresh restent dans son code, vides ici. Une version
+  du code qui change ce texte trouve l'ancien : la préparation refuse
+  (code 10) en nommant `LicenseText`. Le
   remède : retirer `~/.local/state/nel3ab/lbp/refresh/refreshGameServer.json`,
   relancer la préparation, puis redémarrer l'unité, car Refresh ne lit ce
   texte qu'à son départ. Le fichier retiré ne porte que ce que la

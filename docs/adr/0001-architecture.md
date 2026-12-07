@@ -10808,8 +10808,10 @@ database would have been erased at the next recalculation.
 **Decision.**
 
 1. **A minimal patch of revision 4060ec45**
-   (`moteurs/rpcs3/lbp/refresh/0001-chiffres-de-l-archive.patch`, 452 lines,
-   SHA-256 `19a9c37c…`). When Refresh recalculates a level's statistics, it
+   (`moteurs/rpcs3/lbp/refresh/0001-chiffres-de-l-archive.patch`, 471 lines,
+   SHA-256 `5dd57ba1…`, since it also removes the welcome text's operator
+   line, « The operator line » below; 452 lines and `19a9c37c…` before).
+   When Refresh recalculates a level's statistics, it
    adds the archive's counters to its own: hearts to `FavouriteCount` and
    `FavouriteCountExcludingPublisher`, plays, unique plays (both), completions,
    thumbs up and down (both); karma is computed after. The thumbs are added in
@@ -10936,12 +10938,16 @@ already carried all seven advisories. The patch changes none, and upgrading
 them would be another decision. `manifeste.json`, written by
 the recipe alone, records the source, the SDK, the patch, the six copied
 files' SHA-256, the 113 NuGet packages restored (version and `.nupkg`
-SHA-256), and the image: `nel3ab/refresh:v3.7.2-archive.1`,
+SHA-256), and the image: since the operator line's removal,
+`nel3ab/refresh:v3.7.2-archive.1-20261207T204234Z`,
+`sha256:6effa4f86126fb134a5f52f269f5887e803c17b2c4d964edd3dc932ff9f7980c`,
+built 2026-12-07 20:42:34 UTC. Before it, `nel3ab/refresh:v3.7.2-archive.1`,
 `sha256:49188038e61af403a044352cf5f6a3d8c6297a1a80fd0f052ee239bc05d47cc4`,
-built 2026-12-07 18:39:54 UTC (the first build, `sha256:43c0c21d…`, 15:54:40
-UTC, mode 0744, is the one the two labs ran; its six files have the same
-bytes, the manifest's `assemblages` did not change; it is no longer on the
-machine since the rebuild took its tag, below). Tests require
+built 18:39:54 UTC, still on the machine under its tag (the first build,
+`sha256:43c0c21d…`, 15:54:40 UTC, mode 0744, is the one the two labs ran;
+its six files have the same bytes as 18:39's, the manifest's `assemblages`
+did not change then; it is no longer on the machine since the rebuild took
+its tag, below). Tests require
 `services.py`, the manifest, the patch file and the `Dockerfile`, its mode
 included, to agree. The manifest is a tracked file: `construire.py` refuses
 (10), before building, to run from a repository's main working tree
@@ -10960,8 +10966,10 @@ a rebuild (network for NuGet) and a commit of the new identifier. Since the
 second review, each build gets a tag of its own, the recipe and the build's
 UTC instant (`construire.etiquette_de`, for example
 `nel3ab/refresh:v3.7.2-archive.1-20261208T090000Z`, recorded in the
-manifest), so a build moves no tag. The image in service was not rebuilt:
-it keeps its tag and its identifier `sha256:49188038…`. Network use for all of it: the
+manifest), so a build moves no tag. The image of that evening was not
+rebuilt then; the operator line's removal built a new one under its own tag,
+and `sha256:49188038…` kept its tag and stayed on the machine (checked after
+that build). Network use for all of it: the
 SDK image and the NuGet packages, plus, for the provenance check only, the
 GitHub archive, one GitHub API call and the MCR tag list.
 
@@ -11139,6 +11147,46 @@ without git and seen red:
 `just moteurs-test` (727 tests) and `just playstation-test` green on the
 branch after these changes.
 
+**The operator line removed** (the same night, 20:30 to 21:05 UTC; the
+decision is under « License » below). Each heavy step ran with no room
+container on the machine.
+
+- **The patch.** Regenerated from a git copy of the revision: the 452 lines
+  of before come out byte for byte, then one section for
+  `WelcomeEndpoints.cs` (471 lines, `5dd57ba1…`).
+- **The image**, built by `construire.py` from the worktree at 20:42:34 UTC
+  (18.5 s; the restore and the publish really ran, 4.7 s and 9.4 s):
+  `nel3ab/refresh:v3.7.2-archive.1-20261207T204234Z`, `sha256:6effa4f8…`.
+  In the manifest, only `Refresh.Interfaces.Game.dll` and `.pdb` changed;
+  the four other copied files came out byte for byte as at 18:39. By
+  `docker save`: against the official image, its nine layers plus ours,
+  5,240 entries each, only the six copied files differ, by content alone,
+  0644 and 1001:1001 on both sides, and the configuration is the same but
+  for the labels, its creation date and its history; against
+  `sha256:49188038…`, only the two `Refresh.Interfaces.Game` files and the
+  label `nel3ab.refresh.correctif`. The six files in the image are the
+  manifest's. After the build, `docker image inspect sha256:49188038…`
+  still answers, under its tag `nel3ab/refresh:v3.7.2-archive.1`.
+- **The source proof** (`construire.py --amont`) does not involve the patch,
+  and the recipe does not ask for it at a rebuild. Rerun anyway (3.6 s): 75
+  files equal of 75, but Docker took every step from its build cache (the
+  same context as an earlier run that day), so it is a re-read, not a new
+  compilation.
+- **`just refresh-essais`, complete** (20:44:08 to 21:04:33 UTC, 1,225.5 s):
+  the whole suite 583 passed and the same 2 skipped by upstream (585
+  results, 131.0 s); the 16 nel3ab tests green, the two welcome text tests
+  among them; the 18 mutants killed, each on the tests it names, with no
+  compile error, M17 and M18 included. No container was left.
+- **The runner's new mount**, tested without Docker: the argument and the
+  variable are in the test command, and the fake Docker reads, at each
+  `dotnet test`, a file equal to `preparer.LICENCE`. Four mutants red: the
+  mount removed, the variable removed, the file not written, the file
+  holding only the first line.
+- **The rest**: `just moteurs-test` (728 tests) and `just playstation-test`
+  green; the whole gate, `just --timestamp`, green in 4 min 26 s (21:07:19
+  to 21:11:45 UTC), its Chrome proofs skipped by D82's rule (none of the 27
+  changed files is read by them).
+
 **What the archive also changes: « Cool Levels » and search.**
 `CoolLevelsJob` (every ten minutes) scores each level from
 `YayCountExcludingPublisher`, `BooCountExcludingPublisher`,
@@ -11210,22 +11258,78 @@ is one more. Refresh's own copyright and AGPL notice follow it in the same
 EULA. Nothing else is added: the project is announced nowhere else. Left as
 they are:
 
-- `/api/v3/instance` still names upstream's repository; changing it would be
-  a fourth change to Refresh, on a route the games do not read.
+- `/api/v3/instance` still names upstream's repository, and its
+  `ContactInfo` still gives Refresh's default contact (« Administrator »,
+  « refresh@example.com »); changing either would patch a fourth assembly,
+  `Refresh.Interfaces.APIv3`, on a route the games do not read.
 - The image's labels `org.opencontainers.image.source` and `.url` name
   upstream's repository, and `.created` keeps the official image's date
   (2026-04-04T13:13:14.017Z), inherited from it. Only a rebuild could
-  change them, and a rebuild gives another identifier: to set in the
-  `Dockerfile` at the next build.
-- The same EULA says « nel3ab is operated by Administrator, who you can
+  change them, and a rebuild gives another identifier. The rebuild for the
+  operator line (below) left them as they were: it carries the owner's one
+  change and nothing else. They remain to set in the `Dockerfile` at a later
+  build.
+- The same EULA said « nel3ab is operated by Administrator, who you can
   email at refresh@example.com »: Refresh's defaults in `contactInfo.json`,
-  which nothing of ours writes (read 2026-12-07).
+  which nothing of ours writes (read 2026-12-07). Removed since, on the
+  owner's decision (« The operator line », below).
 
 The line is tested: `preparer.py` writes it, ASCII, as the last line of
 `LicenseText` (mutant L1, the line removed, red); a file written before it
 is refused, naming `LicenseText`, unchanged; removed, it is rewritten with
 the line and every other file stays byte for byte (mutant L2, `poser_json`
 overwriting instead of refusing, red). Not seen in the game yet.
+
+**The operator line: the owner's decision, 2026-12-07.** `WelcomeEndpoints.License`
+(`WelcomeEndpoints.cs:29-55`) always adds, after an empty line,
+`{InstanceName} is operated by {AdminName}, who you can email at
+{EmailAddress}.`; `contactInfo.json` can change those values, not remove the
+line, and production showed Refresh's defaults. The list above first kept
+it. Asked about it, the owner answered, word for word: « Retire cette
+ligne ». The patch removes that line and the empty line before it, and
+nothing else, in `Refresh.Interfaces.Game`, an assembly it already changed.
+Our `LicenseText`, the two Discord lines, the copyright and the AGPL notice
+stay as upstream writes them. The Discord values are null here, so they show
+nothing; set, « Alternatively, you can also contact … on Discord. » would now
+follow our text directly. The change goes into `0001` rather than a third
+patch: the recipe, the image's label `nel3ab.refresh.correctif`,
+`ETIQUETTES_REFRESH`, the manifest and `essais.py` each carry one image
+patch and its SHA-256, and a second one would double each of them, for six
+lines in an assembly the patch already changes. The file keeps its name.
+What LittleBigPlanet 2 now receives at `/lbp/eula`, composed by the real
+endpoint in the C# test below, each line ending in a line break:
+
+```
+Serveur LittleBigPlanet de nel3ab, local et hors ligne. Niveaux de l'archive dry23 (fevrier 2023), sans publication.
+Ce serveur est une version modifiee de Refresh (licence AGPL-3.0), dont le code est sur https://github.com/Souhib/nel3ab-retro
+===================================
+Copyright (C) 2024 LittleBigRefresh
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published
+by the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+```
+
+It is tested in C# (`Tests/Nel3ab/WelcomeTextTests.cs` in
+`0002-essais.patch`). The test server takes `preparer.LICENCE`, from a file
+that `essais.py` writes and mounts read-only (`NEL3AB_LICENCE`), the
+instance name `nel3ab` and Refresh's default contact, as production has
+them. Its `/lbp/eula` must be exactly our text, then the copyright and the
+AGPL notice: no « is operated by », no « refresh@example.com ». The twin
+sets both Discord values: both Discord lines show, the operator line does
+not. Mutant M17 (the line and its empty line put back) is red on both,
+its message showing the production line again (« nel3ab is operated by
+Administrator, who you can email at refresh@example.com. »); M18 (the
+Discord line removed with it) is red on the twin.
 
 **Weighed and not taken.**
 
@@ -11249,7 +11353,9 @@ overwriting instead of refusing, red). Not seen in the game yet.
   LBP3's « Highest Rated » and « Starter Pack » lists past their first card.
 - « Cool Levels » and the search in a room (shown by a C# test only).
 - The patch's runtime in production, and the going live below.
-- The welcome text's new line on screen: tested in `preparer.py` only.
+- The welcome text on screen: `preparer.py` writes its line, and a C# test
+  composes the whole EULA through the real endpoint, but no
+  LittleBigPlanet 2 has shown it yet.
 - That the five official assemblies and our three behave together in every
   path: the database copy exercised startup, the statistics job, the API v3
   lists and the game's level pages and lists; the full test suite ran on a
@@ -11271,7 +11377,8 @@ welcome text at its start only.
 
 1. From the worktree, services still on the old `main`, which neither
    mounts nor reads the file:
-   `docker image inspect sha256:49188038…` must answer with our labels;
+   `docker image inspect sha256:6effa4f8…` must answer with our labels
+   (`nel3ab.refresh.correctif` `5dd57ba1…`);
    then the file into the production home, `cd
    ~/nel3ab-chantiers/refresh-archive && /usr/bin/python3 -B -m
    moteurs.rpcs3.lbp.importer chiffres --plan

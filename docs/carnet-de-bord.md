@@ -40891,7 +40891,9 @@ date de l'image officielle : seule une reconstruction pourrait les changer,
 et elle changerait l'identifiant de l'image. Enfin, le même texte d'accueil
 dit « nel3ab is operated by Administrator, who you can email at
 refresh@example.com » : ce sont les valeurs par défaut de Refresh, que rien
-chez nous n'écrit.
+chez nous n'écrit. (Le propriétaire l'a fait retirer la même nuit : voir
+« 7 décembre 2026, la nuit : la ligne de l'exploitant retirée du texte
+d'accueil ».)
 
 **Ce que la ligne change à la mise en service.** La préparation est le seul
 écrivain des réglages de Refresh, et elle ne remplace jamais un fichier qui
@@ -41400,6 +41402,98 @@ parcours, relancé parce qu'il lit maintenant la page à son nouveau nom, a
 rougi comme attendu à ses 22 passages, sur 18 pages, en 2 min 12 s, la page
 de 122d382 comprise. Aucun pilote ni banc n'a changé : les autres contrôles
 rouges n'ont pas tourné.
+
+### 7 décembre 2026, la nuit : la ligne de l'exploitant retirée du texte d'accueil
+
+À la connexion, LittleBigPlanet 2 affiche les conditions du serveur
+(l'EULA). Refresh compose ce texte lui-même : notre texte d'abord, puis une
+ligne vide et « nel3ab is operated by Administrator, who you can email at
+refresh@example.com », puis son copyright et l'avis de la licence AGPL.
+« Administrator » et « refresh@example.com » sont les valeurs par défaut de
+Refresh : nous n'écrivons aucun fichier de contact. L'entrée de la soirée
+rangeait cette ligne parmi ce qui restait tel quel. À la question, le
+propriétaire a répondu, mot pour mot : « Retire cette ligne ».
+
+**Pourquoi il faut toucher au code de Refresh.** Le fichier de contact de
+Refresh (`contactInfo.json`) peut changer le nom et l'adresse, pas retirer
+la ligne : la fonction qui compose le texte l'écrit toujours. La retouche
+change donc cette fonction. Elle n'écrit plus la ligne, ni la ligne vide
+d'avant, et rien d'autre ne bouge : notre texte, les deux lignes Discord
+(vides chez nous, elles n'affichent rien), le copyright et l'avis AGPL.
+
+**Dans la même retouche.** Cette fonction vit dans une des trois parties de
+Refresh que la retouche change déjà. L'image, son étiquette, le manifeste et
+le lanceur des essais connaissent chacun une seule retouche et son
+empreinte ; une seconde retouche aurait doublé tout cela pour six lignes. Le
+fichier de la retouche garde son nom, même s'il fait maintenant un peu plus
+que les chiffres de l'archive.
+
+**Ce que le jeu recevra.** Le texte entier, tel que la vraie route de
+Refresh le compose dans l'essai :
+
+```
+Serveur LittleBigPlanet de nel3ab, local et hors ligne. Niveaux de l'archive dry23 (fevrier 2023), sans publication.
+Ce serveur est une version modifiee de Refresh (licence AGPL-3.0), dont le code est sur https://github.com/Souhib/nel3ab-retro
+===================================
+Copyright (C) 2024 LittleBigRefresh
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published
+by the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+```
+
+**L'essai.** Un essai C# demande le texte à la vraie route de Refresh,
+comme le jeu, avec notre texte tel que la préparation l'écrit : le lanceur
+des essais le lui passe dans un fichier, pour que les deux ne puissent pas
+diverger. Il exige le texte entier, à la lettre : ni « is operated by », ni
+l'adresse, et rien qui manque. Son jumeau remplit les deux valeurs Discord :
+les deux lignes Discord s'affichent, la ligne de l'exploitant non. C'est ce
+jumeau qui garde le « rien d'autre ». Deux défauts réintroduits exprès (des
+mutants) : la ligne remise rougit les deux essais, et son message montre de
+nouveau la ligne de production, mot pour mot ; la ligne Discord retirée
+avec elle rougit le jumeau.
+
+**L'image.** Reconstruite par la recette depuis le worktree : elle a reçu
+sa propre étiquette, `nel3ab/refresh:v3.7.2-archive.1-20261207T204234Z`, et
+l'identifiant `sha256:6effa4f8…`, que `services.py` nomme maintenant.
+L'image d'avant, `sha256:49188038…`, est toujours sur la machine sous son
+étiquette : l'étiquette par construction a fait son travail. Seuls les deux
+fichiers de `Refresh.Interfaces.Game` ont changé ; les quatre autres
+recompilés sont sortis identiques, octet pour octet, à ceux d'avant. Face à
+l'image officielle, ce sont toujours six fichiers qui diffèrent, par leur
+contenu seul, avec le même propriétaire et le même mode des deux côtés.
+La preuve que la source est celle de l'image officielle (`--amont`) ne
+dépend pas de la retouche ; relancée quand même, elle a dit 75 fichiers
+égaux sur 75, mais Docker a tout repris de son cache : c'est une relecture,
+pas une nouvelle compilation.
+
+**Les essais.** `just refresh-essais` complet, sans salle ouverte, de 20h44
+à 21h05 UTC (20 min 26 s) : toute la suite de Refresh, 583 essais réussis et
+les deux que Refresh saute lui-même, les 16 essais nel3ab verts, et les 18
+mutants tués, chacun sur les essais qu'il nomme, sans erreur de
+compilation. Côté Python, le fichier passé à l'essai C# a ses propres
+essais, et quatre mutants rouges : le montage retiré, la variable retirée,
+le fichier pas écrit, le fichier coupé à sa première ligne.
+`just moteurs-test` (728 essais) et `just playstation-test` verts. La porte
+entière, `just`, verte en 4 min 26 s ; ses épreuves Chrome sautées, car
+aucun des fichiers changés n'est lu par elles (règle de D82).
+
+**Ce que la nuit apprend.** Un réglage qui change une valeur ne retire pas
+forcément la ligne qui l'affiche : il faut lire le code qui compose le
+texte avant de promettre qu'un réglage suffira. Et un essai qui exige le
+texte entier voit aussi bien une ligne de trop qu'une ligne en moins.
+
+**Pas encore vu :** le texte à l'écran de LittleBigPlanet 2, la poussée, et
+la mise en service elle-même.
 
 ## 12. Glossaire complet
 

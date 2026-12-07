@@ -260,8 +260,9 @@ class Liaison:
 
     `pret` seulement entre les quatre « connected » qui suivent un `Init` et l'arrêt
     suivant. `lire` rend l'événement d'une ligne qui compte: « init » et « arret »
-    demandent de rouvrir tous les nœuds tout de suite, « liees » que les quatre sont
-    liées, « non-liee » qu'une ne l'est pas.
+    demandent de rouvrir tous les nœuds tout de suite (la raison de chacun est dans
+    `suivre_les_noeuds`), « liees » que les quatre sont liées, « non-liee » qu'une ne
+    l'est pas.
     """
 
     def __init__(self, nombre: int = len(PLACES)) -> None:
@@ -398,6 +399,16 @@ def suivre_les_noeuds(
         while vivant(options.pid):
             for ligne in journal.lignes():
                 evenement = liaison.lire(ligne)
+                # « arret »: les quatre rouverts avant le prochain `Init`, 1,2 à 1,9 s plus
+                # tard pour Black Ops II (production, E0 et E1 du labo du mécanisme).
+                # « init »: un `Init` qu'aucune ligne d'arrêt lue n'annonçait. Les rouvrir
+                # alors ne sauve qu'une place que RPCS3 n'a pas encore cherchée: dans E0, un
+                # `Init` a cherché P1 à P4 de 62 à 117 ms après sa ligne au départ, de 4 à
+                # 35 ms après l'exitspawn, et le suiveur relit le journal toutes les 100 ms.
+                # Une chance, pas un remède. Le geste tient surtout la règle du suiveur: tant
+                # que les quatre ne sont pas liées depuis le dernier `Init`, les quatre nœuds
+                # restent lisibles, comme au départ et après un arrêt (l'essai de l'`Init`
+                # sans arrêt, dans `SuiviDesNoeuds`).
                 if evenement in ("init", "arret"):
                     trace.noter(evenement, ligne=ligne[-160:])
                     noeuds.tout_brancher(evenement)

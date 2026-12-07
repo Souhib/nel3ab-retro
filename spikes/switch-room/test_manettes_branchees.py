@@ -341,6 +341,46 @@ class SuiviDesNoeuds(unittest.TestCase):
         self.assertEqual(evenements[:4], ["debut", "init", "liees", "places"])
         self.assertIn("fin", evenements)
 
+    def test_un_init_sans_arret_rebranche_tout_et_attend_ses_quatre_liaisons(self):
+        """Un `Init` qu'aucune ligne d'arrêt n'annonçait, lu pendant que les places 2 à 4
+        sont débranchées: les quatre nœuds rouverts dès sa ligne, puis `seats` réappliqué
+        seulement après ses quatre liaisons. Sans ce geste, ces nœuds resteraient
+        illisibles pendant un `Init` qui les cherche peut-être encore (relecture du
+        7 décembre 2026: le chemin n'avait aucun essai)."""
+
+        def ajouter(*lignes):
+            with self.log.open("a", encoding="utf-8") as fichier:
+                fichier.write("\n".join(lignes) + "\n")
+
+        def pendant(numero):
+            if numero == 1:
+                ajouter(INIT)
+            elif numero == 2:
+                ajouter(*LIEES)
+            elif numero == 3:
+                self.moteur.kill()
+                self.moteur.wait()
+
+        self.suivre(pendant)
+        self.assertEqual(self.passages, [[0o600, 0, 0, 0], [0o600] * 4, [0o600, 0, 0, 0]])
+        lignes = [json.loads(ligne) for ligne in self.trace.chemin.read_text().splitlines()]
+        inits = [n for n, ligne in enumerate(lignes) if ligne["evenement"] == "init"]
+        self.assertEqual(len(inits), 2, "l'Init du départ, puis celui sans arrêt")
+        self.assertEqual(
+            [
+                (ligne["evenement"], ligne.get("place"), ligne.get("raison"))
+                for ligne in lignes[inits[1] : inits[1] + 6]
+            ],
+            [
+                ("init", None, None),
+                ("branchee", 2, "init"),
+                ("branchee", 3, "init"),
+                ("branchee", 4, "init"),
+                ("liees", None, None),
+                ("debranchee", 2, "places"),
+            ],
+        )
+
 
 class Liens(unittest.TestCase):
     def setUp(self):
@@ -455,6 +495,48 @@ class Liens(unittest.TestCase):
         liens.appliquer(frozenset({1, 3}), dans_l_ordre=True)
         self.assertEqual(self.gestes()[-1], ("branchee", 3))
         self.assertNotIn("retiree-pour-l-ordre", [g for g, _p in self.gestes()[5:]])
+
+    def test_au_depart_deux_arrivees_d_un_coup_se_rangent_sous_la_plus_basse(self):
+        """La place 2 est posée; « 1 2 3 » arrive dans un même passage. Les places plus
+        hautes à reposer sont celles au-dessus de la PLUS BASSE qui arrive (la 1), pas de
+        la plus haute (la 3): la 2 part, puis 1, 2 et 3 arrivent dans l'ordre. Sans quoi
+        la 2 garderait la case 0 devant la 1 (relecture du 7 décembre 2026, mutant M4)."""
+        liens = mb.Liens(self.noeuds, self.racine, self.trace)
+        liens.appliquer(frozenset({2}))
+        avant = self.inodes()
+        complet = liens.appliquer(frozenset({1, 2, 3}), dans_l_ordre=True)
+        self.assertEqual(
+            self.gestes()[1:],
+            [
+                ("retiree-pour-l-ordre", 2),
+                ("branchee", 1),
+                ("branchee", 2),
+                ("branchee", 3),
+            ],
+        )
+        self.assertNotEqual(self.inodes()["event13"], avant["event13"], "le lien 2 reposé")
+        self.assertTrue(complet)
+
+    def test_au_depart_la_place_qui_part_n_est_pas_reposee_pour_l_ordre(self):
+        """Les places 2 et 3 sont posées; dans un même passage, la 3 part et la 1 arrive.
+        Seule une place qui RESTE branchée se repose après la 1: la 3 part, la 2 part
+        pour l'ordre, puis 1 et 2 arrivent. La 3 ne revient pas, pas même le temps d'un
+        passage (relecture du 7 décembre 2026, mutant M5)."""
+        liens = mb.Liens(self.noeuds, self.racine, self.trace)
+        liens.appliquer(frozenset({2, 3}))
+        complet = liens.appliquer(frozenset({1, 2}), dans_l_ordre=True)
+        self.assertEqual(
+            self.gestes()[2:],
+            [
+                ("debranchee", 3),
+                ("retiree-pour-l-ordre", 2),
+                ("branchee", 1),
+                ("branchee", 2),
+            ],
+        )
+        cible = str(self.racine / "dev/nel3ab")
+        self.assertEqual(self.presents(), {"event12": f"{cible}/p1", "event13": f"{cible}/p2"})
+        self.assertTrue(complet)
 
     def test_en_pleine_partie_la_place_qui_arrive_ne_fait_rien_bouger(self):
         """Le jumeau, hors de la fenêtre: une manette qui arrive prend la première case

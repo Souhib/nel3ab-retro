@@ -7,6 +7,7 @@ NEL3AB_<MOTEUR>), comme spikes/xbox360/test_xenia_sh.py le fait pour Xenia.
 
 import contextlib
 import hashlib
+import importlib.util
 import json
 import os
 import shutil
@@ -20,6 +21,12 @@ from pathlib import Path
 ICI = Path(__file__).resolve().parent
 #: Les outils de la salle, montés en /probe: le suiveur des places (ADR D85) y vit.
 SONDE = ICI.parent / "switch-room"
+#: Le suiveur lui-même, pour dater un processus comme il date son fils (« PID DEPART »).
+_spec = importlib.util.spec_from_file_location(
+    "manettes_branchees", SONDE / "manettes_branchees.py"
+)
+suiveur_des_places = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(suiveur_des_places)
 #: Le code de sortie d'un moteur arrêté par le garde: 128 + SIGVTALRM (26).
 ARRETE_PAR_LE_GARDE = 154
 #: Le code d'un lanceur SDL dont le suiveur des liens n'est pas en place (commun.sh).
@@ -1178,6 +1185,86 @@ class Lanceurs(unittest.TestCase):
         self.assertEqual(self.modes(), [0o600, 0, 0, 0])
         self.ordres.write_text("fin")
         self.assertEqual(lanceur.wait(timeout=30), 0, (self.racine / "sortie.log").read_text())
+
+    def test_un_numero_resservi_n_est_pas_le_suiveur(self):
+        """Le garde reconnaît le fils du suiveur à son numéro ET à son heure de départ
+        (« PID DEPART », `--suiveur-des-places`). Le suiveur mort, son numéro peut servir à
+        un autre processus, parti plus tard: vivant, ce n'est pas le suiveur, et le garde
+        le dit parti. Le jumeau, le même processus à sa vraie heure: rien tant qu'il vit,
+        l'alerte dès sa mort. Le garde est lancé comme `commun.sh` le lance, l'heure prise
+        comme le suiveur la prend (relecture du 7 décembre 2026, mutant M7)."""
+        sleep, python3 = shutil.which("sleep"), shutil.which("python3")
+        self.assertIsNotNone(sleep)
+        self.assertIsNotNone(python3)
+        moteur = subprocess.Popen([sleep, "60"])  # noqa: S603 -- le pid que le garde surveille
+        self.addCleanup(moteur.wait)
+        self.addCleanup(moteur.kill)
+        autre = subprocess.Popen([sleep, "60"])  # noqa: S603 -- le numéro que l'essai donne
+        self.addCleanup(autre.wait)
+        self.addCleanup(autre.kill)
+        depart = int(suiveur_des_places.depart_du_processus(autre.pid))
+
+        def garder(nom: str, son_depart: int) -> tuple[subprocess.Popen, Path]:
+            etat = self.run_data / f"{nom}.json"
+            sortie = (self.racine / f"{nom}.out").open("w")
+            self.addCleanup(sortie.close)
+            garde = subprocess.Popen(  # noqa: S603 -- le garde du dépôt
+                [
+                    python3,
+                    str(ICI / "garde.py"),
+                    "--journal",
+                    str(self.run_data / f"{nom}.log"),
+                    "--pid",
+                    str(moteur.pid),
+                    "--etat",
+                    str(etat),
+                    "--suiveur-des-places",
+                    str(autre.pid),
+                    str(son_depart),
+                ],
+                stdin=subprocess.PIPE,
+                stdout=sortie,
+                stderr=subprocess.STDOUT,
+            )
+            self.addCleanup(garde.wait, timeout=30)
+            self.addCleanup(garde.stdin.close)
+            return garde, etat
+
+        def alerte(etat: Path) -> list:
+            if not etat.exists():
+                return []
+            return [
+                (a["ligne"], a["suiveur"])
+                for a in json.loads(etat.read_text()).get("avertissements", [])
+            ]
+
+        parti = [("le suiveur des places s'est arrêté avant le moteur", autre.pid)]
+        # Le numéro resservi: le processus vit, mais il est parti une seconde après le
+        # suiveur annoncé (l'heure de départ se compte en tops d'horloge).
+        resservi, etat_resservi = garder("resservi", depart - os.sysconf("SC_CLK_TCK"))
+        self.assertEqual(
+            attendre(lambda: alerte(etat_resservi), "l'alerte d'un numéro resservi", 5), parti
+        )
+        self.assertIsNone(autre.poll(), "l'alerte vient de l'heure, pas d'une mort")
+        # Le jumeau: la vraie heure de départ. Le garde en marche (il a écrit une ligne du
+        # moteur, et son fil de veille part avant sa lecture), puis rien pendant vingt pas.
+        vrai, etat_vrai = garder("vrai", depart)
+        vrai.stdin.write(b"le moteur parle\n")
+        vrai.stdin.flush()
+        journal = self.run_data / "vrai.log"
+        attendre(
+            lambda: journal.exists() and "le moteur parle" in journal.read_text(),
+            "le garde en marche",
+            5,
+        )
+        time.sleep(20 * 0.1)
+        self.assertEqual(alerte(etat_vrai), [], "le vrai suiveur vit: aucune alerte")
+        self.assertIsNone(vrai.poll(), "le garde tourne encore")
+        autre.kill()
+        self.assertEqual(attendre(lambda: alerte(etat_vrai), "l'alerte du vrai, mort", 5), parti)
+        for garde in (resservi, vrai):
+            garde.stdin.close()
+            self.assertEqual(garde.wait(timeout=30), 0)
 
     # --- MangoHud -------------------------------------------------------------------
 

@@ -40398,7 +40398,119 @@ un rebranchement. Le passage d'un joueur sur la place 1, lu dans le code de
 la page et pas conduit dans un navigateur. Et une chose à dire au
 propriétaire : dans Cuphead, un joueur parti plus de 5 secondes bloque la
 partie sur « reconnectez la manette », comme une vraie console. C'est ce
-qu'il a demandé. ADR D85.
+que le propriétaire a demandé. ADR D85. (Le soir même, la relecture et deux
+labos ont précisé ces points : entrée suivante.)
+
+### 7 décembre 2026, le soir : la relecture des manettes branchées, et le joueur 1 au départ
+
+La relecture du chantier n'a trouvé aucun défaut grave dans le code. Elle en
+a trouvé deux moyens et une poignée de faibles, et elle a lu de près ce que
+le labo de la branche avait vu dans l'après-midi.
+
+**Le labo de la branche, que la doc ne disait pas encore.** De 17h à 18h05
+UTC, ce labo a fait tenir les places par le vrai worker, le programme de
+production, et a joué avec de vraies pages de la salle dans Chrome sans
+écran, une par personne. Avec un seul joueur assis, LittleBigPlanet 1 a fait
+entrer un Sackboy ; le jumeau, le code d'avant, en a fait entrer quatre aux
+mêmes gestes. Dans un vrai niveau, « First Steps », un deuxième joueur est
+entré en appuyant sur croix, avec sa vibration d'entrée ; parti, il a laissé
+son Sackboy immobile sans que le jeu se mette en pause ; revenu 18 secondes
+plus tard, il a repris le même. Une page rechargée en moins de 5 secondes n'a
+rien débranché. La place 1 a été prise par un vrai clic, en 0,16 à 0,30
+seconde : ce n'est plus « lu dans le code ». La vibration est arrivée jusqu'à
+la page, qui a appelé `navigator.vibrate`, le geste d'un téléphone. Six
+départs alternés n'ont montré aucune différence de durée, et le suiveur coûte
+un tiers de pour cent d'un cœur. Deux choses à dire au propriétaire. Dans
+Cuphead, changer de place bloque la partie : le joueur 1 parti, la console
+affiche « Player 1 disconnected » ; le joueur 2 prend la place 1, la partie
+reprend, puis 5 secondes plus tard sa place 2 se débranche et Cuphead affiche
+« Player 2 disconnected ». Et un défaut plus ancien que le chantier : servie
+par le worker seul, sans le salon, une page qui appuie sur « Entrer » prend
+la place 1 de celui qui l'occupe. En production, le salon dit quelles places
+sont tenues ; il faudrait qu'il ne réponde pas pour que cela arrive.
+
+**Le joueur 1 de la PS4 et de la Xbox 360.** Sur PS3, RPCS3 reconnaît chaque
+manette par son nom : la place 2 est toujours la manette 2. shadPS4 et Xenia,
+eux, numérotent les manettes à leur arrivée, comme une vraie console : une
+manette qui arrive prend la première case libre. Il a fallu lire le code des
+deux moteurs et de leur SDL, la bibliothèque qui leur donne les manettes, à
+la version exacte installée. Au départ, la SDL ouvre d'abord les chemins
+qu'on lui nomme, dans l'ordre des places ; ensuite seulement, elle surveille
+le dossier et prend chaque nouvelle manette dans l'ordre d'arrivée. Une place
+prise avant ce premier passage, une demi-seconde après la mise en place du
+suiveur, entre donc dans l'ordre des places, même si le joueur 2 est arrivé
+avant le joueur 1. La relecture craignait qu'un changement de jeu, où le
+worker repart et où les pages reprennent leur place dans un ordre au hasard,
+mélange les joueurs. Le journal du worker dit le contraire : les pages
+reprennent leur place 0,10 à 1,43 seconde après son départ, et le suiveur
+n'arrive qu'à 1,6 à 3,5 secondes. Le mélange n'arrive que pour une page plus
+lente que le premier passage de la SDL.
+
+La correction tient en une fenêtre de 5 secondes après la mise en place du
+suiveur. Pendant ce temps, si la place 1 arrive alors que la place 2 est déjà
+branchée, le suiveur retire le lien de la place 2, pose celui de la place 1,
+puis repose celui de la place 2 : la console rend la première case à la
+place 1. Après ces 5 secondes, rien ne bouge plus. Un joueur qui arrive en
+pleine partie prend la première case libre, comme sur une vraie console, et
+on ne le change pas.
+
+**Le labo de l'ordre, et son premier faux départ.** Il fallait reproduire un
+changement de jeu : le labo relance le worker, et la page déjà assise reprend
+sa place en demandant la sienne. Le premier essai n'a rien montré : une page
+qui entre par « Prendre la place 2 » prend d'abord la première place libre,
+un dixième de seconde, puis la 2. La place 1 restait donc branchée, et
+l'ordre était bon par hasard. Avec la relance, B reprend directement la place
+2, et A arrive après le premier passage de la SDL. Sur le code d'avant la
+correction, Cuphead a donné la première case à B : la croix de A ne quittait
+pas l'écran titre, celle de B ouvrait le menu marqué « Joueur 1 ». Avec la
+fenêtre, c'est la croix de A qui l'ouvrait, et B ne bougeait rien. Xenia le
+dit dans son journal, manette par manette : son identifiant de manette porte
+une somme de contrôle du nom de la manette, et chaque ligne nomme donc sa
+place. Sur le code d'avant, la place 2 a eu l'index 0 ; avec la fenêtre, la
+place 1. Un troisième essai, les deux places prises avant la salle, a montré
+que le code d'avant donnait déjà le joueur 1 à la place 1 dans ce cas-là.
+
+**Les profils de la Xbox 360.** La salle connecte quatre profils au départ,
+« Joueur 1 » à « Joueur 4 », un par case de la console. Un jeu écrit sa
+sauvegarde sous le profil de la case de la manette qui joue, et Sonic prend
+pour joueur la manette qui a appuyé sur START, quelle que soit sa case. Avant
+le chantier, la place N était toujours la case N, donc « Joueur N ». Depuis,
+la case suit l'arrivée : un joueur seul en place 2 dès le départ est
+« Joueur 1 », et un joueur qui revient après le départ d'un autre peut
+tomber sur la case, et donc le profil, de quelqu'un d'autre. Rien n'est
+perdu, les quatre profils restent dans l'emplacement et ses copies, mais un
+joueur peut ne pas retrouver sa partie, ou trouver celle d'un autre et
+sauvegarder dessus. La PS4 a la même forme, lu dans le code et pas essayé.
+Trois options sont écrites dans l'ADR ; le choix revient au propriétaire, et
+la branche garde les liens tels quels.
+
+**Les faiblesses corrigées, chacune avec son mutant.** Le « tout rebrancher »
+du mode des liens n'avait aucun essai : il en a un. Un journal de RPCS3 laissé
+par un départ tué, sans ligne d'arrêt, ferait croire au suiveur que les
+manettes sont déjà liées : `rpcs3.sh` le range avant, et un essai le prouve.
+Cet essai-là a d'abord été faux deux fois. Sa première forme tombait sur une
+attente, pas sur le défaut. La seconde lisait le journal pendant que le
+lanceur le rangeait encore : elle trouvait les liaisons d'hier, et restait
+verte sur le code fautif. Le verdict lit maintenant seulement le journal de
+ce départ, reconnu à sa ligne de configuration. Le motif « exitspawn( » est
+parti : chaque changement de programme écrit déjà `_sys_process_exit2(`, et
+ce motif aurait pris pour un arrêt une simple inscription du début d'un jeu.
+Les pannes du suiveur PS3 se voient : un refus laisse une ligne sur la sortie
+de la salle, une manette que RPCS3 n'a pas pu lier est notée dans
+`garde.json`, et la garde dit si le suiveur meurt avant le moteur. La salle
+écrit enfin elle-même « Keep pads connected: false » dans la configuration
+de RPCS3, au lieu de seulement le vérifier : 34 fichiers dorés de la PS3
+changent d'une ligne, l'empreinte de ce fichier. Un essai pouvait aussi
+bloquer toute la suite : quand le suiveur gardait la sortie de son père, le
+lanceur attendait pour toujours. Le nettoyage des essais arrête maintenant
+une partie restée en vie au bout de 30 secondes.
+
+**Ce qui n'est pas prouvé.** Les profils vus en vrai, avec une sauvegarde
+écrite. Le changement de place d'un joueur seul en place 2 sur PS4 ou Xbox
+360, déduit du code. Le moment où Sonic lit ses manettes pour la première
+fois, face à la fenêtre de 5 secondes. Un suiveur tué dans la salle Xbox 360
+ne laisse aucune trace : la garde ne couvre que les lanceurs PlayStation.
+ADR D85.
 
 ### 7 décembre 2026, le soir : un Sackboy que personne n'a habillé
 
@@ -41554,6 +41666,11 @@ libéré peut resservir tout de suite pour un autre fichier.
 
 **inotify** : le service du noyau Linux qui prévient un programme quand un
 fichier est créé, effacé ou modifié dans un dossier qu'il surveille.
+
+**GUID (d'une manette)** : l'identifiant que la SDL donne à une manette. Il
+porte notamment une somme de contrôle de son nom (un CRC-16, un nombre de 16
+bits calculé sur le texte), ce qui permet de reconnaître une manette précise
+dans un journal.
 
 **Mode (d'un fichier)** : les droits de lecture et d'écriture d'un fichier,
 écrits en chiffres : 0600, son propriétaire seul lit et écrit ; 0000,
@@ -43253,6 +43370,10 @@ avant toutes les autres, pour toute sa vie. Le lanceur de MangoHud s'en sert.
 **HLE** : *high-level emulation*. L'émulateur remplace une partie du système
 de la console par son propre code, au lieu d'exécuter l'originale. shadPS4 le
 fait pour les modules système de la PS4, et Play! pour le BIOS de la PS2.
+
+**LLE** : *low-level emulation*. L'émulateur exécute le code original de la
+console au lieu de le remplacer. RPCS3 exécute ainsi par défaut la
+bibliothèque système liblv2 des jeux PS3.
 
 **Play!** : un émulateur de PlayStation 2 qui n'a pas besoin de BIOS, parce
 qu'il en imite un.

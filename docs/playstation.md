@@ -1191,33 +1191,44 @@ dernière copie de la base. Ce retour n'a pas été essayé.
 Une place libre est une manette débranchée pour le jeu, d'après le fichier
 `seats` que le worker écrit dans chaque salle externe : une place prise s'y
 ajoute tout de suite, une place quittée en sort 5 s plus tard, et la place 1
-y reste quand personne n'est assis. Aucune autre règle pour la place 1 : un
-joueur seul en place 2 joue en place 2, et peut prendre la place 1 lui-même,
-d'un toucher sur la place libre dans la rangée de la salle.
+y reste quand personne n'est assis. Aucune autre règle pour la place 1.
 
 - **PS3.** `rpcs3.sh` lance le suiveur des places
-  (`/probe/manettes_branchees.py noeuds`) avant RPCS3. Il attend que RPCS3
-  ait lié ses quatre manettes, puis passe en 0000 le nœud d'une place libre
-  dans le conteneur (le nœud de l'hôte reste en 0600), et le rouvre quand la
-  place est prise. Il rouvre tout dès qu'un programme s'arrête pour en lancer
-  un autre (exitspawn, Black Ops II), avant le nouvel `Init` de RPCS3. Avec la
-  seule place 1, LittleBigPlanet 1 fait entrer un Sackboy, pas quatre ; un
-  joueur qui arrive en reçoit un sans appuyer ; un joueur parti laisse le sien
-  à l'écran, immobile, et le jeu ne se met pas en pause. Un suiveur qui ne
-  part pas laisse les quatre manettes branchées, comme avant.
+  (`/probe/manettes_branchees.py noeuds`) avant RPCS3, une fois rangé le
+  journal du départ précédent. Il attend que RPCS3 ait lié ses quatre
+  manettes, puis passe en 0000 le nœud d'une place libre dans le conteneur
+  (le nœud de l'hôte reste en 0600), et le rouvre quand la place est prise.
+  Il rouvre tout dès qu'un programme s'arrête pour en lancer un autre
+  (exitspawn, Black Ops II : les lignes `_sys_process_exit2(` et « SYS:
+  Stopping emulator »), avant le nouvel `Init` de RPCS3. La salle écrit
+  « Keep pads connected: false » dans `config.yml`, et la garde le vérifie
+  encore. Avec la seule place 1, LittleBigPlanet 1 fait entrer un Sackboy,
+  pas quatre ; un joueur qui arrive en reçoit un, dans l'introduction sans
+  appuyer, dans « First Steps » en appuyant sur croix ; un joueur parti
+  laisse le sien à l'écran, immobile, sans pause, et le reprend à son
+  retour. RPCS3 reconnaît chaque manette par son nom : la place N reste la
+  manette N, et un joueur seul en place 2 peut prendre la place 1 d'un
+  toucher sur la place libre, sans rien bloquer. Un suiveur qui refuse
+  laisse les quatre manettes branchées, comme avant, et une ligne sur la
+  sortie de la salle le dit.
 - **PS4.** La salle passe les manettes sous `/dev/nel3ab/p1` à `p4`, et
   `shadps4.sh` lance le suiveur (`liens`) avant shadPS4 : un lien par place
   prise dans un `/dev/input` en mémoire au compte du moteur. Sans lui, la
-  partie ne part pas (sortie 150). Dans Cuphead, un joueur parti plus de 5 s
-  bloque la partie sur « WIRELESS CONTROLLER DISCONNECTED » jusqu'à son
-  retour, comme une vraie console ; une manette qui arrive prend la première
-  place libre de la console.
+  partie ne part pas (sortie 150). shadPS4 numérote les manettes à leur
+  arrivée : les places prises dans les 5 s après la mise en place du
+  suiveur entrent dans l'ordre des places, la place 1 en joueur 1 ; ensuite,
+  une manette qui arrive prend la première case libre de la console, comme
+  sur une vraie PS4. Changer de place ne fait donc pas de soi le joueur 1,
+  et dans Cuphead, un joueur parti plus de 5 s, ou une place quittée pour une
+  autre, bloque la partie sur « WIRELESS CONTROLLER DISCONNECTED, Player N »
+  jusqu'au retour d'une manette.
 - **PS2.** Rien ne change : PCSX2 n'offre aucun levier sans correctif.
 
 À lire après une partie : `manettes-branchees.jsonl` dans l'emplacement, et
 pour la PS3 les lignes « Evdev device N connected » ou « disconnected » de
-`home/.cache/rpcs3/RPCS3.log`. Le retour arrière est un `git revert` des deux
-commits du chantier : aucun état à défaire.
+`home/.cache/rpcs3/RPCS3.log`. Le retour arrière est un `git revert` des
+huit commits du chantier (`git log --oneline 60f43c3..chantier/manettes-branchees`) :
+aucun état à défaire.
 
 ## Ce qu'une partie laisse dans son emplacement
 
@@ -1226,8 +1237,9 @@ commits du chantier : aucun état à défaire.
 | `rpcs3-horodate.log`, `shadps4-horodate.log`, `pcsx2-horodate.log` | la sortie du moteur, chaque ligne datée ; rangée avant chaque départ, huit gardées |
 | `journaux/<heure>-<journal>` | le journal propre du moteur de chaque départ, rangé avant le suivant ; huit gardés par nom |
 | `demarrages.jsonl` | un reçu par départ : exécutable et provenance, réglages, affichage, manettes, et pour la PS2 l'empreinte du BIOS et de ses compagnons ; ses erreurs dans `demarrages.err` |
-| `manettes-branchees.jsonl`, `manettes-branchees.err` | PS3 et PS4 : le suiveur des places (ADR D85), une ligne par changement (places lues, nœud ou lien branché ou débranché, liaison de RPCS3, arrêt d'un programme) ; rangé avant chaque départ, huit gardés ; ses erreurs dans le second, jamais perdues |
-| `garde.json` | pourquoi la garde a arrêté le moteur, s'il l'a fait (le conteneur sort alors sur 154) ; pour la PS2, sous `avertissements`, les autres erreurs que PCSX2 a signalées sans arrêter la partie (16 textes au plus) ; pour la PS3, sous `avertissements` avec `reglage`, `lu` et `attendu`, un mode de shaders appliqué autre que « Async Recompiler (multi-threaded) », ou aucune ligne « Shader Mode » dans la minute du départ (ADR D74) ; pour la PS3 encore, « Keep pads connected » lu autrement que « false » : les places libres resteraient branchées pour le jeu (ADR D85) ; pour une salle LittleBigPlanet en ligne, « Correctif » (aucun correctif du serveur local appliqué dans la minute) et « RPCN » (aucune connexion en 300 s, ou un échec de connexion dit tout de suite) (ADR D81) |
+| `manettes-branchees.jsonl` | PS3 et PS4 : le suiveur des places (ADR D85), une ligne par changement (places lues, nœud ou lien branché ou débranché, liaison de RPCS3, arrêt d'un programme) ; rangé avant chaque départ dans `journaux/`, huit gardés |
+| `manettes-branchees.err` | les erreurs du suiveur, jamais perdues : chaque départ y ajoute les siennes, et il n'est jamais rangé |
+| `garde.json` | pourquoi la garde a arrêté le moteur, s'il l'a fait (le conteneur sort alors sur 154) ; pour la PS2, sous `avertissements`, les autres erreurs que PCSX2 a signalées sans arrêter la partie (16 textes au plus) ; pour la PS3, sous `avertissements` avec `reglage`, `lu` et `attendu`, un mode de shaders appliqué autre que « Async Recompiler (multi-threaded) », ou aucune ligne « Shader Mode » dans la minute du départ (ADR D74) ; pour la PS3 encore, « Keep pads connected » lu autrement que « false » : les places libres resteraient branchées pour le jeu, et une manette que RPCS3 n'a pas pu lier à son `Init` (« bindPadToDevice failed ») : elle n'aura pas de manette de la partie (ADR D85) ; pour la PS3 et la PS4, un suiveur des places qui s'arrête avant le moteur (ADR D85) ; pour une salle LittleBigPlanet en ligne, « Correctif » (aucun correctif du serveur local appliqué dans la minute) et « RPCN » (aucune connexion en 300 s, ou un échec de connexion dit tout de suite) (ADR D81) |
 | `home/.config/rpcs3/rpcn.yml`, `patches/imported_patch.yml`, `patch_config.yml` | une salle LittleBigPlanet en ligne seulement : le compte RPCN de la personne (mode 600, retiré à la fin de la partie) et le correctif du jeu ; une salle hors ligne retire ceux d'un départ précédent |
 | `bios/` | PS2 seulement : `bios.nvm`, `bios.mec` et les points de montage vides du BIOS |
 | `captures/*.png`, `captures/grim.log` | les captures toutes les `captures_s` secondes, et les erreurs de l'outil |

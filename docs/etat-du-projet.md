@@ -120,6 +120,44 @@ Non prouvé : LittleBigPlanet en niveau, LBP2 et LBP3, une salle en ligne, un
 autre jeu qui change de programme, la vibration après un rebranchement
 jusqu'au téléphone, le passage à la place 1 dans une vraie page.
 
+**Au 7 décembre, le soir : les manettes branchées, sur la branche
+`chantier/manettes-branchees` (huit commits depuis 60f43c3, le dernier de
+code 62e2c9b), relue, éprouvée par trois labos, ni fusionnée ni en service.**
+(Carnet : « 7 décembre 2026, l'après-midi : une manette par joueur assis, pas
+quatre » et « 7 décembre 2026, le soir : la relecture des manettes branchées,
+et le joueur 1 au départ ». ADR D85.) Une place libre est une manette
+débranchée pour RPCS3, shadPS4 et Xenia, d'après le fichier `seats` que le
+worker écrit déjà. Un suiveur de places
+(`spikes/switch-room/manettes_branchees.py`) tourne dans le conteneur du
+moteur, lancé par son lanceur. PS3 : le nœud d'une place libre passe en 0000
+après la liaison de RPCS3, tout se rouvre à l'arrêt d'un programme
+(`_sys_process_exit2(`, « Stopping emulator »), et la salle écrit « Keep pads
+connected: false » dans la configuration (34 fichiers dorés, une ligne
+chacun). PS4 et Xbox 360 : un lien par place prise dans un `/dev/input` en
+mémoire au compte du moteur (23 fichiers dorés), le départ refusé sur 150
+sans ses liens, et pendant 5 s après la mise en place du suiveur les places
+prises entrent dans l'ordre des places. Les pannes se voient : un refus du
+suiveur PS3 sur la sortie de la salle, une manette que RPCS3 n'a pas liée et
+un suiveur mort avant le moteur dans `garde.json` (pas pour la Xbox 360).
+Les labos : le mécanisme et la mise en service (rapports sous
+`~/nel3ab-labo/manettes-branchees/`) ; la branche, avec le vrai worker et de
+vraies pages (un Sackboy contre quatre au jumeau, « First Steps », la place 1
+prise par un vrai clic, la vibration jusqu'à `navigator.vibrate`) ; l'ordre
+(`labo-ordre/`, 19h22 à 19h36 UTC : sur le code d'avant la fenêtre, une place
+1 arrivée après le premier passage de la SDL était le joueur 2, dans Cuphead
+comme dans Sonic ; avec elle, le joueur 1). À dire au propriétaire : la
+réponse 3 (« la personne passe elle-même sur la manette 1 ») ne vaut sans
+réserve que pour la PS3 ; sur PS4 et Xbox 360, une manette qui arrive en
+pleine partie prend la première case libre, et changer de place bloque
+Cuphead sur « Player N disconnected ». Sur Xbox 360, une partie s'écrit sous
+le profil de la case du joueur, qui suit l'arrivée : trois options dans D85,
+à choisir avant les soirées Xbox 360. Avant la fusion : rebaser sur `main`
+(32d6b82 est venu après la base), D83 et D84 remplacés par leurs chantiers.
+Non prouvé : LittleBigPlanet au-delà du début de « First Steps », LBP2 et
+LBP3, une salle en ligne, un autre jeu qui change de programme, la vibration
+jusqu'au téléphone et celle des moteurs SDL, les profils et les sauvegardes
+vus en vrai.
+
 **Au 7 décembre, la fin de matinée : la porte locale allégée, fusionnée dans
 `main` à 82c83be vers 13h50 UTC, sur le go du propriétaire.** (Carnet : « 7 décembre
 2026, fin de matinée : une porte locale plus légère ». ADR D82.) Sur décision du

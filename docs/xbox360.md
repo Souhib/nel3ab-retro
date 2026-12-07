@@ -51,7 +51,7 @@ Xenia : elle reste locale, comme les clés de la Switch.
 | Fichier | Ce qu'il dit |
 |---|---|
 | `xenia-horodate.log` | tout le journal de Xenia, chaque ligne avec l'heure UTC et l'horloge monotone |
-| `manettes-branchees.jsonl`, `manettes-branchees.err` | le suiveur des places (ADR D85) : chaque lien de manette posé ou retiré, et ses erreurs ; ajoutés à chaque départ, comme le journal horodaté |
+| `manettes-branchees.jsonl`, `manettes-branchees.err` | le suiveur des places (ADR D85) : chaque lien de manette posé ou retiré, et ses erreurs ; aucun des deux n'est rangé, chaque départ y ajoute ses lignes, comme au journal horodaté |
 | `xenia/xenia.log` | le même journal, sans heure, écrit par Xenia |
 | `captures/*.png` | une capture de l'écran toutes les `captures_s` secondes (30 par défaut) |
 | `captures/grim.log` | les erreurs de l'outil de capture, s'il y en a |
@@ -117,9 +117,28 @@ page). Xenia voit la manette arriver ou partir en quelques millisecondes
 (sortie 150). Le choix vient du plan (`manettes_par_liens` dans
 `docker/xbox360-room.py`, et dans `moteurs/xenia` pour le canari), et la forme
 des `--device` de `controller_devices`, dont `switch-room.py` garde une copie
-comparée à celle du socle. Non prouvé : l'effet des quatre profils connectés
-d'office quand trois manettes sont débranchées, et le message de reconnexion
-de Sonic.
+comparée à celle du socle.
+
+Xenia numérote les manettes à leur arrivée. Les places prises dans les 5 s
+après la mise en place du suiveur entrent dans l'ordre des places : la
+place 1 est l'index 0 (labo de l'ordre, 7 décembre 2026). Ensuite, une
+manette qui arrive prend le premier index libre, comme sur une vraie
+console. Chaque ligne « JoystickAdded » porte le GUID de la manette, dont
+les octets 3 et 4 sont la somme de contrôle (CRC-16) de son nom
+(« nel3ab room-switch-… PN ») : le journal dit quelle place a eu quel index.
+
+**Les profils.** La salle connecte « Joueur 1 » à « Joueur 4 » aux index
+0 à 3, et un jeu écrit sa sauvegarde sous le profil de l'index de la manette
+qui joue ; Sonic prend pour joueur celle qui appuie sur START, quel que soit
+son index. Avant D85, la place N était toujours « Joueur N ». Depuis, un
+joueur seul en place 2 dès le départ est « Joueur 1 », et un joueur qui
+arrive en cours de partie prend le profil du premier index libre, peut-être
+celui d'un autre. Rien n'est perdu (les quatre profils restent dans
+l'emplacement, et ses copies), mais une partie peut se retrouver sous un
+autre profil. Les trois options sont dans l'ADR D85 ; le choix revient au
+propriétaire. Un suiveur tué pendant la partie ne laisse pas de trace ici :
+la salle Xbox 360 n'a pas de garde. Non prouvé : les profils connectés et une
+sauvegarde vus en vrai, et le message de reconnexion de Sonic.
 
 ## Ce qui n'est pas prouvé
 

@@ -118,6 +118,21 @@ class LanceurQuiRefuse(LanceurFaux):
         raise commun.RelaisError("/usr/bin/env a rendu 10: l'import tourne déjà")
 
 
+class LanceurSansReseau(LanceurFaux):
+    """Avant le tout premier départ: les deux premières commandes de Refresh sortent sur 125,
+    le réseau de la base n'existant pas encore."""
+
+    def __init__(self, banc: essai.Banc) -> None:
+        super().__init__(banc)
+        self.refus = 2
+
+    def cli(self, arguments: list[str]) -> tuple[int, str]:
+        if self.refus:
+            self.refus -= 1
+            return 125, "docker: Error response from daemon: network nel3ab-lbp-base not found."
+        return super().cli(arguments)
+
+
 class _Tampon:
     def __init__(self) -> None:
         self.texte = ""
@@ -304,6 +319,12 @@ class Import(unittest.TestCase):
         vrai = self.banc.refresh.cli
         for nom, panne in (
             ("rôle Trusted refusé", lambda a: (1, "non") if "--set-trusted" in a else vrai(a)),
+            # Posé, puis la commande rend une erreur (un délai dépassé après l'écriture): le
+            # rôle est rendu quand même.
+            (
+                "rôle Trusted posé puis 139",
+                lambda a: (vrai(a), (139, "délai"))[1] if "--set-trusted" in a else vrai(a),
+            ),
             ("connexion à l'API refusée", None),
         ):
             with self.subTest(panne=nom):
@@ -428,12 +449,50 @@ class Import(unittest.TestCase):
         self.assertEqual(self.banc.refresh.publications(), [])
 
     def test_jumeau_un_mot_de_passe_garde_qui_n_est_plus_le_bon_arrete_l_import(self):
+        """Il reste un team pick à faire, donc une connexion à l'API: le mot de passe gardé,
+        qui n'est plus le bon, arrête l'import."""
         self.lancer()
         commun.ecrire_prive(
             self.secrets, importer.SECRET_API, json.dumps({"sha512": "0" * 128}).encode()
         )
+        self.niveaux()[self.plan[0]["racine"]]["teamPicked"] = False
         with self.assertRaisesRegex(importer.ImportRateError, "autre mot de passe"):
             self.lancer()
+
+    def cli_du_passage(self, avant: int) -> list[tuple[str, str]]:
+        return [(a[0], a[-1]) for a in self.banc.refresh.cli_appels[avant:]]
+
+    def test_un_passage_sans_rien_a_faire_ne_donne_aucun_role(self):
+        """Le troisième passage du labo final, le 7 décembre 2026: tout était publié et
+        complété, et `archive` a quand même été Trusted 7 s, `nel3ab-import` Curator 28 s. Le
+        jumeau: il ne reste qu'un team pick, et seul Curator est donné, puis rendu."""
+        self.lancer()
+        avant = len(self.banc.refresh.cli_appels)
+        self.assertEqual(self.lancer(), 0)
+        self.assertEqual(
+            self.cli_du_passage(avant),
+            [("--set-default", "nel3ab-import"), ("--set-default", "archive")],
+            "seuls les rôles d'un passage d'avant, rendus avant tout",
+        )
+        self.niveaux()[self.plan[0]["racine"]]["teamPicked"] = False
+        avant = len(self.banc.refresh.cli_appels)
+        self.assertEqual(self.lancer(), 0)
+        donnes = [a for a in self.cli_du_passage(avant) if a[0] != "--set-default"]
+        self.assertEqual(donnes, [("--set-curator", "nel3ab-import")])
+        self.assertTrue(self.niveaux()[self.plan[0]["racine"]]["teamPicked"])
+        self.assertEqual(self.roles(), {"archive": 0, "nel3ab-import": 0})
+
+    def test_le_journal_dit_le_sens_du_code_de_chaque_role_rendu_avant_tout(self):
+        """Avant le tout premier départ, le réseau de la base n'existe pas, et la ligne de
+        commande de Refresh sort sur 125 (labo final): ce n'est pas une faute, et le journal
+        le dit au lieu d'attendre 1 ou 139."""
+        lanceur = LanceurSansReseau(self.banc)
+        self.assertEqual(self.lancer_avec(lanceur), 0)
+        lignes = [json.loads(un) for un in self.sortie.texte.splitlines()]
+        rendus = [un for un in lignes if un.get("etape") == "role-d-un-passage-d-avant"]
+        self.assertEqual([un["code"] for un in rendus], [125, 125])
+        for un in rendus:
+            self.assertIn("réseau de la base absent", un["sens"])
 
 
 class Principal(unittest.TestCase):

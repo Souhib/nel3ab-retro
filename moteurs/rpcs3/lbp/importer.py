@@ -79,6 +79,14 @@ ARCHIVE, EMAIL_ARCHIVE = "archive", "archive@nel3ab.invalid"
 IMPORT, EMAIL_IMPORT = "nel3ab-import", "import@nel3ab.invalid"
 #: Le fichier (mode 600) qui garde le mot de passe de l'API de `nel3ab-import`.
 SECRET_API = "import-api.json"  # noqa: S105 -- un nom de fichier, pas un mot de passe
+#: Ce que veut dire le code de la ligne de commande de Refresh quand un passage rend, avant
+#: tout, les rôles d'un passage tué (`rendre_les_roles_laisses`).
+SENS_DU_CODE = {
+    0: "rendu",
+    1: "utilisateur absent : rien à rendre",
+    125: "réseau de la base absent : rien ne tourne encore, rien à rendre",
+    139: "base injoignable : rien ne tourne, ce passage rendra ce qu'il donne",
+}
 #: Combien de 429 de suite sur la même demande avant d'abandonner.
 ESSAIS_429 = 3
 #: L'attente de Refresh après un redémarrage ; le labo serveur a vu 8 à 10 s.
@@ -404,6 +412,9 @@ class Import:
         self.jetons: dict[str, str] = {}
         self.redemarrages = 0
         self.publiees_dans_cette_vie = 0
+        #: Les utilisateurs à qui ce passage a donné un rôle: `rendre_les_roles` ne tourne que
+        #: s'il y en a.
+        self.accordes: set[str] = set()
         #: Vrai dès que les conteneurs de l'import sont partis : ce qui l'arrête ensuite est un
         #: import arrêté (11), plus un refus (10).
         self.commence = False
@@ -457,15 +468,18 @@ class Import:
     def rendre_les_roles_laisses(self) -> None:
         """Avant tout, les rôles qu'un passage tué (SIGKILL, une machine qui s'éteint) n'a pas
         rendus. Ses conteneurs tournent peut-être encore, et `demarrer` refusera plus bas :
-        c'est sur leur base que la ligne de commande de Refresh les rend. Un utilisateur qui
-        n'existe pas encore (1), ou une base qu'aucun PostgreSQL ne sert (139 : rien ne
-        tourne, ce passage les rendra lui-même à sa fin), ne sont pas des fautes."""
+        c'est sur leur base que la ligne de commande de Refresh les rend. Aucun code n'est
+        une faute ici (SENS_DU_CODE) : un utilisateur qui n'existe pas encore (1), une base
+        qu'aucun PostgreSQL ne sert (139), un réseau de la base qui n'existe pas encore (125,
+        vu au labo final avant le tout premier départ) ; rien ne tourne alors, et ce passage
+        rend lui-même à sa fin ce qu'il aura donné. La ligne du journal dit lequel."""
         for nom in (IMPORT, ARCHIVE):
             try:
                 code, _ = self.lanceur.cli(["--set-default", "-u", nom])
+                sens = SENS_DU_CODE.get(code, "code inattendu : lire la sortie de Refresh")
             except (OSError, subprocess.SubprocessError) as erreur:
-                code = f"{type(erreur).__name__}"
-            self.journal(etape="role-d-un-passage-d-avant", utilisateur=nom, code=code)
+                code, sens = f"{type(erreur).__name__}", "la commande n'a pas tourné"
+            self.journal(etape="role-d-un-passage-d-avant", utilisateur=nom, code=code, sens=sens)
 
     def rendre_les_roles(self) -> None:
         """`nel3ab-import` et `archive` au rôle ordinaire, chacun tenté même si l'autre
@@ -556,20 +570,35 @@ class Import:
                 publies[n["racine"]] = ident
         return publies
 
-    def completer(self, bilan: dict) -> None:
+    def donner(self, arguments: list[str]) -> None:
+        """Un rôle, noté AVANT la commande: une commande qui l'a posé puis a échoué est rendue
+        comme les autres."""
+        self.accordes.add(arguments[-1])
+        self.cli(arguments)
+
+    def a_completer(self) -> list[tuple[dict, dict, bool, bool]]:
+        """Chaque niveau du plan déjà publié, lu sans rôle: (niveau de Refresh, entrée du plan,
+        PATCH à faire, team pick à faire)."""
         par_racine = {n["racine"]: n for n in self.plan if n["meme_racine_que"] is None}
         publies = lister(f"byUser?u={ARCHIVE}", self.demander)
         vus = {n["rootLevelHash"] for n in publies}
         publies += [
             n for n in sous_niveaux(self.plan, self.demander) if n["rootLevelHash"] not in vus
         ]
+        trouves = []
         for niveau in publies:
             n = par_racine.get(niveau["rootLevelHash"])
             if n is None:
                 continue
+            patch = not niveau.get("isReUpload") or niveau.get("originalPublisher") != n["auteur"]
+            trouves.append((niveau, n, patch, not niveau.get("teamPicked")))
+        return trouves
+
+    def completer(self, a_completer: list[tuple[dict, dict, bool, bool]], bilan: dict) -> None:
+        for niveau, n, patch, pick in a_completer:
             ident = int(niveau["levelId"])
             chemin = f"/api/v3/admin/levels/id/{ident}"
-            if not niveau.get("isReUpload") or niveau.get("originalPublisher") != n["auteur"]:
+            if patch:
                 corps = {"isReUpload": True, "originalPublisher": n["auteur"]}
                 statut = self.demander("PATCH", chemin, corps, api=True).status
                 self.journal(
@@ -579,7 +608,7 @@ class Import:
                     bilan["echecs_completer"].append(
                         {"id_archive": n["id_archive"], "patch": statut}
                     )
-            if not niveau.get("teamPicked"):
+            if pick:
                 statut = self.demander("POST", chemin + "/teamPick", api=True).status
                 self.journal(
                     etape="team-pick", id_archive=n["id_archive"], refresh_id=ident, status=statut
@@ -588,7 +617,6 @@ class Import:
                     bilan["echecs_completer"].append(
                         {"id_archive": n["id_archive"], "pick": statut}
                     )
-            bilan["completes"] += 1
 
     def lancer(self) -> dict:
         """Un passage à la fois : deux imports lanceraient deux Refresh sur la même base.
@@ -655,28 +683,37 @@ class Import:
                 self.utilisateur(ARCHIVE, EMAIL_ARCHIVE)
                 self.utilisateur(IMPORT, EMAIL_IMPORT)
                 try:
-                    self.cli(["--set-curator", "-u", IMPORT])
-                    self.cli(["--set-trusted", "-u", ARCHIVE])
-                    try:
-                        presents = self.racines_du_serveur()
-                        a_publier = [
-                            n
-                            for n in self.plan
-                            if n["meme_racine_que"] is None and n["racine"] not in presents
-                        ]
-                        bilan["deja_presents"] = sum(
-                            1
-                            for n in self.plan
-                            if n["meme_racine_que"] is None and n["racine"] in presents
-                        )
-                        bilan["publies"] = len(self.publier(a_publier, bilan))
-                    finally:
-                        # `archive` ne publie plus: Trusted lui est retiré dès maintenant.
-                        self.cli(["--set-default", "-u", ARCHIVE])
-                    self.connexion_api()
-                    self.completer(bilan)
+                    # Un rôle n'est donné que pour ce qui reste à faire: un passage où tout
+                    # est déjà publié et complété n'en donne aucun (labo final du
+                    # 7 décembre 2026, troisième passage: Trusted et Curator donnés pour rien).
+                    presents = self.racines_du_serveur()
+                    a_publier = [
+                        n
+                        for n in self.plan
+                        if n["meme_racine_que"] is None and n["racine"] not in presents
+                    ]
+                    bilan["deja_presents"] = sum(
+                        1
+                        for n in self.plan
+                        if n["meme_racine_que"] is None and n["racine"] in presents
+                    )
+                    bilan["publies"] = 0
+                    if a_publier:
+                        self.donner(["--set-trusted", "-u", ARCHIVE])
+                        try:
+                            bilan["publies"] = len(self.publier(a_publier, bilan))
+                        finally:
+                            # `archive` ne publie plus: Trusted lui est retiré dès maintenant.
+                            self.cli(["--set-default", "-u", ARCHIVE])
+                    a_completer = self.a_completer()
+                    bilan["completes"] = len(a_completer)
+                    if any(patch or pick for _niveau, _n, patch, pick in a_completer):
+                        self.donner(["--set-curator", "-u", IMPORT])
+                        self.connexion_api()
+                        self.completer(a_completer, bilan)
                 finally:
-                    self.rendre_les_roles()
+                    if self.accordes:
+                        self.rendre_les_roles()
         finally:
             self.reseau = None
             self.lanceur.arreter()

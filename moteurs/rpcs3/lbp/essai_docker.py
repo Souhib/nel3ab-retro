@@ -7,11 +7,15 @@ posent en tête du PATH quand ils lancent les vrais modules par `python3 -m`, co
 
 Ce que le faux joue, d'après Docker 29.3.0 au labo du 6 décembre 2026 (`serveur/journaux/
 reseau-inspect.json`) et ses messages: `version`, `ps`, `network ls|inspect|create`, `run`,
-`exec` (pg_isready, pg_dump), `logs`, `stop`, `rm`, `image inspect`; `ip -json -4 route show
-table all` au format lu sur cette machine. Plus strict que le vrai sur trois points, chacun un
-défaut qu'il doit faire voir: un `run` sans `--pull=never` (le vrai tirerait l'image d'Internet),
-un volume dont le dossier de l'hôte manque (le vrai le créerait, au nom de root), et toute option
-ou commande qu'il ne connaît pas (64, « appel inattendu »).
+`exec` (pg_isready, pg_dump), `logs`, `stop`, `restart`, `rm`, `image inspect`; `ip -json -4
+route show table all` au format lu sur cette machine. La ligne de commande de Refresh (un
+`run --rm` étiqueté `cli`) ne réussit que si un PostgreSQL qui tourne a l'adresse de `db.json`
+sur un réseau qu'elle rejoint, comme le vrai, qui sinon finit sur une exception (139).
+
+Plus strict que le vrai sur trois points, chacun un défaut qu'il doit faire voir: un `run`
+sans `--pull=never` (le vrai tirerait l'image d'Internet), un volume dont le dossier de l'hôte
+manque (le vrai le créerait, au nom de root), et toute option ou commande qu'il ne connaît pas
+(64, « appel inattendu »).
 
 Ce que ces doubles ne prouvent pas: que le vrai Docker accepte ces commandes, que les images
 démarrent avec ces options, ni que les services se parlent. C'est le labo final.
@@ -191,18 +195,17 @@ class FauxDocker:
     def docker(self, argv: list[str]) -> tuple[int, bytes, str]:
         if argv == ["version", "--format", "{{.Server.Version}}"]:
             return 0, b"29.3.0\n", ""
-        if argv == [
-            "ps",
-            "--all",
-            "--filter",
-            "label=nel3ab.lbp=service",
-            "--format",
-            "{{.Names}}\t{{.State}}",
-        ]:
+        if (
+            len(argv) == 6
+            and argv[:3] == ["ps", "--all", "--filter"]
+            and argv[3].startswith("label=nel3ab.lbp=")
+            and argv[4:] == ["--format", "{{.Names}}\t{{.State}}"]
+        ):
+            role = argv[3].removeprefix("label=nel3ab.lbp=")
             lignes = [
                 f"{nom}\t{c['etat']}\n"
                 for nom, c in self.etat["conteneurs"].items()
-                if c["etiquettes"].get("nel3ab.lbp") == "service"
+                if c["etiquettes"].get("nel3ab.lbp") == role
             ]
             return 0, "".join(lignes).encode(), ""
         if argv[:1] == ["network"]:
@@ -224,6 +227,14 @@ class FauxDocker:
                 return 1, b"", f"Error response from daemon: No such container: {argv[2]}\n"
             conteneur["etat"] = "exited"
             conteneur["journal"] += "arrêté\n"
+            return 0, f"{argv[2]}\n".encode(), ""
+        if argv[:1] == ["restart"] and len(argv) == 3 and argv[1].startswith("--timeout="):
+            conteneur = self.etat["conteneurs"].get(argv[2])
+            if conteneur is None:
+                return 1, b"", f"Error response from daemon: No such container: {argv[2]}\n"
+            conteneur["etat"] = "running"
+            conteneur["journal"] += "redémarré\n"
+            self.etat.setdefault("redemarrages", []).append(argv[2])
             return 0, f"{argv[2]}\n".encode(), ""
         if argv[:1] == ["rm"] and len(argv) == 2:
             conteneur = self.etat["conteneurs"].get(argv[1])
@@ -332,7 +343,10 @@ class FauxDocker:
         etiquettes = dict(e.partition("=")[::2] for e in options.get("--label", []))
         nom = (options.get("--name") or [None])[0]
         if nom is None:
-            raise ValueError("run sans nom")
+            if "--detach" in drapeaux:
+                raise ValueError("run détaché sans nom")
+            # Le vrai en tire un au hasard; un conteneur d'un moment n'en a pas besoin.
+            nom = f"anonyme-{len(self.etat['appels'])}"
         if nom in self.etat["conteneurs"]:
             return (
                 125,
@@ -404,7 +418,34 @@ class FauxDocker:
                 b"Generated cert.pem and key.pem (self-signed, RSA 4096, valid for 3650 days)\n",
                 "",
             )
+        if role == "cli" and options.get("--entrypoint") == ["/refresh/app/Refresh.GameServer"]:
+            return self.cli(volumes, adresses, commande)
         raise ValueError(f"run au premier plan inconnu: {role} {commande}")
+
+    def cli(self, volumes: dict, adresses: dict, commande: list[str]) -> tuple[int, bytes, str]:
+        """La ligne de commande de Refresh: elle lit `db.json` dans son dossier de données et
+        joint PostgreSQL à son adresse, par un réseau qu'elle partage avec lui."""
+        if "/refresh/data" not in volumes:
+            raise ValueError("ligne de commande de Refresh sans son dossier de données")
+        db = Path(volumes["/refresh/data"]) / "db.json"
+        try:
+            chaine = json.loads(db.read_text(encoding="utf-8"))["ConnectionString"]
+            hote = dict(c.partition("=")[::2] for c in chaine.split(";"))["Host"]
+        except (OSError, ValueError, KeyError):
+            return 139, b"An internal error occurred: db.json illisible\n", ""
+        joint = any(
+            c["etat"] == "running" and c["adresses"].get(reseau) == hote
+            for c in self.etat["conteneurs"].values()
+            for reseau in adresses
+        )
+        if not joint:
+            return (
+                139,
+                b"An internal error occurred: Npgsql.NpgsqlException: Failed to connect\n",
+                "",
+            )
+        self.etat.setdefault("cli", []).append(commande)
+        return 0, b"The operation completed successfully.\n", ""
 
     def exec(self, nom: str, commande: list[str]) -> tuple[int, bytes, str]:
         conteneur = self.etat["conteneurs"].get(nom)

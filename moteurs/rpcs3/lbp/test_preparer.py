@@ -168,6 +168,7 @@ class Preparation(Essai):
         for relatif, mode in (
             (".config/nel3ab/lbp/postgres-mot-de-passe", 0o600),
             (".config/nel3ab/lbp/lbp.json", 0o600),
+            (".config/nel3ab/lbp/outils.json", 0o600),
             (".local/state/nel3ab/lbp/refresh/db.json", 0o600),
             (".local/state/nel3ab/lbp/refresh/refreshGameServer.json", 0o600),
             (".local/state/nel3ab/lbp/rpcn/rpcn.cfg", 0o600),
@@ -228,6 +229,30 @@ class Preparation(Essai):
             self.assertTrue(Path(lu[cle]).is_absolute() and Path(lu[cle]).is_dir(), cle)
         self.assertRegex(lu["porteur"], r"^busybox@sha256:[0-9a-f]{64}$")
 
+    def test_outils_json_nomme_l_arbre_donne_et_ne_se_reecrit_jamais(self):
+        """Ses commandes partent de l'arbre de la préparation (`depot`): le relais y monte
+        `moteurs/`, l'import y lance les services. Un fichier changé par un autre est dit."""
+        depot = self.dossier / "arbre"
+        preparer.preparer(self.r, self.entrees(), self.docker, "1000:1000", depot=depot)
+        chemin = self.r.config / preparer.OUTILS
+        lu = json.loads(chemin.read_text())
+        self.assertIn(f"{depot / 'moteurs'}:/depot/moteurs:ro", lu["relais"])
+        self.assertEqual(lu["relais"][lu["relais"].index("--user") + 1], "1000:1000")
+        for cle, action in preparer.COMMANDES_IMPORT.items():
+            self.assertEqual(lu["import"][cle][:2], ["/usr/bin/env", f"--chdir={depot}"])
+            self.assertEqual(lu["import"][cle][-1], action)
+        self.assertEqual(
+            lu["comptes"], json.loads((self.r.config / "lbp.json").read_text())["comptes"]
+        )
+        self.assertEqual(
+            lu["personnes"], str(self.dossier / "maison/.local/state/nel3ab/people.json")
+        )
+        # Le jumeau: un autre arbre, le fichier présent est refusé, jamais réécrit.
+        avant = chemin.read_bytes()
+        with self.assertRaisesRegex(RefusError, "outils.json existe avec un autre contenu"):
+            preparer.preparer(self.r, self.entrees(), self.docker, "1000:1000", depot=self.dossier)
+        self.assertEqual(chemin.read_bytes(), avant)
+
     def test_le_certificat_de_rpcn_naît_sans_reseau(self):
         self.preparer()
         (argv,) = self.docker.lances()
@@ -247,7 +272,7 @@ class Preparation(Essai):
         self.preparer()
         self.assertEqual(
             sorted(p.name for p in self.r.config.iterdir()),
-            ["comptes", "lbp.json", services.MOT_DE_PASSE_POSTGRES],
+            ["comptes", "lbp.json", "outils.json", services.MOT_DE_PASSE_POSTGRES],
         )
         for chemin in (self.dossier / "maison").rglob("*.json"):
             with self.subTest(fichier=chemin.name):

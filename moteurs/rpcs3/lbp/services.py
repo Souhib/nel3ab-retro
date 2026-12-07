@@ -2,6 +2,9 @@
 
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services demarrer
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services arreter
+    /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-demarrer
+    /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-redemarrer-refresh
+    /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-arreter
 
 Lancé par l'unité `deploy/nel3ab-lbp.service`, au démarrage de la machine (décision 2 du
 propriétaire, 7 décembre 2026), jamais par une salle: des conteneurs partagés survivraient à la
@@ -31,6 +34,17 @@ Un service qui ne part pas ou ne répond pas arrête ce qui a été lancé, en g
 (décision 9: la copie NAS prend cette copie, jamais les fichiers vivants de PostgreSQL), puis
 arrête PostgreSQL. Chaque conteneur arrêté laisse son journal dans `journaux/` avant d'être
 retiré: ce qu'un service a dit doit survivre au départ suivant.
+
+Les trois commandes `import-*` sont celles de l'import des niveaux (`importer.py`, proposition
+3.9), qu'`outils.json` nomme (`preparer.py`, son seul écrivain). L'import tourne AVANT l'unité,
+avec ses propres conteneurs: PostgreSQL et Refresh, mêmes images, mêmes options, mêmes dossiers
+de production et mêmes réseaux que ceux de `demarrer`, sous les noms `nel3ab-lbp-import-*` et
+l'étiquette `import`. Ils prennent les mêmes adresses fixes: l'outil d'import parle à Refresh
+en 10.213.62.11, et Refresh à PostgreSQL en 10.213.63.10 (`db.json`). RPCN n'y est pas: l'import
+n'en a pas besoin. `import-demarrer` refuse tant qu'un service de l'unité tourne (deux
+PostgreSQL sur le même dossier de données), et `demarrer` refuse tant qu'un conteneur de
+l'import tourne. `import-redemarrer-refresh` redémarre le Refresh de l'import, dont le limiteur
+de publications vit en mémoire; `import-arreter` arrête les deux et garde leurs journaux.
 
 Chaque conteneur: `--cap-drop=ALL`, `no-new-privileges`, le compte de la machine, une limite
 de processus et de mémoire, aucun port publié, l'image par empreinte et `--pull=never`: le
@@ -149,6 +163,11 @@ POSTGRES = Service("nel3ab-lbp-postgres", "1g", 256, 60)
 REFRESH = Service("nel3ab-lbp-refresh", "3g", 512, 30)
 RPCN = Service("nel3ab-lbp-rpcn", "512m", 256, 30)
 SERVICES = (POSTGRES, REFRESH, RPCN)
+#: Les conteneurs de l'import: les limites des services, leurs propres noms.
+IMPORT_POSTGRES = Service("nel3ab-lbp-import-postgres", POSTGRES.memoire, POSTGRES.processus, 60)
+IMPORT_REFRESH = Service("nel3ab-lbp-import-refresh", REFRESH.memoire, REFRESH.processus, 30)
+#: Les étiquettes `nel3ab.lbp=<rôle>`: les services de l'unité, et ceux de l'import.
+UNITE, IMPORT = "service", "import"
 
 #: Au labo, PostgreSQL a répondu 2,2 s après son `docker run`, initdb compris sur un dossier
 #: vide (`serveur/journaux/services.jsonl` 07:40:21.165, `pg-complet.log:59` 07:40:23.379).
@@ -356,15 +375,16 @@ def docker_repond(lancer: Executer) -> None:
         raise RefusError(f"dockerd ne répond pas ({fini.returncode}): {fini.stderr.strip()}")
 
 
-def conteneurs(lancer: Executer) -> dict[str, str]:
-    """Nos trois services, présents ou non, et leur état (`running`, `exited`...)."""
+def conteneurs(lancer: Executer, role: str = UNITE) -> dict[str, str]:
+    """Nos conteneurs d'un rôle (ceux de l'unité, ou ceux de l'import), présents ou non, et
+    leur état (`running`, `exited`...)."""
     fini = lancer(
         [
             "docker",
             "ps",
             "--all",
             "--filter",
-            f"label={ETIQUETTE}=service",
+            f"label={ETIQUETTE}={role}",
             "--format",
             "{{.Names}}\t{{.State}}",
         ],
@@ -378,6 +398,11 @@ def conteneurs(lancer: Executer) -> dict[str, str]:
         if nom:
             vus[nom] = etat
     return vus
+
+
+def tournent(presents: dict[str, str]) -> list[str]:
+    """Les noms de ceux qui ne sont pas arrêtés."""
+    return sorted(nom for nom, etat in presents.items() if etat not in ARRETES)
 
 
 def premiere_adresse(sous_reseau: str) -> str:
@@ -498,14 +523,14 @@ def reseaux_existants(lancer: Executer) -> set[str]:
 # --- Les conteneurs -------------------------------------------------------------------------
 
 
-def commun(service: Service, utilisateur: str) -> list[str]:
-    """Les options de chacun des trois services."""
+def commun(service: Service, utilisateur: str, role: str = UNITE) -> list[str]:
+    """Les options de chacun des services, de l'unité ou de l'import."""
     return [
         "docker",
         "run",
         "--detach",
         f"--name={service.nom}",
-        f"--label={ETIQUETTE}=service",
+        f"--label={ETIQUETTE}={role}",
         "--init",
         "--pull=never",
         "--restart=no",
@@ -518,9 +543,11 @@ def commun(service: Service, utilisateur: str) -> list[str]:
     ]
 
 
-def argv_postgres(r: Racines, utilisateur: str) -> list[str]:
+def argv_postgres(
+    r: Racines, utilisateur: str, service: Service = POSTGRES, role: str = UNITE
+) -> list[str]:
     return [
-        *commun(POSTGRES, utilisateur),
+        *commun(service, utilisateur, role),
         f"--network={BASE.nom}",
         f"--ip={ADRESSE_POSTGRES}",
         f"--env=POSTGRES_USER={BASE_SQL}",
@@ -533,15 +560,12 @@ def argv_postgres(r: Racines, utilisateur: str) -> list[str]:
     ]
 
 
-def argv_refresh(r: Racines, utilisateur: str) -> list[str]:
-    """Refresh rejoint les deux réseaux dès sa création (forme longue de `--network`).
-
-    Son point d'entrée est le serveur lui-même: celui de l'image fait `chown` puis `gosu`,
-    impossibles sans droits (`serveur/rapport.md:44`). Les niveaux en lecture seule."""
+def refresh_dedans(r: Racines) -> list[str]:
+    """Ce que Refresh voit dans son conteneur, serveur ou ligne de commande: ses réglages et
+    `db.json` dans son dossier de données, les niveaux en lecture seule, et le serveur
+    lui-même pour point d'entrée (celui de l'image fait `chown` puis `gosu`, impossibles sans
+    droits, `serveur/rapport.md:44`)."""
     return [
-        *commun(REFRESH, utilisateur),
-        f"--network=name={JEU.nom},ip={ADRESSE_REFRESH}",
-        f"--network=name={BASE.nom},ip={ADRESSE_REFRESH_BASE}",
         "--env=BUNKUM_DATA_FOLDER=/refresh/data",
         "--env=HOME=/refresh/data",
         "--env=DOTNET_CLI_TELEMETRY_OPTOUT=1",
@@ -549,6 +573,44 @@ def argv_refresh(r: Racines, utilisateur: str) -> list[str]:
         f"--volume={r.etat / 'refresh'}:/refresh/data",
         f"--volume={r.etat / 'niveaux'}:/var/dry:ro",
         "--entrypoint=/refresh/app/Refresh.GameServer",
+    ]
+
+
+def argv_refresh(
+    r: Racines, utilisateur: str, service: Service = REFRESH, role: str = UNITE
+) -> list[str]:
+    """Refresh rejoint les deux réseaux dès sa création (forme longue de `--network`)."""
+    return [
+        *commun(service, utilisateur, role),
+        f"--network=name={JEU.nom},ip={ADRESSE_REFRESH}",
+        f"--network=name={BASE.nom},ip={ADRESSE_REFRESH_BASE}",
+        *refresh_dedans(r),
+        IMAGES["refresh"],
+    ]
+
+
+def argv_refresh_cli(r: Racines, utilisateur: str) -> list[str]:
+    """Le début de la ligne de commande de Refresh des outils (`--new-user`, `--set-trusted`,
+    `--set-curator`, `--set-default`), qu'`outils.json` porte sous `refresh_cli`: un conteneur
+    d'un moment, comme au labo serveur (`serveur/journaux/services.jsonl`, `refresh-cli`), sur
+    le seul réseau de la base, où il joint PostgreSQL à l'adresse de `db.json`. Avec des
+    arguments, Refresh fait la commande et sort sans écouter (`Startup.cs:14-20`).
+
+    Sans nom: deux outils peuvent en lancer un chacun, et Docker en donne un. Son adresse
+    vient de la plage automatique de la base (BASE), jamais .10 ni .11."""
+    return [
+        "docker",
+        "run",
+        "--rm",
+        f"--label={ETIQUETTE}=cli",
+        "--pull=never",
+        f"--network={BASE.nom}",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        f"--user={utilisateur}",
+        f"--pids-limit={REFRESH.processus}",
+        f"--memory={REFRESH.memoire}",
+        *refresh_dedans(r),
         IMAGES["refresh"],
     ]
 
@@ -594,11 +656,11 @@ def argv_sonde(utilisateur: str) -> list[str]:
     ]
 
 
-def argv_pret_postgres() -> list[str]:
+def argv_pret_postgres(nom: str = POSTGRES.nom) -> list[str]:
     return [
         "docker",
         "exec",
-        POSTGRES.nom,
+        nom,
         "pg_isready",
         "--host=127.0.0.1",
         f"--port={PORT_POSTGRES}",
@@ -723,11 +785,14 @@ def copier_la_base(r: Racines, lancer: Executer, quand: float) -> Path:
 
 
 def attendre_postgres(
-    lancer: Executer, attendre: Callable[[float], None], horloge: Callable[[], float]
+    lancer: Executer,
+    attendre: Callable[[float], None],
+    horloge: Callable[[], float],
+    nom: str = POSTGRES.nom,
 ) -> None:
     fin = horloge() + ATTENTE_POSTGRES_S
     while True:
-        if lancer(argv_pret_postgres(), 10).returncode == 0:
+        if lancer(argv_pret_postgres(nom), 10).returncode == 0:
             return
         if horloge() >= fin:
             raise EchecError(f"PostgreSQL ne répond pas après {ATTENTE_POSTGRES_S} s")
@@ -747,14 +812,14 @@ def demarrer(
         verifier_preparation(r)
         docker_repond(lancer)
         presents = conteneurs(lancer)
-        if en_marche := sorted(n for n, etat in presents.items() if etat not in ARRETES):
+        if en_marche := tournent(presents):
             raise RefusError(f"déjà en marche, lancer `arreter` d'abord: {', '.join(en_marche)}")
-        existants = reseaux_existants(lancer)
-        for reseau in RESEAUX:
-            dire({"reseau": reseau.nom, "etat": assurer_reseau(lancer, reseau, existants)})
-        for reseau in RESEAUX:
-            if routes := routes_vers(lancer, reseau):
-                raise RefusError(f"{reseau.sous_reseau} est routé par l'hôte: {', '.join(routes)}")
+        if import_en_marche := tournent(conteneurs(lancer, IMPORT)):
+            raise RefusError(
+                "l'import des niveaux tourne, attendre sa fin ou lancer `import-arreter`: "
+                + ", ".join(import_en_marche)
+            )
+        preparer_les_reseaux(lancer)
         for nom in sorted(presents):
             retirer(r, lancer, nom, maintenant())
             dire({"retire": nom, "etat": presents[nom]})
@@ -768,13 +833,8 @@ def demarrer(
             (REFRESH, argv_refresh(r, utilisateur)),
             (RPCN, argv_rpcn(r, utilisateur)),
         ):
-            fini = lancer(argv, 120)
-            if fini.returncode != 0:
-                raise EchecError(
-                    f"{service.nom} n'a pas démarré ({fini.returncode}): {fini.stderr.strip()}"
-                )
+            lancer_un(lancer, service, argv)
             lances.append(service)
-            dire({"lance": service.nom})
             if service is POSTGRES:
                 attendre_postgres(lancer, attendre, horloge)
                 dire({"repond": POSTGRES.nom})
@@ -786,14 +846,7 @@ def demarrer(
             )
         dire({"repondent": [REFRESH.nom, RPCN.nom]})
     except EchecError as echec:
-        dire({"echec": str(echec)})
-        for service in reversed(lances):
-            with contextlib.suppress(EchecError):
-                arreter_un(lancer, service)
-            try:
-                retirer(r, lancer, service.nom, maintenant())
-            except (EchecError, OSError) as autre:
-                dire({"echec": str(autre)})
+        defaire(r, lancer, lances, echec, maintenant)
         return ECHEC
     fini = lancer(argv_synchroniser(), SYNCHRONISATION_S, herite=True, dossier=DEPOT)
     if fini.returncode != 0:
@@ -806,6 +859,43 @@ def demarrer(
         return SANS_COMPTES
     dire({"services": "en marche"})
     return 0
+
+
+def preparer_les_reseaux(lancer: Executer) -> None:
+    """Les deux réseaux vérifiés ou créés, puis les routes de l'hôte relues."""
+    existants = reseaux_existants(lancer)
+    for reseau in RESEAUX:
+        dire({"reseau": reseau.nom, "etat": assurer_reseau(lancer, reseau, existants)})
+    for reseau in RESEAUX:
+        if routes := routes_vers(lancer, reseau):
+            raise RefusError(f"{reseau.sous_reseau} est routé par l'hôte: {', '.join(routes)}")
+
+
+def lancer_un(lancer: Executer, service: Service, argv: list[str]) -> None:
+    fini = lancer(argv, 120)
+    if fini.returncode != 0:
+        raise EchecError(
+            f"{service.nom} n'a pas démarré ({fini.returncode}): {fini.stderr.strip()}"
+        )
+    dire({"lance": service.nom})
+
+
+def defaire(
+    r: Racines,
+    lancer: Executer,
+    lances: list[Service],
+    echec: EchecError,
+    maintenant: Callable[[], float],
+) -> None:
+    """Un départ raté: ce qui a été lancé est arrêté puis retiré, journal gardé."""
+    dire({"echec": str(echec)})
+    for service in reversed(lances):
+        with contextlib.suppress(EchecError):
+            arreter_un(lancer, service)
+        try:
+            retirer(r, lancer, service.nom, maintenant())
+        except (EchecError, OSError) as autre:
+            dire({"echec": str(autre)})
 
 
 def arreter(
@@ -848,12 +938,125 @@ def arreter(
     return ECHEC if fautes else 0
 
 
+# --- L'import des niveaux -------------------------------------------------------------------
+
+
+def sans_l_unite(lancer: Executer) -> dict[str, str]:
+    """Les conteneurs de l'import, après avoir vérifié qu'aucun service de l'unité ne tourne:
+    deux PostgreSQL sur le même dossier de données abîmeraient la base."""
+    docker_repond(lancer)
+    if en_marche := tournent(conteneurs(lancer)):
+        raise RefusError(
+            "les services de l'unité tournent, `systemctl stop nel3ab-lbp` d'abord: "
+            + ", ".join(en_marche)
+        )
+    return conteneurs(lancer, IMPORT)
+
+
+def import_demarrer(
+    r: Racines,
+    lancer: Executer = executer,
+    utilisateur: str | None = None,
+    attendre: Callable[[float], None] = time.sleep,
+    horloge: Callable[[], float] = time.monotonic,
+    maintenant: Callable[[], float] = time.time,
+) -> int:
+    """PostgreSQL puis Refresh de l'import, comme `demarrer` les lance, sous leurs noms."""
+    utilisateur = utilisateur or compte()
+    try:
+        verifier_preparation(r)
+        presents = sans_l_unite(lancer)
+        if en_marche := tournent(presents):
+            raise RefusError(
+                f"l'import tourne déjà, `import-arreter` d'abord: {', '.join(en_marche)}"
+            )
+        preparer_les_reseaux(lancer)
+        for nom in sorted(presents):
+            retirer(r, lancer, nom, maintenant())
+            dire({"retire": nom, "etat": presents[nom]})
+    except (RefusError, EchecError, OSError) as refus:
+        dire({"refus": str(refus)})
+        return REFUS
+    lances: list[Service] = []
+    try:
+        lancer_un(lancer, IMPORT_POSTGRES, argv_postgres(r, utilisateur, IMPORT_POSTGRES, IMPORT))
+        lances.append(IMPORT_POSTGRES)
+        attendre_postgres(lancer, attendre, horloge, IMPORT_POSTGRES.nom)
+        dire({"repond": IMPORT_POSTGRES.nom})
+        lancer_un(lancer, IMPORT_REFRESH, argv_refresh(r, utilisateur, IMPORT_REFRESH, IMPORT))
+        lances.append(IMPORT_REFRESH)
+    except EchecError as echec:
+        defaire(r, lancer, lances, echec, maintenant)
+        return ECHEC
+    dire({"import": "en marche"})
+    return 0
+
+
+def import_redemarrer_refresh(lancer: Executer = executer) -> int:
+    """Le Refresh de l'import redémarré: son limiteur de publications vit en mémoire
+    (`PublishEndpoints.cs:27-31`), la base reste. Le même conteneur, donc les mêmes options."""
+    try:
+        presents = sans_l_unite(lancer)
+        if presents.get(IMPORT_POSTGRES.nom) != "running" or IMPORT_REFRESH.nom not in presents:
+            raise RefusError("l'import ne tourne pas, `import-demarrer` d'abord")
+    except RefusError as refus:
+        dire({"refus": str(refus)})
+        return REFUS
+    fini = lancer(
+        ["docker", "restart", f"--timeout={IMPORT_REFRESH.arret_s}", IMPORT_REFRESH.nom],
+        IMPORT_REFRESH.arret_s + 60,
+    )
+    if fini.returncode != 0:
+        raison = f"({fini.returncode}): {fini.stderr.strip()}"
+        dire({"echec": f"{IMPORT_REFRESH.nom} non redémarré {raison}"})
+        return ECHEC
+    dire({"redemarre": IMPORT_REFRESH.nom})
+    return 0
+
+
+def import_arreter(
+    r: Racines, lancer: Executer = executer, maintenant: Callable[[], float] = time.time
+) -> int:
+    """Refresh puis PostgreSQL de l'import, arrêtés et retirés, journaux gardés. Chaque étape
+    est tentée même si l'autre a échoué."""
+    try:
+        docker_repond(lancer)
+        presents = conteneurs(lancer, IMPORT)
+    except RefusError as refus:
+        dire({"echec": str(refus)})
+        return ECHEC
+    fautes = []
+    for service in (IMPORT_REFRESH, IMPORT_POSTGRES):
+        if service.nom not in presents:
+            continue
+        try:
+            arreter_un(lancer, service)
+            retirer(r, lancer, service.nom, maintenant())
+            dire({"arrete": service.nom})
+        except (EchecError, OSError) as faute:
+            fautes.append(str(faute))
+    for faute in fautes:
+        dire({"echec": faute})
+    return ECHEC if fautes else 0
+
+
+ACTIONS = ("demarrer", "arreter", "import-demarrer", "import-redemarrer-refresh", "import-arreter")
+
+
 def principal(arguments: list[str], maison: Path | None = None) -> int:
     lecteur = argparse.ArgumentParser(prog="python3 -m moteurs.rpcs3.lbp.services")
-    lecteur.add_argument("action", choices=("demarrer", "arreter"))
+    lecteur.add_argument("action", choices=ACTIONS)
     action = lecteur.parse_args(arguments).action
     r = racines(maison or Path.home())
-    return demarrer(r) if action == "demarrer" else arreter(r)
+    if action == "demarrer":
+        return demarrer(r)
+    if action == "arreter":
+        return arreter(r)
+    if action == "import-demarrer":
+        return import_demarrer(r)
+    if action == "import-redemarrer-refresh":
+        return import_redemarrer_refresh()
+    return import_arreter(r)
 
 
 if __name__ == "__main__":

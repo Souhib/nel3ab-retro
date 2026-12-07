@@ -36,6 +36,12 @@ refusé, jamais écrasé (un mot de passe refait couperait Refresh de sa base):
 - `lbp.json` (spec 3.2), que l'adaptateur lit quand `ps3.json` le nomme. L'outil n'ajoute pas
   la clé `lbp` à `ps3.json`: c'est le geste qui met les salles en ligne, il reste au
   propriétaire;
+- `outils.json`, dont il est le seul écrivain, que `commun.lire_config` lit pour `comptes`,
+  `importer` et `verifier`: les adresses de Refresh et de RPCN, la commande du relais, celle
+  de la ligne de commande de Refresh (`services.argv_refresh_cli`), le dossier des comptes
+  (le même que celui de `lbp.json`), les pseudos du salon, la socket de tailscaled, et les
+  trois commandes `import-*` des services. Les commandes nomment l'arbre d'où la préparation
+  est lancée: la racine de l'arbre principal, comme l'unité;
 - le magasin des niveaux, copié avec le SHA-1 de chaque fichier vérifié contre son nom et
   l'index, dans un dossier provisoire renommé à la fin.
 
@@ -56,7 +62,7 @@ import sys
 import tarfile
 from pathlib import Path
 
-from moteurs.rpcs3.lbp import services
+from moteurs.rpcs3.lbp import commun, comptes, services
 from moteurs.rpcs3.lbp.services import Executer, Racines, RefusError, dire, executer
 
 REFUS = services.REFUS
@@ -74,6 +80,16 @@ if len(ADRESSE_LABO) != len(services.ADRESSE_REFRESH):
     raise ImportError("l'adresse de production n'a pas la longueur de celle du labo")
 
 NOMS_CORRECTIF = ("imported_patch.yml", "patch_config.yml")
+OUTILS = "outils.json"
+#: Les pseudos du salon, sous l'état (`control/nel3ab_control/settings.py`, `state_file`):
+#: la synchronisation des comptes les lit, sans jamais les écrire.
+PERSONNES = "people.json"
+#: Les commandes de l'import, par leur nom dans `outils.json` (`commun.COMMANDES_IMPORT`).
+COMMANDES_IMPORT = {
+    "demarrer": "import-demarrer",
+    "redemarrer_refresh": "import-redemarrer-refresh",
+    "arreter": "import-arreter",
+}
 #: Le texte que Refresh montre au jeu. En ASCII, comme au labo, qui n'a pas essayé d'accent.
 LICENCE = (
     "Serveur LittleBigPlanet de nel3ab, local et hors ligne. "
@@ -553,8 +569,51 @@ def configuration_lbp(r: Racines, empreintes_correctif: dict[str, str]) -> dict:
     }
 
 
+def commande_des_services(depot: Path, action: str) -> list[str]:
+    """`python3 -m moteurs.rpcs3.lbp.services <action>` depuis la racine de `depot`, comme
+    l'unité le lance: l'outil qui l'exécute peut tourner d'un autre dossier."""
+    return [
+        "/usr/bin/env",
+        f"--chdir={depot}",
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "moteurs.rpcs3.lbp.services",
+        action,
+    ]
+
+
+def configuration_outils(r: Racines, utilisateur: str, depot: Path = services.DEPOT) -> dict:
+    """`outils.json`, ce que `commun.lire_config` exige, et rien d'autre."""
+    return {
+        "refresh": services.URL_REFRESH,
+        "rpcn": services.ADRESSE_RPCN,
+        "port_rpcn": services.PORT_RPCN,
+        "relais": commun.argv_relais_docker(
+            services.IMAGES["python"],
+            services.JEU.nom,
+            services.URL_REFRESH,
+            services.ADRESSE_RPCN,
+            depot,
+            utilisateur=utilisateur,
+        ),
+        "refresh_cli": services.argv_refresh_cli(r, utilisateur),
+        "comptes": str(r.config / "comptes"),
+        "personnes": str(r.etat.parent / PERSONNES),
+        "tailscaled": str(comptes.TAILSCALED),
+        "import": {
+            cle: commande_des_services(depot, action) for cle, action in COMMANDES_IMPORT.items()
+        },
+    }
+
+
 def lbp_json(r: Racines, voulu: dict) -> str:
-    chemin = r.config / "lbp.json"
+    return poser_configuration(r.config / "lbp.json", voulu)
+
+
+def poser_configuration(chemin: Path, voulu: dict) -> str:
+    """Écrit `voulu` s'il manque; présent, il doit être le même: un fichier qu'un autre a
+    changé est dit, jamais réécrit."""
     lu = lire_fichier(chemin)
     if lu is None:
         ecrire(chemin, (json.dumps(voulu, indent=2) + "\n").encode())
@@ -605,6 +664,7 @@ def preparer(
     lancer: Executer = executer,
     utilisateur: str | None = None,
     relire: bool = False,
+    depot: Path = services.DEPOT,
 ) -> None:
     if absentes := images_absentes(lancer):
         raise RefusError(
@@ -619,6 +679,8 @@ def preparer(
     dire({"correctif": empreintes})
     refresh(r)
     dire({"lbp.json": lbp_json(r, configuration_lbp(r, empreintes))})
+    outils = configuration_outils(r, utilisateur or services.compte(), depot)
+    dire({OUTILS: poser_configuration(r.config / OUTILS, outils)})
     destination = r.etat / MAGASIN
     if os.path.lexists(destination):
         if destination.is_symlink() or not destination.is_dir():

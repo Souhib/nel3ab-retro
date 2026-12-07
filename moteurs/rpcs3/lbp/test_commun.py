@@ -218,8 +218,20 @@ class Relais(unittest.TestCase):
         image = "python@sha256:" + "a" * 64
         argv = commun.argv_relais_docker(image, nom="essai")
         self.assertEqual(argv[:4], ["docker", "run", "-i", "--rm"])
-        for attendu in ("--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only"):
+        for attendu in (
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--read-only",
+            "--pull=never",
+        ):
             self.assertIn(attendu, argv)
+        self.assertEqual(argv[argv.index("--name") + 1], "essai")
+        self.assertEqual(argv[argv.index("--label") + 1], "nel3ab.lbp=relais")
+        # Écrite une fois dans outils.json: sans nom donné, aucun nom figé, et le compte voulu.
+        sans_nom = commun.argv_relais_docker(image, utilisateur="1000:1000")
+        self.assertNotIn("--name", sans_nom)
+        self.assertEqual(sans_nom[sans_nom.index("--user") + 1], "1000:1000")
+        self.assertFalse(any(str(os.getpid()) in mot for mot in sans_nom))
         self.assertEqual(argv[argv.index("--network") + 1], "nel3ab-lbp-jeu")
         self.assertIn(f"{commun.DEPOT / 'moteurs'}:/depot/moteurs:ro", argv)
         attendu = ["-m", "moteurs.rpcs3.lbp.commun", "relais", "--refresh", commun.REFRESH]

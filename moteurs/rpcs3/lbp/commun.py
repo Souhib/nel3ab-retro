@@ -618,6 +618,7 @@ def argv_relais_docker(
     hote_rpcn: str = RPCN,
     depot: Path = DEPOT,
     nom: str | None = None,
+    utilisateur: str | None = None,
 ) -> list[str]:
     """La commande de production du relais : un conteneur jetable du réseau des jeux.
 
@@ -625,6 +626,13 @@ def argv_relais_docker(
     privilèges, le compte de la machine, une limite de processus et de mémoire.
     Il monte `moteurs/` en lecture seule et rien d'autre ; `-i` lui donne son
     entrée, par où passent les mots de passe.
+
+    Cette commande est écrite une fois dans `outils.json` par la préparation, son
+    seul écrivain, puis servie à chaque outil : sans `nom`, elle n'en porte aucun
+    et Docker en tire un, pour que deux outils lancés ensemble aient chacun le
+    leur (le numéro du processus qui l'écrit, figé dans le fichier, les aurait
+    fait se refuser l'un l'autre). L'étiquette `nel3ab.lbp=relais` le nomme dans
+    `docker ps`, et `--pull=never` comme les services : rien n'est tiré d'Internet.
     """
     if not IMAGE_PAR_EMPREINTE.match(image):
         raise ConfigError(f"image sans empreinte: {image!r}")
@@ -633,14 +641,16 @@ def argv_relais_docker(
         "run",
         "-i",
         "--rm",
-        "--name",
-        nom or f"nel3ab-lbp-relais-{os.getpid()}",
+        *(["--name", nom] if nom else []),
+        "--label",
+        "nel3ab.lbp=relais",
+        "--pull=never",
         "--network",
         reseau,
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         "--user",
-        f"{os.getuid()}:{os.getgid()}",
+        utilisateur or f"{os.getuid()}:{os.getgid()}",
         "--pids-limit",
         "64",
         "--memory",

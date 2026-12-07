@@ -35,7 +35,7 @@ from pathlib import Path
 from unittest import mock
 
 from moteurs.rpcs3.lbp import essai_docker as essai
-from moteurs.rpcs3.lbp import services
+from moteurs.rpcs3.lbp import preparer, services
 from moteurs.rpcs3.lbp.essai_docker import FauxDocker
 
 DEPOT = Path(__file__).resolve().parents[3]
@@ -614,6 +614,128 @@ class Arreter(Essai):
     def test_dockerd_absent_a_l_arret_echoue(self):
         docker = faux_docker(dockerd=False)
         self.assertEqual(services.arreter(self.r, docker), services.ECHEC)
+
+
+def sans_nom_ni_etiquette(argv: list[str]) -> list[str]:
+    """Un `docker run` sans ce qui distingue l'import de l'unité: son nom et son étiquette."""
+    return [m for m in argv if not m.startswith(("--name=", "--label="))]
+
+
+class Import(Essai):
+    """Les commandes `import-*` qu'outils.json nomme: les conteneurs propres à l'import."""
+
+    def import_demarrer(self, docker: FauxDocker) -> int:
+        horloge = Horloge()
+        return services.import_demarrer(
+            self.r,
+            docker,
+            utilisateur="1000:1000",
+            attendre=horloge.attendre,
+            horloge=horloge,
+            maintenant=lambda: 1_796_600_000.0 + horloge.t,
+        )
+
+    def test_les_conteneurs_de_l_import_sont_ceux_de_l_unite_sous_d_autres_noms(self):
+        """Mêmes images, mêmes options, mêmes dossiers de production, mêmes réseaux et mêmes
+        adresses que `demarrer`; ni RPCN, ni sonde, ni synchronisation des comptes."""
+        unite = faux_docker()
+        self.assertEqual(self.demarrer(unite), 0)
+        docker = faux_docker()
+        self.assertEqual(self.import_demarrer(docker), 0)
+        lances = docker.lances()
+        self.assertEqual(
+            [nom_lance(a) for a in lances],
+            ["nel3ab-lbp-import-postgres", "nel3ab-lbp-import-refresh"],
+        )
+        par_nom = {nom_lance(a): a for a in unite.lances()}
+        for argv, service in zip(
+            lances, ("nel3ab-lbp-postgres", "nel3ab-lbp-refresh"), strict=True
+        ):
+            with self.subTest(service=service):
+                self.assertEqual(
+                    sans_nom_ni_etiquette(argv), sans_nom_ni_etiquette(par_nom[service])
+                )
+                self.assertIn("--label=nel3ab.lbp=import", argv)
+        self.assertEqual(
+            {n: c["adresses"] for n, c in docker.etat["conteneurs"].items()},
+            {
+                "nel3ab-lbp-import-postgres": {"nel3ab-lbp-base": "10.213.63.10"},
+                "nel3ab-lbp-import-refresh": {
+                    "nel3ab-lbp-jeu": "10.213.62.11",
+                    "nel3ab-lbp-base": "10.213.63.11",
+                },
+            },
+        )
+        # PostgreSQL répond avant que Refresh parte, sur le conteneur de l'import.
+        appels = docker.appels
+        refresh = indice(appels, lambda a: "--name=nel3ab-lbp-import-refresh" in a)
+        prets = [i for i, a in enumerate(appels) if "pg_isready" in a]
+        self.assertTrue(prets and max(prets) < refresh)
+        self.assertTrue(all(appels[i][2] == "nel3ab-lbp-import-postgres" for i in prets))
+        self.assertFalse(any(a[1:2] == ["-B"] for a in appels), "aucune synchronisation")
+        self.assertFalse(any("--label=nel3ab.lbp=sonde" in a for a in appels))
+
+    def test_l_import_refuse_tant_qu_un_service_de_l_unite_tourne(self):
+        """Deux PostgreSQL sur le même dossier de données: refusé avant tout conteneur."""
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), 0)
+        avant = len(docker.lances())
+        for nom, appel in (
+            ("import-demarrer", lambda: self.import_demarrer(docker)),
+            ("import-redemarrer-refresh", lambda: services.import_redemarrer_refresh(docker)),
+        ):
+            with self.subTest(commande=nom):
+                self.assertEqual(appel(), services.REFUS)
+                self.assertIn("les services de l'unité tournent", self.sortie.getvalue())
+        self.assertEqual(len(docker.lances()), avant)
+        self.assertFalse(any(a[1] == "restart" for a in docker.appels))
+        # Le jumeau: l'unité arrêtée, l'import part.
+        self.assertEqual(services.arreter(self.r, docker, maintenant=lambda: 1_796_700_000.0), 0)
+        self.assertEqual(self.import_demarrer(docker), 0)
+
+    def test_l_unite_refuse_tant_que_l_import_tourne(self):
+        docker = faux_docker()
+        self.assertEqual(self.import_demarrer(docker), 0)
+        self.assertEqual(self.demarrer(docker), services.REFUS)
+        self.assertIn("l'import des niveaux tourne", self.sortie.getvalue())
+        self.assertEqual(
+            sorted(docker.etat["conteneurs"]),
+            ["nel3ab-lbp-import-postgres", "nel3ab-lbp-import-refresh"],
+        )
+        # Le jumeau: l'import arrêté, l'unité part.
+        self.assertEqual(services.import_arreter(self.r, docker), 0)
+        self.assertEqual(self.demarrer(docker), 0)
+
+    def test_redemarrer_le_refresh_de_l_import_garde_le_conteneur_et_sa_base(self):
+        docker = faux_docker()
+        self.assertEqual(services.import_redemarrer_refresh(docker), services.REFUS)
+        self.assertIn("l'import ne tourne pas", self.sortie.getvalue())
+        self.assertEqual(self.import_demarrer(docker), 0)
+        self.assertEqual(services.import_redemarrer_refresh(docker), 0)
+        self.assertEqual(docker.etat["redemarrages"], ["nel3ab-lbp-import-refresh"])
+        self.assertEqual(docker.etat["conteneurs"]["nel3ab-lbp-import-postgres"]["etat"], "running")
+
+    def test_arreter_l_import_garde_les_journaux_et_ne_touche_pas_l_unite(self):
+        docker = faux_docker()
+        self.assertEqual(self.import_demarrer(docker), 0)
+        self.assertEqual(services.import_arreter(self.r, docker, lambda: 1_796_700_000.0), 0)
+        arrets = [a[-1] for a in docker.appels if a[1] == "stop"]
+        self.assertEqual(arrets, ["nel3ab-lbp-import-refresh", "nel3ab-lbp-import-postgres"])
+        self.assertEqual(docker.etat["conteneurs"], {})
+        journaux = sorted(p.name for p in (self.r.etat / "journaux").iterdir())
+        self.assertEqual(
+            journaux,
+            [
+                "nel3ab-lbp-import-postgres-20261208T032000Z.log",
+                "nel3ab-lbp-import-refresh-20261208T032000Z.log",
+            ],
+        )
+        # Le jumeau: rien à arrêter, rien d'échoué.
+        self.assertEqual(services.import_arreter(self.r, docker), 0)
+
+    def test_chaque_commande_d_outils_json_est_une_action_des_services(self):
+        """`preparer.COMMANDES_IMPORT` nomme trois actions que ce module accepte."""
+        self.assertLessEqual(set(preparer.COMMANDES_IMPORT.values()), set(services.ACTIONS))
 
 
 class Sonde(unittest.TestCase):

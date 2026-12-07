@@ -227,7 +227,8 @@ def verrou(dossier: Path, nom: str = ".verrou"):
     """Un passage à la fois : `flock` exclusif, sans attendre, sur `dossier/nom`.
 
     Le descripteur est ouvert avec O_CLOEXEC : un enfant (le relais) ne garde pas
-    le verrou après son `exec`, ce que CLAUDE.md a appris le 29 novembre 2026.
+    le verrou après son `exec`, ce que CLAUDE.md a appris le 29 novembre 2026. Il est
+    rendu au bloc, pour la commande à qui on le passe exprès (`executer_commande`).
     """
     fd = os.open(dossier / nom, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
@@ -235,7 +236,7 @@ def verrou(dossier: Path, nom: str = ".verrou"):
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise OccupeError(f"un autre passage tient {dossier / nom}") from None
-        yield
+        yield fd
     finally:
         os.close(fd)
 
@@ -746,6 +747,9 @@ class Config(NamedTuple):
     personnes: Path
     tailscaled: Path
     import_: dict[str, list[str]] | None
+    #: Le verrou commun des services (`services.VERROU`), que l'import tient de son
+    #: contrôle de l'unité jusqu'à sa fin; None sans commandes `import`.
+    verrou_services: Path | None
 
 
 CONFIG = Path.home() / ".config/nel3ab/lbp/outils.json"
@@ -758,7 +762,12 @@ CLES_CONFIG = {
     "tailscaled",
     "import",
 }
-COMMANDES_IMPORT = ("demarrer", "redemarrer_refresh", "arreter")
+COMMANDES_IMPORT = ("verifier", "demarrer", "redemarrer_refresh", "arreter")
+#: À côté des commandes, sous `import`: le chemin du verrou commun des services.
+VERROU_IMPORT = "verrou"
+#: Le nom de la variable qui passe à une commande le verrou que son parent tient; le même
+#: que `services.VARIABLE_VERROU`, que ce module n'importe pas (un essai les compare).
+VARIABLE_VERROU = "NEL3AB_LBP_VERROU_FD"
 
 
 def _argv(valeur: Any, nom: str) -> list[str]:
@@ -787,11 +796,13 @@ def lire_config(chemin: Path) -> Config:
         raise ConfigError(
             f"{chemin}: clés inconnues {sorted(inconnues)}, manquantes {sorted(manquantes)}"
         )
-    commandes = None
+    commandes, verrou_services = None, None
     if "import" in brut:
-        if not isinstance(brut["import"], dict) or set(brut["import"]) != set(COMMANDES_IMPORT):
-            raise ConfigError(f"import: exactement les commandes {list(COMMANDES_IMPORT)}")
+        attendues = {*COMMANDES_IMPORT, VERROU_IMPORT}
+        if not isinstance(brut["import"], dict) or set(brut["import"]) != attendues:
+            raise ConfigError(f"import: exactement {sorted(attendues)}")
         commandes = {nom: _argv(brut["import"][nom], f"import.{nom}") for nom in COMMANDES_IMPORT}
+        verrou_services = _absolu(brut["import"][VERROU_IMPORT], f"import.{VERROU_IMPORT}")
     return Config(
         relais=_argv(brut["relais"], "relais"),
         refresh_cli=_argv(brut["refresh_cli"], "refresh_cli"),
@@ -800,13 +811,22 @@ def lire_config(chemin: Path) -> Config:
         personnes=_absolu(brut["personnes"], "personnes"),
         tailscaled=_absolu(brut["tailscaled"], "tailscaled"),
         import_=commandes,
+        verrou_services=verrou_services,
     )
 
 
-def executer_commande(argv: list[str], delai: float = 600.0) -> None:
-    """Une commande de la configuration ; un code non nul arrête l'outil avec sa sortie."""
+def executer_commande(argv: list[str], delai: float = 600.0, garder: int | None = None) -> None:
+    """Une commande de la configuration ; un code non nul arrête l'outil avec sa sortie.
+    `garder`: le descripteur d'un verrou que ce processus tient, que la commande reçoit
+    (VARIABLE_VERROU) et reprend au lieu de l'attendre."""
     fini = subprocess.run(  # noqa: S603 -- une liste de la configuration, sans shell
-        argv, capture_output=True, text=True, timeout=delai, check=False
+        argv,
+        capture_output=True,
+        text=True,
+        timeout=delai,
+        check=False,
+        pass_fds=() if garder is None else (garder,),
+        env=None if garder is None else {**os.environ, VARIABLE_VERROU: str(garder)},
     )
     if fini.returncode != 0:
         dernieres = (fini.stdout + fini.stderr).strip().splitlines()[-5:]

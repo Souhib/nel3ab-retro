@@ -69,21 +69,50 @@ def plan_de(par_jeu: dict[str, int]) -> list[dict]:
 
 
 class LanceurFaux(importer.Lanceur):
-    def __init__(self, banc: essai.Banc) -> None:
+    """`unite_tourne`: les services de l'unité tournent, et le contrôle refuse comme la
+    commande `verifier` (code 10). Le Refresh du banc est alors celui de l'unité."""
+
+    def __init__(self, banc: essai.Banc, unite_tourne: bool = False) -> None:
         self.banc = banc
         self.etapes: list[str] = []
+        self.unite_tourne = unite_tourne
+        self.tenu = False
+        #: Les gestes faits sans le verrou commun: aucun, si l'import le prend d'abord.
+        self.hors_verrou: list[str] = []
+
+    @contextlib.contextmanager
+    def sans_l_unite(self):
+        self.etapes.append("unite")
+        if self.unite_tourne:
+            raise importer.ImportRefuseError(
+                'contrôle de l\'unité : /usr/bin/env a rendu 10: {"refus": "les services de '
+                "l'unité tournent, `systemctl stop nel3ab-lbp` d'abord: nel3ab-lbp-refresh\"}"
+            )
+        self.tenu = True
+        try:
+            yield
+        finally:
+            self.tenu = False
+
+    def _geste(self, nom: str) -> None:
+        if not self.tenu:
+            self.hors_verrou.append(nom)
 
     def demarrer(self) -> None:
+        self._geste("demarrer")
         self.etapes.append("demarrer")
 
     def redemarrer_refresh(self) -> None:
+        self._geste("redemarrer")
         self.etapes.append("redemarrer")
         self.banc.refresh.redemarrer(pas_pret=1)
 
     def arreter(self) -> None:
+        self._geste("arreter")
         self.etapes.append("arreter")
 
     def cli(self, arguments: list[str]) -> tuple[int, str]:
+        self._geste("cli")
         return self.banc.refresh.cli(arguments)
 
     def relais(self) -> commun.Transport:
@@ -176,8 +205,11 @@ class Import(unittest.TestCase):
         publications = self.banc.refresh.publications()
         self.assertEqual(publications, [200] * 40)
         self.assertEqual(self.lanceur.etapes.count("redemarrer"), importer.lots(40))
-        self.assertEqual(self.lanceur.etapes[0], "demarrer")
+        self.assertEqual(self.lanceur.etapes[:2], ["unite", "demarrer"])
         self.assertEqual(self.lanceur.etapes[-1], "arreter")
+        # Le verrou commun, pris au contrôle de l'unité, tenu jusqu'au dernier geste.
+        self.assertEqual(self.lanceur.hors_verrou, [])
+        self.assertFalse(self.lanceur.tenu)
         niveaux = self.niveaux()
         for n in self.plan:
             with self.subTest(n=n["id_archive"]):
@@ -395,7 +427,39 @@ class Import(unittest.TestCase):
                 with self.assertRaisesRegex(importer.ImportRefuseError, "l'import tourne déjà"):
                     self.lancer_avec(lanceur)
                 self.assertEqual(self.roles(), {"archive": 0, "nel3ab-import": 0})
-                self.assertEqual(lanceur.etapes, ["cli", "cli", "demarrer"])
+                self.assertEqual(lanceur.etapes, ["unite", "cli", "cli", "demarrer"])
+                self.assertEqual(self.banc.refresh.publications(), [])
+
+    def test_l_unite_qui_tourne_refuse_l_import_avant_toute_ligne_de_commande_de_refresh(self):
+        """Les services de l'unité tournent: le contrôle refuse (10) avant la première ligne
+        de commande de Refresh, qui remplacerait le travailleur de fond du Refresh de l'unité
+        (labo final du 7 décembre 2026), et avant tout conteneur. Les rôles qu'un passage tué
+        a laissés restent pour le prochain passage, l'unité arrêtée. Le jumeau: l'unité
+        arrêtée, le même passage rend ces rôles, sous le verrou commun."""
+        for tourne in (True, False):
+            with self.subTest(unite_tourne=tourne):
+                self.banc.refresh.utilisateurs.clear()
+                self.banc.refresh.cli(
+                    ["--new-user", "-u", "archive", "-e", "archive@nel3ab.invalid"]
+                )
+                self.banc.refresh.cli(
+                    ["--new-user", "-u", "nel3ab-import", "-e", "import@nel3ab.invalid"]
+                )
+                self.banc.refresh.cli(["--set-trusted", "-u", "archive"])
+                self.banc.refresh.cli(["--set-curator", "-u", "nel3ab-import"])
+                self.banc.refresh.redemarrer()
+                lanceur = LanceurQuiRefuse(self.banc, unite_tourne=tourne)
+                cause = "les services de l'unité tournent" if tourne else "l'import tourne déjà"
+                with self.assertRaisesRegex(importer.ImportRefuseError, cause):
+                    self.lancer_avec(lanceur)
+                if tourne:
+                    self.assertEqual(lanceur.etapes, ["unite"])
+                    self.assertTrue(self.banc.refresh.travailleur_vivant)
+                    self.assertEqual(self.roles(), {"archive": 1, "nel3ab-import": 64})
+                else:
+                    self.assertEqual(lanceur.etapes, ["unite", "cli", "cli", "demarrer"])
+                    self.assertEqual(lanceur.hors_verrou, [])
+                    self.assertEqual(self.roles(), {"archive": 0, "nel3ab-import": 0})
                 self.assertEqual(self.banc.refresh.publications(), [])
 
     def lancer_avec(self, lanceur):
@@ -515,7 +579,10 @@ class Principal(unittest.TestCase):
             "comptes": "/nulle/part/comptes",
             "personnes": "/nulle/part/people.json",
             "tailscaled": "/nulle/part/tailscaled.sock",
-            "import": {nom: ["inutilise"] for nom in commun.COMMANDES_IMPORT},
+            "import": {
+                **{nom: ["inutilise"] for nom in commun.COMMANDES_IMPORT},
+                commun.VERROU_IMPORT: "/nulle/part/services.verrou",
+            },
         }
         (self.dossier / "outils.json").write_text(json.dumps(config))
         self.lanceur = LanceurFaux(self.banc)

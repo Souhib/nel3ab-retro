@@ -92,6 +92,7 @@ OUTILS = "outils.json"
 PERSONNES = "people.json"
 #: Les commandes de l'import, par leur nom dans `outils.json` (`commun.COMMANDES_IMPORT`).
 COMMANDES_IMPORT = {
+    "verifier": "import-verifier",
     "demarrer": "import-demarrer",
     "redemarrer_refresh": "import-redemarrer-refresh",
     "arreter": "import-arreter",
@@ -606,7 +607,11 @@ def configuration_outils(r: Racines, utilisateur: str, depot: Path = services.DE
         "personnes": str(r.etat.parent / PERSONNES),
         "tailscaled": str(comptes.TAILSCALED),
         "import": {
-            cle: commande_des_services(depot, action) for cle, action in COMMANDES_IMPORT.items()
+            **{
+                cle: commande_des_services(depot, action)
+                for cle, action in COMMANDES_IMPORT.items()
+            },
+            commun.VERROU_IMPORT: str(r.etat / services.VERROU),
         },
     }
 

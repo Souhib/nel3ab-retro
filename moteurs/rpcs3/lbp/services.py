@@ -4,6 +4,7 @@
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services arreter
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services sauvegarder
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services redemarrer-refresh
+    /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-verifier
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-demarrer
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-redemarrer-refresh
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-arreter
@@ -57,12 +58,15 @@ avec ses propres conteneurs: PostgreSQL et Refresh, mêmes images, mêmes option
 de production et mêmes réseaux que ceux de `demarrer`, sous les noms `nel3ab-lbp-import-*` et
 l'étiquette `import`. Ils prennent les mêmes adresses fixes: l'outil d'import parle à Refresh
 en 10.213.62.11, et Refresh à PostgreSQL en 10.213.63.10 (`db.json`). RPCN n'y est pas: l'import
-n'en a pas besoin. `import-demarrer` refuse tant qu'un service de l'unité tourne (deux
-PostgreSQL sur le même dossier de données), et `demarrer` refuse tant qu'un conteneur de
-l'import tourne. `import-redemarrer-refresh` redémarre le Refresh de l'import, dont le limiteur
-de publications vit en mémoire; `import-arreter` arrête les deux, garde leurs journaux et
-retire le réseau du jeu comme `arreter`. Pendant l'import, ce réseau existe et RPCN n'y est
-pas: une salle LittleBigPlanet qui part à ce moment passe la condition 4.
+n'en a pas besoin. `import-verifier`, le premier geste de l'import, et `import-demarrer`
+refusent tant qu'un service de l'unité tourne (une ligne de commande de Refresh remplacerait le
+travailleur de fond du Refresh de l'unité; deux PostgreSQL sur le même dossier de données), et
+`demarrer` refuse tant qu'un conteneur de l'import tourne. L'outil d'import tient le verrou
+commun de ce contrôle à sa fin et le passe à ses commandes (VARIABLE_VERROU): l'unité ne peut
+pas partir pendant l'import. `import-redemarrer-refresh` redémarre le Refresh de l'import,
+dont le limiteur de publications vit en mémoire; `import-arreter` arrête les deux, garde leurs
+journaux et retire le réseau du jeu comme `arreter`. Pendant l'import, ce réseau existe et
+RPCN n'y est pas: une salle LittleBigPlanet qui part à ce moment passe la condition 4.
 
 Chaque conteneur: `--cap-drop=ALL`, `no-new-privileges`, le compte de la machine, une limite
 de processus et de mémoire, aucun port publié, l'image par empreinte et `--pull=never`: le
@@ -830,6 +834,23 @@ VERROU = "services.verrou"
 #: Ce qu'une commande attend qu'une autre rende le verrou, avant de refuser: plus qu'un
 #: redémarrage du Refresh de l'import ou qu'un arrêt, moins qu'un départ entier. Un plafond.
 ATTENTE_VERROU_S = 30
+#: Le descripteur du verrou commun qu'un processus parent tient et passe à ses commandes:
+#: l'import des niveaux le tient de son contrôle de l'unité jusqu'à sa fin, pour que l'unité
+#: ne parte pas entre-temps, et ses commandes `import-*` le reprennent au lieu de l'attendre.
+#: Le même fichier ouvert: un `flock` sur ce descripteur réussit sans attendre.
+VARIABLE_VERROU = "NEL3AB_LBP_VERROU_FD"
+
+
+def verrou_herite(chemin: Path) -> int | None:
+    """Le descripteur que VARIABLE_VERROU nomme, s'il désigne bien `chemin`; sinon None."""
+    valeur = os.environ.get(VARIABLE_VERROU, "")
+    if not valeur.isdigit():
+        return None
+    try:
+        lu, voulu = os.fstat(int(valeur)), os.stat(chemin, follow_symlinks=False)
+    except OSError:
+        return None
+    return int(valeur) if (lu.st_dev, lu.st_ino) == (voulu.st_dev, voulu.st_ino) else None
 
 
 @contextlib.contextmanager
@@ -842,6 +863,15 @@ def verrou(
     """Le verrou commun (VERROU), pris sans attendre plus que `attente`, ou un refus."""
     attente = ATTENTE_VERROU_S if attente is None else attente
     chemin = r.etat / VERROU
+    herite = verrou_herite(chemin)
+    if herite is not None:
+        try:
+            fcntl.flock(herite, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            pass  # le parent ne le tient pas: la voie ordinaire, qui attend puis refuse
+        else:
+            yield
+            return
     try:
         fd = os.open(chemin, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     except OSError as erreur:
@@ -1220,6 +1250,20 @@ def sans_l_unite(lancer: Executer) -> dict[str, str]:
     return conteneurs(lancer, IMPORT)
 
 
+def import_verifier(r: Racines, lancer: Executer = executer) -> int:
+    """Le premier geste de l'import, sous le verrou commun qu'il tient et passe: refuser tant
+    que les services de l'unité tournent, avant toute ligne de commande de Refresh (elle
+    arrêterait le travail de fond du Refresh de l'unité) et tout conteneur."""
+    try:
+        with verrou(r):
+            sans_l_unite(lancer)
+    except RefusError as refus:
+        dire({"refus": str(refus)})
+        return REFUS
+    dire({"import": "les services de l'unité sont arrêtés"})
+    return 0
+
+
 def import_demarrer(
     r: Racines,
     lancer: Executer = executer,
@@ -1335,6 +1379,7 @@ ACTIONS = (
     "nettoyer",
     "sauvegarder",
     "redemarrer-refresh",
+    "import-verifier",
     "import-demarrer",
     "import-redemarrer-refresh",
     "import-arreter",
@@ -1356,6 +1401,8 @@ def principal(arguments: list[str], maison: Path | None = None) -> int:
         return sauvegarder(r)
     if action == "redemarrer-refresh":
         return redemarrer_refresh(r)
+    if action == "import-verifier":
+        return import_verifier(r)
     if action == "import-demarrer":
         return import_demarrer(r)
     if action == "import-redemarrer-refresh":

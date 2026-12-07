@@ -313,7 +313,12 @@ class Config(unittest.TestCase):
     def test_une_config_complete_se_lit(self):
         config = self._lire(self.base)
         self.assertIsNone(config.import_)
+        self.assertIsNone(config.verrou_services)
         self.assertEqual(config.comptes, Path("/x/comptes"))
+        commandes = {nom: ["x", nom] for nom in commun.COMMANDES_IMPORT}
+        config = self._lire({**self.base, "import": {**commandes, "verrou": "/x/services.verrou"}})
+        self.assertEqual(config.import_, commandes)
+        self.assertEqual(config.verrou_services, Path("/x/services.verrou"))
 
     def test_jumeaux_cle_de_trop_cle_manquante_chemin_relatif_commande_vide(self):
         for mauvais in (
@@ -322,6 +327,14 @@ class Config(unittest.TestCase):
             {**self.base, "comptes": "comptes"},
             {**self.base, "relais": []},
             {**self.base, "import": {"demarrer": ["x"]}},
+            {**self.base, "import": {nom: ["x"] for nom in commun.COMMANDES_IMPORT}},
+            {
+                **self.base,
+                "import": {
+                    **{nom: ["x"] for nom in commun.COMMANDES_IMPORT},
+                    "verrou": "services.verrou",
+                },
+            },
             # Les clés qu'aucun outil ne lisait: refusées, pour qu'on ne croie pas les régler.
             {**self.base, "refresh": "http://10.213.62.11:10061"},
             {**self.base, "rpcn": "10.213.62.12"},

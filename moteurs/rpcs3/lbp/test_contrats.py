@@ -424,6 +424,7 @@ class Outils(Essai):
         )
         self.assertIn(config.redemarrer_refresh[-1], services.ACTIONS)
         self.assertEqual(sorted(config.import_), sorted(commun.COMMANDES_IMPORT))
+        self.assertEqual(config.verrou_services, r.etat / services.VERROU)
         for cle, argv in config.import_.items():
             self.assertEqual(argv[-1], preparer.COMMANDES_IMPORT[cle])
             self.assertIn(argv[-1], services.ACTIONS)
@@ -441,6 +442,18 @@ class Outils(Essai):
             "commande d'import manquante": {
                 **bon,
                 "import": {k: v for k, v in bon["import"].items() if k != "arreter"},
+            },
+            "contrôle de l'unité manquant": {
+                **bon,
+                "import": {k: v for k, v in bon["import"].items() if k != "verifier"},
+            },
+            "verrou commun manquant": {
+                **bon,
+                "import": {k: v for k, v in bon["import"].items() if k != "verrou"},
+            },
+            "verrou commun en chemin relatif": {
+                **bon,
+                "import": {**bon["import"], "verrou": "services.verrou"},
             },
             "pseudos en chemin relatif": {**bon, "personnes": "people.json"},
             "relais en texte": {**bon, "relais": " ".join(bon["relais"])},
@@ -579,16 +592,33 @@ class ImportCommeLOutil(unittest.TestCase):
     def etat(self) -> dict:
         return essai_docker.lire_etat(self.env)
 
+    def verrou_commun_libre(self) -> bool:
+        """Le verrou commun pris et rendu aussitôt, sans attendre, comme un départ de l'unité
+        qui le trouverait libre."""
+        try:
+            with services.verrou(self.maison.r, attente=0):
+                return True
+        except services.RefusError:
+            return False
+
     def test_demarrer_redemarrer_arreter_comme_l_outil(self):
-        self.lanceur.demarrer()
-        self.assertEqual(
-            {n: c["etat"] for n, c in self.etat()["conteneurs"].items()},
-            {"nel3ab-lbp-import-postgres": "running", "nel3ab-lbp-import-refresh": "running"},
-        )
-        self.lanceur.redemarrer_refresh()
-        self.assertEqual(self.etat()["redemarrages"], ["nel3ab-lbp-import-refresh"])
-        self.lanceur.arreter()
-        self.assertEqual(self.etat()["conteneurs"], {})
+        """Sous le verrou commun que l'import tient depuis son contrôle de l'unité: chaque
+        commande le reprend sans l'attendre, et l'unité ne peut pas partir entre deux."""
+        self.assertTrue(self.verrou_commun_libre())
+        with self.lanceur.sans_l_unite():
+            self.assertFalse(self.verrou_commun_libre())
+            self.lanceur.demarrer()
+            self.assertEqual(
+                {n: c["etat"] for n, c in self.etat()["conteneurs"].items()},
+                {"nel3ab-lbp-import-postgres": "running", "nel3ab-lbp-import-refresh": "running"},
+            )
+            self.assertFalse(self.verrou_commun_libre())
+            self.lanceur.redemarrer_refresh()
+            self.assertEqual(self.etat()["redemarrages"], ["nel3ab-lbp-import-refresh"])
+            self.lanceur.arreter()
+            self.assertEqual(self.etat()["conteneurs"], {})
+            self.assertFalse(self.verrou_commun_libre())
+        self.assertTrue(self.verrou_commun_libre())
         journaux = sorted(
             p.name.rsplit("-", 1)[0] for p in (self.maison.r.etat / "journaux").iterdir()
         )
@@ -615,6 +645,8 @@ class ImportCommeLOutil(unittest.TestCase):
         self.assertEqual(self.etat()["redemarrages"], ["nel3ab-lbp-refresh"])
 
     def test_jumeau_l_import_refuse_pendant_que_l_unite_tourne(self):
+        """Le contrôle de l'unité, par la commande `verifier` d'outils.json: les services de
+        l'unité tournent, il refuse (10) sans rien lancer, et rend le verrou commun."""
         etat = self.etat()
         etat["conteneurs"]["nel3ab-lbp-postgres"] = {
             "etat": "running",
@@ -625,9 +657,33 @@ class ImportCommeLOutil(unittest.TestCase):
             "journal": "",
         }
         Path(self.env["NEL3AB_LBP_FAUX_ETAT"]).write_text(json.dumps(etat))
+        entree = False
+        with (
+            self.assertRaisesRegex(
+                importer.ImportRefuseError, r"a rendu 10: .*les services de l'unité tournent"
+            ),
+            self.lanceur.sans_l_unite(),
+        ):
+            entree = True
+        self.assertFalse(entree)
+        self.assertEqual(sorted(self.etat()["conteneurs"]), ["nel3ab-lbp-postgres"])
+        self.assertEqual([a[:2] for a in self.etat()["appels"] if a[1:2] == ["run"]], [])
+        self.assertTrue(self.verrou_commun_libre())
+        # Hors du contrôle, `import-demarrer` refuse lui aussi, sous son propre verrou.
         with self.assertRaisesRegex(commun.RelaisError, "les services de l'unité tournent"):
             self.lanceur.demarrer()
         self.assertEqual(sorted(self.etat()["conteneurs"]), ["nel3ab-lbp-postgres"])
+
+    def test_un_depart_de_l_unite_en_cours_refuse_l_import_sans_attendre(self):
+        """Le verrou commun tenu par un départ, un arrêt ou une copie de l'unité: l'import
+        refuse aussitôt, avant même la commande `verifier`."""
+        with (
+            services.verrou(self.maison.r, attente=0),
+            self.assertRaisesRegex(importer.ImportRefuseError, "un départ, un arrêt"),
+            self.lanceur.sans_l_unite(),
+        ):
+            pass
+        self.assertEqual(self.etat()["appels"], [])
 
 
 if __name__ == "__main__":

@@ -25,6 +25,11 @@ Refresh refuse une racine déjà publiée.
 
 # importer
 
+0. Les services de l'unité doivent être arrêtés (commande `verifier`), sous le
+   verrou commun des services, que l'import tient jusqu'à sa fin : sinon un refus
+   (10) avant toute ligne de commande de Refresh, qui remplacerait le travailleur
+   de fond du Refresh de l'unité, et avant tout conteneur. L'unité ne peut pas
+   partir pendant l'import.
 1. Les conteneurs propres à l'import démarrent (commandes `import` de la
    configuration, celles des services) : Refresh n'y est pas celui de l'unité.
 2. `archive` (qui publie) et `nel3ab-import` (qui complète, rôle Curator) sont
@@ -63,7 +68,7 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
@@ -270,6 +275,11 @@ def slot_xml(n: dict) -> bytes:
 class Lanceur:
     """Ce que l'import demande au côté conteneur. La production : `LanceurCommandes`."""
 
+    def sans_l_unite(self) -> contextlib.AbstractContextManager[None]:
+        """Les services de l'unité arrêtés, et gardés arrêtés jusqu'à la sortie du bloc;
+        sinon ImportRefuseError."""
+        raise NotImplementedError
+
     def demarrer(self) -> None:
         raise NotImplementedError
 
@@ -290,21 +300,45 @@ class LanceurCommandes(Lanceur):
     """Les commandes `import` de la configuration, la ligne de commande de Refresh et le relais."""
 
     def __init__(self, config: commun.Config, erreurs: Path) -> None:
-        if config.import_ is None:
+        if config.import_ is None or config.verrou_services is None:
             raise commun.ConfigError("la configuration n'a pas de commandes `import`")
         self._commandes = config.import_
+        self._verrou = config.verrou_services
         self._cli = commun.CliRefresh(config.refresh_cli)
         self._relais = config.relais
         self._erreurs = erreurs
+        #: Le descripteur du verrou commun, tenu dans `sans_l_unite`.
+        self._tenu: int | None = None
+
+    @contextlib.contextmanager
+    def sans_l_unite(self) -> Iterator[None]:
+        """Le verrou commun des services, pris sans attendre et tenu jusqu'à la sortie, puis la
+        commande `verifier` (`services.import_verifier`). Les commandes `import` le reçoivent
+        et le reprennent; un départ de l'unité, lui, l'attend puis refuse."""
+        with contextlib.ExitStack() as pile:
+            try:
+                self._tenu = pile.enter_context(
+                    commun.verrou(self._verrou.parent, self._verrou.name)
+                )
+            except commun.OccupeError as occupe:
+                raise ImportRefuseError(
+                    f"un départ, un arrêt ou une copie de l'unité est en cours ({occupe})"
+                ) from occupe
+            pile.callback(setattr, self, "_tenu", None)
+            try:
+                commun.executer_commande(self._commandes["verifier"], garder=self._tenu)
+            except (commun.RelaisError, OSError, subprocess.SubprocessError) as erreur:
+                raise ImportRefuseError(f"contrôle de l'unité : {erreur}") from erreur
+            yield
 
     def demarrer(self) -> None:
-        commun.executer_commande(self._commandes["demarrer"])
+        commun.executer_commande(self._commandes["demarrer"], garder=self._tenu)
 
     def redemarrer_refresh(self) -> None:
-        commun.executer_commande(self._commandes["redemarrer_refresh"])
+        commun.executer_commande(self._commandes["redemarrer_refresh"], garder=self._tenu)
 
     def arreter(self) -> None:
-        commun.executer_commande(self._commandes["arreter"])
+        commun.executer_commande(self._commandes["arreter"], garder=self._tenu)
 
     def cli(self, arguments: list[str]) -> tuple[int, str]:
         return self._cli(arguments)
@@ -466,8 +500,9 @@ class Import:
             raise ImportRateError(f"l'utilisateur {nom} n'existe pas après sa création")
 
     def rendre_les_roles_laisses(self) -> None:
-        """Avant tout, les rôles qu'un passage tué (SIGKILL, une machine qui s'éteint) n'a pas
-        rendus. Ses conteneurs tournent peut-être encore, et `demarrer` refusera plus bas :
+        """Juste après le contrôle de l'unité, les rôles qu'un passage tué (SIGKILL, une
+        machine qui s'éteint) n'a pas rendus. Ses conteneurs tournent peut-être encore, et
+        `demarrer` refusera plus bas :
         c'est sur leur base que la ligne de commande de Refresh les rend. Aucun code n'est
         une faute ici (SENS_DU_CODE) : un utilisateur qui n'existe pas encore (1), une base
         qu'aucun PostgreSQL ne sert (139), un réseau de la base qui n'existe pas encore (125,
@@ -649,6 +684,17 @@ class Import:
             raise ImportRefuseError(cause) from erreur
 
     def _lancer(self) -> dict:
+        """D'abord les services de l'unité arrêtés, sous le verrou commun, tenu jusqu'à la fin:
+        une ligne de commande de Refresh pendant que l'unité tourne remplacerait le travailleur
+        de fond de son Refresh (`WorkerManager.cs:97`, labo final du 7 décembre 2026), et
+        l'unité ne doit pas partir pendant l'import. Ensuite seulement la première ligne de
+        commande de Refresh (`rendre_les_roles_laisses`) et les conteneurs."""
+        with self.lanceur.sans_l_unite():
+            self.journal(etape="unite", sens="services arrêtés, verrou commun tenu jusqu'à la fin")
+            self.rendre_les_roles_laisses()
+            return self._travailler()
+
+    def _travailler(self) -> dict:
         debut = self.horloge()
         bilan: dict[str, Any] = {
             "niveaux_du_plan": len(self.plan),
@@ -662,7 +708,6 @@ class Import:
                 self.journal(
                     etape="meme-racine", id_archive=n["id_archive"], racine_de=n["meme_racine_que"]
                 )
-        self.rendre_les_roles_laisses()
         try:
             self.lanceur.demarrer()
         except signaux.Interrompu:

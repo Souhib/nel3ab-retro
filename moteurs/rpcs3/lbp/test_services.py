@@ -40,7 +40,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from moteurs.rpcs3.lbp import comptes, preparer, services
+from moteurs.rpcs3.lbp import commun, comptes, preparer, services
 from moteurs.rpcs3.lbp import essai_docker as essai
 from moteurs.rpcs3.lbp.essai_docker import FauxDocker
 
@@ -534,6 +534,7 @@ class Verrou(Essai):
         horloge = Horloge()
         commandes = (
             ("demarrer", lambda d: self.demarrer(d, horloge), services.REFUS),
+            ("import-verifier", lambda d: services.import_verifier(self.r, d), services.REFUS),
             (
                 "import-demarrer",
                 lambda d: services.import_demarrer(
@@ -565,6 +566,32 @@ class Verrou(Essai):
         self.assertIn("tient", self.sortie.getvalue())
         # Le départ de l'unité attend le verrou, au plus ATTENTE_VERROU_S.
         self.assertEqual(horloge.t, 0)
+
+    def test_le_verrou_passe_par_le_parent_se_reprend_sans_attendre(self):
+        """L'import tient le verrou commun et passe son descripteur (VARIABLE_VERROU) à ses
+        commandes: elles le reprennent sans l'attendre, et ne le rendent pas en sortant.
+        Les jumeaux: une variable qui nomme un autre fichier, ou un descripteur du même
+        fichier que personne ne passe (un autre ouvert, tenu par un autre), ne donnent rien."""
+        self.assertEqual(services.VARIABLE_VERROU, commun.VARIABLE_VERROU)
+        fd = self.tenir()
+        with mock.patch.dict(os.environ, {services.VARIABLE_VERROU: str(fd)}):
+            with services.verrou(self.r, attente=0):
+                pass
+            self.assertEqual(services.import_verifier(self.r, faux_docker()), 0)
+        autre = os.open(self.r.etat / services.VERROU, os.O_RDWR)
+        self.addCleanup(os.close, autre)
+        with self.assertRaises(BlockingIOError):
+            fcntl.flock(autre, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        ailleurs = os.open(self.r.etat / "ailleurs", os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, ailleurs)
+        for valeur in (str(ailleurs), str(autre), "", "-1", "9999"):
+            with (
+                self.subTest(variable=valeur),
+                mock.patch.dict(os.environ, {services.VARIABLE_VERROU: valeur}),
+                self.assertRaisesRegex(services.RefusError, "tient"),
+                services.verrou(self.r, attente=0),
+            ):
+                pass
 
     def test_l_attente_du_verrou_est_bornee(self):
         self.tenir()
@@ -1044,8 +1071,26 @@ class Import(Essai):
         self.assertEqual(services.import_arreter(self.r, docker), 0)
 
     def test_chaque_commande_d_outils_json_est_une_action_des_services(self):
-        """`preparer.COMMANDES_IMPORT` nomme trois actions que ce module accepte."""
+        """`preparer.COMMANDES_IMPORT` nomme quatre actions que ce module accepte."""
+        self.assertEqual(len(preparer.COMMANDES_IMPORT), 4)
         self.assertLessEqual(set(preparer.COMMANDES_IMPORT.values()), set(services.ACTIONS))
+
+    def test_le_controle_de_l_import_refuse_tant_que_l_unite_tourne(self):
+        """`import-verifier`, le premier geste de l'import: l'unité qui tourne, un refus (10)
+        qui la nomme, sans rien lancer. Le jumeau: l'unité arrêtée, 0, toujours sans rien
+        lancer; la commande ne fait que regarder."""
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), 0)
+        avant = len(docker.lances())
+        self.assertEqual(services.import_verifier(self.r, docker), services.REFUS)
+        self.assertIn("les services de l'unité tournent", self.sortie.getvalue())
+        self.assertEqual(len(docker.lances()), avant)
+        self.assertEqual(services.arreter(self.r, docker), 0)
+        avant = len(docker.appels)
+        self.assertEqual(services.import_verifier(self.r, docker), 0)
+        self.assertEqual(
+            {tuple(a[:2]) for a in docker.appels[avant:]}, {("docker", "version"), ("docker", "ps")}
+        )
 
 
 class Sauvegarder(Essai):

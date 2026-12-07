@@ -40293,6 +40293,113 @@ attendu, sans précondition. (Recomptés dans leurs journaux le soir même :
 la première version disait « 21 pages » pour 21 passages.) Celui du salon
 n'a pas tourné : son banc et son pilote n'ont pas changé.
 
+### 7 décembre 2026, l'après-midi : une manette par joueur assis, pas quatre
+
+Le propriétaire jouait seul à LittleBigPlanet, et le jeu a fait entrer quatre
+Sackboy, les petits personnages en tissu du jeu, un par manette. Sa phrase :
+« on a directement 4 sacboy, alors que je joue tout seul, faudrait que les
+consoles ne détectent pas le nombre de joueur si y'en a pas qui sont
+connecté ».
+
+**D'où viennent les quatre.** Chaque salle externe crée quatre manettes
+virtuelles au départ (`pads.py`, par uinput, l'interface du noyau qui fabrique
+des périphériques d'entrée), et les donne toutes les quatre au moteur, pour
+toute la partie. Le moteur les voit branchées ; le jeu compte quatre joueurs.
+Pourtant le worker sait déjà qui est assis : depuis septembre, il écrit dans
+chaque salle externe un fichier `seats` qui nomme les places à brancher. Une
+place prise y entre tout de suite, une place quittée en sort 5 secondes plus
+tard (le temps qu'une page rechargée reprenne sa place), et la place 1 y reste
+quand personne n'est assis. Ryubing, l'émulateur de la Switch, lit ce fichier
+grâce à un correctif ; aucun autre moteur ne le lisait.
+
+**Trois idées, une retenue.** L'étude du matin en pesait trois. Créer la
+manette seulement quand quelqu'un s'assoit demandait d'ouvrir au moteur tout
+le dossier des périphériques de la machine, clavier compris : refusé, la
+manette virtuelle existe justement pour que le moteur ne touche à rien de
+réel. Brancher au départ les seules places déjà prises laissait sans manette
+un joueur arrivé en retard. Restait la troisième : la manette existe, mais
+elle est « débranchée » pour le moteur. Le propriétaire a répondu à six
+questions : la PS3 d'abord, « mais fait bien tout » ; une page partie depuis
+5 secondes débranche aussi la manette pour le jeu ; aucune règle spéciale
+pour la manette 1, le joueur passera lui-même sur la place 1 ; la PS4 et la
+Xbox 360 dans les deux sens, « comme une vraie console » ; ni GameCube, ni
+Wii, ni PS2 pour l'instant ; et un labo avec captures avant toute mise en
+service.
+
+**Le labo du mécanisme a tranché, moteur par moteur.** RPCS3, l'émulateur de
+la PS3, vérifie à chaque passage qu'il peut encore lire le fichier de chaque
+manette (son nœud, `/dev/input/eventN`). Si on retire au nœud ses droits
+(mode 0000), RPCS3 écrit que la manette est partie, et le jeu la voit
+partir ; on remet les droits (0600), elle revient. Sur les captures, avec la
+seule place 1 branchée, LittleBigPlanet n'a fait entrer qu'un Sackboy, au
+lieu de quatre sans le changement. Un piège sérieux est apparu : RPCS3 ne
+cherche ses manettes qu'au démarrage de son fil des manettes (l'`Init`). Un
+nœud illisible à ce moment-là n'est plus jamais pris. Or Black Ops II change
+de programme en pleine partie (un « exitspawn ») et RPCS3 refait alors son
+`Init` 1,2 à 1,9 seconde plus tard : un suiveur qui attendait l'`Init` pour
+tout rouvrir arrivait trop tard, et les places 2 à 4 étaient perdues pour la
+suite. Il faut tout rouvrir dès la ligne qui annonce l'arrêt du programme.
+
+Pour shadPS4 (la PS4) et Xenia (la Xbox 360), le mode ne suffisait pas :
+ils passent par SDL, une bibliothèque qui garde une manette ouverte tant que
+son chemin existe. Ce qui a marché : chaque manette entre dans le conteneur
+sous un autre nom, `/dev/nel3ab/p1` à `p4`, le dossier `/dev/input` du
+moteur devient un petit dossier en mémoire (un tmpfs) qui lui appartient, et
+on y pose un lien symbolique par place prise. SDL surveille ce dossier par
+inotify, le service du noyau qui prévient d'un fichier créé ou effacé : le
+lien posé, la manette arrive ; le lien retiré, elle part. Cuphead a affiché
+« WIRELESS CONTROLLER DISCONNECTED » au départ du joueur 2, puis repris seul
+à son retour. Rien de plus n'est ouvert au moteur : un lien ne peut mener
+qu'à une manette qu'il tient déjà.
+
+**Ce qui a été construit.** Un seul « suiveur de places »
+(`spikes/switch-room/manettes_branchees.py`), dans les outils que chaque
+salle monte, lancé par le lanceur du moteur avant le moteur lui-même, dans
+son conteneur et sous son compte. Il relit `seats` dix fois par seconde. Pour
+RPCS3, il attend les quatre lignes « Evdev device N connected » qui suivent
+l'`Init`, puis passe en 0000 le nœud d'une place libre ; il rouvre tout dès
+l'annonce d'un arrêt. La garde du lanceur vérifie aussi « Keep pads
+connected: false », le réglage de RPCS3 sans lequel une manette ne se
+débranche jamais pour le jeu. Pour shadPS4 et Xenia, il pose et retire les
+liens, et le lanceur refuse de lancer le moteur si le suiveur n'est pas en
+place, sur le code 150 : sans liens, le jeu n'aurait aucune manette. Une
+panne du suiveur branche les quatre manettes, comme avant : des Sackboy en
+trop valent mieux qu'un joueur assis sans manette. La salle Xbox 360 en
+service passe encore par l'ancien script de la Switch : la fonction qui
+choisit la forme des manettes y a une copie, comparée à celle du socle par
+un essai.
+
+**Les essais.** Un faux RPCS3 a été écrit pour se conduire comme le vrai :
+un nœud illisible à son `Init` n'est jamais pris. Avec lui, chaque erreur
+possible a été réintroduite exprès, et chaque fois l'essai qui la vise est
+devenu rouge : brancher trop tôt, ignorer l'arrêt du programme (l'échec du
+labo), garder la manette 1, oublier de retirer un lien, lancer un moteur SDL
+sans liens. Un essai a rougi pour une raison inattendue : pour reconnaître un
+journal remplacé, le suiveur comparait le numéro d'inode du fichier (le
+numéro que le système de fichiers donne à chaque fichier) avant et après.
+Le dossier temporaire a donné au nouveau fichier le numéro que l'ancien
+venait de libérer. Le suiveur garde maintenant le journal ouvert : tant
+qu'il le tient, son numéro ne peut pas resservir.
+
+**Le labo de mise en service.** Le code de la branche, figé, a tourné dans
+de vrais conteneurs, le suiveur lancé par les vrais lanceurs. LittleBigPlanet
+avec la seule place 1 : un Sackboy à la scène du projecteur, puis un second
+quand la place 2 s'est branchée, et la manette 2 coupée quand elle est
+partie. Avec les quatre places prises, quatre entrées. Cuphead et Sonic,
+celui-ci par le script que la salle Xbox 360 lance vraiment : chaque
+manette ajoutée ou retirée a été vue par le moteur en 1 à 30 millisecondes.
+Onze minutes, de 16h32 à 16h43 UTC, et rien du labo n'est resté sur la
+machine.
+
+**Ce qui n'est pas prouvé.** LittleBigPlanet dans un vrai niveau, les deux
+autres LittleBigPlanet, une salle en ligne. Un autre jeu qui changerait de
+programme plus vite que Black Ops II. La vibration jusqu'au téléphone après
+un rebranchement. Le passage d'un joueur sur la place 1, lu dans le code de
+la page et pas conduit dans un navigateur. Et une chose à dire au
+propriétaire : dans Cuphead, un joueur parti plus de 5 secondes bloque la
+partie sur « reconnectez la manette », comme une vraie console. C'est ce
+qu'il a demandé. ADR D85.
+
 ### 7 décembre 2026, le soir : un Sackboy que personne n'a habillé
 
 À sa première partie de LittleBigPlanet 1, le propriétaire a trouvé Sackboy
@@ -41435,6 +41542,28 @@ défiler.
 **Rétrécir (`flex`)** : dans une boîte flexible (`display: flex`), quand les
 enfants ne tiennent pas, le navigateur les réduit chacun en proportion de
 sa taille. `flex: none` interdit à un enfant de rétrécir.
+
+**exitspawn** : le geste d'un jeu PS3 qui arrête son programme pour en
+lancer un autre, par exemple Black Ops II qui passe de son menu à son mode
+multijoueur. RPCS3 arrête alors l'émulation et la relance dans le même
+processus.
+
+**inode** : la fiche qu'un système de fichiers Linux tient pour chaque
+fichier, avec un numéro. Un nom de fichier mène à une inode ; un numéro
+libéré peut resservir tout de suite pour un autre fichier.
+
+**inotify** : le service du noyau Linux qui prévient un programme quand un
+fichier est créé, effacé ou modifié dans un dossier qu'il surveille.
+
+**Mode (d'un fichier)** : les droits de lecture et d'écriture d'un fichier,
+écrits en chiffres : 0600, son propriétaire seul lit et écrit ; 0000,
+personne. `chmod` le change.
+
+**Sackboy** : le personnage en tissu de LittleBigPlanet. Le jeu en fait
+entrer un par manette branchée.
+
+**tmpfs** : un dossier tenu en mémoire, vide à chaque montage, qui disparaît
+avec le conteneur.
 
 ### Les mots du thème rétro (novembre 2026), dans l'ordre alphabétique
 

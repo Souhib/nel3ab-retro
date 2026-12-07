@@ -829,6 +829,14 @@ machine".
   run green. The same review found 22 of the lobby's page tests skipping
   silently once Node left the Python job. A step publishes only what its own
   command ran, and a skip that CI relies on is an error there.
+- **An inode number names a file only while something holds it.** On
+  2026-12-07 the seat follower told a replaced RPCS3.log from the old one by
+  `(st_dev, st_ino)`, compared after closing the file. Its test deleted and
+  recreated the log, the temporary file system gave the new file the number
+  it had just freed, and the follower read the new log from the old offset.
+  Keep the file open while comparing (`JournalSuivi` in
+  `spikes/switch-room/manettes_branchees.py`), and test a replacement where
+  numbers are reused.
 - A test that cannot fail is worse than no test: it advertises coverage that does
   not exist.
 

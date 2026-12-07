@@ -51,6 +51,7 @@ Xenia : elle reste locale, comme les clés de la Switch.
 | Fichier | Ce qu'il dit |
 |---|---|
 | `xenia-horodate.log` | tout le journal de Xenia, chaque ligne avec l'heure UTC et l'horloge monotone |
+| `manettes-branchees.jsonl`, `manettes-branchees.err` | le suiveur des places (ADR D85) : chaque lien de manette posé ou retiré, et ses erreurs ; ajoutés à chaque départ, comme le journal horodaté |
 | `xenia/xenia.log` | le même journal, sans heure, écrit par Xenia |
 | `captures/*.png` | une capture de l'écran toutes les `captures_s` secondes (30 par défaut) |
 | `captures/grim.log` | les erreurs de l'outil de capture, s'il y en a |
@@ -103,6 +104,22 @@ se perdre pour de bon : l'image s'est figée au bout de 40 secondes le
 présente lui-même, sauf pendant une fenêtre ou une notification de Xenia à
 l'écran ; d'où les notifications coupées. Le récit est dans le carnet,
 entrée « 21 novembre au soir : l'image de Sonic se fige, le jeu continue ».
+
+## Les manettes des places libres (ADR D85)
+
+La salle passe les quatre manettes sous `/dev/nel3ab/p1` à `p4`, avec un
+`/dev/input` en mémoire au compte du moteur. `xenia.sh` lance le suiveur des
+places avant Xenia : il y pose un lien par place prise dans le fichier `seats`
+du worker, et le retire quand la place se vide (5 s après le départ d'une
+page). Xenia voit la manette arriver ou partir en quelques millisecondes
+(« OnControllerDeviceAdded », « OnControllerDeviceRemoved » dans
+`xenia-horodate.log`). Sans le suiveur en place, la partie ne part pas
+(sortie 150). Le choix vient du plan (`manettes_par_liens` dans
+`docker/xbox360-room.py`, et dans `moteurs/xenia` pour le canari), et la forme
+des `--device` de `controller_devices`, dont `switch-room.py` garde une copie
+comparée à celle du socle. Non prouvé : l'effet des quatre profils connectés
+d'office quand trois manettes sont débranchées, et le message de reconnexion
+de Sonic.
 
 ## Ce qui n'est pas prouvé
 

@@ -10784,3 +10784,279 @@ needs sudo.
    date, and a game without one shows the grey line.
    `journalctl -u nel3ab-control | grep "liste stricte"` stays empty;
    otherwise it names the console whose root the lobby does not read.
+
+### D83: reserved for the « ma sauvegarde » work site, written in its own branch, 2026-12-07
+
+This number belongs to `chantier/ma-sauvegarde`, which writes its decision in
+its own branch. The line holds the place so that D85 below keeps the order
+`tools/adr-numeros.py` requires. At the merge, the owner's D83 replaces this
+line; a second `### D83` would stop `just docs`.
+
+### D84: reserved for another work site of 2026-12-07, written in its own branch
+
+The task that wrote D85 named D83 and D84 as taken by other work sites. This
+line holds D84 for the same reason as D83 above, and leaves at the merge.
+
+### D85: An empty seat is an unplugged controller for RPCS3, shadPS4 and Xenia, read from the worker's `seats` file, 2026-12-07
+
+**Status.** Written on `chantier/manettes-branchees` (71dc6cc for the code,
+549c266 for the golden files), tried on a frozen copy of 549c266 the same
+afternoon (« Implementation lab » below). Not merged, not in service: the
+order of going live is at the end.
+
+**Context.** The owner, 2026-12-07, playing LittleBigPlanet 1 alone: « on a
+directement 4 sacboy, alors que je joue tout seul, faudrait que les consoles
+ne détectent pas le nombre de joueur si y'en a pas qui sont connecté ». Every
+external room gives its engine four virtual pads (`pads.py`), connected for
+the whole game. The worker already writes, in every external room, the seats
+it wants connected: `/pads/seats` (`Connected` and `write_seats`,
+`ingress.rs`). A taken seat is in it at once, a left seat 5 s later
+(`SEAT_GRACE`), and seat 1 when nobody sits. Ryubing reads that file since
+2026-09-10 (`ryubing-seats.patch`); no other engine did.
+
+The study (`nel3ab-labo/manettes-branchees/proposition.md`) proposed three
+options: (a) a pad exists only while its seat is taken, (b) the pad exists but
+is unplugged for the engine, (c) only the seats taken at start. The owner's
+answers to its six questions, the same day:
+
+1. PS3 first, for LittleBigPlanet: « oui mais fait bien tout ».
+2. A pad whose page left 5 s ago is unplugged for the game too: « oui ».
+3. Keep pad 1 connected when 1P is empty and 2P plays: no, « Je pense c'est
+   mieux que la personne switch elle même sur la manette 1 dans ce cas la ».
+   No rule for seat 1: the file as the worker writes it.
+4. PS4 and Xbox 360: « Tant qu'elle est branché elle reste si elle part elle
+   se débranche dans l'idéal comme une vraie console ». Both ways.
+5. GameCube, Wii and PS2: « Pour l'instant oui on le fait pas ».
+6. A LittleBigPlanet lab with captures, the Sackboy count and its twin,
+   before going live: « oui ».
+
+**Mechanism lab** (`nel3ab-labo/manettes-branchees/labo-mecanisme/rapport.md`,
+14:57 to 15:58 UTC, frozen `main` 60f43c3, real room scripts, production
+engines and images, no production room running):
+
+- RPCS3 0.0.44-20683-26c0f450 tests `access(R_OK)` on each bound node at each
+  pass: a container node set to 0000 gives « Joystick … is not present or
+  accessible anymore » then « Evdev device N disconnected », and 0600 gives
+  « Opened joystick » then « Evdev device N connected », in 0 to 72 ms. The
+  host node stays 0600: the container node is another inode.
+- LittleBigPlanet 1, read on captures whose scene was checked: twins A1 and
+  F0 with no follower, four Sackboy at the intro's projector and in the pod;
+  seat 1 alone (B1, F1), one; seat 2 alone (G1), one, moved by pad 2. The game
+  also sends a 255 rumble to each pad whose Sackboy enters.
+- During play, a plugged seat makes a Sackboy enter with no press; an
+  unplugged one leaves its Sackboy on screen, still, at least 19 s, and the
+  game does not pause, seat 1 included. Replugged, the pad takes back the
+  same Sackboy, and rumble comes back.
+- A node unreadable at an `Init` of the pad thread is never bound after it.
+  Black Ops II changes program (exitspawn) and RPCS3 runs a new `Init` 1.2
+  to 1.9 s after `_sys_process_exit2`: a follower that reopened the nodes
+  only at the new `Init` lost seats 2 to 4 for good (red twin E0); one that
+  reopens at « SYS: Stopping emulator » or `_sys_process_exit2(` kept them
+  (E1).
+- A `chmod` does not remove an open SDL controller (Cuphead and Sonic
+  twins): SDL drops a device only when its path disappears (IN_DELETE of its
+  inotify watch on /dev/input) or answers ENODEV. What worked, both ways: the
+  four nodes enter the container as /dev/nel3ab/p1..p4 (the same `--device`,
+  another path), /dev/input is an empty tmpfs of the engine's account, and a
+  follower places or removes one link per seat. Cuphead: Mugman joins, then
+  « WIRELESS CONTROLLER DISCONNECTED, Player 2 », then resumes. Sonic: 2P
+  joins, an unplugged pad stops acting, and acts again once replugged.
+  Inside the container: no capability, `NoNewPrivs: 1`, `mknod` refused, and
+  `docker inspect` shows only the render node and the four pads as devices.
+
+**Decision.** Option (b), one follower for three engines.
+
+1. **One seat follower, in the room's tools.**
+   `spikes/switch-room/manettes_branchees.py`, mounted as `/probe` in every
+   external room, runs inside the engine's container under its account,
+   started by the engine's launcher before its `exec`: it has no right the
+   engine lacks. It reads `/pads/seats` every 100 ms, strictly (numbers 1 to
+   4, distinct, at least one, 64 bytes at most), and `/pads/devices.json`
+   (four distinct `/dev/input/eventN`). It returns to the launcher once in
+   place (exit 0, or 1 with its reason), and its child follows the game until
+   the launcher's process, which `exec` keeps for the engine, ends.
+2. **RPCS3 (`noeuds`): the node's mode.** `rpcs3.sh` starts it after
+   yesterday's log is put away. It leaves the four nodes readable until the
+   four « Evdev device N connected » that follow an « Input: Using input
+   configuration », then sets 0000 for an empty seat and 0600 for a taken
+   one. At `_sys_process_exit2(`, `exitspawn(` or « SYS: Stopping emulator »
+   it reopens all four at once, and waits for the next `Init`. A refusal
+   (unreadable `devices.json`, missing node) leaves the four pads plugged, as
+   before D85, and the game starts. The Docker command does not change: the
+   PS3 golden files are untouched.
+3. **« Keep pads connected: false » is checked.** It is RPCS3's default,
+   which the room does not write, and the only reason a node change reaches
+   the game (`PadHandler.cpp:883-894`). `rpcs3.sh` gives it to the guard as a
+   `--reglage`, like the shader mode (D72): another value is written in
+   `garde.json` and on the engine's output, the game goes on. The per-game
+   base of 2026-11-30 names no such key.
+4. **shadPS4 and Xenia (`liens`): one link per taken seat.**
+   `EngineLaunch.manettes_par_liens`, false by default, is set by the PS4
+   plan (`moteurs/shadps4`) and both Xbox 360 plans (`docker/xbox360-room.py`,
+   which the service runs, and the socle canary `moteurs/xenia`).
+   `controller_devices` turns it into `--device <host>:/dev/nel3ab/pN`,
+   `--tmpfs /dev/input:uid=…,gid=…,mode=0755` and
+   `-e NEL3AB_MANETTES_PAR_LIENS=1`: one decision gives both the Docker form
+   and the launcher's switch, so they never disagree. The function has an
+   identical copy in `docker/switch-room.py`, whose `serve` the Xbox 360 room
+   in service still runs; `test_differentiel.py` compares the two. The link
+   keeps the host node's name, the one `SDL_JOYSTICK_DEVICE` lists. No
+   capability, no device rule and no mount of the host's /dev is added: a
+   link can only lead to a node the engine already holds.
+5. **An SDL engine never starts without its links.** `shadps4.sh` (through
+   `commun.sh`) and `xenia.sh` exit 150 when the follower is not in place.
+   150 is 128 + SIGTTOU, a signal that stops a process without ending it, and
+   no engine or tool around it gives that code (shadPS4 0, 133 or 255,
+   python3 1 or 2, Docker 125 to 127, the guard 154, a forced stop 137). The
+   follower's first pass must succeed whole: a /dev/input where it can place
+   nothing refuses at once instead of waiting.
+6. **A failure never leaves a seated player without a pad.** An unreadable
+   or malformed `seats` plugs all four; an exception plugs all four before
+   the follower exits, with its traceback in the slot. The cost is the
+   pre-D85 behaviour: extra pads, and in LittleBigPlanet extra Sackboy.
+7. **Where it writes.** `manettes-branchees.jsonl` in the slot, one JSON line
+   per change (seats read, node or link changed, RPCS3's binding, an error
+   written once in a row), put away like the engine's logs by the PlayStation
+   launchers (eight kept) and appended to by `xenia.sh`, like its own
+   timestamped log. `manettes-branchees.err` takes the follower's error output,
+   never /dev/null.
+8. **Unchanged.** The worker, `pads.py`, the Switch (Ryubing reads `seats`
+   itself), the Switch 2 (one pad), the PS2 (PCSX2 has no lever without a
+   patch), GameCube and Wii (the owner's answer 5). The Docker commands of the
+   Switch, Switch 2, PS2 and PS3 rooms are unchanged; 23 PS4 and Xbox 360
+   golden files change by the same six lines.
+
+**Seat 1** (answer 3). A free seat in the room's row is a button that takes
+it: `gesteDe` gives « prendre » for a free seat (`front/src/lib/places.ts`),
+the button calls `session.input.take(port)` (`App.tsx`), which reopens the
+input socket with `&take=N` (`media/input.ts`), and `take_seat` takes the
+named seat (`core/crates/transport/src/browser/pad.rs`). Its name is « Place
+1, libre : la prendre » (`PLACES.libre`). Read in the code, not driven in a
+browser for this decision. The pad of seat 1 plugs at once; the left seat
+unplugs 5 s later.
+
+**Tests** (rule 4; each named mutant was applied and seen red on its test,
+then restored):
+
+- `spikes/switch-room/test_manettes_branchees.py` (19 tests, in
+  `playstation-test` and `switch-capture-test`): `seats` read strictly, and
+  its twins; `devices.json` refused unless four distinct event nodes; the
+  binding read on the real lines of the lab's RPCS3.log (a « connected »
+  before any `Init` does not count, the start's exitspawn exports are not a
+  stop); the log read across a replacement that reuses the inode number; an
+  exception plugs all; links in both directions, a foreign file under a
+  seat's name replaced, an unwritable /dev/input refused.
+- `spikes/playstation/test_lanceurs.py` runs `rpcs3.sh` with a fake RPCS3
+  that binds and follows its nodes as the real one does: unreadable at
+  `Init` means never bound. Seat 1 alone unplugs 2 to 4, never 1; « 1 2 »
+  plugs 2; « 2 » unplugs 1 (no rule for seat 1); four taken seats unplug
+  nothing; an `Init` one second late still binds four; an exitspawn rebinds
+  four at its new `Init` and the seats apply again; « Keep pads connected:
+  true » is reported; a refused follower leaves the game and four pads, its
+  reason in the slot. `shadps4.sh` sees only taken seats at start and follows
+  both ways; without the variable, nothing happens; without placeable links,
+  150 and the engine never ran. `spikes/xbox360/test_xenia_sh.py` does the
+  same for `xenia.sh`. `moteurs/socle/test_manettes.py` pins both Docker
+  forms; `docker/test_salles_dore.py` checks them in each console's normal
+  scenario, with four new bench mutants (each plan's flag, the tmpfs).
+- Mutants seen red: applying `seats` before the binding; no reaction to the
+  stop (the lab's v1, E0); a binding counted before any `Init`; seat 1 always
+  plugged; no « Keep pads connected » check; `shadps4.sh` and `xenia.sh`
+  starting without links; links added but never removed; no plug-all on
+  exit; a duplicate seat accepted; an unreadable `seats` plugging nothing; a
+  tolerant first pass of the links; the exitspawn exports taken for a stop.
+
+**Implementation lab** (`nel3ab-labo/manettes-branchees/labo-mise-en-service/`,
+16:32 to 16:43 UTC, frozen copy of 549c266 (`depot-549c266/`, 1,671 files),
+the mechanism lab's tools copied with their paths changed; 430 guard checks,
+no refusal, Jellyfin never transcoding, no CI job; other labs' containers
+`ps-essai-refa-*` ran from 16:41, untouched). This time the follower ran as
+the room runs it, launched by `rpcs3.sh`, `shadps4.sh` and `xenia.sh` in the
+real containers:
+
+- **i1, LittleBigPlanet 1, seat 1 alone.** `Init` at 0.48 s of RPCS3, four
+  « connected » at 0.62 s; the follower set the three free nodes to 0000 in
+  the pass that read the fourth, and RPCS3's three « disconnected » came
+  0.07 to 0.11 s after its last « connected » (its own clock);
+  `cellPadInit(max_connect=7)` at 1:15. One entry rumble, seat 1, at 163.2 s;
+  the projector scene at 166.4 s shows one Sackboy
+  (`runs/i1/shots/petit-p-0166.4s-projecteur-un.png`), where the mechanism
+  lab's twin F0 showed four on the same scene. « 1 2 »: the follower's 0600
+  12 ms after `seats`, RPCS3's « Opened joystick 'nel3ab mb-i1 P2' », an
+  entry rumble for seat 2 1.4 s later; during a move of pad 2 two Sackboy
+  stand side by side (`p-0217.0s`). « 1 »: « Evdev device 1 disconnected ».
+  The final stop reopened all four (« arret »), then the follower ended.
+  No `garde.json`: the shader mode and « Keep pads connected: false » were
+  read as expected. `manettes-branchees.err` empty.
+- **i4, the four-seat twin.** Four « connected », no unplug, four entry
+  rumbles at 92.7, 94.0, 94.2 and 94.4 s. A capture shows several Sackboy
+  overlapping; a clean count of four on one capture was not obtained here
+  (the camera zoomed out in the dark): the clean four are A1 and F0.
+- **c1, Cuphead, PS4, seat 1 alone.** shadPS4: « 1 controllers are currently
+  connected » at start. « 1 2 »: link placed, « 2 controllers », « Gamepad
+  registered for slot 1 » 19 ms later; « 1 »: « 1 controllers » 1 ms after
+  the removal; « 1 2 »: slot 1 again, 30 ms. In the container: two links in
+  a /dev/input owned by the engine, four nodes under /dev/nel3ab in 0600,
+  `CapPrm`, `CapEff`, `CapBnd` zero, `NoNewPrivs: 1`.
+- **x1, Sonic, Xbox 360, through `docker/xbox360-room.py`** (the script and
+  the `serve` of `switch-room.py` the service runs; the mechanism lab used
+  the socle canary). Xenia (SDL 3.4.8): « Added at index 0 »; « 1 2 »: index
+  1, 3 ms after the link; « 1 »: « OnControllerDeviceRemoved »; « 1 2 »:
+  index 1; « 2 »: seat 1 removed; « 1 2 »: seat 1 back at index 0.
+  `docker inspect`: devices = the render node and the four pads under
+  /dev/nel3ab, `Tmpfs /dev/input`, no device rule, `CapDrop ALL`, no
+  `CapAdd`, `no-new-privileges`, network `none`, user 1000:1000, not
+  privileged.
+- Every room ended on code 0 when its stdin closed; no lab container, no
+  virtual pad « nel3ab mb-* » and no lab process remained at 16:42:50 UTC.
+  The lab wrote nothing under the production roots; the production black
+  box wrote 19 capture files there while the lab's engines ran (it watches
+  every engine on the machine), and the LittleBigPlanet services 16 files.
+
+**What players will see.**
+
+- LittleBigPlanet and other PS3 games: one Sackboy per seated player at the
+  game's pad initialisation. A player who arrives gets a Sackboy without a
+  press. One who leaves for more than 5 s leaves a still Sackboy, and the
+  game does not pause.
+- Cuphead and other PS4 games: a player gone more than 5 s blocks Cuphead on
+  « WIRELESS CONTROLLER DISCONNECTED » until a pad comes back, like a real
+  console. This is what the owner asked; it is to be told to them.
+- shadPS4 and Xenia give an arriving pad the first free console slot (read
+  in their sources, not tried): with seat 1 empty at start, seat 3 becomes
+  console player 1.
+
+**Not proven.**
+
+- LittleBigPlanet 1 in a level (outside the intro and the pod), LittleBigPlanet
+  2 and 3, and any online room (RPCN). How long an unplugged Sackboy stays.
+- The exitspawn margin for a game other than Black Ops II (1.2 to 1.9 s
+  seen): a game whose new `Init` came less than about 0.2 s after « Stopping
+  emulator » would lose its free seats until the next `Init`. A stop line
+  the follower misreads in the middle of a game (a game printing
+  « exitspawn( ») leaves all four pads plugged for the rest of the game, the
+  pre-D85 behaviour. The exitspawn path ran in the implementation only
+  against the fake RPCS3; the real one is the mechanism lab's E1.
+- Rumble on a phone after a reconnection; rumble of the SDL engines after a
+  replug. Sonic with signed-in profiles, and the effect of Xenia's four
+  profiles signed in at start while three pads are unplugged. Sonic's
+  reconnect message.
+- Taking seat 1 in a real page (read in the code). Four remote pages.
+- The follower's cost on the capture or the frame rate was not measured; it
+  reads two small files and the appended part of RPCS3.log ten times a
+  second.
+- `xenia.sh` appends its trace without putting it away, as it does its own
+  log.
+
+**Order of going live** (the owner's go, no room running):
+
+1. Merge by `git merge --ff-only`, with D83 and D84 here replaced by their
+   own work sites' decisions.
+2. Nothing to restart for the code: every external room reads its script,
+   the socle and `/probe` from the main tree at each start. The worker and
+   the lobby are untouched.
+3. First evening: a LittleBigPlanet room with one player, then a second
+   joining and leaving; read `manettes-branchees.jsonl` and RPCS3.log in the
+   slot. Then Cuphead and Sonic, each with a player leaving for more than
+   5 s.
+4. Rollback: `git revert` of the two commits; no state to undo.

@@ -91,6 +91,35 @@ s'étaient arrêtées sur des essais de minutage sans rapport, pendant que des
 salles PS3 du propriétaire chargeaient la machine. Les six contrôles rouges
 des pilotes touchés, rouges comme attendu. `save-options-test` vert.
 
+**Au 7 décembre, l'après-midi : les manettes branchées, écrites sur la branche
+`chantier/manettes-branchees` (code 71dc6cc, dorés 549c266), éprouvées par
+deux labos, ni fusionnées ni en service.** (Carnet : « 7 décembre 2026,
+l'après-midi : une manette par joueur assis, pas quatre ». ADR D85.) Une
+place libre est une manette débranchée pour RPCS3, shadPS4 et Xenia, d'après
+le fichier `seats` que le worker écrit déjà (la Switch le lit depuis
+septembre). Un suiveur de places (`spikes/switch-room/manettes_branchees.py`)
+tourne dans le conteneur du moteur, lancé par son lanceur. PS3 : le nœud d'une
+place libre passe en 0000 après la liaison de RPCS3, tout se rouvre à
+l'arrêt d'un programme (exitspawn), et la garde vérifie « Keep pads connected:
+false ». PS4 et Xbox 360 : les manettes entrent sous `/dev/nel3ab/pN`, un
+lien par place prise dans un `/dev/input` en mémoire au compte du moteur
+(`EngineLaunch.manettes_par_liens`, 23 fichiers dorés changés), et le lanceur
+refuse le départ sur 150 sans ses liens. Aucune règle pour la place 1. PS2,
+GameCube, Wii, Switch et Switch 2 inchangées. Le labo du mécanisme
+(`~/nel3ab-labo/manettes-branchees/labo-mecanisme/rapport.md`) : quatre
+Sackboy sans suiveur, un avec la seule place 1, et le jumeau rouge de
+l'exitspawn. Le labo de mise en service
+(`~/nel3ab-labo/manettes-branchees/labo-mise-en-service/`, 16h32 à 16h43 UTC,
+copie figée de 549c266) : un Sackboy à la scène du projecteur avec la seule
+place 1, un second branché puis débranché ; Cuphead et Sonic (par
+`xbox360-room.py`, le script en service) dans les deux sens, en 1 à 30 ms.
+L'ordre de mise en service est à la fin de D85 ; rien à relancer, les salles
+lisent leur script à chaque départ. À dire au propriétaire : dans Cuphead, un
+joueur parti plus de 5 s bloque la partie sur « reconnectez la manette ».
+Non prouvé : LittleBigPlanet en niveau, LBP2 et LBP3, une salle en ligne, un
+autre jeu qui change de programme, la vibration après un rebranchement
+jusqu'au téléphone, le passage à la place 1 dans une vraie page.
+
 **Au 7 décembre, la fin de matinée : la porte locale allégée, fusionnée dans
 `main` à 82c83be vers 13h50 UTC, sur le go du propriétaire.** (Carnet : « 7 décembre
 2026, fin de matinée : une porte locale plus légère ». ADR D82.) Sur décision du

@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from moteurs.rpcs3.lbp import commun, essai, importer, verifier
+from moteurs.rpcs3.lbp import commun, essai, importer, services, verifier
 from moteurs.rpcs3.lbp.test_importer import LanceurFaux, _Tampon, entree, plan_de
 
 
@@ -190,25 +190,47 @@ class Verifier(unittest.TestCase):
 
 
 class Chiffres(unittest.TestCase):
-    """ADR D84: les chiffres de l'archive arrivés dans les statistiques de chaque niveau."""
+    """ADR D84: les chiffres de l'archive arrivés dans les statistiques de chaque niveau: cœurs
+    et pouces égaux à ceux du fichier (lecture seule), joueurs uniques et parties au moins."""
 
-    setUp = Verifier.setUp
+    def setUp(self):
+        Verifier.setUp(self)
+        # Un sous-niveau d'archive: la liste du jeu ne le montre qu'à son éditeur.
+        self.plan[3]["sous_niveau"] = True
+        self.banc.refresh.niveaux[self.idents[self.plan[3]["racine"]]]["isSubLevel"] = True
+
     tearDown = Verifier.tearDown
 
     def chiffres(self) -> dict:
         return {
-            n["racine"]: {"hearts": 10 + i, "yay": 5, "boo": 1, "uniquePlays": 7}
+            n["racine"]: {
+                "hearts": 10 + i,
+                "plays": 100 + i,
+                "uniquePlays": 7,
+                "completions": 3,
+                "yay": 5,
+                "boo": 1,
+                "lbp1StarRating": None,
+            }
             for i, n in enumerate(self.plan)
             if n["meme_racine_que"] is None
         }
 
     def arrives(self, chiffres: dict) -> None:
+        """Ce qu'un recalcul de notre Refresh écrit, sans aucune relation réelle."""
         for racine, c in chiffres.items():
             self.banc.refresh.niveaux[self.idents[racine]].update(
-                hearts=c["hearts"], yayRatings=c["yay"], booRatings=c["boo"], uniquePlays=9
+                hearts=c["hearts"],
+                yayRatings=c["yay"],
+                booRatings=c["boo"],
+                uniquePlays=c["uniquePlays"],
+                playCount=c["plays"],
             )
 
-    def verifier_avec(self, chiffres: dict) -> dict:
+    def niveau(self, n: dict) -> dict:
+        return self.banc.refresh.niveaux[self.idents[n["racine"]]]
+
+    def verifier_avec(self, chiffres: dict | None) -> dict:
         with self.banc.relais() as reseau:
             return verifier.verifier(
                 self.plan, verifier.Verification(reseau, self.banc.horloge.dormir), chiffres
@@ -219,39 +241,83 @@ class Chiffres(unittest.TestCase):
         self.arrives(chiffres)
         rapport = self.verifier_avec(chiffres)
         self.assertTrue(rapport["bon"], rapport)
-        self.assertEqual(rapport["chiffres_en_dessous"], {})
+        self.assertEqual(rapport["chiffres_ecarts"], {})
+        self.assertEqual(
+            rapport["chiffres_regles"],
+            {
+                "egaux": ["boo", "hearts", "yay"],
+                "au_moins": ["plays", "uniquePlays"],
+                "non_lus": ["completions"],
+            },
+        )
 
-    def test_jumeaux_un_niveau_pas_encore_recalcule_ou_absent_du_fichier(self):
+    def test_une_partie_apres_l_archive_reste_bonne(self):
+        """Une partie LBP1 compte deux parties (`enterLevel` puis `play`) et un joueur unique."""
         chiffres = self.chiffres()
         self.arrives(chiffres)
-        a, b, c = self.plan[1], self.plan[8], self.plan[15]
-        self.banc.refresh.niveaux[self.idents[a["racine"]]]["hearts"] = 0
-        self.banc.refresh.niveaux[self.idents[b["racine"]]].update(booRatings=0, uniquePlays=6)
-        del chiffres[c["racine"]]
+        for n in (self.plan[0], self.plan[3]):
+            self.niveau(n)["playCount"] += 2
+            self.niveau(n)["uniquePlays"] += 1
+        rapport = self.verifier_avec(chiffres)
+        self.assertTrue(rapport["bon"], rapport)
+
+    def test_jumeaux_chaque_chiffre_faux_est_nomme(self):
+        chiffres = self.chiffres()
+        self.arrives(chiffres)
+        cas = {
+            self.plan[1]["id_archive"]: ({"hearts": 0}, ["hearts"]),
+            self.plan[2]["id_archive"]: (
+                {"hearts": 2 * chiffres[self.plan[2]["racine"]]["hearts"]},
+                ["hearts"],
+            ),
+            self.plan[3]["id_archive"]: ({"yayRatings": 6}, ["yay"]),
+            self.plan[4]["id_archive"]: ({"booRatings": 0}, ["boo"]),
+            self.plan[5]["id_archive"]: ({"booRatings": 2}, ["boo"]),
+            self.plan[6]["id_archive"]: ({"uniquePlays": 6}, ["uniquePlays"]),
+            self.plan[7]["id_archive"]: ({"playCount": 99}, ["plays"]),
+            self.plan[8]["id_archive"]: ({"hearts": "12"}, ["hearts"]),
+        }
+        par_id = {n["id_archive"]: n for n in self.plan}
+        for ident, (changes, _) in cas.items():
+            self.niveau(par_id[ident]).update(changes)
+        absent = self.plan[15]
+        del chiffres[absent["racine"]]
         rapport = self.verifier_avec(chiffres)
         self.assertFalse(rapport["bon"])
         self.assertEqual(
-            rapport["chiffres_en_dessous"],
+            rapport["chiffres_ecarts"],
             {
-                a["id_archive"]: ["hearts"],
-                b["id_archive"]: ["boo", "uniquePlays"],
-                c["id_archive"]: ["absent du fichier"],
+                **{ident: noms for ident, (_, noms) in cas.items()},
+                absent["id_archive"]: ["absent du fichier"],
             },
+        )
+
+    def test_des_parties_que_la_liste_ne_montre_pas_sont_nommees(self):
+        """Un chiffre non mesuré est dit absent, jamais compté juste."""
+        chiffres = self.chiffres()
+        racine = self.plan[0]["racine"]
+        publie = {"hearts": 10, "yayRatings": 5, "booRatings": 1, "uniquePlays": 7}
+        self.assertEqual(verifier.ecarts_de_chiffres(publie, racine, chiffres, {racine: 100}), [])
+        self.assertEqual(
+            verifier.ecarts_de_chiffres(publie, racine, chiffres, {}), ["plays non lues"]
         )
 
     def test_sans_les_chiffres_le_rapport_est_celui_d_avant(self):
         rapport = self.verifier_avec(None)
         self.assertTrue(rapport["bon"], rapport)
-        self.assertNotIn("chiffres_en_dessous", rapport)
+        self.assertNotIn("chiffres_ecarts", rapport)
+        self.assertNotIn("chiffres_regles", rapport)
         self.assertFalse(self.verifier_avec(self.chiffres())["bon"])
 
-    def test_l_option_chiffres_passe_les_niveaux_du_fichier(self):
+    def test_l_option_chiffres_lit_le_fichier_avec_les_regles_de_refresh(self):
         dossier = Path(tempfile.mkdtemp(prefix="lbp-verifier-"))
         self.addCleanup(shutil.rmtree, dossier, True)
         chemin_plan = dossier / "plan.json"
         importer.ecrire_plan(chemin_plan, self.plan, importer.LISTE_RETENUE)
         fichier = dossier / "chiffres.json"
-        fichier.write_text(json.dumps({"format": "x", "levels": self.chiffres()}))
+        fichier.write_text(
+            json.dumps({"format": services.FORMAT_CHIFFRES, "levels": self.chiffres()})
+        )
         vus = []
 
         def verifier_espion(plan, verification, chiffres=None):
@@ -264,10 +330,16 @@ class Chiffres(unittest.TestCase):
             mock.patch.object(commun, "Relais", return_value=contextlib.nullcontext(None)),
             mock.patch.object(verifier, "verifier", verifier_espion),
             contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
         ):
             arguments = ["--plan", str(chemin_plan)]
             self.assertEqual(verifier.principal([*arguments, "--chiffres", str(fichier)]), 0)
             self.assertEqual(verifier.principal(arguments), 0)
+            # Un fichier que Refresh refuserait: la vérification aussi.
+            fichier.write_text(json.dumps({"format": "x", "levels": self.chiffres()}))
+            self.assertEqual(
+                verifier.principal([*arguments, "--chiffres", str(fichier)]), commun.REFUS
+            )
         self.assertEqual(vus, [self.chiffres(), None])
 
 

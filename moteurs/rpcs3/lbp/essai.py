@@ -54,6 +54,8 @@ NOM_VALIDE = re.compile(r"^[A-Za-z0-9_-]{3,16}$")
 SHA1 = re.compile(r"^[a-f0-9]{40}$")
 TITRES_JEUX = {titre: commun.VERSIONS[jeu] for jeu, titre in commun.TITRES.items()}
 PATCHWORK = re.compile(r"^PatchworkLBP[123] 2\.\d+$")
+#: Ce qu'un niveau porte dans les listes du jeu et que `ApiGameLevelResponse` ne donne pas.
+JEU_SEULEMENT = frozenset({"playCount"})
 
 
 class Horloge:
@@ -458,6 +460,8 @@ class FauxRefresh:
                 "yayRatings": 0,
                 "booRatings": 0,
                 "uniquePlays": 0,
+                # Le total des parties: les listes du jeu le donnent (`playCount`), pas l'API v3.
+                "playCount": 0,
             }
             return ident
 
@@ -563,7 +567,8 @@ class FauxRefresh:
         )
 
     def _niveau_api(self, n: dict) -> dict:
-        return {**n, "publisher": {"username": n["publisher"]}}
+        api = {k: v for k, v in n.items() if k not in JEU_SEULEMENT}
+        return {**api, "publisher": {"username": n["publisher"]}}
 
     def _api(self, methode, route, requete, corps, qui_api, adresse):
         u = self.utilisateurs.get(qui_api) if qui_api else None
@@ -736,16 +741,37 @@ class FauxRefresh:
             vus = self.visibles(choisis, u["nom"])
             if jeu == 0:
                 vus = [n for n in vus if n["gameVersion"] == 0]
-            debut = max(0, int(requete.get("pageStart", ["1"])[0]) - 1)
-            taille = max(0, min(100, int(requete.get("pageSize", ["20"])[0])))
-            page = vus[debut : debut + taille]
-            slots = "".join(
-                f'<slot type="user"><id>{n["levelId"]}</id><name>{escape(n["title"])}</name></slot>'
-                for n in page
-            )
-            xml = f'<slots total="{len(vus)}" hint_start="{debut + taille + 1}">{slots}</slots>'
-            return 200, "text/xml", xml.encode()
+            return 200, "text/xml", self._slots(vus, requete, champs=False)
+        if methode == "GET" and route == "slots/newest":
+            # `NewestLevelsCategory`: les plus récents d'abord, filtrés par jeu comme mmpicks; un
+            # sous-niveau ne paraît qu'à son éditeur.
+            if self.limiteur.viole("level-list", cle, 240, 50, 180):
+                return 429, "text/plain", b"You have been rate-limited."
+            tous = sorted(self.niveaux.values(), key=lambda n: -n["levelId"])
+            vus = self.visibles([n for n in tous if n["gameVersion"] <= jeu], u["nom"])
+            if jeu == 0:
+                vus = [n for n in vus if n["gameVersion"] == 0]
+            return 200, "text/xml", self._slots(vus, requete, champs=True)
         return 404, "text/plain", b"Not Found"
+
+    def _slots(self, vus: list[dict], requete: dict, champs: bool) -> bytes:
+        """Une page d'une liste du jeu (`pageStart` compte depuis 1, comme Refresh)."""
+        debut = max(0, int(requete.get("pageStart", ["1"])[0]) - 1)
+        taille = max(0, min(100, int(requete.get("pageSize", ["20"])[0])))
+        page = vus[debut : debut + taille]
+        slots = "".join(
+            f'<slot type="user"><id>{n["levelId"]}</id><name>{escape(n["title"])}</name>'
+            + (
+                f"<rootLevel>{n['rootLevelHash']}</rootLevel><playCount>{n['playCount']}</playCount>"
+                if champs
+                else ""
+            )
+            + "</slot>"
+            for n in page
+        )
+        return (
+            f'<slots total="{len(vus)}" hint_start="{debut + taille + 1}">{slots}</slots>'.encode()
+        )
 
     def _publier(self, corps: bytes, u: dict, jeu: int):
         try:

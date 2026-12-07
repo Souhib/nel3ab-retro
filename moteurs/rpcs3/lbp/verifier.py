@@ -26,11 +26,25 @@ module, et il n'écrit rien dans Refresh : il lit.
    nombre attendu.
 
 4. Avec `--chiffres` (ADR D84) : les chiffres de l'archive arrivés dans les
-   statistiques de chaque niveau titulaire, lus dans la même liste : cœurs,
-   pouces haut et bas, parties uniques, chacun au moins celui du fichier. Notre
-   Refresh les ajoute quand son travail de fond recalcule un niveau, 500 niveaux
-   par minute : un niveau encore en dessous est nommé, et la vérification est
-   fausse. La relancer quelques minutes après le départ de l'unité.
+   statistiques de chaque niveau titulaire. Le fichier est d'abord lu avec les
+   règles de Refresh (`services.lire_chiffres`). Puis :
+   - cœurs, pouces haut et pouces bas, lus dans la même liste de l'API v3 :
+     ÉGAUX à ceux du fichier. Le serveur est en lecture seule (D81) : personne
+     ne peut y donner un cœur ni une note, donc un chiffre plus grand dit une
+     archive comptée deux fois, pas une partie ;
+   - joueurs uniques (même liste) et parties (`playCount` de la liste
+     « newest » de LBP3, connecté comme `archive`, qui voit les trois jeux et
+     ses sous-niveaux ; l'API v3 ne donne pas les parties) : AU MOINS ceux du
+     fichier, une partie restant permise en lecture seule. Une partie LBP1 en
+     compte deux (`enterLevel` puis `play`, `MatchingEndpoints.cs:111-135`) ;
+   - les fins (`completions`) ne sont PAS lues : aucune liste du serveur ne
+     les porte, seule la page de chaque niveau du jeu, 2 534 demandes que les
+     limites de Refresh étaleraient sur des dizaines de minutes. Le rapport le
+     dit (`chiffres_regles`). Les essais C# et le labo du 7 décembre 2026 les
+     ont vues dans la base.
+   Notre Refresh ajoute les chiffres quand son travail de fond recalcule un
+   niveau, 500 niveaux par minute : un niveau encore à zéro est nommé, et la
+   vérification est fausse. La relancer quelques minutes après le départ.
 
 Les services de l'unité ne se redémarrent pas d'ici : un 429 fait attendre la
 fin du blocage (180 s pour les listes) puis reprendre, `ESSAIS_429` fois au plus.
@@ -46,7 +60,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from moteurs.rpcs3.lbp import commun, importer
+from moteurs.rpcs3.lbp import commun, importer, services
 
 #: `LevelListEndpointLimits.BlockDuration` (180 s), plus une marge.
 ATTENTE_429_S = 185.0
@@ -115,31 +129,77 @@ class Verification:
         total = ET.fromstring(reponse.corps).get("total")  # noqa: S314 -- notre Refresh
         return int(total) if total is not None else -1
 
+    def parties(self) -> dict[str, int]:
+        """`playCount` de chaque niveau de la liste « newest » de LBP3, par sa racine : connecté
+        comme `archive`, qui voit les niveaux des trois jeux et ses propres sous-niveaux."""
+        cookie = importer.jeton_jeu(self.reseau, "lbp3", importer.ARCHIVE)
+        entetes = {"Cookie": cookie, "User-Agent": commun.USER_AGENTS["lbp3"]}
+        lues: dict[str, int] = {}
+        debut = 1
+        while True:
+            reponse = self.demander(
+                "GET",
+                f"/lbp/slots/newest?pageStart={debut}&pageSize={importer.PAGE}",
+                None,
+                entetes,
+            )
+            if reponse.status != 200:
+                raise importer.ImportRateError(f"newest en lbp3: {reponse.status}")
+            liste = ET.fromstring(reponse.corps)  # noqa: S314 -- notre Refresh
+            slots = liste.findall("slot")
+            for slot in slots:
+                racine, parties = slot.findtext("rootLevel"), slot.findtext("playCount")
+                if racine and parties is not None and parties.isdigit():
+                    lues[racine] = int(parties)
+            debut += len(slots)
+            total = liste.get("total")
+            if len(slots) < importer.PAGE or (total is not None and debut > int(total)):
+                return lues
+
 
 #: Les chiffres du fichier et leur nom dans un niveau de l'API v3 (`ApiGameLevelResponse`).
-CHIFFRES_API = {
-    "hearts": "hearts",
-    "yay": "yayRatings",
-    "boo": "booRatings",
-    "uniquePlays": "uniquePlays",
+#: Égaux : en lecture seule (D81), personne ne donne un cœur ni une note.
+EGAUX_API = {"hearts": "hearts", "yay": "yayRatings", "boo": "booRatings"}
+#: Au moins : une partie reste permise en lecture seule.
+AU_MOINS_API = {"uniquePlays": "uniquePlays"}
+#: Ce que le rapport dit de chaque chiffre du fichier (`chiffres_regles`).
+REGLES = {
+    "egaux": sorted(EGAUX_API),
+    "au_moins": sorted([*AU_MOINS_API, "plays"]),
+    "non_lus": ["completions"],
 }
 
 
-def chiffres_en_dessous(publie: dict, attendus: dict) -> list[str]:
-    """Les chiffres de l'archive qu'un niveau publié n'atteint pas."""
-    return [
-        cle
-        for cle, champ in CHIFFRES_API.items()
-        if not isinstance(publie.get(champ), int) or publie[champ] < attendus[cle]
-    ]
+def _entier(valeur: object) -> bool:
+    return type(valeur) is int
 
 
-def ecarts_de_chiffres(publie: dict, racine: str, chiffres: dict | None) -> list[str]:
+def ecarts_de_chiffres(
+    publie: dict, racine: str, chiffres: dict | None, parties: dict[str, int]
+) -> list[str]:
+    """Les chiffres d'un niveau publié qui ne sont pas ceux du fichier, selon REGLES. Les
+    parties sont lues dans la liste du jeu (`Verification.parties`) : un niveau qu'elle ne montre
+    pas est nommé « plays non lues »."""
     if chiffres is None:
         return []
     if racine not in chiffres:
         return ["absent du fichier"]
-    return chiffres_en_dessous(publie, chiffres[racine])
+    attendus = chiffres[racine]
+    ecarts = [
+        cle
+        for cle, champ in EGAUX_API.items()
+        if not _entier(publie.get(champ)) or publie[champ] != attendus[cle]
+    ]
+    ecarts += [
+        cle
+        for cle, champ in AU_MOINS_API.items()
+        if not _entier(publie.get(champ)) or publie[champ] < attendus[cle]
+    ]
+    if racine not in parties:
+        ecarts.append("plays non lues")
+    elif parties[racine] < attendus["plays"]:
+        ecarts.append("plays")
+    return ecarts
 
 
 def verifier(
@@ -151,6 +211,7 @@ def verifier(
     for n in importer.sous_niveaux(plan, verification.demander):
         par_racine.setdefault(n["rootLevelHash"], n)
     racines_du_plan = {n["racine"] for n in titulaires}
+    parties = verification.parties() if chiffres is not None else {}
     lignes, absents = [], []
     for n in titulaires:
         publie = par_racine.get(n["racine"])
@@ -159,7 +220,7 @@ def verifier(
             continue
         lignes.append(
             {
-                "chiffres": ecarts_de_chiffres(publie, n["racine"], chiffres),
+                "chiffres": ecarts_de_chiffres(publie, n["racine"], chiffres, parties),
                 "titre": publie.get("title") == n["titre"],
                 "jeu": publie.get("gameVersion") == commun.VERSIONS[n["jeu"]],
                 "team_pick": bool(publie.get("teamPicked")),
@@ -200,7 +261,8 @@ def verifier(
         for jeu in commun.TITRES
     }
     if chiffres is not None:
-        rapport["chiffres_en_dessous"] = {
+        rapport["chiffres_regles"] = REGLES
+        rapport["chiffres_ecarts"] = {
             ligne["id_archive"]: ligne["chiffres"] for ligne in lignes if ligne["chiffres"]
         }
     rapport["attentes_429"] = verification.attentes
@@ -215,7 +277,7 @@ def verifier(
         and liste_entiere
         and not rapport["roles_non_nuls"]
         and all(v["vus"] == v["attendus"] for v in rapport["jetons"].values())
-        and not rapport.get("chiffres_en_dessous")
+        and not rapport.get("chiffres_ecarts")
     )
     return rapport
 
@@ -232,8 +294,8 @@ def principal(arguments: list[str]) -> int:
         config = commun.lire_config(options.config)
         chiffres = None
         if options.chiffres is not None:
-            chiffres = json.loads(commun.lire_sans_lien(options.chiffres))["levels"]
-    except (importer.PlanError, commun.ConfigError, OSError, ValueError, KeyError) as refus:
+            chiffres = services.lire_chiffres(commun.lire_sans_lien(options.chiffres))
+    except (importer.PlanError, commun.ConfigError, OSError, ValueError) as refus:
         sys.stderr.write(f"vérification refusée: {refus}\n")
         return commun.REFUS
     try:

@@ -1,0 +1,774 @@
+"""Les services LittleBigPlanet: chaque refus, chaque ordre et leurs jumeaux, contre un faux docker.
+
+Sans Docker ni réseau: `essai.FauxDocker` joue Docker 29.3.0 tel que le labo serveur l'a vu le
+6 décembre 2026, plus strict que lui (un `run` sans `--pull=never`, un volume sans dossier, une
+option inconnue sortent en 64). Les dossiers vivent dans un dossier temporaire: aucun essai ne
+lit ni n'écrit sous ~/.local/state/nel3ab, ~/.config/nel3ab ou ~/.local/share/nel3ab.
+
+La sonde, elle, tourne pour de vrai: le même texte que le conteneur exécute, sous
+/usr/bin/python3, contre un serveur HTTP et une prise TCP locaux, avec ses deux jumeaux.
+
+Les deux derniers essais lancent le vrai module par `python3 -m`, depuis une copie du dépôt, avec
+le faux `docker` en tête du PATH, comme l'unité le lance. La copie change une seule ligne:
+l'empreinte attendue du binaire de RPCN, que l'essai ne peut pas fournir.
+
+Ce que ces essais ne prouvent pas: que le vrai Docker accepte ces commandes, que les images
+démarrent ainsi, que Refresh lise ces réglages, ni que les services se joignent sur ces
+réseaux. C'est le labo final (proposition, section 7).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import http.server
+import json
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from moteurs.rpcs3.lbp import essai, services
+from moteurs.rpcs3.lbp.essai import FauxDocker
+
+DEPOT = Path(__file__).resolve().parents[3]
+FAUX_BINAIRE = b"faux binaire de rpcn\n"
+EMPREINTE_FAUX_BINAIRE = hashlib.sha256(FAUX_BINAIRE).hexdigest()
+MOT_DE_PASSE = "0123456789abcdef" * 4
+
+
+def preparer_racines(racine: Path) -> services.Racines:
+    """Ce que `preparer.py` laisse, au plus court: le départ n'en lit pas davantage."""
+    r = services.racines(racine / "maison")
+    for chemin in (
+        *(r.etat / d for d in ("postgres", "refresh", "rpcn", "niveaux", "sauvegarde", "journaux")),
+        r.config,
+        r.figes / "rpcn",
+    ):
+        chemin.mkdir(parents=True, exist_ok=True)
+    for nom in services.FICHIERS_REFRESH:
+        (r.etat / "refresh" / nom).write_text("{}", encoding="utf-8")
+    (r.etat / "refresh" / "refreshGameServer.json").write_text(
+        json.dumps(services.REGLAGES_REFRESH), encoding="utf-8"
+    )
+    for nom in (*services.FICHIERS_RPCN_ETAT, *services.CERTIFICAT_RPCN):
+        (r.etat / "rpcn" / nom).write_text("x", encoding="utf-8")
+    (r.figes / "rpcn" / "rpcn").write_bytes(FAUX_BINAIRE)
+    secret = r.config / services.MOT_DE_PASSE_POSTGRES
+    secret.write_text(MOT_DE_PASSE, encoding="utf-8")
+    secret.chmod(0o600)
+    return r
+
+
+def faux_docker(**changes) -> FauxDocker:
+    etat = essai.etat_neuf()
+    etat["images"] = list(services.IMAGES.values())
+    etat.update(changes)
+    return FauxDocker(etat)
+
+
+def sans_attente(_secondes: float) -> None:
+    return None
+
+
+class Horloge:
+    """Une horloge qui avance d'une seconde à chaque attente: les délais se comptent en appels."""
+
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self) -> float:
+        return self.t
+
+    def attendre(self, secondes: float) -> None:
+        self.t += secondes
+
+
+class Essai(unittest.TestCase):
+    def setUp(self):
+        self.dossier = Path(tempfile.mkdtemp(prefix="lbp-services-"))
+        self.addCleanup(shutil.rmtree, self.dossier, True)
+        self.r = preparer_racines(self.dossier)
+        empreinte = mock.patch.dict(services.RPCN_FICHIERS, {"rpcn": EMPREINTE_FAUX_BINAIRE})
+        empreinte.start()
+        self.addCleanup(empreinte.stop)
+        sortie = mock.patch("sys.stdout", new_callable=_Sortie)
+        self.sortie = sortie.start()
+        self.addCleanup(sortie.stop)
+        self.assertTrue(str(self.r.etat).startswith(str(self.dossier)))
+
+    def demarrer(self, docker: FauxDocker, horloge: Horloge | None = None) -> int:
+        horloge = horloge or Horloge()
+        return services.demarrer(
+            self.r,
+            docker,
+            utilisateur="1000:1000",
+            attendre=horloge.attendre,
+            horloge=horloge,
+            maintenant=lambda: 1_796_600_000.0 + horloge.t,
+        )
+
+    def lignes(self) -> list[dict]:
+        return [json.loads(ligne) for ligne in self.sortie.getvalue().splitlines()]
+
+
+class _Sortie:
+    """Une sortie standard qui garde ce qu'on y écrit."""
+
+    def __init__(self):
+        self.morceaux: list[str] = []
+
+    def write(self, texte: str) -> int:
+        self.morceaux.append(texte)
+        return len(texte)
+
+    def flush(self) -> None:
+        return None
+
+    def getvalue(self) -> str:
+        return "".join(self.morceaux)
+
+
+def indice(appels: list[list[str]], predicat) -> int:
+    return next(i for i, a in enumerate(appels) if predicat(a))
+
+
+def nom_lance(argv: list[str]) -> str:
+    return next(m.removeprefix("--name=") for m in argv if m.startswith("--name="))
+
+
+class Demarrer(Essai):
+    def test_un_depart_cree_les_reseaux_lance_dans_l_ordre_puis_synchronise(self):
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), 0)
+        creations = [a for a in docker.appels if a[1:3] == ["network", "create"]]
+        self.assertEqual(
+            creations,
+            [
+                [
+                    "docker",
+                    "network",
+                    "create",
+                    "--driver=bridge",
+                    "--internal",
+                    "--subnet=10.213.62.0/24",
+                    "--ip-range=10.213.62.128/25",
+                    "--opt=com.docker.network.bridge.gateway_mode_ipv4=isolated",
+                    "nel3ab-lbp-jeu",
+                ],
+                [
+                    "docker",
+                    "network",
+                    "create",
+                    "--driver=bridge",
+                    "--internal",
+                    "--subnet=10.213.63.0/24",
+                    "--opt=com.docker.network.bridge.gateway_mode_ipv4=isolated",
+                    "nel3ab-lbp-base",
+                ],
+            ],
+        )
+        lances = [nom_lance(a) for a in docker.lances()]
+        self.assertEqual(
+            lances[:3], ["nel3ab-lbp-postgres", "nel3ab-lbp-refresh", "nel3ab-lbp-rpcn"]
+        )
+        self.assertTrue(lances[3].startswith("nel3ab-lbp-sonde-"), lances)
+        # PostgreSQL répond avant que Refresh parte: deux refus, puis la réponse.
+        appels = docker.appels
+        refresh = indice(appels, lambda a: "--name=nel3ab-lbp-refresh" in a)
+        prets = [i for i, a in enumerate(appels) if "pg_isready" in a]
+        self.assertEqual(len(prets), 3)
+        self.assertLess(max(prets), refresh)
+        # La synchronisation après la sonde, depuis la racine du dépôt, sorties héritées.
+        sonde = indice(appels, lambda a: any(m.startswith("--name=nel3ab-lbp-sonde-") for m in a))
+        synchro = indice(
+            appels, lambda a: a[1:] == ["-B", "-m", services.MODULE_COMPTES, "synchroniser"]
+        )
+        self.assertLess(sonde, synchro)
+        self.assertEqual(appels[synchro][0], sys.executable)
+        self.assertEqual(docker.options[synchro]["dossier"], DEPOT)
+        self.assertTrue(docker.options[synchro]["herite"])
+        self.assertEqual(
+            {n: c["etat"] for n, c in docker.etat["conteneurs"].items()},
+            dict.fromkeys(
+                ("nel3ab-lbp-postgres", "nel3ab-lbp-refresh", "nel3ab-lbp-rpcn"), "running"
+            ),
+        )
+        self.assertEqual(
+            docker.etat["conteneurs"]["nel3ab-lbp-refresh"]["adresses"],
+            {"nel3ab-lbp-jeu": "10.213.62.11", "nel3ab-lbp-base": "10.213.63.11"},
+        )
+        self.assertEqual(
+            docker.etat["conteneurs"]["nel3ab-lbp-rpcn"]["adresses"],
+            {"nel3ab-lbp-jeu": "10.213.62.12"},
+        )
+        self.assertEqual(
+            docker.etat["conteneurs"]["nel3ab-lbp-postgres"]["adresses"],
+            {"nel3ab-lbp-base": "10.213.63.10"},
+        )
+
+    def test_chaque_conteneur_est_confine_sans_port_et_par_empreinte(self):
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), 0)
+        self.assertEqual(len(docker.lances()), 4)
+        for argv in docker.lances():
+            with self.subTest(conteneur=nom_lance(argv)):
+                for option in (
+                    "--cap-drop=ALL",
+                    "--security-opt=no-new-privileges",
+                    "--user=1000:1000",
+                    "--pull=never",
+                ):
+                    self.assertIn(option, argv)
+                self.assertTrue(any(m.startswith("--pids-limit=") for m in argv))
+                self.assertTrue(any(m.startswith("--memory=") for m in argv))
+                self.assertFalse(
+                    any(m in ("-p", "-P") or m.startswith(("--publish", "-p=")) for m in argv)
+                )
+                self.assertFalse(
+                    any(m.startswith("--cap-add") or m == "--privileged" for m in argv)
+                )
+                image = next(m for m in argv[2:] if not m.startswith("-"))
+                self.assertIn(image, services.IMAGES.values())
+                self.assertRegex(image, r"@sha256:[0-9a-f]{64}$")
+        # Les niveaux et le secret en lecture seule.
+        refresh = next(a for a in docker.lances() if "--name=nel3ab-lbp-refresh" in a)
+        self.assertIn(f"--volume={self.r.etat / 'niveaux'}:/var/dry:ro", refresh)
+        postgres = next(a for a in docker.lances() if "--name=nel3ab-lbp-postgres" in a)
+        secret = self.r.config / services.MOT_DE_PASSE_POSTGRES
+        self.assertIn(f"--volume={secret}:/run/secrets/postgres-mot-de-passe:ro", postgres)
+
+    def test_aucun_secret_sur_une_ligne_de_commande(self):
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), 0)
+        self.assertEqual(services.arreter(self.r, docker, maintenant=lambda: 1_796_700_000.0), 0)
+        self.assertGreater(len(docker.appels), 20)
+        for argv in docker.appels:
+            self.assertFalse(any(MOT_DE_PASSE in mot for mot in argv), argv)
+        postgres = next(a for a in docker.lances() if "--name=nel3ab-lbp-postgres" in a)
+        self.assertIn("--env=POSTGRES_PASSWORD_FILE=/run/secrets/postgres-mot-de-passe", postgres)
+        self.assertNotIn(MOT_DE_PASSE, self.sortie.getvalue())
+
+    def test_postgres_qui_ne_repond_pas_arrete_tout_sans_lancer_refresh(self):
+        docker = faux_docker(pret_postgres_apres=10_000)
+        horloge = Horloge()
+        self.assertEqual(self.demarrer(docker, horloge), services.ECHEC)
+        self.assertEqual([nom_lance(a) for a in docker.lances()], ["nel3ab-lbp-postgres"])
+        self.assertGreaterEqual(horloge.t, services.ATTENTE_POSTGRES_S)
+        self.assertEqual(docker.etat["conteneurs"], {})
+        journaux = sorted(p.name for p in (self.r.etat / "journaux").iterdir())
+        self.assertEqual(len(journaux), 1)
+        self.assertTrue(journaux[0].startswith("nel3ab-lbp-postgres-"))
+        self.assertIn(
+            "journal de nel3ab-lbp-postgres", (self.r.etat / "journaux" / journaux[0]).read_text()
+        )
+        self.assertFalse(any(a[1:2] == ["-B"] for a in docker.appels))
+
+    def test_un_service_qui_ne_repond_pas_a_la_sonde_arrete_les_trois(self):
+        docker = faux_docker(meurt=["nel3ab-lbp-refresh"], sonde_code=3)
+        self.assertEqual(self.demarrer(docker), services.ECHEC)
+        arrets = [a[-1] for a in docker.appels if a[1:2] == ["stop"]]
+        self.assertEqual(arrets, ["nel3ab-lbp-rpcn", "nel3ab-lbp-refresh", "nel3ab-lbp-postgres"])
+        self.assertEqual(docker.etat["conteneurs"], {})
+        self.assertEqual(len(list((self.r.etat / "journaux").iterdir())), 3)
+        self.assertFalse(any(a[1:2] == ["-B"] for a in docker.appels), "aucune synchronisation")
+
+    def test_un_service_qui_ne_part_pas_arrete_ceux_d_avant(self):
+        docker = faux_docker(echec_run=["nel3ab-lbp-rpcn"])
+        self.assertEqual(self.demarrer(docker), services.ECHEC)
+        self.assertEqual(
+            [a[-1] for a in docker.appels if a[1:2] == ["stop"]],
+            ["nel3ab-lbp-refresh", "nel3ab-lbp-postgres"],
+        )
+        self.assertFalse(any("--label=nel3ab.lbp=sonde" in a for a in docker.lances()))
+
+    def test_une_synchronisation_ratee_laisse_les_services_et_rend_12(self):
+        docker = faux_docker(comptes_code=1)
+        self.assertEqual(self.demarrer(docker), services.SANS_COMPTES)
+        self.assertEqual(len(docker.etat["conteneurs"]), 3)
+        self.assertFalse(any(a[1:2] == ["stop"] for a in docker.appels))
+        self.assertIn("synchronisation échouée (1)", self.sortie.getvalue())
+        # Le jumeau: réussie, le départ rend 0 (premier essai de cette classe).
+
+    def test_un_service_deja_en_marche_refuse_tout(self):
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), 0)
+        avant = len(docker.appels)
+        self.assertEqual(self.demarrer(docker), services.REFUS)
+        apres = docker.appels[avant:]
+        self.assertEqual([a[1] for a in apres], ["version", "ps"])
+        self.assertIn("déjà en marche", self.sortie.getvalue())
+
+    def test_un_conteneur_arrete_est_retire_apres_son_journal(self):
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), 0)
+        docker.etat["conteneurs"]["nel3ab-lbp-refresh"]["etat"] = "exited"
+        docker.etat["conteneurs"]["nel3ab-lbp-refresh"]["journal"] = "Unhandled exception\n"
+        docker.etat["conteneurs"]["nel3ab-lbp-rpcn"]["etat"] = "exited"
+        docker.etat["conteneurs"]["nel3ab-lbp-postgres"]["etat"] = "exited"
+        avant = len(docker.appels)
+        self.assertEqual(self.demarrer(docker), 0)
+        apres = docker.appels[avant:]
+        for nom in ("nel3ab-lbp-postgres", "nel3ab-lbp-refresh", "nel3ab-lbp-rpcn"):
+            self.assertLess(
+                apres.index(["docker", "logs", nom]), apres.index(["docker", "rm", nom])
+            )
+        gardes = [
+            p
+            for p in (self.r.etat / "journaux").iterdir()
+            if p.name.startswith("nel3ab-lbp-refresh-")
+        ]
+        self.assertEqual([p.read_text() for p in gardes], ["Unhandled exception\n"])
+        self.assertEqual(stat.S_IMODE(gardes[0].stat().st_mode), 0o600)
+
+    def test_deux_retraits_dans_la_meme_seconde_gardent_deux_journaux(self):
+        docker = faux_docker()
+        for journal in ("premier départ\n", "second départ\n"):
+            self.assertEqual(self.demarrer(docker), 0)
+            for conteneur in docker.etat["conteneurs"].values():
+                conteneur["etat"] = "exited"
+            docker.etat["conteneurs"]["nel3ab-lbp-rpcn"]["journal"] = journal
+            self.assertEqual(
+                services.arreter(self.r, docker, maintenant=lambda: 1_796_700_000.0), services.ECHEC
+            )
+        gardes = sorted((self.r.etat / "journaux").glob("nel3ab-lbp-rpcn-*"))
+        self.assertEqual(
+            [p.name for p in gardes],
+            ["nel3ab-lbp-rpcn-20261208T032000Z-1.log", "nel3ab-lbp-rpcn-20261208T032000Z.log"],
+        )
+        self.assertEqual(
+            [p.read_text() for p in gardes], ["second départ\narrêté\n", "premier départ\narrêté\n"]
+        )
+
+    def test_un_journal_illisible_garde_le_conteneur(self):
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), 0)
+        for conteneur in docker.etat["conteneurs"].values():
+            conteneur["etat"] = "exited"
+        docker.etat["journal_illisible"] = ["nel3ab-lbp-postgres"]
+        avant = len(docker.appels)
+        self.assertEqual(self.demarrer(docker), services.REFUS)
+        self.assertNotIn(["docker", "rm", "nel3ab-lbp-postgres"], docker.appels[avant:])
+        self.assertIn("nel3ab-lbp-postgres", docker.etat["conteneurs"])
+
+
+class Reseaux(Essai):
+    def depart_refuse(self, docker: FauxDocker, motif: str) -> None:
+        self.assertEqual(self.demarrer(docker), services.REFUS)
+        self.assertEqual(docker.lances(), [])
+        self.assertIn(motif, self.sortie.getvalue())
+
+    def reseau(self, **changes) -> dict:
+        voulu = essai.inspecte(
+            "nel3ab-lbp-jeu", "10.213.62.0/24", "10.213.62.128/25", True, services.OPTIONS_RESEAU
+        )
+        voulu.update(changes)
+        return voulu
+
+    def test_un_reseau_conforme_est_garde_sans_etre_recree(self):
+        docker = faux_docker(reseaux={"nel3ab-lbp-jeu": self.reseau()})
+        self.assertEqual(self.demarrer(docker), 0)
+        crees = [a[-1] for a in docker.appels if a[1:3] == ["network", "create"]]
+        self.assertEqual(crees, ["nel3ab-lbp-base"])
+        self.assertIn('"etat": "vérifié"', self.sortie.getvalue())
+
+    def test_une_passerelle_notee_par_docker_est_admise(self):
+        voulu = self.reseau()
+        voulu["IPAM"]["Config"][0]["Gateway"] = "10.213.62.1"
+        self.assertEqual(services.ecarts_reseau(voulu, services.JEU), [])
+        voulu["IPAM"]["Config"][0]["Gateway"] = "10.213.62.11"
+        self.assertNotEqual(services.ecarts_reseau(voulu, services.JEU), [])
+
+    def test_un_reseau_qui_n_est_pas_interne_refuse_le_depart(self):
+        self.depart_refuse(
+            faux_docker(reseaux={"nel3ab-lbp-jeu": self.reseau(Internal=False)}), "Internal"
+        )
+
+    def test_un_reseau_sans_passerelle_isolee_refuse_le_depart(self):
+        self.depart_refuse(
+            faux_docker(reseaux={"nel3ab-lbp-jeu": self.reseau(Options={})}), "Options"
+        )
+
+    def test_un_reseau_avec_une_option_de_plus_refuse_le_depart(self):
+        options = {**services.OPTIONS_RESEAU, "com.docker.network.bridge.name": "br-lbp"}
+        self.depart_refuse(
+            faux_docker(reseaux={"nel3ab-lbp-jeu": self.reseau(Options=options)}), "Options"
+        )
+
+    def test_un_reseau_avec_un_autre_sous_reseau_refuse_le_depart(self):
+        autre = essai.inspecte(
+            "nel3ab-lbp-jeu", "10.213.62.0/24", None, True, services.OPTIONS_RESEAU
+        )
+        self.depart_refuse(faux_docker(reseaux={"nel3ab-lbp-jeu": autre}), "IPAM.Config")
+
+    def test_un_sous_reseau_deja_route_refuse_avant_toute_creation(self):
+        for route, crees in (
+            # Un tunnel qui couvre les deux sous-réseaux: aucun réseau créé.
+            ({"dst": "10.213.0.0/16", "dev": "tun0", "table": "52"}, []),
+            # Une adresse de l'hôte dans celui de la base: le réseau du jeu seul est créé.
+            (
+                {"type": "local", "dst": "10.213.63.5", "dev": "eno1", "table": "local"},
+                ["nel3ab-lbp-jeu"],
+            ),
+        ):
+            with self.subTest(route=route["dst"]):
+                docker = faux_docker()
+                docker.etat["routes"].append(route)
+                self.depart_refuse(docker, "déjà routé")
+                self.assertEqual(
+                    [a[-1] for a in docker.appels if a[1:3] == ["network", "create"]], crees
+                )
+
+    def test_la_route_par_defaut_et_le_reseau_de_la_maison_ne_refusent_rien(self):
+        """Le jumeau: les routes de `etat_neuf`, celles d'une machine ordinaire."""
+        docker = faux_docker()
+        self.assertIn("default", [route["dst"] for route in docker.etat["routes"]])
+        self.assertEqual(self.demarrer(docker), 0)
+
+    def test_une_route_illisible_refuse_au_lieu_d_etre_sautee(self):
+        docker = faux_docker()
+        docker.etat["routes"].append({"dst": "10.213.62.0/33", "dev": "x"})
+        self.depart_refuse(docker, "route de l'hôte illisible")
+
+    def test_un_reseau_existant_avec_un_sous_reseau_route_refuse_aussi(self):
+        """Un réseau conforme ne dispense pas de lire les routes: un tunnel arrivé depuis."""
+        docker = faux_docker(reseaux={"nel3ab-lbp-jeu": self.reseau()})
+        docker.etat["routes"].append({"dst": "10.213.62.0/24", "dev": "wg0"})
+        self.depart_refuse(docker, "routé par l'hôte")
+
+
+class Preparation(Essai):
+    def refuse_sans_docker(self, motif: str) -> None:
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), services.REFUS)
+        self.assertEqual(docker.appels, [])
+        self.assertIn(motif, self.sortie.getvalue())
+
+    def test_un_fichier_manquant_refuse_avant_docker(self):
+        (self.r.etat / "refresh" / "db.json").unlink()
+        self.refuse_sans_docker("db.json")
+
+    def test_un_lien_a_la_place_du_secret_refuse(self):
+        secret = self.r.config / services.MOT_DE_PASSE_POSTGRES
+        cible = self.dossier / "ailleurs"
+        secret.rename(cible)
+        secret.symlink_to(cible)
+        self.refuse_sans_docker(services.MOT_DE_PASSE_POSTGRES)
+
+    def test_un_secret_lisible_par_d_autres_refuse(self):
+        (self.r.config / services.MOT_DE_PASSE_POSTGRES).chmod(0o644)
+        self.refuse_sans_docker("doit être en 600")
+
+    def test_un_autre_binaire_de_rpcn_refuse(self):
+        (self.r.figes / "rpcn" / "rpcn").write_bytes(b"autre binaire\n")
+        self.refuse_sans_docker("n'est pas le binaire de RPCN")
+
+    def test_les_decisions_3_et_10_sont_dans_les_reglages_verifies(self):
+        """Nommées ici, pas lues dans le module: une clé retirée de la liste partirait sinon
+        avec son essai."""
+        decisions = {
+            "ReadOnlyMode": True,
+            "EnableDiveIn": False,
+            "RegistrationEnabled": False,
+            "UseTicketVerification": False,
+            "PermitPsnLogin": True,
+            "EnforcePatchwork": True,
+            "RequiredPatchworkMajorVersion": 2,
+            "PrintAuthenticationData": False,
+        }
+        self.assertEqual({k: services.REGLAGES_REFRESH.get(k) for k in decisions}, decisions)
+
+    def test_chaque_reglage_decide_de_refresh_est_verifie_a_chaque_depart(self):
+        chemin = self.r.etat / "refresh" / "refreshGameServer.json"
+        for cle, voulu in services.REGLAGES_REFRESH.items():
+            with self.subTest(reglage=cle):
+                change = {
+                    **services.REGLAGES_REFRESH,
+                    cle: (not voulu) if isinstance(voulu, bool) else 1,
+                }
+                chemin.write_text(json.dumps(change), encoding="utf-8")
+                self.refuse_sans_docker(cle)
+                sans = {k: v for k, v in services.REGLAGES_REFRESH.items() if k != cle}
+                chemin.write_text(json.dumps(sans), encoding="utf-8")
+                self.refuse_sans_docker(cle)
+        # Le jumeau: les réglages décidés, plus ceux que Refresh ajoute de lui-même, passent.
+        chemin.write_text(
+            json.dumps({**services.REGLAGES_REFRESH, "Version": 26, "MaintenanceMode": False})
+        )
+        self.assertEqual(self.demarrer(faux_docker()), 0)
+
+    def test_dockerd_absent_refuse_sans_rien_lancer(self):
+        docker = faux_docker(dockerd=False)
+        self.assertEqual(self.demarrer(docker), services.REFUS)
+        self.assertEqual([a[1] for a in docker.appels], ["version"])
+        self.assertIn("dockerd ne répond pas", self.sortie.getvalue())
+
+    def test_une_image_absente_fait_echouer_sans_rien_tirer(self):
+        docker = faux_docker()
+        docker.etat["images"].remove(services.IMAGES["refresh"])
+        self.assertEqual(self.demarrer(docker), services.ECHEC)
+        self.assertIn("No such image", self.sortie.getvalue())
+        self.assertEqual(docker.etat["conteneurs"], {})
+
+
+class Arreter(Essai):
+    def demarre(self) -> FauxDocker:
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), 0)
+        return docker
+
+    def test_l_arret_copie_la_base_entre_rpcn_et_postgres(self):
+        docker = self.demarre()
+        avant = len(docker.appels)
+        self.assertEqual(services.arreter(self.r, docker, maintenant=lambda: 1_796_700_000.0), 0)
+        etapes = [
+            a[1] if a[1] != "exec" else a[3]
+            for a in docker.appels[avant:]
+            if a[1] in ("stop", "exec")
+        ]
+        self.assertEqual(etapes, ["stop", "stop", "pg_dump", "stop"])
+        arrets = [a[-1] for a in docker.appels[avant:] if a[1] == "stop"]
+        self.assertEqual(arrets, ["nel3ab-lbp-refresh", "nel3ab-lbp-rpcn", "nel3ab-lbp-postgres"])
+        copies = list((self.r.etat / "sauvegarde").iterdir())
+        self.assertEqual([p.name for p in copies], ["refresh-20261208T032000Z.dump"])
+        self.assertEqual(copies[0].read_bytes()[:5], b"PGDMP")
+        self.assertEqual(stat.S_IMODE(copies[0].stat().st_mode), 0o600)
+        self.assertEqual(docker.etat["conteneurs"], {})
+        self.assertEqual(len(list((self.r.etat / "journaux").iterdir())), 3)
+
+    def test_une_copie_ratee_ne_laisse_aucun_fichier_et_arrete_quand_meme(self):
+        for copie in ("echec", "vide"):
+            with self.subTest(copie=copie):
+                docker = self.demarre()
+                docker.etat["copie"] = copie
+                self.assertEqual(
+                    services.arreter(self.r, docker, maintenant=lambda: 1_796_700_000.0),
+                    services.ECHEC,
+                )
+                self.assertEqual(list((self.r.etat / "sauvegarde").iterdir()), [])
+                self.assertEqual(docker.etat["conteneurs"], {})
+
+    def test_postgres_deja_arrete_dit_qu_il_n_y_a_pas_de_copie(self):
+        docker = self.demarre()
+        docker.etat["conteneurs"]["nel3ab-lbp-postgres"]["etat"] = "exited"
+        self.assertEqual(
+            services.arreter(self.r, docker, maintenant=lambda: 1_796_700_000.0), services.ECHEC
+        )
+        self.assertIn("aucune copie de la base", self.sortie.getvalue())
+        self.assertEqual(docker.etat["conteneurs"], {})
+
+    def test_les_cinq_dernieres_copies_restent(self):
+        sauvegarde = self.r.etat / "sauvegarde"
+        anciennes = [f"refresh-2026120{j}T000000Z.dump" for j in range(1, 8)]
+        for nom in (*anciennes, "a-garder.txt"):
+            (sauvegarde / nom).write_bytes(b"PGDMP ancienne")
+        docker = self.demarre()
+        self.assertEqual(services.arreter(self.r, docker, maintenant=lambda: 1_796_700_000.0), 0)
+        self.assertEqual(
+            sorted(p.name for p in sauvegarde.iterdir()),
+            ["a-garder.txt", *anciennes[3:], "refresh-20261208T032000Z.dump"],
+        )
+
+    def test_dockerd_absent_a_l_arret_echoue(self):
+        docker = faux_docker(dockerd=False)
+        self.assertEqual(services.arreter(self.r, docker), services.ECHEC)
+
+
+class Sonde(unittest.TestCase):
+    """Le texte de la sonde, exécuté pour de vrai, contre un HTTP et une prise TCP locaux."""
+
+    def serveur(self, corps: bytes) -> str:
+        class Gestion(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200 if self.path == "/api/v3/instance" else 404)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(corps)
+
+            def log_message(self, *_args):
+                return None
+
+        serveur = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Gestion)
+        threading.Thread(target=serveur.serve_forever, daemon=True).start()
+        self.addCleanup(serveur.server_close)
+        self.addCleanup(serveur.shutdown)
+        return f"http://127.0.0.1:{serveur.server_address[1]}/api/v3/instance"
+
+    def prise(self, ecoute: bool) -> int:
+        prise = socket.socket()
+        prise.bind(("127.0.0.1", 0))
+        if ecoute:
+            prise.listen()
+        self.addCleanup(prise.close)
+        return prise.getsockname()[1]
+
+    def sonder(self, url: str, port: int) -> subprocess.CompletedProcess:
+        return subprocess.run(  # noqa: S603 -- l'interpréteur système et le texte de la sonde
+            ["/usr/bin/python3", "-I", "-c", services.SONDE, url, "127.0.0.1", str(port), "2"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+
+    def test_refresh_et_rpcn_qui_repondent(self):
+        fini = self.sonder(self.serveur(b'{"success":true,"data":{}}'), self.prise(True))
+        self.assertEqual(fini.returncode, 0, fini.stdout + fini.stderr)
+        self.assertEqual(fini.stdout, "refresh répond\nrpcn répond\n")
+
+    def test_un_refresh_qui_repond_sans_succes_n_est_pas_pret(self):
+        fini = self.sonder(self.serveur(b'{"success":false}'), self.prise(True))
+        self.assertEqual(fini.returncode, 3, fini.stdout + fini.stderr)
+        self.assertIn("refresh ne répond pas", fini.stdout)
+
+    def test_un_refresh_qui_repond_autre_chose_que_du_json_n_est_pas_pret(self):
+        fini = self.sonder(self.serveur(b"<html>502</html>"), self.prise(True))
+        self.assertEqual(fini.returncode, 3, fini.stdout + fini.stderr)
+
+    def test_un_rpcn_qui_n_ecoute_pas(self):
+        fini = self.sonder(self.serveur(b'{"success":true}'), self.prise(False))
+        self.assertEqual(fini.returncode, 4, fini.stdout + fini.stderr)
+        self.assertIn("rpcn ne répond pas", fini.stdout)
+
+
+class Unite(unittest.TestCase):
+    """`deploy/nel3ab-lbp.service`, lue comme systemd la lirait, comparée à ce module."""
+
+    def setUp(self):
+        self.lignes = {}
+        section = None
+        for ligne in (DEPOT / "deploy/nel3ab-lbp.service").read_text(encoding="utf-8").splitlines():
+            if ligne.startswith("["):
+                section = ligne.strip("[]")
+            elif "=" in ligne and not ligne.startswith("#"):
+                cle, _, valeur = ligne.partition("=")
+                self.lignes.setdefault((section, cle), []).append(valeur)
+        self.salle = {}
+        for ligne in (
+            (DEPOT / "deploy/nel3ab-worker@.service").read_text(encoding="utf-8").splitlines()
+        ):
+            cle, egal, valeur = ligne.partition("=")
+            if egal and not ligne.startswith("#"):
+                self.salle.setdefault(cle, valeur)
+
+    def valeur(self, section: str, cle: str) -> str:
+        valeurs = self.lignes[(section, cle)]
+        self.assertEqual(len(valeurs), 1, cle)
+        return valeurs[0]
+
+    def test_l_unite_lance_ce_module_depuis_l_arbre_principal_sous_le_compte_des_salles(self):
+        self.assertEqual(self.valeur("Service", "User"), self.salle["User"])
+        self.assertEqual(
+            self.valeur("Service", "WorkingDirectory"),
+            str(Path(self.salle["WorkingDirectory"]).parent),
+        )
+        for cle, action in (("ExecStart", "demarrer"), ("ExecStop", "arreter")):
+            self.assertEqual(
+                self.valeur("Service", cle).split(),
+                ["/usr/bin/python3", "-B", "-m", "moteurs.rpcs3.lbp.services", action],
+            )
+        self.assertEqual(self.valeur("Service", "Type"), "oneshot")
+        self.assertEqual(self.valeur("Service", "RemainAfterExit"), "yes")
+
+    def test_le_code_des_comptes_rates_est_un_succes_pour_systemd_et_lui_seul(self):
+        self.assertEqual(self.valeur("Service", "SuccessExitStatus"), str(services.SANS_COMPTES))
+        self.assertNotIn(services.SANS_COMPTES, (services.REFUS, services.ECHEC, 1, 2))
+
+    def test_docker_avant_et_apres_et_au_demarrage_de_la_machine(self):
+        self.assertEqual(self.valeur("Unit", "Requires"), "docker.service")
+        self.assertIn("docker.service", self.valeur("Unit", "After").split())
+        self.assertEqual(self.valeur("Install", "WantedBy"), "multi-user.target")
+
+    def test_les_delais_de_l_unite_couvrent_ceux_du_module(self):
+        depart = (
+            services.ATTENTE_POSTGRES_S
+            + services.ATTENTE_SONDE_S
+            + 60
+            + 3 * 120
+            + services.SYNCHRONISATION_S
+        )
+        self.assertGreater(int(self.valeur("Service", "TimeoutStartSec")), depart)
+        arret = sum(s.arret_s for s in services.SERVICES) + services.COPIE_S
+        self.assertGreater(int(self.valeur("Service", "TimeoutStopSec")), arret)
+
+
+class CommeLUnite(unittest.TestCase):
+    """Le vrai module par `python3 -m`, depuis une copie, le faux docker en tête du PATH."""
+
+    def setUp(self):
+        self.dossier = Path(tempfile.mkdtemp(prefix="lbp-unite-"))
+        self.addCleanup(shutil.rmtree, self.dossier, True)
+        self.depot = self.dossier / "depot"
+        for relatif in (
+            "moteurs/__init__.py",
+            "moteurs/rpcs3/__init__.py",
+            "moteurs/rpcs3/lbp/__init__.py",
+            "moteurs/rpcs3/lbp/services.py",
+        ):
+            (self.depot / relatif).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(DEPOT / relatif, self.depot / relatif)
+        copie = self.depot / "moteurs/rpcs3/lbp/services.py"
+        texte = copie.read_text(encoding="utf-8")
+        self.assertEqual(texte.count(services.RPCN_FICHIERS["rpcn"]), 1)
+        copie.write_text(texte.replace(services.RPCN_FICHIERS["rpcn"], EMPREINTE_FAUX_BINAIRE))
+        self.maison = self.dossier / "maison"
+        preparer_racines(self.dossier)
+        etat = essai.etat_neuf()
+        etat["images"] = list(services.IMAGES.values())
+        self.env = {
+            **essai.ecrire_programmes(self.dossier / "faux", etat),
+            "HOME": str(self.maison),
+        }
+        self.recu = self.dossier / "recu.json"
+
+    def lancer(self, action: str) -> subprocess.CompletedProcess:
+        return subprocess.run(  # noqa: S603 -- l'interpréteur système et le module copié
+            ["/usr/bin/python3", "-B", "-m", "moteurs.rpcs3.lbp.services", action],
+            cwd=self.depot,
+            env={**self.env, "NEL3AB_LBP_RECU": str(self.recu)},
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+
+    def test_demarrer_puis_arreter_comme_l_unite(self):
+        comptes = self.depot / "moteurs/rpcs3/lbp/comptes.py"
+        comptes.write_text(
+            "import json, os, sys\n"
+            "recu = {'argv': sys.argv[1:], 'cwd': os.getcwd(), 'python': sys.executable}\n"
+            "with open(os.environ['NEL3AB_LBP_RECU'], 'w') as f:\n"
+            "    json.dump(recu, f)\n",
+            encoding="utf-8",
+        )
+        fini = self.lancer("demarrer")
+        self.assertEqual(fini.returncode, 0, fini.stdout + fini.stderr)
+        recu = json.loads(self.recu.read_text(encoding="utf-8"))
+        self.assertEqual(
+            recu, {"argv": ["synchroniser"], "cwd": str(self.depot), "python": "/usr/bin/python3"}
+        )
+        etat = essai.lire_etat(self.env)
+        self.assertEqual({c["etat"] for c in etat["conteneurs"].values()}, {"running"})
+        fini = self.lancer("arreter")
+        self.assertEqual(fini.returncode, 0, fini.stdout + fini.stderr)
+        copies = list((self.maison / ".local/state/nel3ab/lbp/sauvegarde").iterdir())
+        self.assertEqual(len(copies), 1)
+        self.assertEqual(copies[0].read_bytes()[:5], b"PGDMP")
+        self.assertEqual(essai.lire_etat(self.env)["conteneurs"], {})
+
+    def test_sans_le_module_des_comptes_les_services_tournent_et_le_depart_rend_12(self):
+        self.assertFalse((self.depot / "moteurs/rpcs3/lbp/comptes.py").exists())
+        fini = self.lancer("demarrer")
+        self.assertEqual(fini.returncode, services.SANS_COMPTES, fini.stdout + fini.stderr)
+        self.assertIn("No module named moteurs.rpcs3.lbp.comptes", fini.stderr)
+        self.assertIn("synchronisation échouée (1)", fini.stdout)
+        self.assertEqual(len(essai.lire_etat(self.env)["conteneurs"]), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

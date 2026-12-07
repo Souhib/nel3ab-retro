@@ -1,0 +1,72 @@
+# Le serveur LittleBigPlanet local: PostgreSQL, Refresh et RPCN, sur deux réseaux
+# Docker internes et isolés (moteurs/rpcs3/lbp/services.py, qui dit tout le reste).
+#
+# TOUJOURS ALLUMÉE, au démarrage de la machine: décision 2 du propriétaire, le
+# 7 décembre 2026. Les salles ne lancent jamais ces services: des conteneurs
+# partagés survivraient à la salle qui les a lancés.
+#
+# Une unité `oneshot` qui reste active: `demarrer` lance les trois conteneurs,
+# attend qu'ils répondent, puis rend la main. Docker les garde en vie, pas ce
+# processus. `arreter` les arrête et écrit la copie `pg_dump` de la base que la
+# copie NAS emporte (décision 9, tools/abri.sh).
+#
+# `Requires` et `After` docker.service, pour deux raisons:
+# - à l'arrêt de la machine, systemd arrête cette unité AVANT Docker (l'ordre
+#   inverse du démarrage), donc `arreter` parle encore à dockerd et la copie de
+#   la base s'écrit;
+# - un redémarrage de Docker redémarre cette unité, copie comprise, au lieu de
+#   laisser des conteneurs morts derrière une unité « active ».
+# Sans Docker au démarrage (absent, ou qui échoue), systemd ne lance pas cette
+# unité et le dit dans son journal (« Dependency failed »): rien ne réessaie, les
+# salles LBP partent hors ligne d'elles-mêmes, et `systemctl start nel3ab-lbp`
+# la relance une fois Docker revenu. Un réseau Docker qui manque est créé par
+# `demarrer`; un réseau qui existe autrement, ou un sous-réseau que l'hôte route
+# déjà, refuse le départ (code 10) sans lancer aucun conteneur.
+#
+# Le réseau de la maison ne sert pas aux services (les deux réseaux sont
+# internes). `network-online.target` n'est attendu que pour lire les routes de
+# l'hôte une fois ses interfaces montées: un tunnel ou un réseau de la maison
+# qui prendrait 10.213.62.0/24 ou 10.213.63.0/24 se voit alors.
+#
+# Installation, quand le propriétaire donne le go, après la préparation
+# (`python3 -m moteurs.rpcs3.lbp.preparer`, voir son en-tête):
+#
+#   sudo install -m 644 deploy/nel3ab-lbp.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now nel3ab-lbp
+#
+# Tant qu'elle n'est pas installée, `deploy-check` la nomme sans rougir
+# (deploy/unites-optionnelles); installée, elle doit être identique à celle-ci.
+
+[Unit]
+Description=nel3ab LittleBigPlanet (PostgreSQL, Refresh et RPCN, réseaux internes)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=souhib
+# La racine de l'arbre principal: `python3 -m` y trouve `moteurs`, et la
+# synchronisation des comptes s'y lance aussi (`-m moteurs.rpcs3.lbp.comptes`).
+WorkingDirectory=/home/souhib/nel3ab-retro
+Environment=HOME=/home/souhib
+ExecStart=/usr/bin/python3 -B -m moteurs.rpcs3.lbp.services demarrer
+ExecStop=/usr/bin/python3 -B -m moteurs.rpcs3.lbp.services arreter
+# 12: les services tournent, mais la synchronisation des comptes a échoué. Les
+# comptes déjà créés se connectent: l'unité reste active, et `systemctl status`
+# montre le 12 à côté de la ligne qui dit quoi relancer.
+SuccessExitStatus=12
+# Les étapes de `demarrer` qui attendent vraiment: PostgreSQL 60 s, la sonde
+# 150 s (ses 90 s et son conteneur), trois `docker run` de 120 s au plus et la
+# synchronisation 300 s, soit 870 s. Un départ normal prend quelques secondes:
+# au labo du 6 décembre 2026, PostgreSQL a répondu en 2,2 s et Refresh en 2 s.
+TimeoutStartSec=900
+# `arreter`: les délais de `docker stop` (Refresh 30 s, RPCN 30 s, PostgreSQL
+# 60 s) et de la copie (120 s) font 240 s; le reste laisse passer les journaux
+# et les retraits. Un arrêt de la machine attend au plus 600 s.
+TimeoutStopSec=600
+
+[Install]
+WantedBy=multi-user.target

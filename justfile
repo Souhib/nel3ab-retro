@@ -324,31 +324,11 @@ deploy-check:
     #!/usr/bin/env bash
     set -euo pipefail
     faux=0
-    for unit in deploy/*.service deploy/*.timer deploy/Caddyfile deploy/*.sudoers; do
-        case "$unit" in
-            *.service|*.timer) installe="/etc/systemd/system/$(basename "$unit")" ;;
-            *Caddyfile) installe="/etc/caddy/Caddyfile" ;;
-            *.sudoers) installe="/etc/sudoers.d/$(basename "$unit" .sudoers)" ;;
-        esac
-        if [ ! -e "$installe" ]; then
-            echo "  absente de la machine: $(basename "$unit")"; faux=1; continue
-        fi
-        # Une règle sudo est lisible de root seul, par construction. La lire
-        # avec sudo plutôt que la déclarer non vérifiable: un contrôle qui passe
-        # sans rien regarder est pire que pas de contrôle du tout.
-        if [ -r "$installe" ]; then
-            ecart=$(diff "$unit" "$installe" || true)
-        elif sudo -n cat "$installe" >/dev/null 2>&1; then
-            ecart=$(sudo -n cat "$installe" | diff "$unit" - || true)
-        else
-            echo "  illisible sans droits: $(basename "$unit")"; faux=1; continue
-        fi
-        if [ -n "$ecart" ]; then
-            echo "  diverge: $(basename "$unit")"
-            echo "$ecart" | sed 's/^/      /'
-            faux=1
-        fi
-    done
+    # Chaque fichier de `deploy/` contre sa copie installée, dans ce sens: absent
+    # de la machine, il rougit, sauf s'il est dans deploy/unites-optionnelles
+    # (7 décembre 2026: une unité nouvelle rougissait jusqu'au go de son
+    # installation); installé, il doit être identique, optionnel ou non.
+    if ! bash deploy/unites-installees.sh; then faux=1; fi
     # L'autre sens: une unité posée à la main sur la machine, sans copie ici.
     # Le 12 septembre 2026, nel3ab-cpu-performance tournait depuis la veille et
     # aucune boucle ne la voyait, parce que celle du dessus part du dépôt.

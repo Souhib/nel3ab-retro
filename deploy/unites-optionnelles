@@ -1,0 +1,18 @@
+# Les fichiers de `deploy/` qu'une machine peut ne pas avoir installés.
+#
+# Absent de la machine, un nom de cette liste est dit par `deploy-check` sans
+# le rougir. Installé, il doit être identique à celui du dépôt, comme tous les
+# autres. Un fichier ordinaire absent reste rouge, et un nom de cette liste
+# qui n'existe pas dans `deploy/` aussi (deploy/unites-installees.sh).
+#
+# Pourquoi une liste, le 7 décembre 2026: une unité nouvelle rendait
+# `deploy-check` rouge sur sa branche, puis sur `main`, jusqu'à son
+# installation, donc jusqu'au go du propriétaire (proposition de l'atelier
+# LittleBigPlanet, section 3.6). Un nom n'entre ici qu'avec sa raison, et en
+# sort quand il est installé.
+#
+# Un nom par ligne; `#` commence un commentaire.
+
+# Le serveur LittleBigPlanet: installé après le labo final et le go du
+# propriétaire (moteurs/rpcs3/lbp/services.py, et l'en-tête de l'unité).
+nel3ab-lbp.service

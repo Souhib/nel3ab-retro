@@ -39,6 +39,14 @@
 # sont mis de côté dans le partage ne sont à personne, et `**/partage-rpcs3` les
 # exclut.
 #
+# Le serveur LittleBigPlanet (7 décembre 2026, décision 9 du propriétaire): les
+# fichiers vivants de PostgreSQL (`lbp/postgres`) ne partent pas, parce qu'une
+# base copiée en marche peut ne pas repartir; la copie `pg_dump` que l'unité
+# écrit à chaque arrêt (`lbp/sauvegarde`) part, avec le magasin des niveaux
+# (`lbp/niveaux`, 1,7 Go qu'il faudrait sinon retélécharger) et le reste de
+# `lbp/`. Le motif vise le seul dossier `postgres`, pas `lbp/`: ses voisins
+# restent copiés (moteurs/rpcs3/lbp/services.py).
+#
 # Les tubes nommés (`*.fifo`) sont enregistrés comme des tubes, sans être lus:
 # un lecteur qui en ouvre un reste bloqué tant que personne n'écrit dedans.
 #
@@ -129,6 +137,7 @@ restic --retry-lock 30m backup --one-file-system --tag nel3ab --host lgf \
     --exclude '**/pcsx2/PCSX2/cache' \
     --exclude '**/xdg/shadPS4/cache' \
     --exclude "$HOME/.local/state/nel3ab/deployments/*/nel3ab-worker" \
+    --exclude "$HOME/.local/state/nel3ab/lbp/postgres" \
     "${presents[@]}"
 
 # La rétention: deux jours heure par heure, un mois jour par jour, trois mois

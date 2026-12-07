@@ -5248,23 +5248,29 @@ class AtelierRefus(unittest.TestCase):
 
     def test_un_compte_hors_de_sa_forme_ou_lisible_par_d_autres_est_refuse(self):
         """Un NPID ou un mot de passe d'une autre forme irait tel quel dans rpcn.yml. Le
-        message ne cite jamais la valeur lue."""
+        message ne cite jamais la valeur lue. Il commence par le chemin du compte, que le
+        dossier temporaire rend aléatoire: la valeur est cherchée dans le reste du message.
+        Le 7 décembre 2026, un NPID « ab » se trouvait une fois sur deux cents dans le nom
+        du dossier temporaire (« tmpqab3k1z9 »), et l'essai rougissait sans défaut; « Q9 »
+        ne peut être ni dans ce nom (minuscules, chiffres et « _ ») ni dans le texte fixe du
+        refus (« A-Z a-z 0-9 _ - »)."""
         for nom, npid, mot_de_passe, mode, motif in (
             ("lisible par le groupe", NPID_A, MDP_A, 0o640, "mode 600"),
             ("NPID qui ajoute une clé", 'a": 1\nPassword: "x', MDP_A, 0o600, "npid"),
-            ("NPID trop court", "ab", MDP_A, 0o600, "npid"),
+            ("NPID trop court", "Q9", MDP_A, 0o600, "npid"),
             ("mot de passe en minuscules", NPID_A, MDP_A.lower(), 0o600, "mot_de_passe"),
             ("mot de passe en clair", NPID_A, "motdepasse", 0o600, "mot_de_passe"),
         ):
             with self.subTest(cas=nom), tempfile.TemporaryDirectory() as temporaire:
                 atelier = Atelier(Path(temporaire))
-                atelier.compte("joueur-a", npid, mot_de_passe, mode)
+                lieu = atelier.compte("joueur-a", npid, mot_de_passe, mode)
                 contexte = atelier.contexte()
                 with self.assertRaisesRegex(ValueError, motif) as refus:
                     atelier.preparer(contexte)
-                self.assertNotIn(mot_de_passe, str(refus.exception))
+                reste = str(refus.exception).replace(str(lieu), "<compte>")
+                self.assertNotIn(mot_de_passe, reste)
                 if npid != NPID_A:
-                    self.assertNotIn(npid, str(refus.exception))
+                    self.assertNotIn(npid, reste)
 
     def test_un_lien_a_la_place_du_compte_est_refuse_sans_etre_suivi(self):
         with tempfile.TemporaryDirectory() as temporaire:

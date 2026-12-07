@@ -815,8 +815,32 @@ def lire_config(chemin: Path) -> Config:
     )
 
 
-def executer_commande(argv: list[str], delai: float = 600.0, garder: int | None = None) -> None:
-    """Une commande de la configuration ; un code non nul arrête l'outil avec sa sortie.
+#: Ce qu'une commande réussie rend pour le journal: ses dernières lignes, chacune bornée.
+#: `services redemarrer-refresh` en écrit deux (« redemarre », « repondent »); au labo final
+#: bis du 7 décembre 2026, le journal de l'unité n'en gardait rien.
+LIGNES_GARDEES = 5
+LIGNE_GARDEE_MAX = 500
+
+
+def lignes_gardees(texte: str) -> list[Any]:
+    """Les LIGNES_GARDEES dernières lignes de `texte`, coupées à LIGNE_GARDEE_MAX
+    caractères; un objet JSON entier est rendu comme objet, le reste comme texte."""
+    gardees: list[Any] = []
+    for ligne in texte.strip().splitlines()[-LIGNES_GARDEES:]:
+        coupee = ligne[:LIGNE_GARDEE_MAX]
+        try:
+            lu = json.loads(coupee)
+        except ValueError:
+            lu = None
+        gardees.append(lu if isinstance(lu, dict) else coupee)
+    return gardees
+
+
+def executer_commande(
+    argv: list[str], delai: float = 600.0, garder: int | None = None
+) -> list[Any]:
+    """Une commande de la configuration ; un code non nul arrête l'outil avec sa sortie, un
+    code nul rend ses dernières lignes (`lignes_gardees`), que l'appelant garde au journal.
     `garder`: le descripteur d'un verrou que ce processus tient, que la commande reçoit
     (VARIABLE_VERROU) et reprend au lieu de l'attendre."""
     fini = subprocess.run(  # noqa: S603 -- une liste de la configuration, sans shell
@@ -831,6 +855,7 @@ def executer_commande(argv: list[str], delai: float = 600.0, garder: int | None 
     if fini.returncode != 0:
         dernieres = (fini.stdout + fini.stderr).strip().splitlines()[-5:]
         raise RelaisError(f"{argv[0]} a rendu {fini.returncode}: {' | '.join(dernieres)}")
+    return lignes_gardees(fini.stdout)
 
 
 def en_lignes(objets: Iterable[dict]) -> str:

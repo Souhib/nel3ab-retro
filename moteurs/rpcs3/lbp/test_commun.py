@@ -13,6 +13,7 @@ import json
 import os
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -342,6 +343,36 @@ class Config(unittest.TestCase):
         ):
             with self.subTest(mauvais=sorted(mauvais)), self.assertRaises(commun.ConfigError):
                 self._lire(mauvais)
+
+
+class ExecuterCommande(unittest.TestCase):
+    def test_une_commande_reussie_rend_ses_dernieres_lignes_bornees(self):
+        """Cinq lignes au plus, chacune bornée, un objet JSON lu comme tel; une ligne
+        coupée, qui n'est plus du JSON, reste du texte. Le jumeau: une commande qui échoue
+        lève, avec ses dernières lignes."""
+        longue = "x" * (commun.LIGNE_GARDEE_MAX + 50)
+        script = (
+            "import json\n"
+            "for n in range(4): print(f'ligne {n}')\n"
+            f"print('{longue}')\n"
+            "print(json.dumps({'redemarre': 'nel3ab-lbp-refresh'}))\n"
+            f"print(json.dumps({{'long': '{longue}'}}))\n"
+            "print('[1, 2]')\n"
+        )
+        rendu = commun.executer_commande([sys.executable, "-c", script])
+        self.assertEqual(
+            rendu,
+            [
+                "ligne 3",
+                "x" * commun.LIGNE_GARDEE_MAX,
+                {"redemarre": "nel3ab-lbp-refresh"},
+                ('{"long": "' + longue)[: commun.LIGNE_GARDEE_MAX],
+                "[1, 2]",
+            ],
+        )
+        self.assertEqual(commun.executer_commande(["/bin/true"]), [])
+        with self.assertRaisesRegex(commun.RelaisError, "a rendu 3: dit"):
+            commun.executer_commande(["/bin/sh", "-c", "echo dit; exit 3"])
 
 
 class CliRefresh(unittest.TestCase):

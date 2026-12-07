@@ -466,19 +466,43 @@ class Principal(unittest.TestCase):
         )
         self.addCleanup(tailscaled.fermer)
         lances = self.dossier / "redemarrages"
+        # Comme `services redemarrer-refresh`: des lignes JSON sur la sortie, ici après six
+        # lignes de texte; le journal garde les cinq dernières (labo final bis du
+        # 7 décembre 2026: il ne gardait que « redemarre »).
+        dit = (
+            f'echo redemarrage >> "{lances}"; for n in 1 2 3 4 5 6; do echo "ligne $n"; done; '
+            """echo '{"redemarre": "nel3ab-lbp-refresh"}'; """
+            """echo '{"repondent": ["nel3ab-lbp-refresh", "nel3ab-lbp-rpcn"]}'"""
+        )
         chemin = self.config(
             relais=banc.argv_relais(),
             tailscaled=str(tailscaled.chemin),
-            redemarrer_refresh=["/bin/sh", "-c", f'echo redemarrage >> "{lances}"'],
+            redemarrer_refresh=["/bin/sh", "-c", dit],
         )
+        sortie = io.StringIO()
         with (
             mock.patch.object(comptes.commun, "CliRefresh", lambda _prefixe: banc.refresh.cli),
-            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stdout(sortie),
         ):
             self.assertEqual(comptes.principal(["synchroniser", "--config", str(chemin)]), 0)
             self.assertEqual(lances.read_text().splitlines(), ["redemarrage"])
             self.assertEqual(comptes.principal(["synchroniser", "--config", str(chemin)]), 0)
         self.assertEqual(lances.read_text().splitlines(), ["redemarrage"])
+        (ligne,) = [
+            un
+            for un in map(json.loads, sortie.getvalue().splitlines())
+            if un.get("etape") == "refresh"
+        ]
+        self.assertEqual(
+            ligne.get("sortie"),
+            [
+                "ligne 4",
+                "ligne 5",
+                "ligne 6",
+                {"redemarre": "nel3ab-lbp-refresh"},
+                {"repondent": ["nel3ab-lbp-refresh", "nel3ab-lbp-rpcn"]},
+            ],
+        )
 
     def test_tailscaled_muet_refuse_sans_rien_creer(self):
         code = comptes.principal(["synchroniser", "--config", str(self.config())])

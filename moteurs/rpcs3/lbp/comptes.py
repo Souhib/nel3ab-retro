@@ -541,7 +541,7 @@ def synchroniser(
     dormir: Callable[[float], None] = time.sleep,
     horloge: Callable[[], float] = time.monotonic,
     *,
-    redemarrer: Callable[[], None],
+    redemarrer: Callable[[], object],
 ) -> int:
     """Un passage. `redemarrer` redémarre le Refresh de l'unité: appelé à la fin dès qu'une
     ligne de commande de Refresh a tourné, réussie ou non (`rendre_le_travailleur`)."""
@@ -581,7 +581,7 @@ class _Comptee:
 
 
 def rendre_le_travailleur(
-    lancees: int, redemarrer: Callable[[], None], journal: commun.Journal
+    lancees: int, redemarrer: Callable[[], object], journal: commun.Journal
 ) -> bool:
     """Le Refresh de l'unité redémarré si ce passage a lancé sa ligne de commande.
 
@@ -590,15 +590,17 @@ def rendre_le_travailleur(
     du Refresh de l'unité (nettoyage, statistiques, Cool Levels, fin des sanctions) jusqu'à
     son redémarrage (labo final du 7 décembre 2026, « Worker is shutting down as we've been
     replaced »). Un passage qui n'a rien créé ne redémarre rien. Rend faux si le redémarrage
-    a échoué: le journal le dit, et l'outil sort sur 11."""
+    a échoué: le journal le dit, et l'outil sort sur 11. Réussi, le journal garde ce que la
+    commande a dit (`commun.executer_commande`), quand elle le rend."""
     if not lancees:
         return True
     try:
-        redemarrer()
+        dit = redemarrer()
     except (commun.RelaisError, OSError, subprocess.SubprocessError) as erreur:
         journal(etape="refresh", lignes_de_commande=lancees, redemarre=False, raison=str(erreur))
         return False
-    journal(etape="refresh", lignes_de_commande=lancees, redemarre=True)
+    sortie = {"sortie": dit} if isinstance(dit, list) else {}
+    journal(etape="refresh", lignes_de_commande=lancees, redemarre=True, **sortie)
     return True
 
 

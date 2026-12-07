@@ -674,7 +674,14 @@ class ImportCommeLOutil(unittest.TestCase):
                 0,
             )
         Path(self.env["NEL3AB_LBP_FAUX_ETAT"]).write_text(json.dumps(docker.etat))
-        commun.executer_commande(self.config.redemarrer_refresh)
+        # Ce que la commande dit, rendu pour le journal de la synchronisation.
+        self.assertEqual(
+            commun.executer_commande(self.config.redemarrer_refresh),
+            [
+                {"redemarre": "nel3ab-lbp-refresh"},
+                {"repondent": ["nel3ab-lbp-refresh", "nel3ab-lbp-rpcn"]},
+            ],
+        )
         self.assertEqual(self.etat()["redemarrages"], ["nel3ab-lbp-refresh"])
 
     def test_jumeau_l_import_refuse_pendant_que_l_unite_tourne(self):

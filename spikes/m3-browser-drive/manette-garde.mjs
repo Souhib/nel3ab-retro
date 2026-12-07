@@ -1,6 +1,12 @@
 // La garde de la manette tactile : chaque touche reçoit son appui, et aucun
 // geste de page ne se tient à moins de 12 px d'une touche de jeu.
 //
+// Sorte (`porte.mjs`, ADR D82) : « tenu », pour toute la garde. Ses sept
+// tailles sont des téléphones et des tablettes, au doigt. Le propriétaire l'a
+// sortie de la porte locale le 7 décembre 2026 : personne ne joue au doigt.
+// Elle se lance par son nom, ou avec les étapes hors de la porte
+// (`just navigateur-hors-porte`).
+//
 // Pourquoi elle existe. Le 22 novembre 2026, l'audit mobile a tapé au centre de
 // R sur un iPhone tenu droit : la manette a disparu, parce que « cacher » était
 // posé sur R. Le haut de Y tombait aussi sur « cacher » en paysage, et la rangée

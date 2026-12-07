@@ -18,7 +18,8 @@
 //
 //   node etats.mjs --page <index.html> --flux <flux.h264> [--port 5473]
 //   (sans --port, un port libre : `port.mjs`)
-//        [--etapes a,b] [--taille 1440x900] [--captures dossier] [--tout]
+//        [--etapes a,b | --porte | --hors-porte | --lister] [--taille 1440x900]
+//        [--captures dossier] [--tout]
 //        [--rouge-attendu a,b]
 //
 // Sans `--rouge-attendu`, sort en échec dès qu'une étape échoue. Avec, sort en
@@ -29,6 +30,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import puppeteer from "puppeteer";
 import { demarrerBanc } from "./etats-banc.mjs";
 import { portDemande } from "./port.mjs";
+import { etapesChoisies } from "./porte.mjs";
 
 const args = process.argv.slice(2);
 const option = (nom, defaut = null) => {
@@ -3127,7 +3129,64 @@ async function colonneStableEn(fit) {
   await page.close();
 }
 
-const choisies = option("etapes")?.split(",").filter(Boolean) ?? Object.keys(ETAPES);
+/** La sorte de chaque étape (`porte.mjs`, ADR D82). « bureau » : la porte la
+ * lance, y compris quand elle mesure aussi un téléphone à côté du bureau.
+ * « tenu » : son sujet est le téléphone ou la tablette, hors de la porte. */
+const SORTES = {
+  "sourdine-une-session": "bureau",
+  "sourdine-deux-onglets": "bureau",
+  "colonne-tiree": "bureau",
+  "calques-sous-image": "bureau",
+  "images-rien": "bureau",
+  "gel-dit": "bureau",
+  "reprise-45": "bureau",
+  "socket-muette": "bureau",
+  "relais-502": "bureau",
+  redemarrage: "bureau",
+  "fermee-vraie": "bureau",
+  extinction: "bureau",
+  "calques-attente": "bureau",
+  // Seule à lire « ne répond pas », mais au téléphone seulement (ADR D82).
+  "arrivee-refusee": "tenu",
+  // Aussi au téléphone.
+  "premiere-image-coupe": "bureau",
+  "echec-qui-relance": "bureau",
+  "autre-jeu-ouvre-jeux": "bureau",
+  // Aussi au téléphone, en travers et sur une tablette.
+  "pastille-hors-image": "bureau",
+  "pastille-contraste": "bureau",
+  "je-reste": "bureau",
+  // Aussi au téléphone.
+  "pastille-mene-au-geste": "bureau",
+  "offre-agrandie": "bureau",
+  "gel-image-passee": "bureau",
+  "coupee-reseau": "bureau",
+  "neige-coupee": "bureau",
+  "arrivee-sans-image": "bureau",
+  "chargement-menu": "bureau",
+  "chargement-annonces": "bureau",
+  // Un téléphone en travers.
+  "chargement-paysage": "tenu",
+  "clip-chargement": "bureau",
+  "mire-charge": "bureau",
+  "gel-sans-proposition": "bureau",
+  // Le cas de septembre 2026, sur un téléphone.
+  "lien-qui-cale": "tenu",
+  "rafales-marge": "bureau",
+  "rafales-ancienne": "bureau",
+  // Un téléphone court, droit et en travers.
+  "arrivee-courte": "tenu",
+  "coupure-entree": "bureau",
+  "colonne-stable": "bureau",
+  "pastille-panneau": "bureau",
+  "ouverture-sans-saut": "bureau",
+  // Une tablette couchée, au doigt ; le bureau n'y est qu'un jumeau.
+  "ouverture-tablette": "tenu",
+  "ouverture-theme": "bureau",
+  "ouverture-statique": "bureau",
+};
+
+const choisies = etapesChoisies(Object.keys(ETAPES), SORTES, args);
 const resultats = [];
 try {
   for (const nom of choisies) {

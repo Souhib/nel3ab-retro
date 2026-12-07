@@ -33,7 +33,8 @@
 // l'étape sait rougir.
 //
 //   node focus.mjs --page <index.html> --flux <flux.h264> [--port 5481]
-//        [--etapes a,b] [--captures dossier] [--rouge-attendu a,b]
+//        [--etapes a,b | --porte | --hors-porte | --lister] [--captures dossier]
+//        [--rouge-attendu a,b]
 //        [--flux-large <flux 16:9>] [--port-large 5480]
 //
 // Sans `--port` ni `--port-large`, chaque banc prend un port libre
@@ -46,6 +47,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import puppeteer from "puppeteer";
 import { demarrerBanc } from "./etats-banc.mjs";
 import { portDemande } from "./port.mjs";
+import { etapesChoisies } from "./porte.mjs";
 
 const args = process.argv.slice(2);
 const option = (nom, defaut = null) => {
@@ -2128,7 +2130,61 @@ const ETAPES = {
   },
 };
 
-const voulues = option("etapes")?.split(",").filter(Boolean) ?? Object.keys(ETAPES);
+/** La sorte de chaque étape (`porte.mjs`, ADR D82). « bureau » : la porte la
+ * lance, y compris quand elle mesure aussi un téléphone à côté du bureau.
+ * « tenu » : son sujet est le téléphone ou la tablette, hors de la porte. */
+const SORTES = {
+  "entree-colonne": "bureau",
+  "entree-jeu": "bureau",
+  "entree-jeu-pro": "bureau",
+  "echap-ouvre": "bureau",
+  "menu-nu-reglages": "bureau",
+  // Aussi au téléphone, droit et en travers.
+  "jeux-par-console": "bureau",
+  "menu-entree-focus": "bureau",
+  "menu-entree-curseur": "bureau",
+  // Aussi au téléphone, droit et en travers.
+  "menu-en-colonne": "bureau",
+  "curseur-focus": "bureau",
+  "aides-clavier": "bureau",
+  "aides-manette": "bureau",
+  "premiere-visite": "bureau",
+  "touches-cochees": "bureau",
+  "touches-cochees-pro": "bureau",
+  "agrandir-ctrl": "bureau",
+  rubriques: "bureau",
+  "vibration-coupee": "bureau",
+  // Les rubriques à 320, 360 et 390 px, et en travers.
+  telephone: "tenu",
+  // Une tablette en portrait, de 700 à 900 px.
+  tablette: "tenu",
+  // Aussi au téléphone.
+  "une-seule-forme": "bureau",
+  "entree-sans-clic": "bureau",
+  "tab-retour": "bureau",
+  pastilles: "bureau",
+  "aides-fixes": "bureau",
+  "mouvement-menu": "bureau",
+  // Aussi au téléphone.
+  "fiche-lancer": "bureau",
+  "fermeture-en-cours": "bureau",
+  // Aussi au téléphone.
+  "anneau-menu": "bureau",
+  "plus-bas-menu": "bureau",
+  // Aussi au téléphone.
+  "refus-dans-le-bloc": "bureau",
+  anneau: "bureau",
+  "clic-colonne": "bureau",
+  // « mesures techniques » sur un téléphone ; l'ordinateur n'y est qu'un jumeau.
+  "connexion-telephone": "tenu",
+  "carte-wii": "bureau",
+  "avis-haut": "bureau",
+  "colonne-deborde": "bureau",
+  "fiche-focus-rendu": "bureau",
+  noms: "bureau",
+};
+
+const voulues = etapesChoisies(Object.keys(ETAPES), SORTES, args);
 const resultats = [];
 for (const nom of voulues) {
   const etape = ETAPES[nom];

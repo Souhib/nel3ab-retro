@@ -12,7 +12,8 @@
 //
 //   node reglage.mjs --page <index.html> --flux <flux.h264> [--port 5482]
 //   (sans --port, un port libre : `port.mjs`)
-//        [--etapes a,b] [--captures dossier] [--rouge-attendu a,b]
+//        [--etapes a,b | --porte | --hors-porte | --lister] [--captures dossier]
+//        [--rouge-attendu a,b]
 //
 // Sans `--rouge-attendu`, sort en échec dès qu'une étape échoue. Avec, sort en
 // succès seulement si CHACUNE des étapes nommées échoue sur son DÉFAUT, pas
@@ -21,6 +22,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { Defaut, Precondition, gardeDeLImage } from "./cadre.mjs";
 import { portDemande } from "./port.mjs";
+import { etapesChoisies } from "./porte.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -947,11 +949,32 @@ const ETAPES = {
   },
 };
 
-/** Hors de la porte : rien depuis le 24 novembre 2026. La place tenue en
- * main y attendait la géométrie du cadre ; elle y est entrée avec elle. */
-const HORS_PORTE = new Set([]);
-const choisies =
-  option("etapes")?.split(",").filter(Boolean) ?? Object.keys(ETAPES).filter((nom) => !HORS_PORTE.has(nom));
+/** La sorte de chaque étape (`porte.mjs`, ADR D82). « bureau » : la porte la
+ * lance, y compris quand elle mesure aussi un téléphone à côté du bureau.
+ * « tenu » : son sujet est le téléphone ou la tablette ; « ain » : une scène
+ * d'Aïn ; les deux hors de la porte. « partout » : tenue en main, mais ce
+ * qu'elle garde vaut pour tous les joueurs, dans la porte. */
+const SORTES = {
+  // Au bureau et en fenêtre étroite à la souris.
+  place: "bureau",
+  // Tenu droit, en travers, et la tablette de 1024 × 768.
+  "place-tenu": "tenu",
+  rang: "bureau",
+  etiquette: "bureau",
+  // La feuille « La salle » d'un téléphone.
+  "feuille-reglage": "tenu",
+  entrees: "bureau",
+  "activite-pro": "bureau",
+  zones: "bureau",
+  // Aussi au téléphone.
+  "changer-visible": "bureau",
+  nombres: "bureau",
+  marques: "bureau",
+  "focus-pas": "bureau",
+  "pas-a-pas": "bureau",
+};
+
+const choisies = etapesChoisies(Object.keys(ETAPES), SORTES, args);
 const resultats = [];
 try {
   for (const nom of choisies) {

@@ -13,7 +13,8 @@
 // sur une précondition ne prouve pas que l'étape sait rougir.
 //
 //   node parcours.mjs --page <index.html> --flux <flux.h264> [--port 5477]
-//        [--etapes a,b] [--captures dossier] [--rouge-attendu a,b]
+//        [--etapes a,b | --porte | --hors-porte | --lister] [--captures dossier]
+//        [--rouge-attendu a,b]
 //
 // Sans `--port`, le banc prend un port libre (`port.mjs`).
 //
@@ -24,6 +25,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import puppeteer from "puppeteer";
 import { BIBLIOTHEQUE, BO, MOI, demarrerParcours } from "./parcours-banc.mjs";
 import { portDemande } from "./port.mjs";
+import { etapesChoisies } from "./porte.mjs";
 
 const args = process.argv.slice(2);
 const option = (nom, defaut = null) => {
@@ -2015,7 +2017,63 @@ const ETAPES = {
   },
 };
 
-const choisies = option("etapes")?.split(",").filter(Boolean) ?? Object.keys(ETAPES);
+/** La sorte de chaque étape (`porte.mjs`, ADR D82). « bureau » : la porte la
+ * lance, y compris quand elle mesure aussi un téléphone à côté du bureau.
+ * « tenu » : son sujet est le téléphone ou la tablette ; « ain » : une scène
+ * d'Aïn ; les deux hors de la porte. « partout » : tenue en main, mais ce
+ * qu'elle garde vaut pour tous les joueurs, dans la porte. */
+const SORTES = {
+  "entree-adresse": "bureau",
+  rechargement: "bureau",
+  "spectateur-prendre": "bureau",
+  "place-suit-adresse": "bureau",
+  "sans-invitation": "bureau",
+  "noms-entiers-ailleurs": "bureau",
+  "places-clavier": "bureau",
+  "demande-place": "bureau",
+  "annonce-arrivee": "bureau",
+  "annonce-lettres": "bureau",
+  "carte-cible": "bureau",
+  "carte-revient": "bureau",
+  "refus-dit": "bureau",
+  "don-dit": "bureau",
+  "arrivee-a-confirmer": "bureau",
+  "annonce-fronton": "bureau",
+  // Le contrat des ancres START des scènes d'Aïn.
+  "ancres-start": "ain",
+  // Tenu en main à 667×375.
+  "ancres-start-cachees": "tenu",
+  "mesures-figee": "bureau",
+  "colonne-ordre": "bureau",
+  "signaler-annulable": "bureau",
+  quitter: "bureau",
+  "fermer-salle": "bureau",
+  rayonnage: "bureau",
+  // Le téléphone n'y est qu'un jumeau.
+  "fiche-a-cote": "bureau",
+  "fiche-grand-ecran": "bureau",
+  "garde-focus": "bureau",
+  "lancer-seul": "bureau",
+  "bibliotheque-clavier": "bureau",
+  "menu-chef": "bureau",
+  "menu-salle": "bureau",
+  "preparation-gamecube": "bureau",
+  "preparation-wii": "bureau",
+  "preparation-x360": "bureau",
+  // La bande d'un téléphone.
+  "preparation-telephone": "tenu",
+  "lanceur-ma-sauvegarde": "bureau",
+  "arrivee-sans-chargement": "bureau",
+  // Au doigt, 44 px.
+  "cibles-tactiles": "tenu",
+  "avant-salle-places": "bureau",
+  "salle-pleine-avant-salle": "bureau",
+  "place-precise": "bureau",
+  // Les scènes « depart » et « arrivee » d'Aïn.
+  "avant-salle-ain": "ain",
+};
+
+const choisies = etapesChoisies(Object.keys(ETAPES), SORTES, args);
 const resultats = [];
 try {
   for (const nom of choisies) {

@@ -101,7 +101,10 @@
 // vers une salle vivante.
 //
 //   node salle-telephone.mjs [dossier des captures] [--page <index.html construit>]
-//        [--port 5446]
+//        [--port 5446] [--etapes a,b | --porte | --hors-porte | --lister]
+//
+// `--porte` ne lance que les parties de bureau et l'étape 19 (ADR D82) ; la
+// porte locale le passe.
 //
 // Sans `--port`, Vite prend un port libre (`port.mjs`).
 import { createHash } from "node:crypto";
@@ -112,6 +115,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import puppeteer from "puppeteer";
 import { portDemande } from "./port.mjs";
+import { etapesChoisies } from "./porte.mjs";
 
 const HERE = import.meta.dirname;
 const REPO = resolve(HERE, "..", "..");
@@ -123,16 +127,63 @@ const BUILT = resolve(
   pageAt >= 0 ? args[pageAt + 1] : join(REPO, "core", "crates", "worker", "src", "page", "index.html"),
 );
 const OUT = resolve(
-  args.find((one, i) => !one.startsWith("--") && !["--page", "--port"].includes(args[i - 1])) ??
+  args.find((one, i) => !one.startsWith("--") && !["--page", "--port", "--etapes"].includes(args[i - 1])) ??
     join(tmpdir(), "salle-telephone"),
 );
 const FAKE = join(HERE, "salle-telephone.session.ts");
-// Une partie seulement, pour travailler :
-// SEUL=salle,plein-ecran,liaison,voile,entree,touches,theme,pc,toujours,ctrl,menu-etroit,
-// chargement,spectateur,demande,places-sous-image,arrivee,clic-court,
-// arrivee-telephone,pastille,menu-etiquette.
-const SEUL = process.env.SEUL?.split(",") ?? null;
-const part = (name) => SEUL === null || SEUL.includes(name);
+/** La sorte de chaque partie (`porte.mjs`, ADR D82). La porte (`--porte`) ne
+ * lance que les parties de bureau, à la souris, et la page construite sous la
+ * politique du worker (« theme », l'étape 19 : une politique cassée casse la
+ * page pour tout le monde). Les autres se lancent sans option, ou par
+ * `--hors-porte`. `part` refuse une partie absente de cette table, et la fin
+ * du pilote refuse une sorte qu'aucune partie n'a demandée. */
+const SORTES = {
+  salle: "tenu",
+  "plein-ecran": "tenu",
+  liaison: "tenu",
+  voile: "tenu",
+  "arrivee-telephone": "tenu",
+  pastille: "tenu",
+  entree: "tenu",
+  touches: "tenu",
+  // Étape 19 : la page construite, servie avec la politique du worker (une
+  // empreinte par script), et son jumeau. Ouverte à 390×844.
+  theme: "partout",
+  pc: "bureau",
+  // La manette à l'écran « toujours », sur un grand écran à la souris.
+  toujours: "bureau",
+  "menu-etroit": "tenu",
+  "menu-etiquette": "tenu",
+  // Une tablette tenue, et une fenêtre étroite à la souris.
+  ctrl: "bureau",
+  chargement: "tenu",
+  spectateur: "tenu",
+  demande: "tenu",
+  // Aussi au téléphone, droit, couché et en travers.
+  "places-sous-image": "bureau",
+  // Aussi au téléphone, droit, couché et en travers.
+  arrivee: "bureau",
+  "clic-court": "bureau",
+};
+// Une partie seulement, pour travailler : `--etapes salle,pc`, ou la
+// variable d'avant, `SEUL=salle,pc`.
+const CHOISIES = new Set(
+  etapesChoisies(Object.keys(SORTES), SORTES, process.env.SEUL ? ["--etapes", process.env.SEUL] : args),
+);
+if (args.includes("--lister")) process.exit(0);
+const demandees = new Set();
+const durees = new Map();
+let enCours = null;
+/** La partie `name` tourne-t-elle ? Note aussi la durée de la précédente :
+ * les parties se suivent, chacune jusqu'à l'appel suivant. */
+const part = (name) => {
+  if (!(name in SORTES)) throw new Error(`la partie ${name} n'a pas de sorte (porte.mjs, ADR D82)`);
+  demandees.add(name);
+  const maintenant = Date.now();
+  if (enCours) durees.set(enCours.name, (durees.get(enCours.name) ?? 0) + maintenant - enCours.debut);
+  enCours = CHOISIES.has(name) ? { name, debut: maintenant } : null;
+  return CHOISIES.has(name);
+};
 
 // Quarante-quatre : le plancher usuel d'une cible tactile (WCAG 2.5.5, Apple HIG).
 const FLOOR = 44;
@@ -2297,12 +2348,17 @@ try {
     say(bad.length === 0, "le clic sur une place libre reste sous 50 ms, processeur ralenti quatre fois", bad);
     await page.close();
   }
+  part.fin = Date.now();
 } finally {
   await browser.close();
   await server.close();
   rmSync(cache, { recursive: true, force: true });
 }
 
+if (enCours) durees.set(enCours.name, (durees.get(enCours.name) ?? 0) + (part.fin ?? Date.now()) - enCours.debut);
+for (const [name, ms] of durees) console.log(JSON.stringify({ partie: name, sorte: SORTES[name], duree_s: Math.round(ms / 100) / 10 }));
+const jamais = Object.keys(SORTES).filter((name) => !demandees.has(name));
+say(jamais.length === 0, "chaque sorte nomme une partie du pilote", jamais.map((name) => `${name} : aucune partie de ce nom`));
 console.log(`captures dans ${OUT}`);
 if (failures.length) {
   console.log(`RATÉ  ${failures.length} cas`);

@@ -10,6 +10,7 @@
 //   node salon.mjs [--port 5462] [--etape nom] [--pages pages.json]
 //   (sans --port, un port libre : `port.mjs`)
 //                  [--rouge-attendu etape,etape]
+//                  [--porte | --hors-porte | --lister] (`porte.mjs`, ADR D82)
 //
 // `--rouge-attendu` est le contrôle négatif: chaque étape nommée doit échouer
 // sur son DÉFAUT, et non sur une précondition; les autres sont sautées.
@@ -17,6 +18,7 @@ import { existsSync } from "node:fs";
 import puppeteer from "puppeteer";
 import { demarrerSalon } from "./salon-banc.mjs";
 import { portDemande } from "./port.mjs";
+import { etapesChoisies } from "./porte.mjs";
 
 const args = process.argv.slice(2);
 const option = (nom, defaut = null) => {
@@ -1277,18 +1279,80 @@ ETAPES["start-focus"] = async () => {
 };
 
 // ── Le déroulé ───────────────────────────────────────────────────────────
-const noms = SEULE ? [SEULE] : ROUGE ?? Object.keys(ETAPES);
+/** La sorte de chaque étape (`porte.mjs`, ADR D82). « bureau » : la porte la
+ * lance, y compris quand elle mesure aussi un téléphone à côté du bureau.
+ * « tenu » : son sujet est le téléphone ou la tablette ; « ain » : une scène
+ * d'Aïn ; les deux hors de la porte. « partout » : tenue en main, mais ce
+ * qu'elle garde vaut pour tous les joueurs, dans la porte. */
+const SORTES = {
+  // L'en-tête des trois pages, lu au téléphone seulement (ADR D82).
+  entete: "tenu",
+  // Aïn dans le logo.
+  "ain-logo": "ain",
+  "mire-vide": "bureau",
+  "un-seul-plein": "bureau",
+  // Les places de l'accueil au téléphone.
+  places: "tenu",
+  // Au téléphone et au bureau.
+  "cibles-44": "bureau",
+  // Un téléphone de 320 px.
+  "sans-defilement-320": "tenu",
+  "reveil-coupe": "bureau",
+  // Aussi au téléphone et sur une tablette.
+  "noms-entiers": "bureau",
+  // Aussi au téléphone.
+  "accueil-couronne": "bureau",
+  // Aussi au téléphone.
+  "accueil-prises": "bureau",
+  "places-apres-ouverture": "bureau",
+  "liste-figee": "bureau",
+  "changer-nom": "bureau",
+  // Le carnet à 320 px.
+  "carnet-320": "tenu",
+  // Aussi à 320 px.
+  depot: "bureau",
+  "depot-zone": "bureau",
+  trousseau: "bureau",
+  // La scène « attente » d'Aïn à zéro salle.
+  attention: "ain",
+  cycle: "bureau",
+  clignotement: "bureau",
+  pointeur: "bureau",
+  // La rangée du dépôt à 375 et 390 px.
+  rayon: "tenu",
+  // La scène « depot » d'Aïn.
+  "depot-scene": "ain",
+  // La démo : Aïn joue « demo ».
+  demo: "ain",
+  "rangee-entre": "bureau",
+  courbure: "bureau",
+  // La scène « depot » d'Aïn et la boîte du jeu qui glisse.
+  "depot-glisse": "ain",
+  start: "bureau",
+  retour: "bureau",
+  annonce: "bureau",
+  credit: "bureau",
+  // La scène « range » d'Aïn.
+  "carnet-range": "ain",
+  "start-focus": "bureau",
+};
+
+// La table est vérifiée à chaque lancement, même pour une seule étape.
+const choisies = etapesChoisies(Object.keys(ETAPES), SORTES, args);
+const noms = SEULE ? [SEULE] : (ROUGE ?? choisies);
 let echecs = 0;
 for (const nom of noms) {
   const etape = ETAPES[nom];
   if (!etape) throw new Error(`étape inconnue: ${nom}`);
+  const debut = Date.now();
+  const duree = () => `${((Date.now() - debut) / 1000).toFixed(1)} s`;
   try {
     await etape();
     if (ROUGE) { echecs += 1; console.log(`  VERT INATTENDU ${nom}: l'étape passe sur la page qui devait la faire échouer`); }
-    else console.log(`  ok ${nom}`);
+    else console.log(`  ok ${nom} (${duree()})`);
   } catch (erreur) {
-    if (ROUGE && erreur instanceof Defaut) console.log(`  rouge attendu ${nom}: ${erreur.message}`);
-    else { echecs += 1; console.log(`  ${erreur instanceof Precondition ? "PRÉCONDITION" : "RATÉ"} ${nom}: ${erreur.message}`); }
+    if (ROUGE && erreur instanceof Defaut) console.log(`  rouge attendu ${nom} (${duree()}): ${erreur.message}`);
+    else { echecs += 1; console.log(`  ${erreur instanceof Precondition ? "PRÉCONDITION" : "RATÉ"} ${nom} (${duree()}): ${erreur.message}`); }
   }
 }
 await browser.close();

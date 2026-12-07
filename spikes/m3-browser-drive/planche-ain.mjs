@@ -1,5 +1,10 @@
 // La planche d'Aïn dans un vrai navigateur. Lancé par `just planche-garde`.
 //
+// Sorte (`porte.mjs`, ADR D82) : « ain », pour chacune de ses trois mesures.
+// Le propriétaire a sorti la planche de la porte locale le 7 décembre 2026 :
+// les animations d'Aïn ne comptent plus. Elle se lance par son nom, ou avec
+// les étapes hors de la porte (`just navigateur-hors-porte`).
+//
 // Pourquoi ce pilote existe. Le vrai cadre de la salle ne porte pas encore
 // toutes les ancres que les scènes complètes demandent (les START viennent
 // du chantier personnes, la prise du chantier etats) : dans `cadre.mjs`,

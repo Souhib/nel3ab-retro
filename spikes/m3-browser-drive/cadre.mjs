@@ -26,7 +26,8 @@
 //
 //   node cadre.mjs --page <index.html> --flux <flux.h264> [--port 5478]
 //   (sans --port, un port libre : `port.mjs`)
-//        [--etapes a,b] [--captures dossier] [--rouge-attendu a,b]
+//        [--etapes a,b | --porte | --hors-porte | --lister] [--captures dossier]
+//        [--rouge-attendu a,b]
 //
 // Sans `--rouge-attendu`, sort en échec dès qu'une étape échoue. Avec, sort en
 // succès seulement si CHACUNE des étapes nommées échoue sur son DÉFAUT, pas
@@ -34,6 +35,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { etapesChoisies } from "./porte.mjs";
 
 export class Defaut extends Error {}
 export class Precondition extends Error {}
@@ -3126,10 +3128,70 @@ async function principal() {
     },
   };
 
-  /** Les étapes hors de la porte : une mesure de quatre minutes. */
-  const HORS_PORTE = new Set(["mesure-effets"]);
-  const choisies =
-    option("etapes")?.split(",").filter(Boolean) ?? Object.keys(ETAPES).filter((nom) => !HORS_PORTE.has(nom));
+  /** La sorte de chaque étape (`porte.mjs`, ADR D82). « bureau » : la porte la
+   * lance, y compris quand elle mesure aussi un téléphone à côté du bureau.
+   * « tenu » : son sujet est le téléphone ou la tablette ; « ain » : une scène
+   * d'Aïn ; les deux hors de la porte. « partout » : tenue en main, mais ce
+   * qu'elle garde vaut pour tous les joueurs, dans la porte. */
+  const SORTES = {
+    "garde-voit": "bureau",
+    "rien-sur-image": "bureau",
+    agrandie: "bureau",
+    "meuble-place": "bureau",
+    "une-fois": "bureau",
+    "un-plein": "bureau",
+    "repos-sans-menu": "bureau",
+    "couronne-visible": "bureau",
+    // La scène « attente » d'Aïn sur le plateau.
+    "repos-attention": "ain",
+    "fronton-bande": "bureau",
+    // Aussi au téléphone et sur une tablette.
+    "noms-entiers": "bureau",
+    // Aussi au téléphone.
+    "lancement-console": "bureau",
+    // Aussi au téléphone en travers.
+    "ecran-choix": "bureau",
+    "places-apres-arrivee": "bureau",
+    // Aussi au téléphone.
+    "prises-gamecube": "bureau",
+    "credit-compte": "bureau",
+    "temps-de-jeu": "bureau",
+    "tramage-hors-image": "bureau",
+    // Tenu droit, en travers, et une tablette.
+    "tenu-rien-sur-image": "tenu",
+    // La manette à l'écran d'un téléphone tenu droit.
+    "etiquette-manette": "tenu",
+    // La manette à l'écran d'un téléphone en travers.
+    "etiquette-travers": "tenu",
+    "sortir-salle": "bureau",
+    // La manette à l'écran, mais à la souris, à trois tailles de bureau.
+    "souris-toujours": "bureau",
+    // Une vraie manette sur un téléphone.
+    "manette-branchee": "tenu",
+    // Une vraie manette sur un téléphone.
+    "manette-vraie": "tenu",
+    // La feuille à mi-hauteur d'un téléphone.
+    "feuille-curseur": "tenu",
+    // La feuille à mi-hauteur d'un téléphone.
+    "feuille-clip": "tenu",
+    // « Aïn ne passe jamais sur l'image du jeu », au bureau et au téléphone.
+    "mascotte-hors-image": "partout",
+    // Rien d'Aïn ne tourne entre deux scènes.
+    "ain-immobile": "ain",
+    // La maison d'Aïn en vue.
+    "maison-en-vue": "ain",
+    // Aïn jamais sur l'image après Ctrl, un défilement ou une fenêtre réduite, au bureau : la même promesse que mascotte-hors-image.
+    "ain-mise-en-page": "bureau",
+    // La pose clé d'Aïn.
+    "ain-pose-cle": "ain",
+    // Aussi au téléphone.
+    "vit-figee-immobile": "bureau",
+    // Quatre minutes de mesure : `just cadre-mesure`.
+    "mesure-effets": "mesure",
+    "borne-bandes": "bureau",
+  };
+
+  const choisies = etapesChoisies(Object.keys(ETAPES), SORTES, args);
   const resultats = [];
   try {
     for (const nom of choisies) {

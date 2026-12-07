@@ -24,6 +24,9 @@ POURQUOI filtrée. La salle impose deux clés dans `config.yml`
 (`adaptateur.CLES_IMPOSEES`): Renderer: Vulkan, et Shader Mode: Async
 Recompiler (multi-threaded), parce que les modes avec interpréteur ont bloqué
 la carte graphique partagée 6 fois sur 6 le 2 décembre 2026 (ADR D72, D10).
+Depuis le 7 décembre 2026, aussi les six clés de la section Net qu'une salle
+LittleBigPlanet en ligne écrit (ADR D81); la base du 30 novembre n'en nommait
+aucune, et aucune entrée n'a changé.
 Les réglages d'un jeu s'appliquent APRÈS `config.yml` et les déferaient: la
 base du 30 novembre 2026 donne un Shader Mode à 36 entrées (28 « Legacy
 Recompiler (single-threaded) », 8 « Async Recompiler with Shader
@@ -69,10 +72,11 @@ SOURCE = "https://api.rpcs3.net/config/?api=v1"
 #: Le format de TELECHARGE_LE et de l'heure de la base.
 HEURE = "%Y-%m-%dT%H:%M:%SZ"
 REGLE = (
-    "Chaque ligne dont la clé est « Renderer » ou « Shader Mode » part, à toute profondeur "
-    "et dans toute section; un en-tête qui n'a plus rien sous lui part aussi; une entrée qui "
-    "n'a plus rien quitte la base (« vides »). Aucune entrée gardée ne contient plus ces "
-    "deux noms, ni comme clé ni ailleurs."
+    "Chaque ligne dont la clé est l'une de "
+    + ", ".join(f"« {cle} »" for cle in CLES_IMPOSEES)
+    + " part, à toute profondeur et dans toute section; un en-tête qui n'a plus rien sous lui "
+    "part aussi; une entrée qui n'a plus rien quitte la base (« vides »). Aucune entrée "
+    "gardée ne contient plus ces noms, ni comme clé ni ailleurs."
 )
 #: Les séries que la base filtrée n'a plus, décision du propriétaire du 4 décembre 2026:
 #: les sept qui portent l'entrée de Black Ops II dans l'original du 30 novembre, le
@@ -100,7 +104,9 @@ POURQUOI_EXCLUS = (
 POURQUOI = (
     "La salle PS3 impose « Renderer: Vulkan » et « Shader Mode: Async Recompiler "
     "(multi-threaded) » dans config.yml (ADR D72, D10): les modes avec interpréteur ont "
-    "bloqué la carte graphique partagée 6 fois sur 6 le 2 décembre 2026. RPCS3 applique "
+    "bloqué la carte graphique partagée 6 fois sur 6 le 2 décembre 2026. Une salle "
+    "LittleBigPlanet en ligne impose aussi les six clés de sa section Net (ADR D81): une "
+    "entrée qui les changerait la ferait partir hors ligne. RPCS3 applique "
     "custom_configs/config_<titre>.yml après config.yml: une entrée qui garderait ces clés "
     "déferait la règle."
 )

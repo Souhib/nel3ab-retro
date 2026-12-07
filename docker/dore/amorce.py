@@ -150,6 +150,17 @@ class Docker:
         code = 0
         if argv[:2] == ["docker", "run"] and "--installpkg" in argv:
             code = installer_le_paquet(argv)
+        elif argv[:3] == ["docker", "network", "inspect"]:
+            # Comme Docker 29.3 (labo lbp-niveaux, journaux/reseau-inspect.json): une liste
+            # d'un objet, ou un échec pour un réseau qu'il ne connaît pas.
+            reseau = self.consigne.get("reseaux", {}).get(argv[3])
+            if reseau is None:
+                code, sortie = 1, "[]\n"
+            else:
+                sortie = json.dumps([{"Name": argv[3], "Driver": "bridge", **reseau}]) + "\n"
+        elif argv[:2] == ["docker", "run"] and argv[argv.index("--name") + 1].endswith("-porteur"):
+            # Le porteur du socle (ADR D81): rien à monter, rien à écrire.
+            pass
         elif argv[:2] == ["docker", "run"] and "/probe/pads.py" in argv:
             manettes = self.consigne["manettes"]
             if manettes is not None:

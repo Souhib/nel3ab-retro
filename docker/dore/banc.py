@@ -99,6 +99,9 @@ class Scenario:
     environnement: Mapping[str, str] = field(default_factory=dict)
     #: False pour un script que le worker ne lance pas (la sonde de latence).
     par_le_worker: bool = True
+    #: Les réseaux Docker que `docker network inspect` connaît: nom -> (interne, option
+    #: de passerelle ou None). Les salles LittleBigPlanet en ligne (ADR D81).
+    reseaux: Mapping[str, tuple[bool, str | None]] = field(default_factory=dict)
     #: Les fichiers, relatifs à la racine jetable, qu'une AUTRE salle tient sous
     #: un verrou exclusif (flock) pendant tout le scénario: le partage d'un
     #: titre PS3 que la salle d'à côté écrit (moteurs/rpcs3). Le banc les tient
@@ -176,6 +179,15 @@ def lancer(
                         for nom, salle, source in scenario.ecrivains
                     ],
                     "identite": identite,
+                    "reseaux": {
+                        nom: {
+                            "Internal": interne,
+                            "Options": {}
+                            if passerelle is None
+                            else {"com.docker.network.bridge.gateway_mode_ipv4": passerelle},
+                        }
+                        for nom, (interne, passerelle) in scenario.reseaux.items()
+                    },
                 }
             )
         )

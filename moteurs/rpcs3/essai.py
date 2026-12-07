@@ -231,9 +231,11 @@ class Dockerd:
     `subprocess.run`. Appelé comme `subprocess.run` (`lancement.run`) ou comme l'outil.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, reseaux: dict[str, dict] | None = None) -> None:
         #: nom -> (étiquettes, montages [(source, cible, en écriture)], en marche, --rm)
         self.conteneurs: dict[str, tuple[dict, list[tuple[str, str, bool]], bool, bool]] = {}
+        #: Ce que `docker network inspect <nom>` rend, par nom (`socle.essai.reseau_inspecte`).
+        self.reseaux = dict(reseaux or {})
         self.appels: list[list[str]] = []
         #: Ce que chaque `docker stop` a vu, par nom: un essai y lit l'état du disque.
         self.a_l_arret: Callable[[str], None] | None = None
@@ -268,7 +270,14 @@ class Dockerd:
         self.appels.append(list(argv))
         commande = argv[1:] if argv[0] in ("docker", "/usr/bin/docker") else argv
         code, sortie, erreur = 0, "", ""
-        if commande[0] == "ps":
+        if commande[:2] == ["network", "inspect"]:
+            # Comme Docker 29.3: une liste d'un objet, ou un échec pour un réseau inconnu.
+            if commande[2] in self.reseaux:
+                sortie = json.dumps([self.reseaux[commande[2]]]) + "\n"
+            else:
+                code, sortie = 1, "[]\n"
+                erreur = f"Error response from daemon: network {commande[2]} not found\n"
+        elif commande[0] == "ps":
             tous = "--all" in commande
             filtre = commande[commande.index("--filter") + 1] if "--filter" in commande else None
             noms = []

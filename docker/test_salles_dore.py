@@ -98,13 +98,16 @@ def docker_run(releve: dict, assistant: bool) -> list[str]:
 
     Jamais celle d'une installation de paquet (`--installpkg`): depuis le 5 décembre 2026
     au soir, la salle PS3 privée refait dans son emplacement les paquets du dossier du
-    titre avant son moteur (ADR D76 amendé), et ce conteneur passe le premier.
+    titre avant son moteur (ADR D76 amendé), et ce conteneur passe le premier. Jamais
+    celle du porteur non plus (ADR D81), qui part juste avant le moteur d'une salle
+    LittleBigPlanet en ligne.
     """
     for commande in releve["commandes"]:
         argv = commande["argv"]
         if (
             argv[:2] == ["docker", "run"]
             and "--installpkg" not in argv
+            and not argv[argv.index("--name") + 1].endswith("-porteur")
             and ("/probe/pads.py" in argv) == assistant
         ):
             return argv

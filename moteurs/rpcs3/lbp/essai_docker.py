@@ -286,7 +286,20 @@ class FauxDocker:
         if argv[:1] == ["inspect"] and len(argv) == 2:
             if argv[1] not in reseaux:
                 return 1, b"[]\n", f"Error response from daemon: network {argv[1]} not found\n"
-            return 0, json.dumps([reseaux[argv[1]]], indent=4).encode(), ""
+            # Comme le vrai: chaque conteneur en marche attaché, par son identifiant, avec
+            # son nom et son adresse.
+            attaches = {
+                hashlib.sha256(nom.encode()).hexdigest(): {
+                    "Name": nom,
+                    "EndpointID": hashlib.sha256(f"{nom}/{argv[1]}".encode()).hexdigest(),
+                    "IPv4Address": f"{c['adresses'][argv[1]]}/24",
+                    "IPv6Address": "",
+                }
+                for nom, c in self.etat["conteneurs"].items()
+                if c["etat"] == "running" and argv[1] in c["adresses"]
+            }
+            lu = {**reseaux[argv[1]], "Containers": attaches}
+            return 0, json.dumps([lu], indent=4).encode(), ""
         if argv[:1] == ["create"]:
             *options, nom = argv[1:]
             internal, sous_reseau, plage, opts = False, None, None, {}

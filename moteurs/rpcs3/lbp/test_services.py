@@ -932,10 +932,44 @@ class Arreter(Essai):
         self.assertEqual(code, 0)
         self.assertIn("nel3ab-lbp-jeu reste", erreurs)
         self.assertIn("has active endpoints", erreurs)
+        self.assertIn("attachés selon docker network inspect: salle-3-moteur-porteur.", erreurs)
         self.assertIn("nel3ab-lbp-jeu", docker.etat["reseaux"])
         # Les services, eux, sont arrêtés et la base copiée.
         self.assertEqual(sorted(docker.etat["conteneurs"]), ["salle-3-moteur-porteur"])
         self.assertEqual(len(list((self.r.etat / "sauvegarde").iterdir())), 1)
+
+    def test_une_reponse_illisible_de_docker_network_inspect_est_dite_telle(self):
+        """Ce qui ne se lit pas n'invente aucun nom; un réseau sans conteneur dit « aucun »."""
+        for sortie, code, attendu in (
+            ("[]", 0, "ne les dit pas (0)"),
+            ("pas du json", 0, "ne les dit pas (0)"),
+            ('[{"Name": "nel3ab-lbp-jeu"}]', 0, "ne les dit pas (0)"),
+            ('[{"Containers": null}]', 0, "ne les dit pas (0)"),
+            ("[]", 1, "ne les dit pas (1)"),
+            ('[{"Containers": {}}]', 0, "inspect: aucun"),
+        ):
+            with self.subTest(sortie=sortie, code=code):
+                reponse = subprocess.CompletedProcess([], code, sortie, "")
+                dit = services.attaches_au_reseau(lambda *_, r=reponse: r, "nel3ab-lbp-jeu")
+                self.assertTrue(dit.endswith(attendu), dit)
+
+    def test_import_arreter_pendant_l_unite_nomme_les_conteneurs_attaches(self):
+        """Labo final bis du 7 décembre 2026: `import-arreter`, lancé pendant que l'unité
+        tournait, a tenté de retirer le réseau du jeu, et le refus accusait « un porteur de
+        salle » alors que Refresh et RPCN y étaient attachés. Le message nomme ce que
+        `docker network inspect` dit attaché, et rien d'autre. Le jumeau: aucun porteur
+        nommé."""
+        docker = self.demarre()
+        erreurs = io.StringIO()
+        with contextlib.redirect_stderr(erreurs):
+            self.assertEqual(services.import_arreter(self.r, docker), 0)
+        self.assertIn("nel3ab-lbp-jeu reste", erreurs.getvalue())
+        self.assertIn(
+            "attachés selon docker network inspect: nel3ab-lbp-refresh, nel3ab-lbp-rpcn.",
+            erreurs.getvalue(),
+        )
+        self.assertNotIn("porteur", erreurs.getvalue())
+        self.assertIn(["docker", "network", "inspect", "nel3ab-lbp-jeu"], docker.appels)
 
     def test_un_reseau_deja_absent_n_est_ni_retire_ni_dit(self):
         docker = self.demarre()

@@ -1205,15 +1205,29 @@ def redemarrer_refresh(
     return 0
 
 
+def attaches_au_reseau(lancer: Executer, nom: str) -> str:
+    """Les conteneurs que `docker network inspect` dit attachés au réseau `nom`, par leur
+    nom, ou ce qui a empêché de les lire."""
+    fini = lancer(["docker", "network", "inspect", nom], 30)
+    try:
+        (lu,) = json.loads(fini.stdout) if fini.returncode == 0 else [None]
+        noms = sorted(str(c["Name"]) for c in lu["Containers"].values())
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return f"docker network inspect {nom} ne les dit pas ({fini.returncode})"
+    return "attachés selon docker network inspect: " + (", ".join(noms) or "aucun")
+
+
 def retirer_le_reseau_du_jeu(lancer: Executer) -> None:
     """`nel3ab-lbp-jeu` retiré une fois les services arrêtés, s'il existe.
 
     Docker refuse de retirer un réseau où un conteneur qui tourne est attaché: le porteur
-    d'une salle qui joue encore en ligne. Ce refus est toléré, pas une faute de l'arrêt: la
-    copie de la base et l'arrêt des services comptent plus. Il est dit sur la sortie
-    d'erreur, que le journal de l'unité garde: tant que le réseau reste, une salle qui part
-    passe la condition 4 et cherche des services arrêtés. Le départ suivant le recrée ou le
-    vérifie (`assurer_reseau`)."""
+    d'une salle qui joue encore en ligne, ou, si `import-arreter` part pendant que l'unité
+    tourne, Refresh et RPCN (labo final bis du 7 décembre 2026, où le message accusait un
+    porteur). Ce refus est toléré, pas une faute de l'arrêt: la copie de la base et l'arrêt
+    des services comptent plus. Il est dit sur la sortie d'erreur, que le journal de
+    l'unité garde, avec les conteneurs que Docker dit attachés: tant que le réseau reste,
+    une salle LittleBigPlanet qui part passe la condition 4. Le départ suivant le recrée ou
+    le vérifie (`assurer_reseau`)."""
     try:
         if JEU.nom not in reseaux_existants(lancer):
             return
@@ -1227,9 +1241,8 @@ def retirer_le_reseau_du_jeu(lancer: Executer) -> None:
         return
     sys.stderr.write(
         f"{JEU.nom} reste: Docker refuse de le retirer ({fini.returncode}: "
-        f"{(fini.stderr or '').strip()}). Un porteur de salle y est sans doute encore attaché; "
-        "jusqu'à son retrait, une salle LittleBigPlanet qui part le trouve et cherche des "
-        "services arrêtés.\n"
+        f"{(fini.stderr or '').strip()}); {attaches_au_reseau(lancer, JEU.nom)}. Jusqu'à son "
+        "retrait, une salle LittleBigPlanet qui part le trouve et passe la condition 4.\n"
     )
     sys.stderr.flush()
 

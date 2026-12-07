@@ -11,8 +11,10 @@ niveaux, ni qu'un vrai Refresh redémarré par les commandes des services
 réponde ensuite (le labo final le mesure).
 """
 
+import fcntl
 import hashlib
 import json
+import os
 import sqlite3
 import stat
 import tempfile
@@ -162,6 +164,23 @@ class Import(unittest.TestCase):
         recu = json.loads(self.recu.read_text())
         self.assertEqual((recu["publies"], recu["deja_presents"], recu["completes"]), (0, 40, 40))
 
+    def test_des_sous_niveaux_caches_des_listes_sont_completes_et_jamais_republies(self):
+        """Refresh ne montre un sous-niveau qu'à son éditeur (`FilterByLevelFilterSettings`)."""
+        for n in self.plan[:2]:
+            n["sous_niveau"] = True
+        self.assertEqual(self.lancer(), 0)
+        caches = [self.niveaux()[n["racine"]] for n in self.plan[:2]]
+        self.assertTrue(
+            all(c["isSubLevel"] and c["teamPicked"] and c["isReUpload"] for c in caches)
+        )
+        avant = len(self.banc.refresh.demandes)
+        self.assertEqual(self.lancer(), 0)
+        self.assertEqual(
+            [d for d in self.banc.refresh.demandes[avant:] if d[1] == "/lbp/publish"], []
+        )
+        recu = json.loads(self.recu.read_text())
+        self.assertEqual((recu["publies"], recu["deja_presents"], recu["echecs"]), (0, 40, []))
+
     def test_un_niveau_deja_present_mais_incomplet_est_complete(self):
         premier = self.plan[0]
         ident = self.banc.refresh.ajouter_niveau(premier["racine"], premier["titre"], "archive", 0)
@@ -214,6 +233,17 @@ class Import(unittest.TestCase):
         self.assertEqual(self.banc.refresh.utilisateur("archive")["role"], essai.UTILISATEUR)
         self.assertEqual(self.lanceur.etapes[-1], "arreter")
         self.assertFalse(self.recu.exists())
+
+    def test_un_second_import_pendant_le_premier_est_refuse_avant_tout_conteneur(self):
+        commun.dossier_prive(self.secrets)
+        fd = os.open(self.secrets / ".verrou-import", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            with self.assertRaises(commun.OccupeError):
+                self.lancer()
+        finally:
+            os.close(fd)
+        self.assertEqual((self.lanceur.etapes, self.banc.refresh.demandes), ([], []))
 
     def test_le_mot_de_passe_de_l_api_est_garde_avant_d_etre_pose_et_jamais_ecrit_ailleurs(self):
         self.lancer()

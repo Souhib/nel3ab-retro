@@ -9,6 +9,7 @@ le nom proposé) sont comparés à l'original, chargé par son chemin, et aux
 vecteurs que le worker partage avec le salon.
 """
 
+import fcntl
 import importlib.util
 import json
 import os
@@ -263,6 +264,20 @@ class Synchronisation(unittest.TestCase):
         self.assertFalse((self.comptes / f"{emplacement}.json").exists())
         self.assertTrue((self.comptes / "en-cours" / f"{emplacement}.json").exists())
         self.assertIn('"etat": "refus"', self.sortie.texte)
+
+    def test_une_seconde_synchronisation_pendant_la_premiere_est_refusee_sans_rien_faire(self):
+        commun.dossier_prive(self.comptes)
+        fd = os.open(self.comptes / ".verrou", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            code = self.lancer([comptes.Membre("a@x.y", "", 1, True, False)], {"a@x.y": "Alpha"})
+        finally:
+            os.close(fd)
+        self.assertEqual(code, commun.REFUS)
+        self.assertEqual((self.banc.rpcn.demandes, self.ouvertures), ([], 0))
+        self.assertEqual(
+            self.lancer([comptes.Membre("a@x.y", "", 1, True, False)], {"a@x.y": "Alpha"}), 0
+        )
 
     def test_un_fichier_de_compte_illisible_est_laisse_tel_quel(self):
         emplacement = comptes.dossier_personnel("a@x.y")

@@ -18,7 +18,9 @@ def remplir(faux: essai.FauxRefresh, plan: list[dict]) -> dict[str, int]:
     for n in plan:
         if n["meme_racine_que"] is not None:
             continue
-        ident = faux.ajouter_niveau(n["racine"], n["titre"], "archive", commun.VERSIONS[n["jeu"]])
+        ident = faux.ajouter_niveau(
+            n["racine"], n["titre"], "archive", commun.VERSIONS[n["jeu"]], n["sous_niveau"]
+        )
         faux.niveaux[ident].update(teamPicked=True, isReUpload=True, originalPublisher=n["auteur"])
         idents[n["racine"]] = ident
     return idents
@@ -53,6 +55,16 @@ class Verifier(unittest.TestCase):
             {"lbp1": 5, "lbp2": 12, "lbp3": 21},
         )
         self.assertEqual(rapport["roles"], {"archive": 0, "nel3ab-import": 0})
+
+    def test_un_sous_niveau_est_verifie_par_sa_racine_et_un_joueur_ne_le_voit_pas_dans_les_listes(
+        self,
+    ):
+        self.plan[5]["sous_niveau"] = True
+        self.banc.refresh.niveaux[self.idents[self.plan[5]["racine"]]]["isSubLevel"] = True
+        rapport = self.verifier()
+        self.assertTrue(rapport["bon"], rapport)
+        self.assertEqual(rapport["presents"], 21)
+        self.assertEqual(rapport["jetons"]["lbp2"], {"vus": 11, "attendus": 11})
 
     def test_jumeau_un_team_pick_absent(self):
         n = self.plan[6]

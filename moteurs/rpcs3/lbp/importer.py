@@ -351,6 +351,25 @@ def lister(route: str, demander: Callable[..., commun.Reponse]) -> list[dict]:
     return sorted(trouves.values(), key=lambda n: n["levelId"])
 
 
+def sous_niveaux(plan: list[dict], demander: Callable[..., commun.Reponse]) -> list[dict]:
+    """Les sous-niveaux du plan déjà publiés, cherchés un à un par leur racine (`levels/hash`).
+
+    Refresh ne montre un sous-niveau dans une liste qu'à celui qui l'a publié
+    (`FilterByLevelFilterSettings`, Refresh v3.7.2) : ni `levels/newest` ni
+    `levels/byUser` lus sans être `archive` ne les donnent. Le plan en a 14.
+    """
+    trouves = []
+    for n in plan:
+        if not n["sous_niveau"] or n["meme_racine_que"] is not None:
+            continue
+        reponse = demander("GET", f"/api/v3/levels/hash/{n['racine']}")
+        if reponse.status == 200:
+            trouves.append((json_de(reponse) or {})["data"])
+        elif reponse.status != 404:
+            raise ImportRateError(f"recherche du sous-niveau {n['id_archive']}: {reponse.status}")
+    return trouves
+
+
 class Import:
     """Un passage d'import ; `dormir` et `horloge` sont ceux de l'essai, ou les vrais."""
 
@@ -450,7 +469,8 @@ class Import:
     # -- les étapes ---------------------------------------------------------------------------
 
     def racines_du_serveur(self) -> dict[str, int]:
-        return {n["rootLevelHash"]: int(n["levelId"]) for n in lister("newest?", self.demander)}
+        niveaux = lister("newest?", self.demander) + sous_niveaux(self.plan, self.demander)
+        return {n["rootLevelHash"]: int(n["levelId"]) for n in niveaux}
 
     def publier(self, a_publier: list[dict], bilan: dict) -> dict[str, int]:
         publies: dict[str, int] = {}
@@ -496,7 +516,12 @@ class Import:
 
     def completer(self, bilan: dict) -> None:
         par_racine = {n["racine"]: n for n in self.plan if n["meme_racine_que"] is None}
-        for niveau in lister(f"byUser?u={ARCHIVE}", self.demander):
+        publies = lister(f"byUser?u={ARCHIVE}", self.demander)
+        vus = {n["rootLevelHash"] for n in publies}
+        publies += [
+            n for n in sous_niveaux(self.plan, self.demander) if n["rootLevelHash"] not in vus
+        ]
+        for niveau in publies:
             n = par_racine.get(niveau["rootLevelHash"])
             if n is None:
                 continue
@@ -524,6 +549,11 @@ class Import:
             bilan["completes"] += 1
 
     def lancer(self) -> dict:
+        """Un passage à la fois : deux imports lanceraient deux Refresh sur la même base."""
+        with commun.verrou(self.secrets, ".verrou-import"):
+            return self._lancer()
+
+    def _lancer(self) -> dict:
         debut = self.horloge()
         bilan: dict[str, Any] = {
             "niveaux_du_plan": len(self.plan),
@@ -645,7 +675,7 @@ def principal(arguments: list[str]) -> int:
         config = commun.lire_config(options.config)
         lanceur = LanceurCommandes(config, options.recu_import.parent / "relais-import.err")
         return importer(plan, empreinte, lanceur, options.secrets, options.recu_import, journal)
-    except (PlanError, commun.ConfigError, OSError, ValueError) as refus:
+    except (PlanError, commun.ConfigError, commun.OccupeError, OSError, ValueError) as refus:
         sys.stderr.write(f"import refusé: {refus}\n")
         return commun.REFUS
     except (ImportRateError, commun.RelaisError) as rate:

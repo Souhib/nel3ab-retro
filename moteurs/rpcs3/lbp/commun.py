@@ -40,6 +40,7 @@ RPCN reçus au lancement : une demande ne choisit qu'un chemin.
 import argparse
 import base64
 import contextlib
+import fcntl
 import functools
 import hashlib
 import json
@@ -196,6 +197,28 @@ def ecrire_prive(dossier: Path, nom: str, contenu: bytes) -> Path:
     finally:
         os.close(fd_dossier)
     return dossier / nom
+
+
+class OccupeError(RuntimeError):
+    """Un autre passage du même outil tient le verrou."""
+
+
+@contextlib.contextmanager
+def verrou(dossier: Path, nom: str = ".verrou"):
+    """Un passage à la fois : `flock` exclusif, sans attendre, sur `dossier/nom`.
+
+    Le descripteur est ouvert avec O_CLOEXEC : un enfant (le relais) ne garde pas
+    le verrou après son `exec`, ce que CLAUDE.md a appris le 29 novembre 2026.
+    """
+    fd = os.open(dossier / nom, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise OccupeError(f"un autre passage tient {dossier / nom}") from None
+        yield
+    finally:
+        os.close(fd)
 
 
 def lire_sans_lien(chemin: Path) -> bytes:

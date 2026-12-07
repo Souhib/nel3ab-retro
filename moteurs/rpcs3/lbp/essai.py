@@ -399,7 +399,9 @@ class FauxRefresh:
             self.redemarrages += 1
             self.pas_pret = pas_pret
 
-    def ajouter_niveau(self, racine: str, titre: str, editeur: str, jeu: int = 0) -> int:
+    def ajouter_niveau(
+        self, racine: str, titre: str, editeur: str, jeu: int = 0, sous_niveau: bool = False
+    ) -> int:
         with self._verrou:
             ident = self._prochain
             self._prochain += 1
@@ -415,12 +417,18 @@ class FauxRefresh:
                 "originalPublisher": None,
                 "teamPicked": False,
                 "isAdventure": False,
+                "isSubLevel": sous_niveau,
             }
             return ident
 
     def utilisateur(self, nom: str) -> dict | None:
         """Le nom exact, comme `GetUserByUsername` par défaut."""
         return next((u for u in self.utilisateurs.values() if u["nom"] == nom), None)
+
+    @staticmethod
+    def visibles(niveaux: list[dict], lecteur: str | None) -> list[dict]:
+        """`FilterByLevelFilterSettings` : un sous-niveau ne paraît en liste qu'à son éditeur."""
+        return [n for n in niveaux if not n["isSubLevel"] or n["publisher"] == lecteur]
 
     def publications(self) -> list[int]:
         return [code for methode, chemin, code in self.demandes if chemin == "/lbp/publish"]
@@ -568,7 +576,10 @@ class FauxRefresh:
         if methode == "GET" and route in ("levels/byUser", "levels/newest"):
             if self.limiteur.viole("level-list", qui_api or adresse, 240, 50, 180):
                 return 429, "text/plain", b"You have been rate-limited."
-            tous = sorted(self.niveaux.values(), key=lambda n: -n["levelId"])
+            lecteur = self.utilisateurs[qui_api]["nom"] if qui_api else None
+            tous = self.visibles(
+                sorted(self.niveaux.values(), key=lambda n: -n["levelId"]), lecteur
+            )
             if route == "levels/byUser":
                 nom = (requete.get("u") or requete.get("username") or [None])[0]
                 cible = self.utilisateur(nom) if nom else None
@@ -586,6 +597,14 @@ class FauxRefresh:
                     "listInfo": {"nextPageIndex": debut + nombre + 1, "totalItems": len(tous)},
                 },
             )
+        if methode == "GET" and route.startswith("levels/hash/"):
+            if self.limiteur.viole("single-level-api", adresse, 300, 50, 240):
+                return 429, "text/plain", b"You have been rate-limited."
+            racine = route[len("levels/hash/") :]
+            n = next((n for n in self.niveaux.values() if n["rootLevelHash"] == racine), None)
+            if n is None:
+                return self._erreur(404, "The level could not be found.")
+            return self._json(200, {"success": True, "data": self._niveau_api(n)})
         if methode == "GET" and route.startswith("levels/id/"):
             if self.limiteur.viole("single-level-api", adresse, 300, 50, 240):
                 return 429, "text/plain", b"You have been rate-limited."
@@ -644,7 +663,10 @@ class FauxRefresh:
         if methode == "GET" and route == "slots/mmpicks":
             if self.limiteur.viole("level-list", cle, 240, 50, 180):
                 return 429, "text/plain", b"You have been rate-limited."
-            vus = [n for n in self.niveaux.values() if n["teamPicked"] and n["gameVersion"] <= jeu]
+            choisis = [
+                n for n in self.niveaux.values() if n["teamPicked"] and n["gameVersion"] <= jeu
+            ]
+            vus = self.visibles(choisis, u["nom"])
             if jeu == 0:
                 vus = [n for n in vus if n["gameVersion"] == 0]
             debut = max(0, int(requete.get("pageStart", ["1"])[0]) - 1)
@@ -680,6 +702,7 @@ class FauxRefresh:
         self.niveaux[ident]["description"] = description
         self.niveaux[ident]["iconHash"] = slot.findtext("icon") or "0"
         self.niveaux[ident]["isAdventure"] = aventure
+        self.niveaux[ident]["isSubLevel"] = (slot.findtext("isSubLevel") or "false") == "true"
         return (
             200,
             "text/xml",

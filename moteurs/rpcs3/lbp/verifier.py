@@ -65,7 +65,9 @@ class Verification:
         return donnees.get("role") if reponse.status == 200 else None
 
     def mmpicks(self, jeu: str) -> int:
-        cookie = importer.jeton_jeu(self.reseau, jeu)
+        """Le total des team picks que voit un joueur : connecté comme `nel3ab-import`, qui n'a rien
+        publié. Connecté comme `archive`, ses propres sous-niveaux apparaîtraient en plus."""
+        cookie = importer.jeton_jeu(self.reseau, jeu, importer.IMPORT)
         reponse = self.demander(
             "GET",
             "/lbp/slots/mmpicks?pageStart=1&pageSize=1",
@@ -82,6 +84,8 @@ def verifier(plan: list[dict], verification: Verification) -> dict[str, Any]:
     titulaires = [n for n in plan if n["meme_racine_que"] is None]
     serveur = importer.lister(f"byUser?u={importer.ARCHIVE}", verification.demander)
     par_racine = {n["rootLevelHash"]: n for n in serveur}
+    for n in importer.sous_niveaux(plan, verification.demander):
+        par_racine.setdefault(n["rootLevelHash"], n)
     racines_du_plan = {n["racine"] for n in titulaires}
     lignes, absents = [], []
     for n in titulaires:
@@ -98,6 +102,7 @@ def verifier(plan: list[dict], verification: Verification) -> dict[str, Any]:
                 "createur": publie.get("originalPublisher") == n["auteur"],
                 "id_archive": n["id_archive"],
                 "jeu_du_plan": n["jeu"],
+                "sous_niveau": n["sous_niveau"],
             }
         )
     rapport: dict[str, Any] = {
@@ -114,7 +119,11 @@ def verifier(plan: list[dict], verification: Verification) -> dict[str, Any]:
         rapport[f"{cle}_faux"] = [ligne["id_archive"] for ligne in lignes if not ligne[cle]]
     rapport["roles"] = {nom: verification.role(nom) for nom in (importer.ARCHIVE, importer.IMPORT)}
     choisis = {
-        jeu: sum(1 for ligne in lignes if ligne["jeu_du_plan"] == jeu and ligne["team_pick"])
+        jeu: sum(
+            1
+            for ligne in lignes
+            if ligne["jeu_du_plan"] == jeu and ligne["team_pick"] and not ligne["sous_niveau"]
+        )
         for jeu in commun.TITRES
     }
     rapport["jetons"] = {

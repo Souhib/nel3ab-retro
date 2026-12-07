@@ -454,10 +454,14 @@ def synchroniser(
     passage = Synchronisation(comptes, ouvrir, cli, journal)
     bilan: dict[str, int] = {}
     try:
-        for membre in personnes:
-            ligne = passage.une(membre, pseudos)
-            journal(etape="compte", **ligne)
-            bilan[ligne["etat"]] = bilan.get(ligne["etat"], 0) + 1
+        with commun.verrou(passage.comptes):
+            for membre in personnes:
+                ligne = passage.une(membre, pseudos)
+                journal(etape="compte", **ligne)
+                bilan[ligne["etat"]] = bilan.get(ligne["etat"], 0) + 1
+    except commun.OccupeError as occupe:
+        journal(etape="refus", raison=str(occupe))
+        return commun.REFUS
     finally:
         passage.fermer()
     journal(etape="bilan", membres=len(personnes), **bilan)

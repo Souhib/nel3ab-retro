@@ -433,7 +433,9 @@ class FauxDocker:
 
 
 def programme(arguments: list[str]) -> int:
-    """`essai_docker.py docker ...` ou `essai_docker.py ip ...`, l'état dans `NEL3AB_LBP_FAUX_ETAT`."""
+    """`essai_docker.py docker ...` ou `essai_docker.py ip ...`.
+
+    L'état est dans le fichier que nomme `NEL3AB_LBP_FAUX_ETAT`."""
     chemin = Path(os.environ["NEL3AB_LBP_FAUX_ETAT"])
     faux = FauxDocker(json.loads(chemin.read_text(encoding="utf-8")))
     code, sortie, erreur = faux.traiter(arguments)

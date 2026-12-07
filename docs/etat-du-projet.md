@@ -6,10 +6,9 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
-**Au 7 décembre, le matin : l'atelier LittleBigPlanet, sur
-`chantier/atelier-lbp` (code à e2a0ca5), pas fusionné dans `main`, pas en
-service. Trois labos finaux faits, le dernier sur 8f1cd59 ; le feu vert du
-propriétaire attendu.** (Carnet : « 7 décembre 2026, la nuit :
+**Au 7 décembre, le matin : l'atelier LittleBigPlanet est en service depuis
+9h45 UTC (`main` à e819b4e, code à e2a0ca5), après trois labos finaux et le
+feu vert du propriétaire. Aucune vraie salle n'a encore joué en ligne.** (Carnet : « 7 décembre 2026, la nuit :
 l'atelier LittleBigPlanet, construit en parallèle », puis « 7 décembre 2026,
 le matin : deux labos finaux pour l'atelier, et un verrou qui meurt avec son
 script ». ADR D81. Mode d'emploi :
@@ -75,12 +74,14 @@ quatorze défauts, tous corrigés avec leur essai.
   niveaux affichés contre 2 156 comptés, une attente de 13 s dans un menu
   après un redémarrage de Refresh, et les départs qui recompilent quand le
   mode change (ADR D81, « Not proven »).
-- **Ensuite** : le `just` entier sur la branche, le feu vert du propriétaire,
-  puis les étapes numérotées de l'ADR D81 : fusion, préparation, import
-  (qui refuse tant que l'unité tourne), modèles (depuis les copies de
-  `final/salles/sources/`, à garder jusque-là), unité (avec sudo),
-  vérification, puis la clé `lbp`. Jamais `deploy/mettre-en-service.sh`, qui
-  relance Caddy.
+- **Mise en service, le 7 décembre** (ADR D81, « Going live ») : le `just`
+  entier vert sur la branche (50 min 17 s), le feu vert du propriétaire, la
+  fusion à 9h22 UTC, la préparation (39 s), l'import (807 s), les modèles,
+  l'unité installée par le propriétaire (23 comptes créés en 3 min 59 s), la
+  vérification bonne, la clé `lbp` à 9h45 UTC, `deploy-check` vert. Jamais
+  `deploy/mettre-en-service.sh`, qui relance Caddy.
+- **Ensuite** : la première vraie soirée en ligne, avec l'essai à quatre
+  manettes des aventures par le propriétaire.
 
 **Dans la nuit du 6 au 7 décembre : chaque emplacement ne garde que ses vingt
 copies `backups/` les plus récentes, fusionné dans `main` (6027a0d), CI verte

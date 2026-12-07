@@ -39937,12 +39937,32 @@ tant que l'orphelin d'une salle vit, la personne joue hors ligne dans ses
 autres salles, jusqu'au départ suivant de cette salle-là. Au labo, cela a
 duré 3 à 4 minutes, parce que la salle a été relancée à la main.
 
-**État.** Branche `chantier/atelier-lbp`, code à e2a0ca5, pas fusionnée,
-pas en service. Ensuite vient le `just` entier, puis le feu vert du
-propriétaire, puis les étapes de l'ADR D81 et de
-[`playstation.md`](playstation.md). Les profils sources des modèles sont
-dans `~/nel3ab-labo/playstation/essais/lbp-niveaux/final/salles/sources/` :
-à garder jusqu'à la construction des modèles de production.
+**La mise en service.** Le `just` entier est passé sur la branche en 50
+minutes, dont environ 45 pour les neuf épreuves dans Chrome. Le propriétaire
+a donné son feu vert, et `main` a pris la branche à 9h22 UTC. Puis, dans
+l'ordre :
+
+- la préparation, en 39 s ;
+- l'import des 2 534 niveaux, en 807 s ;
+- les trois modèles, identiques octet pour octet à ceux du troisième labo.
+
+Le propriétaire a ensuite installé et démarré l'unité, avec `sudo`. Elle a
+créé un compte pour chacun des 23 membres du tailnet en 3 min 59 s, en
+attendant deux minutes la limite de Refresh, puis l'a redémarré. La
+vérification a trouvé les 2 534 niveaux et tous les rôles revenus à zéro. La
+clé `lbp`, posée dans `ps3.json` à 9h45 UTC, a mis les salles LittleBigPlanet
+en ligne. Aucune vraie salle n'a encore joué : ce sera la première soirée.
+
+Un rouge est venu en chemin, sans lien avec l'atelier. La CI de `main` a
+refusé le push : deux alertes de sécurité publiées dans la nuit visaient
+`serde_json`, une bibliothèque Rust du worker. La fusion ne touchait pas au
+Rust, et le même fichier de versions était vert six heures plus tôt. La
+version 1.0.157 les corrige (051dfae). Le worker en service garde l'ancienne
+version jusqu'à sa prochaine reconstruction.
+
+**État.** En service. Les profils sources des modèles sont dans
+`~/nel3ab-labo/playstation/essais/lbp-niveaux/final/salles/sources/`. Le
+reste des labos (54 Go) attend la décision du propriétaire.
 
 ## 12. Glossaire complet
 

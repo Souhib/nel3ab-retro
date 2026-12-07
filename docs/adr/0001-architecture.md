@@ -8745,12 +8745,14 @@ game.
 
 ### D81: A LittleBigPlanet room plays online against a local, read-only level server through a porter container, with one account per tailnet person, 2026-12-07 (night)
 
-**Status.** Built on `chantier/atelier-lbp`. Its code is at e2a0ca5. After
-8f1cd59, the code the third lab ran, it changes one gesture and two texts:
-`import-arreter` keeps the unit's network while the unit runs, Docker's
-refusal fits on one line, and a comment of condition 5 is corrected; the documentation commit that carries this text comes after it. Not merged into
-`main`, not in service: it waits for the owner's go, and on `main` nothing
-changes until then. Three final labs tried the branch on real containers,
+**Status.** In service since 2026-12-07, 09:45 UTC. The owner gave the go
+after the full `just` passed on the branch (50 min 17 s, green at e819b4e),
+and `main` took it by `git merge --ff-only` at 09:22:49 UTC, with no room
+container running. Its code is at e2a0ca5. After 8f1cd59, the code the third
+lab ran, it changes one gesture and two texts: `import-arreter` keeps the
+unit's network while the unit runs, Docker's refusal fits on one line, and a
+comment of condition 5 is corrected. « Going live » below records each
+step. Three final labs tried the branch on real containers,
 each on a frozen copy (« Final lab » below):
 
 - the first, on 24851a2, on 2026-12-07 from 02:20 to 04:17 UTC, in two
@@ -9766,7 +9768,7 @@ Defects found, and what became of them:
 
 The other findings stay under « Not proven » above.
 
-**Deployment.** The owner's steps, after the third lab's report and his go.
+**Deployment.** The owner's steps, after the third lab's report and their go.
 They follow the code at e2a0ca5; the final labs ran the same commands in
 their own home. Never `deploy/mettre-en-service.sh`: it installs other units
 and the Caddyfile and restarts the lobby, the black box and Caddy, and
@@ -9837,7 +9839,8 @@ restarting Caddy cuts the players' connections.
    ```
 
    Keep `final/salles/sources/` until the production templates are built.
-   The rest of `final/` (36 GB apparent) goes on the owner's decision.
+   The rest of `final/` (54 GB apparent on 2026-12-07, 08:15 UTC) goes on the
+   owner's decision.
 6. The unit, which needs sudo. Starting it creates the accounts, then
    restarts Refresh once if it created any:
 
@@ -9872,3 +9875,39 @@ restarting Caddy cuts the players' connections.
 To go back: remove the `lbp` key, and every LittleBigPlanet room is offline
 as before; `sudo systemctl disable --now nel3ab-lbp` stops the services and
 writes a last dump. Not tried.
+
+**Going live, 2026-12-07.** Each step above, run from `~/nel3ab-retro` on
+`main`, in this order:
+
+- Step 2: merged at 09:22:49 UTC and pushed. `main`'s CI went red on that
+  push, in `supply-chain` only: two RustSec advisories published that night
+  against `serde_json` 1.0.151 (RUSTSEC-2026-0649, RUSTSEC-2026-0650). The
+  merge changed no file under `core/`, and the same `Cargo.lock` had been
+  green at 01:31 UTC. `just audit` was red on `main` with those two
+  identifiers and green with 1.0.157; Rust's format, lints, 608 tests and
+  `gpu-test` passed with it (051dfae, merged at 09:39:41 UTC, CI green). The
+  installed worker binary keeps 1.0.151 until it is rebuilt.
+- Step 3: `preparer`, exit 0 in 39.0 s; its 39 folders (with their parents)
+  in 700, the secrets in 600, the store's 145,742 files copied.
+- Step 4: the plan, 2,541 levels, SHA-256 `44ee045b…`, the same as the third
+  lab's; the import, exit 0 in 807 s, 09:24:07 to 09:37:34 UTC, with no
+  container left after it.
+- Step 5: the three templates, exit 0; every file equal byte for byte to the
+  third lab's templates, folders in 700.
+- Step 6: the owner ran the three `sudo` lines. The unit started at
+  09:40:29 and finished at 09:44:28 UTC (3 min 59 s, under the estimate of
+  about 250 s), exit 0: 23 tailnet members, 23 accounts created, one wait
+  of 137.5 s and three short ones for Refresh's `users/name` limit, then one
+  Refresh restart after the 23 command lines. The account files are in 600.
+- Step 7: `verifier.py`, `bon: true`: 2,534 levels present of 2,534, 25
+  users (the 23 people, `archive` and `nel3ab-import`) all at role 0, and a
+  token of each game sees 729, 2,156 and 2,521 levels.
+- Step 8: `"lbp": "lbp.json"` added to `~/.config/nel3ab/ps3.json` at
+  09:45:12 UTC, in mode 600; the previous file is kept beside it as
+  `ps3.json.avant-lbp-2026-12-07`. The adapter's own readers then passed on
+  the live files: `lbp.json`, the patch at its two digests, and the three
+  templates against their manifests.
+- Step 9: `deploy-check` green; `nel3ab-lbp.service` left
+  `deploy/unites-optionnelles` in the next commit.
+
+Not seen yet: a real room online. The first real evening is step 10.

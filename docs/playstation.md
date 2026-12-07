@@ -890,10 +890,10 @@ installation, environ 4,9 Go.
 
 ## LittleBigPlanet en ligne : l'atelier
 
-**Pas encore en service.** Le code est sur la branche `chantier/atelier-lbp`
-(e2a0ca5), pas dans `main`. Trois labos finaux l'ont fait tourner sur de vrais
-conteneurs, le dernier sur 8f1cd59, et le tout attend le feu vert du
-propriétaire. Leurs rapports sont sous
+**En service depuis le 7 décembre 2026, 9h45 UTC** (`main` à e819b4e, code à
+e2a0ca5). Trois labos finaux l'ont fait tourner sur de vrais conteneurs avant
+le feu vert du propriétaire ; l'ADR D81, « Going live », dit chaque étape de la
+mise en service. Leurs rapports sont sous
 `~/nel3ab-labo/playstation/essais/lbp-niveaux/final/` (`rapport.md`
 d'abord). Les commandes ci-dessous suivent ce code ; les labos les ont jouées
 dans leur propre dossier. Les raisons sont dans l'ADR D81, le récit dans le

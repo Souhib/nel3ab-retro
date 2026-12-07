@@ -6,9 +6,12 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
-**Au 7 décembre, le soir : les manettes branchées, sur la branche
-`chantier/manettes-branchees` (onze commits depuis 60f43c3, le dernier
-qui change le comportement 62e2c9b), relue deux fois, éprouvée par trois labos, ni fusionnée ni en service.**
+**Au 7 décembre, le soir : les manettes branchées, fusionnées dans `main` à
+94094c3 vers 20h55 UTC sur le go du propriétaire, et donc en service à la
+prochaine salle PS3, PS4 ou Xbox 360 (chaque salle lit son script au
+démarrage) ; relues deux fois, éprouvées par trois labos. Le propriétaire a
+gardé le comportement d'une vraie console sur PS4 et Xbox 360 en connaissant
+le risque des profils de la Xbox 360.**
 (Carnet : « 7 décembre 2026, l'après-midi : une manette par joueur assis, pas
 quatre », « 7 décembre 2026, le soir : la relecture des manettes branchées,
 et le joueur 1 au départ » et « 7 décembre 2026, tard le soir : la deuxième

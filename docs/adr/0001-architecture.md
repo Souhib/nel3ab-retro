@@ -11325,3 +11325,10 @@ choose; this branch keeps `manettes_par_liens` for both consoles:
    PS3 slots' `config.yml` is rewritten at each start.
 5. Before Xbox 360 evenings: the owner's choice among the three options in
    « Xbox 360 profiles ».
+
+**Merged** into `main` by fast-forward at 94094c3, around 20:55 UTC on
+2026-12-07, on the owner's go, with no room running; it takes effect at the
+next PS3, PS4 or Xbox 360 room, which reads its script from `main` when it
+starts. The owner kept the real-console behaviour on PS4 and Xbox 360 after
+reading the Xbox 360 profile risk: « On garde le comportement d'une vraie
+console ».

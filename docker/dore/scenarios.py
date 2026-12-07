@@ -1173,6 +1173,17 @@ SCENARIOS_PS3 = [
         preparer=ps3_lbp_d_hier_en_ligne,
         reseaux={RESEAU_LBP: (False, "isolated")},
     ),
+    # Une autre salle de la même personne tient son compte (condition 5, labo final du
+    # 7 décembre 2026): la salle part hors ligne, sans porteur, et le rpcn.yml d'hier part.
+    replace(
+        P3,
+        nom="ps3-lbp-compte-en-partie",
+        titre=LBP3,
+        emplacement="joueur-ami",
+        preparer=ps3_lbp_d_hier_en_ligne,
+        reseaux={RESEAU_LBP: (True, "isolated")},
+        tenus=("lbp/comptes/joueur-ami.json",),
+    ),
     replace(
         P3,
         nom="ps3-lbp-refus-correctif",

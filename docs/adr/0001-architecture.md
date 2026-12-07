@@ -10924,7 +10924,9 @@ engines and images, no production room running):
    itself), the Switch 2 (one pad), the PS2 (PCSX2 has no lever without a
    patch), GameCube and Wii (the owner's answer 5). The Docker commands of the
    Switch, Switch 2, PS2 and PS3 rooms are unchanged; 23 PS4 and Xbox 360
-   golden files change by the same six lines.
+   golden files change the same way: the four `--device` values take the
+   `/dev/nel3ab/pN` form, and four arguments follow (`--tmpfs`, its value,
+   `-e`, the variable).
 
 **Seat 1** (answer 3). A free seat in the room's row is a button that takes
 it: `gesteDe` gives « prendre » for a free seat (`front/src/lib/places.ts`),

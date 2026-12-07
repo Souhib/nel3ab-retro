@@ -42,8 +42,8 @@ Les recherches d'utilisateur dans Refresh (`users/name`, deux ou trois par
 personne neuve) tiennent sa limite : au plus 29 par fenêtre glissante de 180 s,
 et un 429 fait attendre le blocage et une fenêtre entière avant de reprendre
 (RECHERCHES_MAX). Au premier passage d'un grand tailnet, l'attente peut dépasser
-les 300 s que l'unité accorde à la synchronisation : le passage coupé reprend au
-suivant, depuis ses en-cours.
+les 600 s que l'unité accorde à la synchronisation (`services.SYNCHRONISATION_S`) :
+le passage coupé reprend au suivant, depuis ses en-cours.
 
 Aucun mot de passe sur une ligne de commande : il va au relais par son entrée.
 Le journal ne porte ni mot de passe, ni NPID, ni adresse : une personne y est

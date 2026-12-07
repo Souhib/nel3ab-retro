@@ -71,10 +71,11 @@ ExecStopPost=/usr/bin/python3 -B -m moteurs.rpcs3.lbp.services nettoyer
 SuccessExitStatus=12
 # Les étapes de `demarrer` qui attendent vraiment: le verrou commun 30 s,
 # PostgreSQL 60 s, la sonde 150 s (ses 90 s et son conteneur), trois `docker run`
-# de 120 s au plus et la synchronisation 300 s, soit 900 s. Un départ normal
-# prend quelques secondes: au labo du 6 décembre 2026, PostgreSQL a répondu en
-# 2,2 s et Refresh en 2 s.
-TimeoutStartSec=960
+# de 120 s au plus et la synchronisation 600 s (redémarrage de Refresh compris),
+# soit 1 200 s. Un départ normal prend quelques secondes: au labo final du
+# 7 décembre 2026, 5,6 s, et la synchronisation de deux comptes 3 s chacun; un
+# premier passage sur les 23 membres du tailnet est estimé à 250 s.
+TimeoutStartSec=1260
 # `arreter`: le verrou commun (30 s), les délais de `docker stop` (Refresh 30 s,
 # RPCN 30 s, PostgreSQL 60 s), de la copie (120 s) et du retrait du réseau (60 s)
 # font 330 s; le reste laisse passer les journaux et les retraits. Le même délai

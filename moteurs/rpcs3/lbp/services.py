@@ -192,9 +192,12 @@ ATTENTE_POSTGRES_S = 60
 ATTENTE_SONDE_S = 90
 #: La taille d'une copie de la base n'est pas mesurée: un plafond, pas une mesure.
 COPIE_S = 120
-#: La durée de la synchronisation des comptes n'est pas connue (chantier Outils): elle borne
-#: seulement le départ de l'unité.
-SYNCHRONISATION_S = 300
+#: La borne de la synchronisation des comptes, redémarrage de Refresh compris. Un plafond:
+#: le labo final du 7 décembre 2026 a créé deux comptes en 3 s chacun, et estime un premier
+#: passage sur les 23 membres du tailnet à environ 250 s (46 recherches `users/name`, donc
+#: une attente de 181 s pour la limite de Refresh, plus 3 s par compte). 300 s l'auraient
+#: frôlé; une synchronisation coupée reprend au passage suivant, mais l'unité sort sur 12.
+SYNCHRONISATION_S = 600
 #: Le délai du retrait du réseau du jeu à l'arrêt: un plafond, pas une mesure.
 RETRAIT_RESEAU_S = 60
 #: Les copies gardées ici; la copie NAS garde l'historique (`tools/abri.sh`, sa rétention).
@@ -878,7 +881,7 @@ def demarrer(
 ) -> int:
     """Le départ de l'unité: contrôles et lancements sous le verrou commun, puis la
     synchronisation des comptes, qui ne lance ni n'arrête aucun service, hors du verrou (la
-    copie de la base de chaque heure n'attend pas ses 300 s). Un SIGTERM (`systemctl stop`
+    copie de la base de chaque heure n'attend pas ses minutes). Un SIGTERM (`systemctl stop`
     pendant le départ), SIGHUP ou SIGINT arrête ce qui a été lancé au lieu de le laisser
     tourner sous dockerd: systemd ne lance pas ExecStop après un départ qui n'a pas abouti."""
     utilisateur = utilisateur or compte()

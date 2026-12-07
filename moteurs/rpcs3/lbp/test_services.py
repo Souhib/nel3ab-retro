@@ -26,6 +26,7 @@ import http.server
 import io
 import ipaddress
 import json
+import math
 import os
 import shutil
 import signal
@@ -39,8 +40,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from moteurs.rpcs3.lbp import comptes, preparer, services
 from moteurs.rpcs3.lbp import essai_docker as essai
-from moteurs.rpcs3.lbp import preparer, services
 from moteurs.rpcs3.lbp.essai_docker import FauxDocker
 
 DEPOT = Path(__file__).resolve().parents[3]
@@ -1172,6 +1173,16 @@ class Unite(unittest.TestCase):
         self.assertEqual(self.valeur("Unit", "Requires"), "docker.service")
         self.assertIn("docker.service", self.valeur("Unit", "After").split())
         self.assertEqual(self.valeur("Install", "WantedBy"), "multi-user.target")
+
+    def test_la_synchronisation_couvre_deux_fois_un_premier_passage_du_tailnet(self):
+        """Le labo final du 7 décembre 2026: 23 membres au tailnet, 3 s par compte créé, et la
+        synchronisation fait deux recherches `users/name` par personne neuve, 29 au plus par
+        fenêtre de 181 s. Une estimation, pas une mesure: la borne en garde le double, pour le
+        redémarrage de Refresh qui suit et ce que l'estimation ignore."""
+        membres, par_compte = 23, 3.0
+        attentes = math.ceil(2 * membres / comptes.RECHERCHES_PERMISES) - 1
+        estime = attentes * (comptes.FENETRE_S + comptes.MARGE_S) + membres * par_compte
+        self.assertGreater(services.SYNCHRONISATION_S, 2 * estime)
 
     def test_les_delais_de_l_unite_couvrent_ceux_du_module(self):
         depart = (

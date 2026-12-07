@@ -39967,6 +39967,142 @@ trois copies de l'état des salles des labos (près de 50 Go) sont supprimées,
 sur la décision du propriétaire ; les journaux qu'elles contenaient et que les
 rapports citent restent à leur place.
 
+### 7 décembre 2026, fin de matinée : une porte locale plus légère
+
+La porte entière, `just`, a duré 50 min 17 s ce matin sur la branche de
+l'atelier LittleBigPlanet, de 7h57 à 8h47 UTC. Tout ce qui n'est pas Chrome
+a pris environ 5 min 30 s ; les neuf épreuves Chrome, environ 44 min 45 s.
+Or l'atelier ne touchait rien de ce que ces épreuves regardent : elles
+pilotent la page de la salle et celle du salon dans un vrai navigateur, et
+l'atelier vit dans les moteurs, les fichiers dorés, le déploiement et la
+documentation. Trois quarts d'heure pour ne rien pouvoir trouver.
+
+Le propriétaire a décidé, vers 9h15 heure de Paris (ADR D82), pour la porte
+locale seulement, pas pour la CI :
+
+1. Quand une branche ne touche rien de ce que les épreuves Chrome lisent, la
+   porte les saute, et le dit, jamais en silence.
+2. Plus d'étapes « téléphone » ni « tablette » dans la porte, et plus la
+   planche d'Aïn : personne ne joue sur un téléphone, et les animations d'Aïn
+   ne comptent plus. On garde ce qui protège le jeu sur PC : les étapes de
+   bureau, la page construite servie avec la vraie politique de sécurité du
+   worker, et « Aïn ne passe jamais sur l'image du jeu ».
+3. Les essais des sauvegardes et du transport de la Switch, et la copie vers
+   le NAS, restent : quelques secondes.
+
+**Ce que les épreuves lisent vraiment.** Avant d'écrire une règle de saut,
+il fallait savoir ce que chaque épreuve lit, et pas le supposer. Chaque
+recette, son pilote et ce qu'il importe ou sert ont été lus un par un. Les
+épreuves lisent la page construite (dans `core/`), les sources de la page par
+Vite (`front/`), le fichier des consoles (`consoles/consoles.json`), les
+polices du salon que la feuille de style de la page charge, le salon assemblé
+par ses vrais modules Python, leurs propres pilotes et leurs recettes. Pour le
+salon, une écoute posée sur chaque ouverture de fichier pendant l'assemblage
+a relevé 171 fichiers : tous dans `control/`, sauf le fichier des consoles.
+Le réglage du salon (`settings.py`) en fait partie ; la boîte noire, non.
+
+**La règle, sûre par défaut.** `tools/epreuves-navigateur.py` saute les
+épreuves seulement si chaque fichier changé depuis la base de fusion avec
+`main` est dans une liste de chemins qu'aucune épreuve ne lit : la
+documentation, les moteurs, les fichiers dorés, le déploiement, les outils,
+les autres prototypes, les essais du salon et la boîte noire. Comptent aussi
+les changements pas encore commités et les fichiers que git ne suit pas
+encore. Un chemin que la liste ne connaît pas fait lancer les épreuves. Le
+justfile, lui, est lu recette par recette : changer la recette des
+moteurs ne fait rien lancer, changer celle d'une épreuve ou d'une recette
+dont elle dépend, oui. Si la règle ne sait pas lire git ou le justfile, elle
+lance tout. `N3_EPREUVES=toutes just` force les épreuves.
+
+Le message de saut dit la base, le nombre de fichiers changés et la commande
+pour forcer. Il passe à la fin de la porte, là où les épreuves auraient
+tourné.
+
+La liste sûre a sa propre preuve, rejouée à chaque `check` : l'essai
+réassemble le salon sous la même écoute et refuse qu'un fichier ouvert soit
+dans la liste, puis relit chaque chemin relatif écrit dans la page et dans
+les pilotes. Si quelqu'un fait un jour lire la boîte noire au salon, l'essai
+rougira avant que la règle ne saute à tort.
+
+**Une sorte par étape.** Chaque pilote écrit, à côté de ses étapes, la
+sorte de chacune : bureau, tenue en main, Aïn, « partout » pour ce qui se
+mesure au téléphone mais garde tous les joueurs, ou mesure. La porte passe
+`--porte` à chaque pilote, qui ne lance que le bureau et « partout ». Un
+pilote refuse de démarrer si une étape n'a pas de sorte : une étape ajoutée
+plus tard ne peut pas sortir de la porte par oubli. Les étapes retirées
+restent dans les pilotes ; `just navigateur-hors-porte` les lance toutes,
+avec la garde de la manette tactile et la planche d'Aïn, à lancer quand un
+changement touche le téléphone, la tablette ou Aïn.
+
+Une étape de bureau qui mesure aussi un téléphone à côté reste entière dans
+la porte : elle garde le jeu sur PC, et la couper en deux aurait demandé de
+réécrire ses jumeaux. Quatre étapes retirées ne tournent qu'au téléphone
+alors que ce qu'elles vérifient vaut aussi au bureau, sans autre étape de
+bureau pour le voir : « ne répond pas » à une arrivée refusée, la
+proposition de l'image légère sur une liaison qui cale, l'en-tête du salon
+et ses places. Elles suivent la décision telle qu'elle est écrite ; une
+ligne dans le pilote les remet dans la porte si le propriétaire le veut.
+
+**Ce que la porte coûte maintenant.** Une mesure de chaque côté, pas une
+alternance : une tendance, pas une comparaison. Avant : 50 min 17 s pour la
+porte du matin, dont 44 min 45 s de Chrome. Le temps de chaque épreuve
+n'était pas connu ; mesuré sur `main` dans la foulée, les neuf l'une après
+l'autre : 45 min 43 s, dont 15 min 33 s pour les états de la liaison, 10 min
+54 s pour le cadre, 6 min 39 s pour la salle au téléphone et 3 min 55 s pour
+la planche d'Aïn. Après, la porte entière sur la branche, verte : 34 min 6 s,
+dont 4 min 38 s hors de Chrome et 29 min 28 s pour les sept épreuves
+restantes. Les états de la liaison passent à 11 min 47 s, le cadre à 8 min
+30 s, la salle au téléphone à 2 min 37 s.
+
+Ce qui reste est surtout du bureau qui attend : la proposition de l'image
+légère (3 min 22 s et 1 min 8 s, deux étapes qui laissent passer le temps
+qu'une vraie liaison mettrait), « Aïn jamais sur l'image », gardée par la
+décision (3 min 15 s, seize scènes dans sept cas, dont trois au téléphone),
+et l'arrivée d'un joueur à côté de l'image (1 min 53 s). Sur une branche
+comme l'atelier, la porte s'arrête après les 4 min 40 s hors de Chrome.
+
+**Le saut, pour de vrai.** Le saut a été prouvé dans un clone jetable du dépôt
+dont la branche `main` était cette branche : un seul commit, qui ne change
+que `docs/abri.md`. La porte entière y a duré 5 min 7 s, verte, et sa
+dernière ligne dit « ÉPREUVES CHROME SAUTÉES : 1 fichier(s) changé(s) depuis
+la base 20550dd21e12 », sans aucune épreuve Chrome dans le journal. Un
+premier essai de cette preuve a lancé les épreuves, et il avait raison : le
+lien vers les modules de Node des pilotes, que le dépôt principal écarte dans
+`.git/info/exclude`, n'est écarté par rien dans un clone neuf, et un fichier
+non suivi dans le dossier des pilotes les fait lancer. Un clone et pas un
+`worktree` : un `worktree` partage `main` avec le vrai dépôt, et ce chantier
+ne devait pas la toucher. La leçon vaut au-delà de cet essai : dans un nouveau
+clone, la règle lance les épreuves tant que ce lien n'est pas écarté. Elle
+se trompe alors du côté sûr, et son message nomme le fichier.
+
+Un premier essai de cette mesure a été retiré. Une CI d'un autre projet,
+LaTabdhir, tournait sur le même ordinateur et faisait ses essais Flutter :
+charge de 17,8, et deux simulations des essais de la page ont dépassé leur
+limite de 5 s (5,2 et 8,3 s). La branche ne touche pas la page ; la mesure a
+été reprise une fois cette CI finie, avec une sonde qui notait la charge
+toutes les dix secondes. Elle a vu une autre CI de LaTabdhir, plus légère,
+pendant une minute, sans pression sur le processeur.
+
+**Les contrôles rouges.** Aucune étape n'a été ajoutée, retirée ou
+renommée : les 382 noms d'étapes que les recettes `-rouge` passent existent
+tous dans leurs pilotes. Comme chaque pilote a changé sa façon de choisir ses
+étapes, deux contrôles rouges ont tout de même tourné, celui du réglage des
+touches et celui du salon : chaque étape y rougit encore sur son défaut.
+Puis `just navigateur-hors-porte` a lancé tout ce qui sort de la porte, une
+fois, vert : les 37 étapes retirées des six pilotes, les treize parties au doigt
+de la salle au téléphone, la garde de la manette tactile et la planche d'Aïn,
+en 15 min 56 s.
+
+**Ce que les mutants ont dit.** La règle a été cassée exprès de vingt
+façons, une à la fois, puis rendue : oublier les fichiers non suivis, croire
+sûr un chemin inconnu, prendre `docsx/` pour `docs/`, ne lire que les
+commits et pas l'arbre de travail, ne suivre que les dépendances directes
+d'une recette, compter le commentaire au-dessus d'une recette, ignorer les
+variables du justfile, sauter quand la règle ne sait pas dire, et d'autres.
+Chacune a fait rougir l'essai qui la nomme. Les pilotes aussi ont été vus
+refuser : une sorte retirée de la table de `reglage.mjs` l'arrête au départ
+(« l'étape place-tenu n'a pas de sorte »), une partie renommée dans
+`salle-telephone.mjs` aussi.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -42937,3 +43073,32 @@ Le code éprouvé ne bouge pas, même quand la branche avance pendant le labo.
 
 **Contre-lecture** : la relecture indépendante d'un rapport de labo, fichier
 de preuve par fichier de preuve, par quelqu'un qui n'a pas fait l'essai.
+
+**Base de fusion (`git merge-base`)** : le dernier commit que deux branches
+ont en commun. Ce qu'une branche a changé se lit de là jusqu'à son arbre de
+travail : c'est la base de la règle des épreuves Chrome.
+
+**Fichier non suivi** : un fichier présent dans la copie de travail que git
+n'a jamais enregistré, et que `.gitignore` n'écarte pas. Un nouveau fichier
+pas encore ajouté en est un ; la règle des épreuves le compte.
+
+**Épreuve Chrome** : une recette de la porte qui pilote un vrai Chrome sans
+écran (par Puppeteer) contre la page de la salle ou celles du salon, servies
+par un banc, sans rien de vivant.
+
+**Liste sûre (de la porte locale)** : la liste des chemins qu'aucune épreuve
+Chrome ne lit (`SURS`, `tools/epreuves-navigateur.py`). Une branche dont
+chaque fichier changé y est saute les épreuves ; tout autre chemin les fait
+lancer.
+
+**Sorte d'une étape** : l'étiquette que chaque pilote donne à chacune de ses
+étapes : bureau, partout, tenu, ain ou mesure. La porte ne lance que le
+bureau et « partout » ; un pilote refuse de démarrer si une étape n'en a pas.
+
+**Clone (git)** : une copie complète d'un dépôt, avec ses propres branches.
+Changer la branche `main` d'un clone ne change pas celle du dépôt d'origine,
+au contraire d'un `worktree`, qui partage les branches du dépôt.
+
+**Flutter** : une boîte à outils pour écrire des applications ; ses essais,
+lancés par la CI d'un autre projet sur la même machine, chargent fortement le
+processeur.

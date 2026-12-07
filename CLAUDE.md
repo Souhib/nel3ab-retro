@@ -843,11 +843,38 @@ binary, at the boundary.
 
 Run **`just`** (which is `check` + `gpu-test` + `clip-audio-test` +
 `switch-saves-test` + `switch-capture-test` + `xbox360-test` +
-`playstation-test` + `abri-test` + `deploy-check` + `focus-navigateur` +
-`etats-navigateur` + `parcours-navigateur` + `salle-telephone` +
-`manette-garde` + `reglage-navigateur` + `salon-navigateur` +
-`cadre-navigateur` + `planche-garde`) locally, then watch the run. A failing
-early step means the later gates were **skipped, not passed**.
+`playstation-test` + `abri-test` + `deploy-check`, then the Chrome proofs of
+`navigateur-porte`: `focus-navigateur`, `etats-navigateur`,
+`parcours-navigateur`, `salle-telephone`, `reglage-navigateur`,
+`salon-navigateur` and `cadre-navigateur`, each with `--porte`) locally, then
+watch the run. A failing early step means the later gates were **skipped, not
+passed**.
+
+Since 2026-12-07 (ADR D82, the owner's decision), the local gate is lighter,
+and CI's `check` does not change:
+
+- **The Chrome proofs are skipped when the branch touches nothing they read**,
+  and the gate says so in a line that starts `ÉPREUVES CHROME SAUTÉES`, with
+  the base, the number of changed files and the command that forces them:
+  `N3_EPREUVES=toutes just`. `tools/epreuves-navigateur.py` decides. It skips
+  only if every file changed since `git merge-base HEAD main`, uncommitted and
+  untracked files included, is in its `SURS` list; any other path runs them.
+  A `justfile` change runs them only when `navigateur-porte` or a recipe it
+  depends on changes. A green gate that skipped them has not run a browser:
+  read the line before calling a page change proven. An untracked file counts:
+  in a fresh clone the drivers' `node_modules` link is one, and the proofs run
+  until it is excluded as the main repository excludes it
+  (`.git/info/exclude`). When a new driver, or a driver that starts reading
+  a new folder, joins the gate, check `SURS` against what it reads; `test_epreuves_navigateur.py` re-traces the lobby's
+  assembly and the paths written in the page and the drivers at every `check`.
+- **The gate runs the desk steps only.** Each driver of the gate tags every
+  step in its `SORTES` table (`spikes/m3-browser-drive/porte.mjs`): `bureau`
+  and `partout` run in the gate, `tenu` (phone, tablet, touch) and `ain` (the
+  mascot's scenes) do not, `mesure` runs only by name. A driver refuses to
+  start when a step has no tag. A new step gets its tag in the same change.
+  `just navigateur-hors-porte` runs everything the gate left out, with
+  `manette-garde` and `planche-garde` whole: run it when a change touches the
+  phone, the tablet or the mascot.
 
 `playstation-test` joined on 2026-12-02 with the three PlayStation rooms: the
 in-container launchers of `spikes/playstation/` (pad order, the watchdog that
@@ -871,7 +898,9 @@ picture in every state and size, the room frame, the mascot's steps (about
 At the final integration of the retro theme, the same day, `planche-garde`
 joined (every mascot scene plays in full with nothing on the picture, a
 control or a word; 2 min 36 s measured on 2026-11-23) and the two negative
-controls left. A `-rouge` recipe proves that a step can fail, against pages
+controls left. On 2026-12-07, `manette-garde` and `planche-garde` left the gate
+whole, and the other drivers' phone, tablet and mascot steps with them
+(ADR D82). A `-rouge` recipe proves that a step can fail, against pages
 frozen in history: only a change to its driver can change its colour, so it
 runs with that change (rule 4), not at every commit.
 
@@ -1121,10 +1150,12 @@ Markdown alone does not update the site.
 
 | | |
 |---|---|
-| **`just`** | **the gate before a commit: `check` + `gpu-test` + `clip-audio-test` + `switch-saves-test` + `switch-capture-test` + `xbox360-test` + `playstation-test` + `abri-test` + `deploy-check` + `focus-navigateur` + `etats-navigateur` + `parcours-navigateur` + `salle-telephone` + `manette-garde` + `reglage-navigateur` + `salon-navigateur` + `cadre-navigateur` + `planche-garde`** |
+| **`just`** | **the gate before a commit: `check` + `gpu-test` + `clip-audio-test` + `switch-saves-test` + `switch-capture-test` + `xbox360-test` + `playstation-test` + `abri-test` + `deploy-check`, then `navigateur-porte` unless the branch touches nothing the Chrome proofs read (ADR D82; `N3_EPREUVES=toutes just` forces them)** |
+| `just navigateur-porte` | the gate's Chrome proofs: seven drivers with `--porte`, their desk steps, the built page under the worker's CSP (`salle-telephone`, step 19) and `mascotte-hors-image` |
+| `just navigateur-hors-porte` | what the gate left out: each driver with `--hors-porte` (phone, tablet, touch and mascot steps), then `manette-garde` and `planche-garde` whole |
 | `just abri-test` | the encrypted NAS copy of the saves, restored from a throwaway repository (needs restic) |
 | `just playstation-test` | the PS2, PS3 and PS4 rooms without an emulator or a GPU: the three engine modules, the disc reader, the title shapes tied to the shared vectors, the engine installer, and the in-container launchers against fake engines (in `local`, not in CI) |
-| `just check` | Rust + Python + page, with `salles-dore`, `moteurs-test` and `outils-test` (the Switch shader-compilation counter's own test, since 2026-11-27, and the CI gate's own test, since 2026-12-06): the shared code-quality recipe, run by CI in parallel jobs that `porte` checks against this recipe's whole tree (ADR D78) |
+| `just check` | Rust + Python + page, with `salles-dore`, `moteurs-test` and `outils-test` (the Switch shader-compilation counter's own test, since 2026-11-27, the CI gate's own test, since 2026-12-06, and the local gate's Chrome rule with the drivers' step choice, since 2026-12-07): the shared code-quality recipe, run by CI in parallel jobs that `porte` checks against this recipe's whole tree (ADR D78) |
 | `just front-static`, `just front-test` | the two halves of `front` (types, lint and format; Vitest), split on 2026-12-06 so CI runs the second in Bunpō shards; `just front` runs both, in that order |
 | `just salles-dore` | every external room script run as the worker runs it, under the machine's account, under another account and on a copy, compared with `docker/dore/*.json` (in `check`) |
 | `just salles-dore-ecrire` | rewrites the golden files and prints each changed line; refuses while any file outside `docker/dore/` is modified |
@@ -1132,9 +1163,9 @@ Markdown alone does not update the site.
 | `just focus-navigateur` | focus, keyboard ownership and modal menus of the committed page in a real browser, against a simulated room and lobby (needs Chrome and ffmpeg) |
 | `just etats-navigateur` | the room's link states (frozen picture, silent socket, 502, restart, stalling link) against a simulated room and lobby with a real H.264 stream; one picture and one sound socket per page, closed by the mute (`sourdine-une-session`); the column dragged between its bounds (`colonne-tiree`, `browser-colonne` until 2026-11-27) |
 | `just parcours-navigateur` | the room's routes: entry in the URL, reload, invite, exit, closing by the owner, preparation names |
-| `just salle-telephone` | the room on phones and tablets: drawer, bottom sheet, 44 px targets, safe areas, the built page under the worker's CSP |
-| `just manette-garde` | touch pad hit-tests, closing-notice stacking and label contrast in both régies, in four rooms at seven sizes, served by Vite without relays |
-| `just planche-garde` | the mascot's board in Chrome: every room and lobby scene plays its full version, no sprite box on the picture, a control or a word, and no animation frame for two seconds after a scene (Vite without relays) |
+| `just salle-telephone` | the room on phones and tablets: drawer, bottom sheet, 44 px targets, safe areas, the built page under the worker's CSP; the gate runs its desk parts and the CSP step (`--porte`) |
+| `just manette-garde` | touch pad hit-tests, closing-notice stacking and label contrast in both régies, in four rooms at seven sizes, served by Vite without relays; out of `local` since 2026-12-07 |
+| `just planche-garde` | the mascot's board in Chrome: every room and lobby scene plays its full version, no sprite box on the picture, a control or a word, and no animation frame for two seconds after a scene (Vite without relays); out of `local` since 2026-12-07 |
 | `just ain-salon` | builds the mascot bundle for the lobby pages (`retro/ain.js` and its stamp `ain.SOURCES`); `front-build` runs it, `salon.test.ts` refuses a stale one |
 | `just cadre-navigateur` | the room frame in Chrome: nothing on the picture or over it in every state and at seven desk sizes, phones and tablets held both ways, the column, the cabinet, the play time, the label in the touch pad, the cursor in the half-height sheet, the mascot's scenes; `--etapes a,b` |
 | `just cadre-navigateur-rouge` | negative control: the page of 03b21c0, then six pages of the room track and the page of 97a2318 for the later steps, must fail each step on its named defect; the guard itself must stay green on 03b21c0 |

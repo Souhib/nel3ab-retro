@@ -6,6 +6,20 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 7 décembre, la fin de matinée : la porte locale allégée, sur la branche
+`chantier/porte-allegee`, pas encore fusionnée.** (Carnet : « 7 décembre
+2026, fin de matinée : une porte locale plus légère ». ADR D82.) Sur décision du
+propriétaire, `just` saute les épreuves Chrome quand la branche ne touche rien
+de ce qu'elles lisent, et le dit (`ÉPREUVES CHROME SAUTÉES`, avec la base, le
+nombre de fichiers et `N3_EPREUVES=toutes just` pour forcer) ; quand elles
+tournent, chaque pilote ne lance que ses étapes de bureau, la page construite
+sous la politique du worker et « Aïn jamais sur l'image »
+(`navigateur-porte`). `manette-garde` et `planche-garde` sortent de la porte ;
+`just navigateur-hors-porte` lance tout ce qui en est sorti. La CI ne change
+pas. La porte entière sur la branche : 34 min 6 s, contre 50 min 17 s le
+matin même, dont 29 min 28 s de Chrome (une mesure, pas une alternance). Sautées, sur un clone jetable dont seul un fichier de
+`docs/` changeait : 5 min 7 s, verte.
+
 **Au 7 décembre, le matin : l'atelier LittleBigPlanet est en service depuis
 9h45 UTC (`main` à e819b4e, code à e2a0ca5), après trois labos finaux et le
 feu vert du propriétaire. Aucune vraie salle n'a encore joué en ligne.** (Carnet : « 7 décembre 2026, la nuit :

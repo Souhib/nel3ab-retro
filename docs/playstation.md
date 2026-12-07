@@ -1152,7 +1152,10 @@ Enfin la clé `lbp` dans `ps3.json`, et `just deploy-check`.
   `manifeste.json` dans `IMAGES["refresh"]` de `services.py`, commiter les
   deux et fusionner. Le départ de l'unité et celui de l'import refusent une
   image absente ou sans nos étiquettes, et disent ce remède entier. Elle
-  n'existe que dans le Docker de la machine. Ses essais C# et leurs mutants :
+  n'existe que dans le Docker de la machine, et se perd par `docker image
+  prune -a`, une réinstallation, ou une reconstruction qui lui prend son
+  étiquette (vu le 7 décembre 2026) : chaque construction a donc la sienne,
+  la recette suivie de l'instant UTC. Ses essais C# et leurs mutants :
   `just refresh-essais`, à chaque changement de la retouche (hors de
   `local`, il demande Docker et le réseau pour NuGet).
 - **La préparation** vérifie tout sans rien écrire, puis ne fait que ce qui
@@ -1168,6 +1171,18 @@ Enfin la clé `lbp` dans `ps3.json`, et `just deploy-check`.
   nommant les clés qui diffèrent, jamais leurs valeurs, et le remède :
   retirer `~/.config/nel3ab/lbp/outils.json`, puis relancer la préparation,
   qui reste son seul écrivain. Il en va de même pour `lbp.json`.
+- **Le texte d'accueil.** Refresh montre `LicenseText` de
+  `refreshGameServer.json` en tête des conditions que LittleBigPlanet 2
+  affiche à la connexion. Depuis ADR D84, sa dernière ligne dit que ce
+  Refresh est une version modifiée (licence AGPL-3.0) et donne l'adresse du
+  dépôt public, où `main` est poussé avant le redémarrage qui met une
+  version en service. Une version du code qui change ce texte trouve
+  l'ancien : la préparation refuse (code 10) en nommant `LicenseText`. Le
+  remède : retirer `~/.local/state/nel3ab/lbp/refresh/refreshGameServer.json`,
+  relancer la préparation, puis redémarrer l'unité, car Refresh ne lit ce
+  texte qu'à son départ. Le fichier retiré ne porte que ce que la
+  préparation écrit, tant que personne n'y a touché à la main (le 7 décembre
+  2026, il était identique, octet pour octet, à ce qu'elle écrit).
 - **L'import** est rejouable : il lit d'abord ce que Refresh a déjà, et ne
   republie rien. Code 10 : refusé avant tout travail ; 11 : arrêté après le
   début, relancer la même commande.

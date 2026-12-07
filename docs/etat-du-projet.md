@@ -162,6 +162,24 @@ s'étaient arrêtées sur des essais de minutage sans rapport, pendant que des
 salles PS3 du propriétaire chargeaient la machine. Les six contrôles rouges
 des pilotes touchés, rouges comme attendu. `save-options-test` vert.
 
+**Au 7 décembre, tard le soir : la licence de notre Refresh décidée, et la
+seconde relecture traitée, sur la branche `chantier/refresh-archive`,
+toujours ni fusionnée ni en service.** (Carnet : « 7 décembre 2026, tard le
+soir : la licence décidée, et la seconde relecture de notre Refresh ». ADR
+D84, « License: the owner's decision, 2026-12-07 », « After the second
+review » et « Going live ».) Le propriétaire accepte de pousser `main` vers
+le dépôt public avant le redémarrage, et une ligne du texte d'accueil que
+LittleBigPlanet 2 affiche à la connexion dit que le serveur est une version
+modifiée de Refresh (licence AGPL-3.0) et donne l'adresse du dépôt. La mise
+en service gagne deux étapes entre la fusion et le redémarrage : la
+poussée, puis le retrait de `refreshGameServer.json` et d'`outils.json` et
+une nouvelle préparation, sans quoi la préparation refuse sur
+`LicenseText`. Seul le redémarrage demande `sudo`. Les six défauts de la
+seconde relecture ont chacun leur essai, et chaque mutant a été vu rouge.
+Chaque construction de l'image reçoit désormais sa propre étiquette ;
+l'image en service, `sha256:49188038…`, n'a pas été reconstruite. Les
+vecteurs partagés passent à 61, jugés pareil par le Python et le C#.
+
 **Au 7 décembre, le soir : notre version de Refresh, relue et corrigée sur
 la branche `chantier/refresh-archive`, pas encore fusionnée ni mise en
 service.** (Carnet : « 7 décembre 2026, le soir : ce que la relecture de
@@ -175,9 +193,9 @@ recette qui les relance avec seize mutants, `just refresh-essais`, hors de
 les règles du code C#, tenues par 59 vecteurs partagés ; `verifier.py
 --chiffres` exige des cœurs et des pouces égaux à l'archive. L'ordre de mise
 en service change : le fichier des chiffres avant la fusion, puis la fusion
-et le redémarrage enchaînés, `outils.json` après. La licence AGPL demande une
-décision du propriétaire avant la mise en service (ADR D84, « To decide
-before going live »).
+et le redémarrage enchaînés, `outils.json` après. La licence AGPL demandait
+une décision du propriétaire avant la mise en service : prise le soir même
+(paragraphe au-dessus).
 
 **Au 7 décembre, l'après-midi : notre version de Refresh est construite et
 éprouvée sur la branche `chantier/refresh-archive`, pas encore fusionnée ni

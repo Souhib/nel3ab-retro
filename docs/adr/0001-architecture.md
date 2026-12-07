@@ -10871,11 +10871,12 @@ database would have been erased at the next recalculation.
    object, optional) and `levels` (a non-empty object), no other key and no
    duplicate; each root 40 lowercase hex digits, once; each level the seven
    fields, once each: six integers from 0 to 2³¹−1 (not a boolean, not `1.0`)
-   and `lbp1StarRating`, null or a number from 1 to 5. Its 59 shared vectors
-   (`refresh/vecteurs-chiffres.json`, 17 accepted, 42 refused, among them a
-   byte-order mark, `NaN`, `-0`, `1e2`, nine levels of nesting and a duplicate
-   key inside `source`, which Refresh accepts) get the same answer from it and
-   from the C# parser, each run by its own tests. `importer.py chiffres`
+   and `lbp1StarRating`, null or a number from 1 to 5. Its 61 shared vectors
+   (`refresh/vecteurs-chiffres.json`, 18 accepted, 43 refused, among them a
+   byte-order mark, `NaN`, `-0`, `1e2`, nine levels of nesting, of objects
+   or of arrays, and a duplicate key inside `source`, which Refresh accepts)
+   get the same answer from it and from the C# parser, each run by its own
+   tests. `importer.py chiffres`
    checks its own bytes with it before writing. Only the unit's Refresh gets
    the file (read-only mount) and the variable; the import's Refresh and the
    command line run as upstream. The import publishes before the file can
@@ -10940,18 +10941,27 @@ SHA-256), and the image: `nel3ab/refresh:v3.7.2-archive.1`,
 built 2026-12-07 18:39:54 UTC (the first build, `sha256:43c0c21d…`, 15:54:40
 UTC, mode 0744, is the one the two labs ran; its six files have the same
 bytes, the manifest's `assemblages` did not change; it is no longer on the
-machine since the rebuild moved its tag, under Docker's containerd image
-store, a cause not looked into further). Tests require
+machine since the rebuild took its tag, below). Tests require
 `services.py`, the manifest, the patch file and the `Dockerfile`, its mode
 included, to agree. The manifest is a tracked file: `construire.py` refuses
 (10), before building, to run from a repository's main working tree
 (`arbre_principal`: git's directory equals the common directory), since this
 machine's, `~/nel3ab-retro`, is where the services take their code and it
 changes only by `git merge --ff-only`. From a worktree, or a `git archive`
-copy without git (the first lab), it runs. The image exists only in this
-machine's Docker: lost (`docker image prune -a`, a reinstall), LBP stops at
-its next start until a rebuild (network for NuGet) and a commit of the new
-identifier. Network use for all of it: the
+copy without git (the first lab), it runs; any other failure of git refuses
+(10). The image exists only in this machine's Docker. Three things lose it:
+`docker image prune -a` (it removes every image no container uses), a
+reinstall, and a rebuild that takes its tag, the one seen: the rebuild of
+18:39 tagged its image `nel3ab/refresh:v3.7.2-archive.1`, the first image's
+only tag, and since then `docker image inspect sha256:43c0c21d…` answers
+« No such image » (Docker's containerd image store; why an untagged image
+went at once was not looked into). Lost, LBP stops at its next start until
+a rebuild (network for NuGet) and a commit of the new identifier. Since the
+second review, each build gets a tag of its own, the recipe and the build's
+UTC instant (`construire.etiquette_de`, for example
+`nel3ab/refresh:v3.7.2-archive.1-20261208T090000Z`, recorded in the
+manifest), so a build moves no tag. The image in service was not rebuilt:
+it keeps its tag and its identifier `sha256:49188038…`. Network use for all of it: the
 SDK image and the NuGet packages, plus, for the provenance check only, the
 GitHub archive, one GitHub API call and the MCR tag list.
 
@@ -11037,9 +11047,16 @@ eleven mutants touched only pure code. Then:
   even on a signal; a run killed by SIGKILL leaves them for the next run,
   which removes those whose process is gone. To run at each change of the
   patch, its tests, the shared vectors or the runner. First full run,
-  18:45 to 19:04 UTC (19 min 18 s): the whole suite, 583 tests, 581 passed
+  18:45 to 19:04 UTC (19 min 18 s), with the runner as it was before its
+  last change: the whole suite, 583 results in its TRX report, 581 passed
   and the same 2 skipped by upstream; the 14 nel3ab tests green; the 16
-  mutants killed, each on the tests it names, with no compile error.
+  mutants killed, each on the tests it names, with no compile error. That
+  run's own `rapport.json` says 572 passed: the runner then counted distinct
+  test names, and a parameterised test gives several results under one
+  name. It counts results since 19:04; the committed runner then ran the
+  suite alone (19:05, `--sans-mutants`, 158.3 s: 581 passed, 2 skipped, the
+  14 nel3ab tests green), and the second review reran M12 to M16 with it,
+  each red. The runs after the second review are below.
 - **Seven more C# tests** (`0002-essais.patch`): `GameDatabaseProvider`
   itself gives the archive to every context, and its upstream constructor
   none; the real server (`Refresh.GameServer`, the program the image starts,
@@ -11067,6 +11084,60 @@ eleven mutants touched only pure code. Then:
   18:40 UTC): nine shared layers plus ours, 5,240 entries each; only the six
   copied files differ, by content alone, with owner 1001:1001 and mode 0644
   on both sides; the configuration is identical but for the labels.
+
+**After the second review** (the same evening). A second review of these
+corrections found no defect of medium weight, two weak ones and four minor
+ones; the license was the owner's (above). Then, each mutant run on a copy
+without git and seen red:
+
+- **The runner's cleanup, tested.** The fake Docker of `test_essais.py`
+  answered every `docker ps` with nothing, so no test saw a container
+  removed. It now keeps its containers as Docker does: `docker run` creates
+  one under its name and label, `--rm` removes it when the command ends but
+  not when it is interrupted, `docker ps` filters by the label. Two other
+  runs' PostgreSQL are there at the start, one whose process lives (this
+  test's own, as a run from a second worktree would be) and one whose pid
+  now has another start time. A green run removes the dead one by name,
+  then its own PostgreSQL by identifier, and leaves the live one; an
+  interrupted run removes its PostgreSQL and the interrupted test container.
+  Mutants E1 (`if nom:`, a live run's containers removed too) and E2
+  (`retirer` removes nothing) are red.
+- **The image lost by a rebuild**: written above (« The build »), with a
+  tag per build. Mutant T1 (one tag for every build) is red.
+- **Nesting by arrays.** The vectors nested objects only; a mutant whose
+  depth ignored arrays (P5) passed the 59, and Python would then have
+  accepted a file the C# parser refuses. Two vectors were added,
+  `profondeur-8-tableaux` (`"source": {"a": [[[[[[]]]]]]}`, 8 levels,
+  accepted) and `profondeur-9-tableaux` (9 levels, refused). P5 is red on
+  the vector test and on the start's refusal test. On the C# side, with
+  the committed runner: `just refresh-essais --sans-mutants` (19:49 UTC,
+  174.1 s), the whole suite 581 passed and the same 2 skipped, the 14
+  nel3ab tests green, the vector test among them on the 61; then, from a
+  copy whose two new vectors had their expected answers swapped
+  (`--sans-suite --sans-mutants`, 46.7 s), that test red on these two and
+  on no other (« profondeur-8-tableaux: expected refused, got accepted »,
+  « profondeur-9-tableaux: … The maximum configured depth of 8 has been
+  exceeded »): the C# side reads them and agrees. Then the 16 mutants with
+  the same runner (`--sans-suite`, 19:53 UTC, 1,021.9 s): the 14 nel3ab
+  tests green, each mutant red on the tests it names, with no compile
+  error, M6 and M11 also on the vector test. These two runs together cover
+  all of `just refresh-essais` with the committed runner; no container was
+  left after either.
+- **`verifier.py` reads the plays page after page.** The test plan had
+  fewer than 100 levels, so one page sufficed, and a mutant reading one
+  page (P1) passed. A test against the fake Refresh with 135 levels reads
+  the oldest at the end of the second page, and its twin, one play fewer,
+  is named. P1 is red.
+- **`arbre_principal` when git fails for another reason.** Real git on a
+  folder that does not exist (« cannot change to ») makes the recipe refuse
+  (10) before any Docker. Mutant C1 (`return None`) is red. The check reads
+  git's English message; a translated git would refuse a `git archive`
+  copy, a cautious refusal, and this machine's git is not translated.
+- **A run cited by its right numbers**: the first full run's paragraph
+  above now says which runner it ran with.
+
+`just moteurs-test` (727 tests) and `just playstation-test` green on the
+branch after these changes.
 
 **What the archive also changes: « Cool Levels » and search.**
 `CoolLevelsJob` (every ten minutes) scores each level from
@@ -11112,19 +11183,49 @@ over a network must offer those users the source of that version, under
 the same license, and mark it as modified. Our players reach it through
 their games on the tailnet. The source is in this repository: the patch, the
 recipe, and the upstream archive's digest. The image's labels say it is
-modified; the instance API (`/api/v3/instance`) still names upstream's
-repository as its source, unchanged to keep the patch to three assemblies.
+modified (`title`, `description`, `version`).
 
-**To decide before going live (the owner).** The review found the going
-live below does not yet meet that obligation: the repository is public, but
-the steps merge without pushing, so the running version's source is online
-nowhere; nothing offers it to the players; and `/api/v3/instance` names
-upstream's unmodified repository. Options, not legal advice and not
-decided here: push `main` to the public repository before the restart, and
-put its address in the server's EULA (LBP2 shows it to every player at
-login, seen in the second lab); or push and patch `/api/v3/instance` to
-name our repository, a fourth change to Refresh, on a route the games
-themselves do not read.
+**License: the owner's decision, 2026-12-07.** The review found that the
+going live, as first written, did not meet that obligation: its steps merged
+without pushing, so the running version's source was online nowhere, and
+nothing told the players where it was. Asked, the owner answered, word for
+word: « le projet est public juste histoire de dire que je travaille dessus
+mais il est pas voué à être partagé, mais oui tu peux faire comme tu as
+dit ». What had been proposed, and what the steps below now do: push `main`
+to the public repository before the restart that puts a version in service,
+and add one line to the server's welcome text, the EULA that
+LittleBigPlanet 2 shows at login (`LicenseText`, which `preparer.py` writes
+into `refreshGameServer.json`). The line says that this server is a modified
+Refresh under AGPL-3.0, and where its code is:
+
+```
+Ce serveur est une version modifiee de Refresh (licence AGPL-3.0), dont le code est sur https://github.com/Souhib/nel3ab-retro
+```
+
+It is in ASCII like the line above it, which the lab wrote without accents
+because it never tried one in that text. It stands on a line of its own:
+Refresh builds the whole EULA as one text broken into lines
+(`WelcomeEndpoints.cs:29-55`), and the lab saw those breaks on screen; this
+is one more. Refresh's own copyright and AGPL notice follow it in the same
+EULA. Nothing else is added: the project is announced nowhere else. Left as
+they are:
+
+- `/api/v3/instance` still names upstream's repository; changing it would be
+  a fourth change to Refresh, on a route the games do not read.
+- The image's labels `org.opencontainers.image.source` and `.url` name
+  upstream's repository, and `.created` keeps the official image's date
+  (2026-04-04T13:13:14.017Z), inherited from it. Only a rebuild could
+  change them, and a rebuild gives another identifier: to set in the
+  `Dockerfile` at the next build.
+- The same EULA says « nel3ab is operated by Administrator, who you can
+  email at refresh@example.com »: Refresh's defaults in `contactInfo.json`,
+  which nothing of ours writes (read 2026-12-07).
+
+The line is tested: `preparer.py` writes it, ASCII, as the last line of
+`LicenseText` (mutant L1, the line removed, red); a file written before it
+is refused, naming `LicenseText`, unchanged; removed, it is rewritten with
+the line and every other file stays byte for byte (mutant L2, `poser_json`
+overwriting instead of refusing, red). Not seen in the game yet.
 
 **Weighed and not taken.**
 
@@ -11148,6 +11249,7 @@ themselves do not read.
   LBP3's « Highest Rated » and « Starter Pack » lists past their first card.
 - « Cool Levels » and the search in a room (shown by a C# test only).
 - The patch's runtime in production, and the going live below.
+- The welcome text's new line on screen: tested in `preparer.py` only.
 - That the five official assemblies and our three behave together in every
   path: the database copy exercised startup, the statistics job, the API v3
   lists and the game's level pages and lists; the full test suite ran on a
@@ -11162,10 +11264,11 @@ order (merge, then write the file) left a window: between them, any start
 of the unit refuses in 10, and `nel3ab-lbp.service` has
 `Requires=docker.service`, so a reboot or a Docker restart would have left
 LBP stopped. The file is now written before the merge, and the merge and
-the restart follow each other.
+the restart follow each other. The license decision (above) puts two steps
+between them: the push, and the rewrite of the two files the new code
+writes differently. Both come before the restart, because Refresh reads its
+welcome text at its start only.
 
-0. The owner decides the license question above. If the choice is to push,
-   the push comes before step 3.
 1. From the worktree, services still on the old `main`, which neither
    mounts nor reads the file:
    `docker image inspect sha256:49188038…` must answer with our labels;
@@ -11180,24 +11283,46 @@ the restart follow each other.
    `~/nel3ab-retro`. `main` moved after this branch began (60f43c3, then
    32d6b82 on the evening of 2026-12-07): rebase the branch on it first, and
    run the gate and `just refresh-essais` again on the rebased tree.
-3. At once, with no LittleBigPlanet room open: `sudo systemctl restart
-   nel3ab-lbp` (**sudo**). The stop writes a `pg_dump` copy; the start
-   checks the file (`lire_chiffres`) and the image. From step 2 on, a start
-   of the unit finds both: no window.
-4. `outils.json`, from `~/nel3ab-retro`: remove
+3. The push, the owner's decision: `git -C ~/nel3ab-retro push origin
+   main`, then `git -C ~/nel3ab-retro ls-remote origin refs/heads/main` must
+   print the identifier that `git -C ~/nel3ab-retro rev-parse main` prints.
+   The welcome text names the repository from step 5 on; the code it names
+   is online before.
+4. With no LittleBigPlanet room open, from `~/nel3ab-retro`: remove
+   `~/.local/state/nel3ab/lbp/refresh/refreshGameServer.json` and
    `~/.config/nel3ab/lbp/outils.json`, then rerun the `preparer` command of
-   D81's step 3, which rewrites it (everything else « déjà là »). It cannot
-   come before the merge: `outils.json` carries the code tree's path (the
-   relay, `redemarrer_refresh`, the import commands, `--chdir`), so written
-   from the worktree it would point there. Until it is rewritten, the
-   account sync and the import run the command line on the official image,
-   which behaves as ours without the variable: keep that image on the machine
-   until this step.
-5. After about six minutes (2,534 levels at 500 a minute): `verifier.py`
+   D81's step 3. It rewrites both, and everything else is « déjà là ».
+   Without the removals it refuses (10), « …/refreshGameServer.json existe
+   avec d'autres valeurs pour LicenseText », at the Refresh settings, before
+   it reaches `outils.json`: `preparer` never overwrites a product that
+   differs. Removing the settings file loses nothing: the production file,
+   written at 09:23 on 2026-12-07, is byte for byte what `preparer` writes
+   with the old text (compared that evening, read only; Refresh added no
+   key to it). `outils.json` carries the code tree's
+   path (the relay, `redemarrer_refresh`, the import commands, `--chdir`),
+   so it cannot be written from the worktree, nor before the merge;
+   rewritten here, its command line runs our image. Until then, the account
+   sync and the import run the command line on the official image, which
+   behaves as ours without the variable: keep that image on the machine
+   until this step. From the removals to the end of `preparer`, a few
+   seconds, a start of the unit would refuse (the settings file missing).
+5. At once: `sudo systemctl restart nel3ab-lbp` (**sudo**). The stop writes
+   a `pg_dump` copy; the start checks the file (`lire_chiffres`) and the
+   image, and Refresh reads the new welcome text. From step 2 on, a start
+   of the unit finds the file and the image.
+6. After about six minutes (2,534 levels at 500 a minute): `verifier.py`
    with `--chiffres ~/.local/share/nel3ab/lbp/chiffres-archive.json`
    (hearts and thumbs equal, unique plays and plays at least, completions
-   not read); then `just deploy-check`.
-6. D83's reservation above is replaced by the real D83 at the merge.
+   not read); then `just deploy-check`. The welcome text's last line can be
+   read in `refreshGameServer.json`; LittleBigPlanet 2 shows it at the next
+   login.
+7. D83's reservation above is replaced by the real D83 at the merge.
+
+Only step 5 needs **sudo**. To go back: the previous `main`, step 4 again
+(that `main`'s `preparer` writes the old welcome text and the official
+image's command line), and the restart (**sudo**); upstream's job
+recalculates every level back to its own counts (5 min 20 s on the database
+copy).
 
 To go back: the previous `main`, step 4 again, and the restart (**sudo**);
 upstream's job recalculates every level back to its own counts (5 min 20 s

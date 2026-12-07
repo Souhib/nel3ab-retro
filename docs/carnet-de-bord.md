@@ -40679,7 +40679,8 @@ modifiée aux joueurs. Le dépôt est public, mais rien n'est poussé, aucune
 offre n'est faite aux joueurs, et le serveur nomme le dépôt de l'original.
 C'est au propriétaire de choisir avant la mise en service. Une piste :
 pousser `main`, et mettre son adresse dans le texte que LittleBigPlanet 2
-affiche à chaque connexion, les conditions du serveur.
+affiche à chaque connexion, les conditions du serveur. (Décidée le soir
+même : voir l'entrée suivante.)
 
 **Trois choses que le second labo a apprises.**
 
@@ -40700,6 +40701,113 @@ affiche à chaque connexion, les conditions du serveur.
 compteurs (les parties du labo étaient des requêtes envoyées comme le jeu
 les envoie), les Cool Levels et la recherche dans une salle, et la mise en
 service elle-même.
+
+### 7 décembre 2026, tard le soir : la licence décidée, et la seconde relecture de notre Refresh
+
+Deux choses ont suivi la relecture du soir. Le propriétaire a tranché la
+question de la licence, et une seconde relecture a lu les corrections. La
+branche n'est toujours ni fusionnée ni en service.
+
+**La licence, décidée.** Refresh est sous AGPL : qui fait tourner une
+version modifiée pour des gens qui s'y connectent doit leur offrir le code
+de cette version. La première relecture avait vu que la mise en service ne
+le faisait pas : rien n'était poussé, et rien ne disait aux joueurs où
+trouver le code. La réponse du propriétaire, mot pour mot : « le projet est
+public juste histoire de dire que je travaille dessus mais il est pas voué à
+être partagé, mais oui tu peux faire comme tu as dit ». Ce qui avait été
+proposé tient en deux gestes. D'abord, pousser `main` vers le dépôt public
+avant le redémarrage qui met la version en service. Ensuite, ajouter une
+ligne au texte d'accueil du serveur, les conditions (l'EULA) que
+LittleBigPlanet 2 affiche à la connexion :
+
+```
+Ce serveur est une version modifiee de Refresh (licence AGPL-3.0), dont le code est sur https://github.com/Souhib/nel3ab-retro
+```
+
+La ligne est sans accent, comme celle d'avant : le labo n'en a jamais
+essayé dans ce texte. Elle a sa propre ligne à l'écran : Refresh compose
+déjà tout ce texte en lignes séparées, et le labo a vu ces sauts de ligne
+s'afficher. Le texte de la licence AGPL de Refresh suit, dans les mêmes
+conditions. Rien d'autre n'est ajouté : le projet n'est annoncé nulle part
+ailleurs. Ce n'est pas un avis
+juridique, seulement la lecture simple de ce que la licence demande.
+
+Trois choses restent telles quelles, et l'ADR les dit. L'API
+`/api/v3/instance` nomme encore le dépôt de l'original : la changer serait
+une quatrième retouche, sur une adresse que les jeux ne lisent pas. Les
+étiquettes de l'image nomment aussi le dépôt de l'original et gardent la
+date de l'image officielle : seule une reconstruction pourrait les changer,
+et elle changerait l'identifiant de l'image. Enfin, le même texte d'accueil
+dit « nel3ab is operated by Administrator, who you can email at
+refresh@example.com » : ce sont les valeurs par défaut de Refresh, que rien
+chez nous n'écrit.
+
+**Ce que la ligne change à la mise en service.** La préparation est le seul
+écrivain des réglages de Refresh, et elle ne remplace jamais un fichier qui
+diffère : elle refuse en nommant la clé. Relancée en production avec le
+nouveau code, elle aurait refusé sur `LicenseText`, avant même d'arriver à
+`outils.json`, que la mise en service lui demande de réécrire. Le fichier
+de production a été comparé, sans rien y écrire, à ce que la préparation
+écrit avec l'ancien texte : identique, octet pour octet. Le retirer ne perd
+donc rien. Après la fusion et la poussée, la mise en service retire ce
+fichier et `outils.json`, relance la préparation, puis redémarre l'unité.
+Cette étape passe maintenant avant le redémarrage, et non plus après :
+Refresh ne lit son texte d'accueil qu'à son départ. Seul le redémarrage
+demande `sudo`. Un essai fait ce chemin : un fichier écrit avec l'ancien
+texte est refusé et laissé tel quel ; retiré, il est réécrit avec la ligne,
+et tous les autres fichiers restent identiques.
+
+**La seconde relecture.** Elle n'a rien trouvé de moyen, deux défauts
+faibles et quatre mineurs. Chacun a maintenant son essai, et chaque défaut
+réintroduit exprès (un mutant) a été vu faire échouer cet essai :
+
+- *Le ménage des conteneurs d'essai.* `just refresh-essais` retire ses
+  conteneurs à la fin, et ceux d'un passage tué, mais aucun essai ne le
+  vérifiait : le faux Docker répondait toujours « aucun conteneur ». Il
+  tient maintenant ses conteneurs comme le vrai. Au départ de l'essai, il y
+  a le conteneur d'un autre passage encore vivant, et celui d'un passage
+  mort. Le passage retire le mort, puis le sien, et laisse le vivant.
+  Retirer aussi le vivant, ou ne rien retirer, rend l'essai rouge.
+- *L'image perdue par une reconstruction.* Une image Docker se trouve par
+  son étiquette, un nom comme `nel3ab/refresh:v3.7.2-archive.1`. La
+  reconstruction du soir a pris l'étiquette de la première image, et cette
+  première image a disparu de la machine. Pour que cela n'arrive plus,
+  chaque construction reçoit sa propre étiquette, faite de la recette et de
+  l'heure de construction. L'image en service n'a pas été reconstruite :
+  elle garde son étiquette et son identifiant. La reconstruire aurait changé
+  l'identifiant, donc le code qui le nomme.
+- *L'imbrication par tableaux.* Refresh refuse un fichier des chiffres
+  imbriqué sur plus de huit niveaux. Les vecteurs partagés n'imbriquaient
+  que des objets : un défaut qui oubliait les tableaux dans le compte côté
+  Python passait. Deux vecteurs s'ajoutent, huit niveaux de tableaux
+  acceptés et neuf refusés, soit 61 en tout. Les deux côtés les jugent
+  pareil : le Python dans ses essais, le C# dans un passage de
+  `just refresh-essais`. Un passage où leurs réponses attendues étaient
+  inversées a rougi l'essai C# sur ces deux vecteurs, et sur eux seuls :
+  c'est la preuve qu'il les lit.
+- *Les parties lues sur plusieurs pages.* La vérification lit les parties
+  dans une liste du jeu, cent niveaux par page. L'essai n'avait jamais plus
+  de cent niveaux ; la production en a 2 534. Un faux Refresh de 135
+  niveaux le montre maintenant, jusqu'au plus ancien, au bout de la seconde
+  page.
+- *Un échec de git.* La recette refuse de tourner dans l'arbre principal du
+  dépôt ; un échec de git pour une autre raison doit refuser aussi. Un
+  essai le vérifie avec le vrai git, sur un dossier qui n'existe pas.
+- *Un chiffre cité du mauvais passage.* Le texte disait 581 essais réussis
+  pour le premier passage complet, alors que le rapport de ce passage disait
+  572. Le lanceur avait changé juste après : il comptait les noms d'essai,
+  il compte maintenant les résultats, et un essai paramétré donne plusieurs
+  résultats sous un même nom. Le rapport TRX de ce passage dit bien 581.
+  L'ADR dit maintenant quel lanceur a produit quel chiffre.
+
+**Ce que la soirée apprend.** Une étiquette d'image ne désigne qu'une image
+à la fois : construire sous une étiquette déjà prise la retire à l'ancienne
+image, qui peut alors disparaître. Une recette qui reconstruit donne donc un
+nom neuf. Et un faux qui répond toujours « rien » ne peut pas faire échouer
+l'essai qui compte sur lui pour retirer quelque chose.
+
+**Pas encore vu :** la ligne à l'écran de LittleBigPlanet 2, la poussée, et
+la mise en service elle-même.
 
 ### 7 décembre 2026, le soir : un Sackboy que personne n'a habillé
 
@@ -44185,6 +44293,13 @@ sortie, puis l'arrêter.
 
 **Rapport TRX** : le fichier XML où `dotnet test` écrit le résultat de chaque
 essai (réussi, échoué, sauté), plus sûr à lire que ce que la console affiche.
+
+**Étiquette d'image (tag)** : le nom sous lequel Docker range une image,
+comme `nel3ab/refresh:v3.7.2-archive.1`. Une étiquette ne désigne qu'une
+image à la fois : construire une image sous une étiquette déjà prise la
+retire à l'ancienne. À ne pas confondre avec l'étiquette au sens de *label*,
+juste en dessous, ni avec l'identifiant d'une image, son empreinte
+`sha256:…`, qui ne change pas tant que l'image ne change pas.
 
 **Étiquette Docker (label)** : une paire nom et valeur posée sur un conteneur
 à sa création (`--label nom=valeur`). Docker la garde tant que le conteneur

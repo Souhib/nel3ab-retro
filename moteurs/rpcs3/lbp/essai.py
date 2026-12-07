@@ -1,470 +1,927 @@
-"""Les doubles des essais LittleBigPlanet: un faux `docker` et un faux `ip`, stricts comme eux.
+"""Les doubles des essais de l'atelier LBP : tailscaled, RPCN, Refresh, stricts comme les vrais.
 
-En processus, `FauxDocker` se passe là où `services` et `preparer` prennent `executer`. Comme
-programme, `python3 -I -B essai.py docker ...` (ou `ip ...`) lit et réécrit son état dans le
-fichier que nomme `NEL3AB_LBP_FAUX_ETAT`: ce sont les commandes `docker` et `ip` que les essais
-posent en tête du PATH quand ils lancent les vrais modules par `python3 -m`, comme l'unité.
+Aucune salle ni aucun outil de production ne charge ce module.
 
-Ce que le faux joue, d'après Docker 29.3.0 au labo du 6 décembre 2026 (`serveur/journaux/
-reseau-inspect.json`) et ses messages: `version`, `ps`, `network ls|inspect|create`, `run`,
-`exec` (pg_isready, pg_dump), `logs`, `stop`, `rm`, `image inspect`; `ip -json -4 route show
-table all` au format lu sur cette machine. Plus strict que le vrai sur trois points, chacun un
-défaut qu'il doit faire voir: un `run` sans `--pull=never` (le vrai tirerait l'image d'Internet),
-un volume dont le dossier de l'hôte manque (le vrai le créerait, au nom de root), et toute option
-ou commande qu'il ne connaît pas (64, « appel inattendu »).
-
-Ce que ces doubles ne prouvent pas: que le vrai Docker accepte ces commandes, que les images
-démarrent avec ces options, ni que les services se parlent. C'est le labo final.
+- `FauxTailscaled` sert la LocalAPI sur une socket Unix et refuse un en-tête
+  Host autre que `local-tailscaled.sock`.
+- `FauxRpcn` parle TLS avec un certificat auto-signé fait par `openssl` dans un
+  dossier temporaire, comme RPCN avec `--cert-gen`. Il envoie ServerInfo, refuse
+  un nom ou une adresse déjà pris (le nom sans tenir compte de la casse,
+  l'adresse en minuscules et sans « +alias », `rpcn.txt` du labo), et ferme
+  la connexion après une création, réussie ou non.
+- `FauxRefresh` sert l'API du jeu et l'API v3 de Refresh v3.7.2 telles que le
+  labo et le code les ont montrées : 429 à la 16e publication en 900 s par
+  utilisateur (chaque demande compte, refusée ou non), une racine unique sur
+  tout le serveur (400), une racine absente du magasin (404), le mode lecture
+  seule (401 sous le rôle Trusted), les rôles de l'API d'administration, la
+  ligne de commande et ses codes (0, 1, 139). Son limiteur vit en mémoire et
+  `redemarrer` le vide, comme un vrai redémarrage ; les utilisateurs, les
+  niveaux et les jetons restent, comme dans PostgreSQL.
 """
 
-from __future__ import annotations
-
+import base64
+import contextlib
 import hashlib
-import ipaddress
+import http.server
 import json
-import os
+import re
+import secrets
+import socket
+import socketserver
+import sqlite3
+import ssl
+import struct
 import subprocess
-import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from xml.sax.saxutils import escape
 
-INATTENDU = 64
-MODULE_COMPTES = "moteurs.rpcs3.lbp.comptes"
-#: Les valeurs d'option que le faux connaît; une autre est un appel inattendu.
-OPTIONS_RUN = {
-    "--name",
-    "--label",
-    "--pull",
-    "--restart",
-    "--cap-drop",
-    "--security-opt",
-    "--user",
-    "--pids-limit",
-    "--memory",
-    "--log-driver",
-    "--log-opt",
-    "--network",
-    "--ip",
-    "--env",
-    "--volume",
-    "--workdir",
-    "--entrypoint",
-}
-DRAPEAUX_RUN = {"--detach", "--rm", "--init"}
+from moteurs.rpcs3.lbp import commun, profil_local, profil_lune
+
+#: `GameUserRole` de Refresh v3.7.2.
+ADMIN, MODERATEUR, CURATEUR, TRUSTED, UTILISATEUR = 127, 96, 64, 1, 0
+NOM_VALIDE = re.compile(r"^[A-Za-z0-9_-]{3,16}$")
+SHA1 = re.compile(r"^[a-f0-9]{40}$")
+TITRES_JEUX = {titre: commun.VERSIONS[jeu] for jeu, titre in commun.TITRES.items()}
+PATCHWORK = re.compile(r"^PatchworkLBP[123] 2\.\d+$")
 
 
-def etat_neuf() -> dict:
-    return {
-        "dockerd": True,
-        "images": [],
-        "reseaux": {},
-        "conteneurs": {},
-        "routes": [
-            {"dst": "default", "gateway": "192.168.1.1", "dev": "eno1", "protocol": "dhcp"},
-            {"dst": "192.168.1.0/24", "dev": "eno1", "protocol": "kernel", "scope": "link"},
-            {"type": "local", "dst": "127.0.0.1", "table": "local", "dev": "lo"},
-        ],
-        "pret_postgres_apres": 2,
-        "pg_isready": 0,
-        "sonde_code": 0,
-        "certificat_code": 0,
-        "copie": "ok",
-        "meurt": [],
-        "echec_run": [],
-        "journal_illisible": [],
-        "comptes_code": 0,
-        "appels": [],
-    }
+class Horloge:
+    """Le temps des doubles et des outils dans un essai : rien ne dort pour de vrai."""
+
+    def __init__(self, debut: float = 10_000.0) -> None:
+        self.t = debut
+        self.sommes: list[float] = []
+
+    def __call__(self) -> float:
+        return self.t
+
+    def dormir(self, secondes: float) -> None:
+        self.sommes.append(secondes)
+        self.t += secondes
 
 
-def inspecte(nom: str, sous_reseau: str, plage: str | None, internal: bool, options: dict) -> dict:
-    """Comme `docker network inspect` de Docker 29.3.0 (labo serveur, `reseau-inspect.json`)."""
-    config = {"Subnet": sous_reseau}
-    if plage is not None:
-        config["IPRange"] = plage
-    return {
-        "Name": nom,
-        "Id": hashlib.sha256(nom.encode()).hexdigest(),
-        "Created": "2026-12-06T07:39:32.366341683Z",
-        "Scope": "local",
-        "Driver": "bridge",
-        "EnableIPv4": True,
-        "EnableIPv6": False,
-        "IPAM": {"Driver": "default", "Options": {}, "Config": [config]},
-        "Internal": internal,
-        "Attachable": False,
-        "Ingress": False,
-        "ConfigFrom": {"Network": ""},
-        "ConfigOnly": False,
-        "Options": dict(options),
-        "Labels": {},
-        "Containers": {},
-        "Status": {"IPAM": {"Subnets": {sous_reseau: {"IPsInUse": 2, "DynamicIPsAvailable": 254}}}},
-    }
+# --- tailscaled ----------------------------------------------------------------------------------
 
 
-def valeurs(argv: list[str]) -> tuple[dict[str, list[str]], set[str], list[str]]:
-    """Les options `--x=y` et les drapeaux d'un `run`, jusqu'à l'image; puis le reste."""
-    options: dict[str, list[str]] = {}
-    drapeaux: set[str] = set()
-    for position, mot in enumerate(argv):
-        if not mot.startswith("-"):
-            return options, drapeaux, argv[position:]
-        cle, egal, valeur = mot.partition("=")
-        if egal and cle in OPTIONS_RUN:
-            options.setdefault(cle, []).append(valeur)
-        elif not egal and mot in DRAPEAUX_RUN:
-            drapeaux.add(mot)
-        else:
-            raise ValueError(f"option inattendue: {mot}")
-    return options, drapeaux, []
+class _ServeurUnix(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
 
 
-class FauxDocker:
-    def __init__(self, etat: dict | None = None):
-        self.etat = etat if etat is not None else etat_neuf()
-        #: Les appels en processus: argv et options (herite, dossier).
-        self.appels: list[list[str]] = []
-        self.options: list[dict] = []
+class FauxTailscaled:
+    """La LocalAPI : `GET /localapi/v0/status` rend le statut donné."""
 
-    # --- en processus ---
+    def __init__(self, dossier: Path, statut: dict | None, code: int = 200) -> None:
+        self.chemin = dossier / "tailscaled.sock"
+        self.statut = statut
+        self.code = code
+        self.demandes: list[tuple[str, str]] = []
+        double = self
 
-    def __call__(
-        self,
-        argv: list[str],
-        delai: float | None = None,
-        *,
-        vers=None,
-        melange: bool = False,
-        herite: bool = False,
-        dossier: Path | None = None,
-    ) -> subprocess.CompletedProcess:
-        argv = [str(mot) for mot in argv]
-        self.appels.append(argv)
-        self.options.append({"delai": delai, "herite": herite, "dossier": dossier})
-        if argv[1:4] == ["-B", "-m", MODULE_COMPTES]:
-            code = (
-                self.etat["comptes_code"] if herite and argv[4:] == ["synchroniser"] else INATTENDU
-            )
-            return subprocess.CompletedProcess(argv, code, "", "")
-        if herite:
-            return subprocess.CompletedProcess(argv, INATTENDU, "", "faux: hérite inattendu")
-        code, sortie, erreur = self.traiter(argv)
-        if vers is not None:
-            vers.write(sortie)
-            if melange:
-                vers.write(erreur.encode())
-            vers.flush()
-            return subprocess.CompletedProcess(argv, code, None, None if melange else erreur)
-        return subprocess.CompletedProcess(argv, code, sortie.decode(), erreur)
+        class Gestion(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args: object) -> None:
+                return None
 
-    def lances(self) -> list[list[str]]:
-        """Les `docker run` reçus, dans l'ordre."""
-        return [a for a in self.appels if a[:2] == ["docker", "run"]]
+            def address_string(self) -> str:
+                return "unix"
 
-    # --- le comportement ---
-
-    def traiter(self, argv: list[str]) -> tuple[int, bytes, str]:
-        self.etat["appels"].append(argv)
-        try:
-            if argv[:1] == ["ip"]:
-                return self.ip(argv[1:])
-            if argv[:1] != ["docker"]:
-                raise ValueError("programme inattendu")
-            if not self.etat["dockerd"]:
-                return (
-                    1,
-                    b"",
-                    (
-                        "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. "
-                        "Is the docker daemon running?\n"
-                    ),
-                )
-            return self.docker(argv[1:])
-        except ValueError as erreur:
-            return INATTENDU, b"", f"faux docker: appel inattendu ({erreur}): {argv}\n"
-
-    def ip(self, argv: list[str]) -> tuple[int, bytes, str]:
-        if argv != ["-json", "-4", "route", "show", "table", "all"]:
-            raise ValueError("ip")
-        return 0, json.dumps(self.etat["routes"]).encode(), ""
-
-    def docker(self, argv: list[str]) -> tuple[int, bytes, str]:
-        if argv == ["version", "--format", "{{.Server.Version}}"]:
-            return 0, b"29.3.0\n", ""
-        if argv == [
-            "ps",
-            "--all",
-            "--filter",
-            "label=nel3ab.lbp=service",
-            "--format",
-            "{{.Names}}\t{{.State}}",
-        ]:
-            lignes = [
-                f"{nom}\t{c['etat']}\n"
-                for nom, c in self.etat["conteneurs"].items()
-                if c["etiquettes"].get("nel3ab.lbp") == "service"
-            ]
-            return 0, "".join(lignes).encode(), ""
-        if argv[:1] == ["network"]:
-            return self.reseau(argv[1:])
-        if argv[:1] == ["run"]:
-            return self.run(argv[1:])
-        if argv[:1] == ["exec"] and len(argv) >= 3:
-            return self.exec(argv[1], argv[2:])
-        if argv[:1] == ["logs"] and len(argv) == 2:
-            conteneur = self.etat["conteneurs"].get(argv[1])
-            if conteneur is None:
-                return 1, b"", f"Error response from daemon: No such container: {argv[1]}\n"
-            if argv[1] in self.etat["journal_illisible"]:
-                return 1, b"", "Error response from daemon: faux journal illisible\n"
-            return 0, conteneur["journal"].encode(), ""
-        if argv[:1] == ["stop"] and len(argv) == 3 and argv[1].startswith("--timeout="):
-            conteneur = self.etat["conteneurs"].get(argv[2])
-            if conteneur is None:
-                return 1, b"", f"Error response from daemon: No such container: {argv[2]}\n"
-            conteneur["etat"] = "exited"
-            conteneur["journal"] += "arrêté\n"
-            return 0, f"{argv[2]}\n".encode(), ""
-        if argv[:1] == ["rm"] and len(argv) == 2:
-            conteneur = self.etat["conteneurs"].get(argv[1])
-            if conteneur is None:
-                return 1, b"", f"Error response from daemon: No such container: {argv[1]}\n"
-            if conteneur["etat"] == "running":
-                return (
-                    1,
-                    b"",
-                    (
-                        "Error response from daemon: cannot remove container "
-                        f'"/{argv[1]}": container is running: stop the container before removing '
-                        "or force remove\n"
-                    ),
-                )
-            del self.etat["conteneurs"][argv[1]]
-            return 0, f"{argv[1]}\n".encode(), ""
-        if argv[:3] == ["image", "inspect", "--format"] and len(argv) == 5 and argv[3] == "{{.Id}}":
-            if argv[4] in self.etat["images"]:
-                return 0, f"sha256:{argv[4].rpartition(':')[2]}\n".encode(), ""
-            return 1, b"[]\n", f"Error response from daemon: No such image: {argv[4]}\n"
-        raise ValueError("docker")
-
-    def reseau(self, argv: list[str]) -> tuple[int, bytes, str]:
-        reseaux = self.etat["reseaux"]
-        if argv == ["ls", "--format", "{{.Name}}"]:
-            return 0, "".join(f"{n}\n" for n in ("bridge", "host", "none", *reseaux)).encode(), ""
-        if argv[:1] == ["inspect"] and len(argv) == 2:
-            if argv[1] not in reseaux:
-                return 1, b"[]\n", f"Error response from daemon: network {argv[1]} not found\n"
-            return 0, json.dumps([reseaux[argv[1]]], indent=4).encode(), ""
-        if argv[:1] == ["create"]:
-            *options, nom = argv[1:]
-            internal, sous_reseau, plage, opts = False, None, None, {}
-            for mot in options:
-                cle, _, valeur = mot.partition("=")
-                if mot == "--internal":
-                    internal = True
-                elif cle == "--driver" and valeur == "bridge":
-                    pass
-                elif cle == "--subnet":
-                    sous_reseau = valeur
-                elif cle == "--ip-range":
-                    plage = valeur
-                elif cle == "--opt":
-                    k, _, v = valeur.partition("=")
-                    opts[k] = v
+            def do_GET(self) -> None:
+                double.demandes.append((self.headers.get("Host", ""), self.path))
+                if self.headers.get("Host") != "local-tailscaled.sock":
+                    self._repondre(403, b"invalid localapi request host\n")
+                elif self.path != "/localapi/v0/status":
+                    self._repondre(404, b"not found\n")
                 else:
-                    raise ValueError(f"network create {mot}")
-            if nom in reseaux:
-                return (
-                    1,
-                    b"",
-                    f"Error response from daemon: network with name {nom} already exists\n",
+                    self._repondre(double.code, json.dumps(double.statut).encode())
+
+            def _repondre(self, code: int, corps: bytes) -> None:
+                self.send_response(code)
+                self.send_header("Content-Length", str(len(corps)))
+                self.end_headers()
+                self.wfile.write(corps)
+
+        self._serveur = _ServeurUnix(str(self.chemin), Gestion)
+        self._fil = threading.Thread(target=self._serveur.serve_forever, args=(0.05,), daemon=True)
+        self._fil.start()
+
+    def fermer(self) -> None:
+        self._serveur.shutdown()
+        self._serveur.server_close()
+
+
+def statut_tailnet(personnes: list[tuple[str, str]], etiquetes: int = 0) -> dict:
+    """Un statut de tailscaled : chaque personne (adresse, nom affiché), un appareil en ligne."""
+    utilisateurs: dict[str, dict] = {}
+    pairs: dict[str, dict] = {}
+    for numero, (login, nom) in enumerate(personnes, start=1):
+        utilisateurs[str(numero)] = {"ID": numero, "LoginName": login, "DisplayName": nom}
+        pairs[f"cle{numero}"] = {"UserID": numero, "Online": True}
+    if etiquetes:
+        utilisateurs["999"] = {"ID": 999, "LoginName": "tagged-devices", "DisplayName": "étiquetés"}
+        for i in range(etiquetes):
+            pairs[f"etiq{i}"] = {"UserID": 999, "Online": True}
+    soi = pairs.pop("cle1", None) if pairs else None
+    return {"User": utilisateurs, "Self": soi or {}, "Peer": pairs}
+
+
+# --- RPCN ----------------------------------------------------------------------------------------
+
+
+_CERTIFICATS: list[tempfile.TemporaryDirectory] = []
+
+
+def certificat() -> tuple[Path, Path]:
+    """Un certificat auto-signé, comme `rpcn --cert-gen`, fait par openssl une fois par processus.
+
+    Aucune clé n'est rangée dans le dépôt : un analyseur de secrets la prendrait
+    pour une vraie, et elle n'aurait aucune raison d'être gardée.
+    """
+    if not _CERTIFICATS:
+        _CERTIFICATS.append(tempfile.TemporaryDirectory(prefix="rpcn-cert-"))
+    dossier = Path(_CERTIFICATS[0].name)
+    cert, cle = dossier / "cert.pem", dossier / "key.pem"
+    if cert.exists() and cle.exists():
+        return cert, cle
+    subprocess.run(  # noqa: S603 -- une commande écrite ici
+        [  # noqa: S607 -- openssl du système, celui que la CI a aussi
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=rpcn-faux",
+            "-keyout",
+            str(cle),
+            "-out",
+            str(cert),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return cert, cle
+
+
+def _cle_email(email: str) -> str:
+    local, _, domaine = email.lower().partition("@")
+    return f"{local.split('+')[0]}@{domaine}"
+
+
+class FauxRpcn:
+    """RPCN 1.12.1 vu de son protocole : ServerInfo, Create, Login."""
+
+    PROTOCOLE = 34
+
+    def __init__(self, dossier: Path) -> None:
+        del dossier
+        cert, cle = certificat()
+        self._contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self._contexte.load_cert_chain(cert, cle)
+        self.comptes: dict[str, dict] = {}
+        self.connectes: set[str] = set()
+        self.demandes: list[tuple[int, list[str]]] = []
+        #: Ajouté à l'identifiant de la réponse : un serveur qui répond à une autre demande.
+        self.decalage_id = 0
+        self._verrou = threading.Lock()
+        self._ecoute = socket.create_server(("127.0.0.1", 0))
+        self.port = self._ecoute.getsockname()[1]
+        self._fini = threading.Event()
+        threading.Thread(target=self._accepter, daemon=True).start()
+
+    def _accepter(self) -> None:
+        while not self._fini.is_set():
+            try:
+                brut, _ = self._ecoute.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._servir, args=(brut,), daemon=True).start()
+
+    def _servir(self, brut: socket.socket) -> None:
+        with contextlib.suppress(OSError, ssl.SSLError, ConnectionError), brut:
+            brut.settimeout(10)
+            with self._contexte.wrap_socket(brut, server_side=True) as flux:
+                flux.sendall(
+                    commun.ENTETE_RPCN.pack(3, 0, 19, 0) + struct.pack("<I", self.PROTOCOLE)
                 )
-            for autre in reseaux.values():
-                if ipaddress.ip_network(autre["IPAM"]["Config"][0]["Subnet"]).overlaps(
-                    ipaddress.ip_network(sous_reseau)
-                ):
-                    return (
-                        1,
-                        b"",
-                        (
-                            "Error response from daemon: invalid pool request: "
-                            "Pool overlaps with other one on this address space\n"
-                        ),
+                _, commande, taille, identifiant = commun.ENTETE_RPCN.unpack(
+                    commun._lire_exactement(flux, 15)
+                )
+                donnees = commun._lire_exactement(flux, taille - 15)
+                chaines = [c.decode() for c in donnees.split(b"\0")[:-1]]
+                with self._verrou:
+                    self.demandes.append((commande, chaines))
+                    erreur = self._traiter(commande, chaines)
+                reponse = bytes([erreur]) + (b"faux\0" if commande == commun.CONNEXION else b"")
+                flux.sendall(
+                    commun.ENTETE_RPCN.pack(
+                        1, commande, 15 + len(reponse), identifiant + self.decalage_id
                     )
-            reseaux[nom] = inspecte(nom, sous_reseau, plage, internal, opts)
-            # Sans le mode isolé, la passerelle prend une adresse sur le pont de l'hôte, et
-            # l'hôte gagne la route du sous-réseau.
-            if opts.get("com.docker.network.bridge.gateway_mode_ipv4") != "isolated":
-                self.etat["routes"].append(
-                    {
-                        "dst": sous_reseau,
-                        "dev": f"br-{reseaux[nom]['Id'][:12]}",
-                        "protocol": "kernel",
-                    }
+                    + reponse
                 )
-            return 0, f"{reseaux[nom]['Id']}\n".encode(), ""
-        raise ValueError("network")
+                if commande == commun.CONNEXION and erreur == 0:
+                    # Une session connectée reste ouverte jusqu'à ce que le client parte.
+                    with contextlib.suppress(OSError):
+                        flux.recv(1)
+                    with self._verrou:
+                        self.connectes.discard(chaines[0].lower())
 
-    def adresses_prises(self, reseau: str) -> set[str]:
-        return {
-            adresse
-            for c in self.etat["conteneurs"].values()
-            for nom, adresse in c["adresses"].items()
-            if nom == reseau
-        }
+    def _traiter(self, commande: int, chaines: list[str]) -> int:
+        erreurs = {nom: i for i, nom in enumerate(commun.ERREURS_RPCN)}
+        if commande == commun.CREATION:
+            if len(chaines) != 5:
+                return erreurs["Malformed"]
+            npid, mot_de_passe, _, avatar, email = chaines
+            if not avatar:
+                return erreurs["Malformed"]
+            if not NOM_VALIDE.match(npid):
+                return erreurs["InvalidInput"]
+            local, arobase, domaine = email.partition("@")
+            if not (arobase and local and "." in domaine):
+                return erreurs["InvalidInput"]
+            if npid.lower() in self.comptes:
+                return erreurs["CreationExistingUsername"]
+            if any(c["email"] == _cle_email(email) for c in self.comptes.values()):
+                return erreurs["CreationExistingEmail"]
+            self.comptes[npid.lower()] = {
+                "npid": npid,
+                "mot_de_passe": mot_de_passe,
+                "email": _cle_email(email),
+            }
+            return 0
+        if commande == commun.CONNEXION:
+            if len(chaines) != 3:
+                return erreurs["Malformed"]
+            compte = self.comptes.get(chaines[0].lower())
+            if compte is None:
+                return erreurs["LoginInvalidUsername"]
+            if compte["mot_de_passe"] != chaines[1]:
+                return erreurs["LoginInvalidPassword"]
+            if chaines[0].lower() in self.connectes:
+                return erreurs["LoginAlreadyLoggedIn"]
+            self.connectes.add(chaines[0].lower())
+            return 0
+        return erreurs["Invalid"]
 
-    def run(self, argv: list[str]) -> tuple[int, bytes, str]:
-        options, drapeaux, reste = valeurs(argv)
-        if not reste:
-            raise ValueError("run sans image")
-        image, commande = reste[0], reste[1:]
-        if options.get("--pull") != ["never"]:
-            raise ValueError("run sans --pull=never: le vrai tirerait l'image d'Internet")
-        if image not in self.etat["images"]:
-            return 125, b"", f"docker: Error response from daemon: No such image: {image}\n"
-        volumes = {}
-        for volume in options.get("--volume", []):
-            hote, _, dedans = volume.partition(":")
-            dedans = dedans.removesuffix(":ro")
-            if not os.path.lexists(hote):
-                raise ValueError(f"volume {hote} absent: le vrai le créerait au nom de root")
-            volumes[dedans] = hote
-        etiquettes = dict(e.partition("=")[::2] for e in options.get("--label", []))
-        nom = (options.get("--name") or [None])[0]
-        if nom is None:
-            raise ValueError("run sans nom")
-        if nom in self.etat["conteneurs"]:
-            return (
-                125,
-                b"",
-                (
-                    f'docker: Error response from daemon: Conflict. The container name "/{nom}" '
-                    "is already in use by container\n"
-                ),
-            )
-        if nom in self.etat["echec_run"]:
-            return 125, b"", f"docker: Error response from daemon: faux échec de {nom}\n"
-        adresses = {}
-        demandes = options.get("--network", [])
-        ips = options.get("--ip", [])
-        if len(ips) > 1 or (ips and len(demandes) != 1):
-            raise ValueError("--ip sans un seul --network")
-        for demande in demandes:
-            if demande.startswith("name="):
-                champs = dict(c.partition("=")[::2] for c in demande.split(","))
-                reseau, adresse = champs["name"], champs.get("ip")
-            else:
-                reseau, adresse = demande, (ips or [None])[0]
-            if reseau == "none":
-                continue
-            if reseau not in self.etat["reseaux"]:
-                return 125, b"", f"docker: Error response from daemon: network {reseau} not found\n"
-            config = self.etat["reseaux"][reseau]["IPAM"]["Config"][0]
-            prises = self.adresses_prises(reseau)
-            if adresse is None:
-                plage = ipaddress.ip_network(config.get("IPRange") or config["Subnet"])
-                adresse = next(str(a) for a in plage.hosts() if str(a) not in prises)
-            elif ipaddress.ip_address(adresse) not in ipaddress.ip_network(config["Subnet"]):
-                return 125, b"", "docker: Error response from daemon: invalid IPv4 address\n"
-            elif adresse in prises:
-                return 125, b"", "docker: Error response from daemon: Address already in use\n"
-            adresses[reseau] = adresse
-        conteneur = {
-            "etat": "running",
-            "etiquettes": etiquettes,
-            "argv": ["docker", "run", *argv],
-            "adresses": adresses,
-            "volumes": volumes,
-            "journal": f"journal de {nom}\n",
-        }
-        if "--detach" in drapeaux:
-            if nom in self.etat["meurt"]:
-                conteneur["etat"] = "exited"
-            self.etat["conteneurs"][nom] = conteneur
-            return 0, hashlib.sha256(nom.encode()).hexdigest().encode() + b"\n", ""
-        if "--rm" not in drapeaux:
-            raise ValueError("run au premier plan sans --rm")
-        role = etiquettes.get("nel3ab.lbp")
-        if role == "sonde":
-            code = self.etat["sonde_code"]
-            sortie = (
-                b"refresh r\xc3\xa9pond\nrpcn r\xc3\xa9pond\n"
-                if code == 0
-                else b"refresh ne r\xc3\xa9pond pas\n"
-            )
-            return code, sortie, ""
-        if role == "preparation" and commande == ["--cert-gen"]:
-            if self.etat["certificat_code"] != 0:
-                return self.etat["certificat_code"], b"", "faux: cert-gen raté\n"
-            for fichier in ("cert.pem", "key.pem"):
-                with open(Path(volumes["/rpcn"]) / fichier, "w", encoding="utf-8") as sortie_pem:
-                    sortie_pem.write("-----BEGIN FAUX-----\n")
-            return (
-                0,
-                b"Generated cert.pem and key.pem (self-signed, RSA 4096, valid for 3650 days)\n",
-                "",
-            )
-        raise ValueError(f"run au premier plan inconnu: {role} {commande}")
-
-    def exec(self, nom: str, commande: list[str]) -> tuple[int, bytes, str]:
-        conteneur = self.etat["conteneurs"].get(nom)
-        if conteneur is None:
-            return 1, b"", f"Error response from daemon: No such container: {nom}\n"
-        if conteneur["etat"] != "running":
-            return 1, b"", f"Error response from daemon: container {nom} is not running\n"
-        if commande == [
-            "pg_isready",
-            "--host=127.0.0.1",
-            "--port=5432",
-            "--username=refresh",
-            "--dbname=refresh",
-        ]:
-            self.etat["pg_isready"] += 1
-            if self.etat["pg_isready"] > self.etat["pret_postgres_apres"]:
-                return 0, b"127.0.0.1:5432 - accepting connections\n", ""
-            return 2, b"127.0.0.1:5432 - no response\n", ""
-        if commande == ["pg_dump", "--username=refresh", "--dbname=refresh", "--format=custom"]:
-            if self.etat["copie"] == "echec":
-                return 1, b"PGDMP\x01", "pg_dump: error: connection to server failed\n"
-            if self.etat["copie"] == "vide":
-                return 0, b"", ""
-            return 0, b"PGDMP\x01\x10\x00" + b"copie de la base " * 20, ""
-        raise ValueError(f"exec {commande}")
+    def fermer(self) -> None:
+        self._fini.set()
+        self._ecoute.close()
 
 
-def programme(arguments: list[str]) -> int:
-    """`essai.py docker ...` ou `essai.py ip ...`, l'état dans `NEL3AB_LBP_FAUX_ETAT`."""
-    chemin = Path(os.environ["NEL3AB_LBP_FAUX_ETAT"])
-    faux = FauxDocker(json.loads(chemin.read_text(encoding="utf-8")))
-    code, sortie, erreur = faux.traiter(arguments)
-    chemin.write_text(json.dumps(faux.etat), encoding="utf-8")
-    sys.stdout.buffer.write(sortie)
-    sys.stdout.flush()
-    sys.stderr.write(erreur)
-    return code
+# --- Refresh -------------------------------------------------------------------------------------
 
 
-def ecrire_programmes(dossier: Path, etat: dict) -> dict[str, str]:
-    """Pose `docker` et `ip` dans `dossier` et l'état à côté; rend l'environnement à passer."""
-    dossier.mkdir(parents=True, exist_ok=True)
-    fichier_etat = dossier / "etat.json"
-    fichier_etat.write_text(json.dumps(etat), encoding="utf-8")
-    for nom in ("docker", "ip"):
-        programme_ = dossier / nom
-        programme_.write_text(
-            f'#!/bin/sh\nexec /usr/bin/python3 -I -B {Path(__file__).resolve()} {nom} "$@"\n',
-            encoding="utf-8",
+class Limiteur:
+    """Le limiteur de Bunkum comme Refresh le règle : par seau et par utilisateur (ou adresse).
+
+    Chaque demande compte dans sa fenêtre ; au-delà du nombre permis, la demande
+    est refusée et le seau bloqué pour sa durée. Au labo, la 16e publication en
+    900 s a reçu 429.
+    """
+
+    def __init__(self, horloge: Horloge) -> None:
+        self._horloge = horloge
+        self.seaux: dict[tuple[str, str], dict] = {}
+
+    def viole(self, seau: str, qui: str, fenetre: float, nombre: int, blocage: float) -> bool:
+        t = self._horloge()
+        etat = self.seaux.get((seau, qui))
+        if etat is not None and etat["bloque"] > t:
+            return True
+        if etat is None or t - etat["debut"] >= fenetre:
+            etat = {"debut": t, "compte": 0, "bloque": 0.0}
+            self.seaux[(seau, qui)] = etat
+        etat["compte"] += 1
+        if etat["compte"] > nombre:
+            etat["bloque"] = t + blocage
+            return True
+        return False
+
+
+def _utf16(texte: str) -> int:
+    return len(texte.encode("utf-16-le")) // 2
+
+
+def _couper_utf16(texte: str, limite: int) -> str:
+    """`texte[..limite]` de C# : en unités UTF-16."""
+    return texte.encode("utf-16-le")[: 2 * limite].decode("utf-16-le", "replace")
+
+
+class FauxRefresh:
+    """Refresh v3.7.2, avec PostgreSQL derrière : ce qui doit survivre à un redémarrage y survit."""
+
+    def __init__(self, horloge: Horloge, magasin: set[str], lecture_seule: bool = True) -> None:
+        self.horloge = horloge
+        self.magasin = set(magasin)
+        self.lecture_seule = lecture_seule
+        self.utilisateurs: dict[str, dict] = {}
+        self.niveaux: dict[int, dict] = {}
+        self.jetons_jeu: dict[str, tuple[str, int]] = {}
+        self.jetons_api: dict[str, str] = {}
+        self.reinitialisations: dict[str, str] = {}
+        self.limiteur = Limiteur(horloge)
+        self.redemarrages = 0
+        self.pas_pret = 0
+        #: 380 demandes par 90 s (`RefreshGameServer.cs:144`) ; un essai peut le baisser.
+        self.global_max = 380
+        #: Appelé quand un mot de passe est posé par `resetPassword`, avant qu'il le soit.
+        self.observateur_reset = None
+        self.demandes: list[tuple[str, str, int]] = []
+        self.cli_appels: list[list[str]] = []
+        self._verrou = threading.RLock()
+        self._prochain = 1
+        double = self
+
+        class Gestion(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def setup(self) -> None:
+                # Les en-têtes puis le corps partent en deux écritures : sans TCP_NODELAY, la
+                # seconde attend l'accusé de réception retardé du client (40 ms), à chaque demande.
+                self.request.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                super().setup()
+
+            def log_message(self, *args: object) -> None:
+                return None
+
+            def _traiter(self, methode: str) -> None:
+                taille = int(self.headers.get("Content-Length") or 0)
+                corps = self.rfile.read(taille) if taille else b""
+                with double._verrou:
+                    code, type_, sortie = double._router(
+                        methode,
+                        self.path,
+                        dict(self.headers.items()),
+                        corps,
+                        self.client_address[0],
+                    )
+                    double.demandes.append((methode, self.path, code))
+                self.send_response(code)
+                self.send_header("Content-Type", type_)
+                self.send_header("Content-Length", str(len(sortie)))
+                self.end_headers()
+                self.wfile.write(sortie)
+
+            def do_GET(self) -> None:
+                self._traiter("GET")
+
+            def do_POST(self) -> None:
+                self._traiter("POST")
+
+            def do_PUT(self) -> None:
+                self._traiter("PUT")
+
+            def do_PATCH(self) -> None:
+                self._traiter("PATCH")
+
+        self._serveur = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Gestion)
+        self._serveur.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self._serveur.server_address[1]}"
+        # Un arrêt attend un tour de la boucle : 0,05 s au lieu de 0,5 s par défaut, à chaque essai.
+        threading.Thread(target=self._serveur.serve_forever, args=(0.05,), daemon=True).start()
+
+    def fermer(self) -> None:
+        self._serveur.shutdown()
+        self._serveur.server_close()
+
+    # -- l'état ---------------------------------------------------------------------------------
+
+    def redemarrer(self, pas_pret: int = 0) -> None:
+        """Un redémarrage : le limiteur en mémoire repart de zéro, la base reste."""
+        with self._verrou:
+            self.limiteur = Limiteur(self.horloge)
+            self.redemarrages += 1
+            self.pas_pret = pas_pret
+
+    def ajouter_niveau(
+        self, racine: str, titre: str, editeur: str, jeu: int = 0, sous_niveau: bool = False
+    ) -> int:
+        with self._verrou:
+            ident = self._prochain
+            self._prochain += 1
+            self.niveaux[ident] = {
+                "levelId": ident,
+                "title": titre,
+                "description": "",
+                "rootLevelHash": racine,
+                "iconHash": "0",
+                "gameVersion": jeu,
+                "publisher": editeur,
+                "isReUpload": False,
+                "originalPublisher": None,
+                "teamPicked": False,
+                "isAdventure": False,
+                "isSubLevel": sous_niveau,
+            }
+            return ident
+
+    def utilisateur(self, nom: str) -> dict | None:
+        """Le nom exact, comme `GetUserByUsername` par défaut."""
+        return next((u for u in self.utilisateurs.values() if u["nom"] == nom), None)
+
+    @staticmethod
+    def visibles(niveaux: list[dict], lecteur: str | None) -> list[dict]:
+        """`FilterByLevelFilterSettings` : un sous-niveau ne paraît en liste qu'à son éditeur."""
+        return [n for n in niveaux if not n["isSubLevel"] or n["publisher"] == lecteur]
+
+    def publications(self) -> list[int]:
+        return [code for methode, chemin, code in self.demandes if chemin == "/lbp/publish"]
+
+    # -- la ligne de commande -------------------------------------------------------------------
+
+    def cli(self, arguments: list[str]) -> tuple[int, str]:
+        with self._verrou:
+            self.cli_appels.append(list(arguments))
+            options: dict[str, str | bool] = {}
+            i = 0
+            while i < len(arguments):
+                a = arguments[i]
+                if a in ("-u", "--username", "-e", "--email"):
+                    options[a.lstrip("-")[0]] = arguments[i + 1]
+                    i += 2
+                    continue
+                options[a] = True
+                i += 1
+            ok = "The operation completed successfully.\n"
+            nom, email = options.get("u"), options.get("e")
+            if options.get("--new-user") or options.get("-n"):
+                if not isinstance(nom, str) or not isinstance(email, str):
+                    return 1, "Both the email and username are required to create a user\n"
+                if not NOM_VALIDE.match(nom):
+                    return (
+                        139,
+                        "An internal error occurred: System.FormatException: "
+                        "Username must be valid\n",
+                    )
+                if self.utilisateur(nom) is not None:
+                    return 139, (
+                        "An internal error occurred: System.InvalidOperationException: "
+                        "Cannot create a user with an existing username\n"
+                    )
+                if any(u["email"] == email.lower() for u in self.utilisateurs.values()):
+                    return 139, (
+                        "An internal error occurred: System.InvalidOperationException: "
+                        "Cannot create a user with an existing email address\n"
+                    )
+                self.utilisateurs[secrets.token_hex(8)] = {
+                    "nom": nom,
+                    "email": email.lower(),
+                    "role": UTILISATEUR,
+                    "sha512": None,
+                }
+                return 0, ok
+            roles = {
+                "--set-admin": ADMIN,
+                "--set-trusted": TRUSTED,
+                "--set-curator": CURATEUR,
+                "--set-default": UTILISATEUR,
+            }
+            for option, role in roles.items():
+                if options.get(option):
+                    cible = self.utilisateur(nom) if isinstance(nom, str) else None
+                    if cible is None:
+                        return 1, f"Cannot find the user by username '{nom}' or by email ''\n"
+                    cible["role"] = role
+                    return 0, ok
+            return 0, ok
+
+    # -- HTTP -----------------------------------------------------------------------------------
+
+    def _router(self, methode: str, cible: str, entetes: dict, corps: bytes, adresse: str):
+        url = urllib.parse.urlsplit(cible)
+        chemin, requete = url.path, urllib.parse.parse_qs(url.query)
+        entetes = {k.lower(): v for k, v in entetes.items()}
+        jeton_api = entetes.get("authorization")
+        qui_api = self.jetons_api.get(jeton_api or "")
+        cookie = entetes.get("cookie", "")
+        jeton_jeu = self.jetons_jeu.get(cookie.removeprefix("MM_AUTH=")) if cookie else None
+        qui = qui_api or (jeton_jeu[0] if jeton_jeu else None) or adresse
+        if self.limiteur.viole("global", qui, 90, self.global_max, 45):
+            return 429, "text/plain", b"You have been rate-limited."
+        if chemin.startswith("/api/v3/"):
+            return self._api(methode, chemin[len("/api/v3/") :], requete, corps, qui_api, adresse)
+        if chemin.startswith("/lbp/"):
+            return self._jeu(methode, chemin[len("/lbp/") :], requete, entetes, corps, jeton_jeu)
+        return 404, "text/plain", b"Not Found"
+
+    @staticmethod
+    def _json(code: int, objet: dict):
+        return code, "application/json", json.dumps(objet).encode()
+
+    def _erreur(self, code: int, message: str):
+        return self._json(
+            code, {"success": False, "error": {"message": message, "statusCode": code}}
         )
-        programme_.chmod(0o755)
-    return {
-        "PATH": f"{dossier}:/usr/bin:/bin",
-        "NEL3AB_LBP_FAUX_ETAT": str(fichier_etat),
-    }
+
+    def _niveau_api(self, n: dict) -> dict:
+        return {**n, "publisher": {"username": n["publisher"]}}
+
+    def _api(self, methode, route, requete, corps, qui_api, adresse):
+        u = self.utilisateurs.get(qui_api) if qui_api else None
+        if methode == "GET" and route == "instance":
+            if self.limiteur.viole("instance-info-api", adresse, 300, 12, 240):
+                return 429, "text/plain", b"You have been rate-limited."
+            if self.pas_pret:
+                self.pas_pret -= 1
+                return 503, "text/plain", b"starting"
+            return self._json(200, {"success": True, "data": {"instanceName": "faux"}})
+        if methode == "POST" and route == "login":
+            if self.limiteur.viole("auth", adresse, 300, 10, 300):
+                return 429, "text/plain", b"You have been rate-limited."
+            demande = json.loads(corps)
+            cle, cible = next(
+                (
+                    (k, v)
+                    for k, v in self.utilisateurs.items()
+                    if v["email"] == str(demande.get("emailAddress", "")).lower()
+                ),
+                (None, None),
+            )
+            if cible is None:
+                return self._erreur(403, "The username or password was incorrect.")
+            if cible["sha512"] is None:
+                jeton = secrets.token_hex(16)
+                self.reinitialisations[jeton] = cle
+                return self._json(
+                    200, {"success": True, "data": {"reason": "no password", "resetToken": jeton}}
+                )
+            if cible["sha512"] != demande.get("passwordSha512"):
+                return self._erreur(403, "The username or password was incorrect.")
+            jeton = secrets.token_hex(16)
+            self.jetons_api[jeton] = cle
+            return self._json(200, {"success": True, "data": {"tokenData": jeton, "userId": cle}})
+        if methode == "PUT" and route == "resetPassword":
+            demande = json.loads(corps)
+            cle = self.reinitialisations.pop(str(demande.get("resetToken")), None)
+            if cle is None:
+                return self._erreur(401, "invalid reset token")
+            if self.observateur_reset is not None:
+                self.observateur_reset()
+            self.utilisateurs[cle]["sha512"] = demande.get("passwordSha512")
+            return self._json(200, {"success": True})
+        if methode == "GET" and route.startswith("users/name/"):
+            nom = urllib.parse.unquote(route[len("users/name/") :]).lower()
+            cible = next((v for v in self.utilisateurs.values() if v["nom"].lower() == nom), None)
+            if cible is None:
+                return self._erreur(404, "The user could not be found.")
+            return self._json(
+                200, {"success": True, "data": {"username": cible["nom"], "role": cible["role"]}}
+            )
+        if methode == "GET" and route in ("levels/byUser", "levels/newest"):
+            if self.limiteur.viole("level-list", qui_api or adresse, 240, 50, 180):
+                return 429, "text/plain", b"You have been rate-limited."
+            lecteur = self.utilisateurs[qui_api]["nom"] if qui_api else None
+            tous = self.visibles(
+                sorted(self.niveaux.values(), key=lambda n: -n["levelId"]), lecteur
+            )
+            if route == "levels/byUser":
+                nom = (requete.get("u") or requete.get("username") or [None])[0]
+                cible = self.utilisateur(nom) if nom else None
+                if cible is None:
+                    return self._erreur(404, "not found")
+                tous = [n for n in tous if n["publisher"] == cible["nom"]]
+            debut = max(0, int(requete["skip"][0]) - 1) if "skip" in requete else 0
+            nombre = max(0, min(100, int(requete["count"][0]))) if "count" in requete else 20
+            page = tous[debut : debut + nombre]
+            return self._json(
+                200,
+                {
+                    "success": True,
+                    "data": [self._niveau_api(n) for n in page],
+                    "listInfo": {"nextPageIndex": debut + nombre + 1, "totalItems": len(tous)},
+                },
+            )
+        if methode == "GET" and route.startswith("levels/hash/"):
+            if self.limiteur.viole("single-level-api", adresse, 300, 50, 240):
+                return 429, "text/plain", b"You have been rate-limited."
+            racine = route[len("levels/hash/") :]
+            n = next((n for n in self.niveaux.values() if n["rootLevelHash"] == racine), None)
+            if n is None:
+                return self._erreur(404, "The level could not be found.")
+            return self._json(200, {"success": True, "data": self._niveau_api(n)})
+        if methode == "GET" and route.startswith("levels/id/"):
+            if self.limiteur.viole("single-level-api", adresse, 300, 50, 240):
+                return 429, "text/plain", b"You have been rate-limited."
+            n = self.niveaux.get(int(route.rsplit("/", 1)[1]))
+            if n is None:
+                return self._erreur(404, "The level could not be found.")
+            return self._json(200, {"success": True, "data": self._niveau_api(n)})
+        if route.startswith("admin/levels/id/"):
+            if u is None:
+                return self._erreur(401, "not authenticated")
+            if u["role"] < CURATEUR:
+                return self._erreur(403, "You lack the permissions to access this endpoint.")
+            reste = route[len("admin/levels/id/") :].split("/")
+            n = self.niveaux.get(int(reste[0]))
+            if n is None:
+                return self._erreur(404, "The level could not be found.")
+            if methode == "PATCH" and len(reste) == 1:
+                demande = json.loads(corps)
+                if "isReUpload" in demande:
+                    n["isReUpload"] = bool(demande["isReUpload"])
+                if "originalPublisher" in demande:
+                    n["originalPublisher"] = demande["originalPublisher"]
+                return self._json(200, {"success": True, "data": self._niveau_api(n)})
+            if methode == "POST" and reste[1:] == ["teamPick"]:
+                n["teamPicked"] = True
+                return self._json(200, {"success": True})
+        return self._erreur(404, "not found")
+
+    def _jeu(self, methode, route, requete, entetes, corps, jeton_jeu):
+        if methode == "POST" and route == "login":
+            if not PATCHWORK.match(entetes.get("user-agent", "")):
+                return 403, "text/plain", b"Forbidden"
+            lu = lire_ticket(corps)
+            if lu is None or lu["titre"] not in TITRES_JEUX:
+                return 400, "text/plain", b"Bad Request"
+            cle = next((k for k, v in self.utilisateurs.items() if v["nom"] == lu["npid"]), None)
+            if cle is None:
+                return 403, "text/plain", b"Forbidden"
+            jeton = secrets.token_hex(24)
+            self.jetons_jeu[jeton] = (cle, TITRES_JEUX[lu["titre"]])
+            xml = (
+                f"<loginResult><authTicket>MM_AUTH={jeton}</authTicket>"
+                "<lbpEnvVer>faux</lbpEnvVer></loginResult>"
+            )
+            return 200, "text/xml", xml.encode()
+        if jeton_jeu is None:
+            return 403, "text/plain", b"Forbidden"
+        cle, jeu = jeton_jeu
+        u = self.utilisateurs[cle]
+        if methode == "POST" and route == "publish":
+            if self.limiteur.viole("level-publish", cle, 900, 15, 900):
+                return 429, "text/plain", b"You have been rate-limited."
+            if self.lecture_seule and u["role"] < TRUSTED:
+                return 401, "text/plain", b"Unauthorized"
+            return self._publier(corps, u, jeu)
+        if methode == "GET" and route == "slots/mmpicks":
+            if self.limiteur.viole("level-list", cle, 240, 50, 180):
+                return 429, "text/plain", b"You have been rate-limited."
+            choisis = [
+                n for n in self.niveaux.values() if n["teamPicked"] and n["gameVersion"] <= jeu
+            ]
+            vus = self.visibles(choisis, u["nom"])
+            if jeu == 0:
+                vus = [n for n in vus if n["gameVersion"] == 0]
+            debut = max(0, int(requete.get("pageStart", ["1"])[0]) - 1)
+            taille = max(0, min(100, int(requete.get("pageSize", ["20"])[0])))
+            page = vus[debut : debut + taille]
+            slots = "".join(
+                f'<slot type="user"><id>{n["levelId"]}</id><name>{escape(n["title"])}</name></slot>'
+                for n in page
+            )
+            xml = f'<slots total="{len(vus)}" hint_start="{debut + taille + 1}">{slots}</slots>'
+            return 200, "text/xml", xml.encode()
+        return 404, "text/plain", b"Not Found"
+
+    def _publier(self, corps: bytes, u: dict, jeu: int):
+        try:
+            slot = ET.fromstring(corps)  # noqa: S314 -- un double d'essai, nourri par nos outils
+        except ET.ParseError:
+            return 400, "text/plain", b"Bad Request"
+        racine = slot.findtext("rootLevel") or ""
+        titre = _couper_utf16(slot.findtext("name") or "", 64)
+        description = _couper_utf16(slot.findtext("description") or "", 512)
+        mini, maxi = int(slot.findtext("minPlayers") or 1), int(slot.findtext("maxPlayers") or 4)
+        aventure = (slot.findtext("isAdventurePlanet") or "false") == "true"
+        if not (0 <= mini <= 4 and 0 <= maxi <= 4) or (aventure and jeu != 2):
+            return 400, "text/plain", b"Bad Request"
+        if any(n["rootLevelHash"] == racine for n in self.niveaux.values()):
+            return 400, "text/plain", b"Bad Request"
+        if not SHA1.match(racine):
+            return 400, "text/plain", b"Bad Request"
+        if racine not in self.magasin:
+            return 404, "text/plain", b"Not Found"
+        ident = self.ajouter_niveau(racine, titre, u["nom"], jeu)
+        self.niveaux[ident]["description"] = description
+        self.niveaux[ident]["iconHash"] = slot.findtext("icon") or "0"
+        self.niveaux[ident]["isAdventure"] = aventure
+        self.niveaux[ident]["isSubLevel"] = (slot.findtext("isSubLevel") or "false") == "true"
+        return (
+            200,
+            "text/xml",
+            f'<slot type="user"><id>{ident}</id><name>{escape(titre)}</name></slot>'.encode(),
+        )
 
 
-def lire_etat(environnement: dict[str, str]) -> dict:
-    return json.loads(Path(environnement["NEL3AB_LBP_FAUX_ETAT"]).read_text(encoding="utf-8"))
+def lire_ticket(octets: bytes) -> dict | None:
+    """Ce que Refresh lit d'un ticket non signé : version, NPID, service. Rien d'autre ne passe."""
+    try:
+        version, taille = struct.unpack_from(">II", octets, 0)
+        if version != 0x21010000 or taille != len(octets) - 8:
+            return None
+        type_corps, taille_corps = struct.unpack_from(">HH", octets, 8)
+        if type_corps != 0x3000:
+            return None
+        p, fin = 12, 12 + taille_corps
+        champs = []
+        while p < fin:
+            t, n = struct.unpack_from(">HH", octets, p)
+            champs.append((t, octets[p + 4 : p + 4 + n]))
+            p += 4 + n
+        if p != fin or len(champs) != 12:
+            return None
+        debut, expire = (struct.unpack(">Q", champs[i][1])[0] for i in (2, 3))
+        maintenant = int(time.time() * 1000)
+        if not debut <= maintenant <= expire:
+            return None
+        npid = champs[5][1].rstrip(b"\0").decode()
+        service = champs[8][1].rstrip(b"\0").decode()
+        if not (service.startswith("EP9000-") and service.endswith("_00")):
+            return None
+        return {"npid": npid, "titre": service[len("EP9000-") : -len("_00")]}
+    except (struct.error, UnicodeDecodeError, IndexError):
+        return None
 
 
-if __name__ == "__main__":
-    sys.exit(programme(sys.argv[1:]))
+# --- l'environnement d'un essai ------------------------------------------------------------------
+
+
+class Banc:
+    """Un dossier temporaire, un faux RPCN, un faux Refresh, et le vrai relais vers eux."""
+
+    def __init__(self, magasin: set[str] | None = None, lecture_seule: bool = True) -> None:
+        self._temporaire = tempfile.TemporaryDirectory(prefix="lbp-")
+        self.dossier = Path(self._temporaire.name)
+        self.horloge = Horloge()
+        self.rpcn = FauxRpcn(self.dossier)
+        self.refresh = FauxRefresh(self.horloge, magasin or set(), lecture_seule)
+
+    def argv_relais(self) -> list[str]:
+        return [
+            "/usr/bin/python3",
+            "-B",
+            "-m",
+            "moteurs.rpcs3.lbp.commun",
+            "relais",
+            "--refresh",
+            self.refresh.url,
+            "--rpcn",
+            "127.0.0.1",
+            "--port-rpcn",
+            str(self.rpcn.port),
+        ]
+
+    def relais(self) -> commun.Relais:
+        return commun.Relais(self.argv_relais(), self.dossier / "relais.err", cwd=commun.DEPOT)
+
+    def fermer(self) -> None:
+        self.refresh.fermer()
+        self.rpcn.fermer()
+        self._temporaire.cleanup()
+
+
+def sha1(octets: bytes) -> str:
+    return hashlib.sha1(octets, usedforsecurity=False).hexdigest()
+
+
+def b64(octets: bytes) -> str:
+    return base64.b64encode(octets).decode()
+
+
+# --- profils et niveaux synthétiques -------------------------------------------------------------
+#
+# Aucun profil d'un jeu n'entre dans le dépôt : ceux-ci sont faits par le codec lui-même, à
+# partir de son schéma, avec la révision des profils que le labo a lus. Ils prouvent la logique
+# de l'outil des modèles ; que le jeu accepte le résultat, seul le labo final le prouve.
+
+#: Tête, branche, révision de branche : LBP1 GOTY 1.30 (Leerdammer) et LBP2 1.33.
+REVISIONS = {"lbp1": (0x272, 0x4C44, 0x17), "lbp2": (0x3F8, 0, 0)}
+#: Les drapeaux de compression des deux jeux (entiers, vecteurs, matrices).
+DRAPEAUX = 7
+
+
+def _defaut(rev, kind):
+    if isinstance(kind, str):
+        if kind in ("u32", "s32", "u64", "s64", "bool", "u8", "i8", "i16", "i32f", "s64f"):
+            return 0
+        valeurs = {
+            "f32": 0.0,
+            "v4": [0.0] * 4,
+            "sha1": "00" * 20,
+            "wstr": "",
+            "str": "",
+            "bytearray": "",
+            "desc": None,
+        }
+        if kind in valeurs:
+            return valeurs[kind]
+        if kind in ("intarray", "intarray_s", "longarray", "floatarray"):
+            return []
+        if kind in ("intvector", "intvector_s"):
+            return {"w": None, "v": []}
+        if kind == "res":
+            return {"rf": 0 if rev.v > 0x22E else None, "d": None}
+        if kind == "m44":
+            return {"m": 0, "f": []}
+        raise ValueError(kind)
+    if kind[0] == "bytes":
+        return "00" * kind[1]
+    if kind[0] == "struct":
+        return _defaut_struct(rev, kind[1])
+    if kind[0] in ("array", "arrayref", "list"):
+        return []
+    if kind[0] == "ref":
+        return None
+    if kind[0] == "pair":
+        return [_defaut(rev, kind[1]), _defaut(rev, kind[2])]
+    raise ValueError(kind)
+
+
+def _defaut_struct(rev, nom):
+    return {champ: _defaut(rev, kind) for champ, kind in profil_local.SCHEMAS[nom](rev)}
+
+
+def littlefart(jeu: str, **champs) -> bytes:
+    """Un profil local tout à zéro de la révision de `jeu`, sauf `champs`."""
+    tete, bid, brev = REVISIONS[jeu]
+    rev = profil_local.Rev(tete, bid, brev, DRAPEAUX)
+    profil = _defaut_struct(rev, "RLocalProfile")
+    for nom, valeur in champs.items():
+        if nom not in profil:
+            raise KeyError(nom)
+        profil[nom] = valeur
+    ecrivain = profil_local.Ecrivain(rev)
+    profil_local.ecrire_struct(ecrivain, "RLocalProfile", profil)
+    ressource = {"magie": b"IPRe", "tete": tete, "bid": bid, "brev": brev, "drapeaux": DRAPEAUX}
+    racine = profil_local.ecrire_ressource(
+        {**ressource, "deps": []}, profil_local.compresser(bytes(ecrivain.b))
+    )
+    h = hashlib.sha1(racine, usedforsecurity=False).digest()
+    cle = bytearray(0x84)
+    struct.pack_into(">III", cle, 0, tete, (bid << 16) | brev, 1)
+    struct.pack_into(">II", cle, 52, 0, 32)
+    return profil_local.ecrire_far4(
+        {"cle_brute": bytes(cle), "hashinate": b"\0" * 20}, {h: racine}, h
+    )
+
+
+#: La tête du `bigfart` de LBP3 1.26 lu au labo profil, et le GUID de décoration de sa planète.
+TETE_LBP3, GUID_PLANETE = 0x21803F9, 250423
+
+
+def bigfart(emplacements: list[dict] | None = None) -> bytes:
+    """Un `bigfart` LBP3 : des zéros dans les données BPRb, puis la lune donnée (vide sinon)."""
+    ressource = {"magie": b"BPRb", "head": TETE_LBP3, "bid": 0, "brev": 0, "flags": DRAPEAUX}
+    ecrivain = profil_lune.Ecr(True)
+    ecrivain.u32(len(emplacements or []))
+    for s in emplacements or []:
+        ecrivain.u32(s["id"][0])
+        ecrivain.u32(s["id"][1])
+        profil_lune.slot_ecrire(ecrivain, TETE_LBP3, s)
+    donnees = b"\0" * 32 + bytes(ecrivain.b)
+    bpr = profil_lune.ecrire_ressource(ressource, donnees, [(2, GUID_PLANETE, None, 9)])
+    h = hashlib.sha1(bpr, usedforsecurity=False).digest()
+    cle = {"head": TETE_LBP3, "branche": 0, "uid": 1, "copie_brut": 0, "root_type": 0, "root": h}
+    return profil_lune.ecrire_far4(cle, {h: bpr})
+
+
+def ressource(nom: str, dependances: list[bytes] = (), magie: bytes = b"LVLb") -> bytes:
+    """Une ressource dont `entete` lit la table de dépendances SHA-1 ; `nom` la rend unique."""
+    table = struct.pack(">I", len(dependances)) + b"".join(
+        b"\x01" + d + struct.pack(">I", 9) for d in dependances
+    )
+    return magie + struct.pack(">II", 0x3F8, 16) + b"\0\0\0\0" + table + nom.encode()
+
+
+def ranger(magasin: Path, octets: bytes) -> bytes:
+    """Range `octets` dans le magasin, à la place que Refresh lit ; rend son SHA-1."""
+    h = hashlib.sha1(octets, usedforsecurity=False).digest()
+    chemin = profil_lune.chemin_magasin(magasin, h)
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    chemin.write_bytes(octets)
+    return h
+
+
+def archive(chemin: Path, niveaux: list[dict]) -> None:
+    """Un `dry.db` réduit aux colonnes que les outils lisent."""
+    base = sqlite3.connect(chemin)
+    base.execute(
+        "CREATE TABLE slot (id INTEGER PRIMARY KEY, name TEXT, description TEXT, npHandle TEXT,"
+        " rootLevel BLOB, icon BLOB, game INT, initiallyLocked INT, isSubLevel INT, background INT,"
+        " shareable INT, authorLabels BLOB, leveltype TEXT, minPlayers INT, maxPlayers INT,"
+        " isAdventurePlanet INT, heartCount INT, playCount INT, locationX INT, locationY INT)"
+    )
+    for n in niveaux:
+        base.execute(
+            "INSERT INTO slot VALUES (?,?,?,?,?,?,?,0,0,NULL,1,NULL,NULL,1,4,?,?,1,0,0)",
+            (
+                n["id"],
+                n["nom"],
+                "",
+                n.get("np", "createur"),
+                n["racine"],
+                n.get("icone"),
+                n.get("game", 2),
+                int(n.get("aventure", False)),
+                n["coeurs"],
+            ),
+        )
+    base.commit()
+    base.close()

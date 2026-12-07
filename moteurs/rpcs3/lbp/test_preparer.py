@@ -26,8 +26,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from moteurs.rpcs3.lbp import essai, preparer, services
-from moteurs.rpcs3.lbp.essai import FauxDocker
+from moteurs.rpcs3.lbp import essai_docker as essai, preparer, services
+from moteurs.rpcs3.lbp.essai_docker import FauxDocker
 from moteurs.rpcs3.lbp.services import RefusError
 
 DEPOT = Path(__file__).resolve().parents[3]

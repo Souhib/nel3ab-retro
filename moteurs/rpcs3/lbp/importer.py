@@ -1,0 +1,687 @@
+"""L'import des niveaux retenus dans Refresh, rejouable (`proposition.md` §3.9).
+
+    /usr/bin/python3 -m moteurs.rpcs3.lbp.importer planifier --selection SEL --recu RECU \\
+        --archive dry.db --magasin NIVEAUX --sortie PLAN
+    /usr/bin/python3 -m moteurs.rpcs3.lbp.importer importer --plan PLAN --recu-import RECU \\
+        [--config CONFIG] [--secrets DOSSIER]
+
+Pour l'opérateur, une fois, avant le premier allumage de l'unité des services.
+Aucune salle ne charge ce module.
+
+# planifier
+
+La liste est `selection-5000/selection-retenue.json`, celle que le propriétaire
+a décidée le 6 décembre 2026 (`liste-retenue.json`). Son empreinte est écrite
+ici (`LISTE_RETENUE`) : une autre liste demande un changement de code, donc une
+décision. Pour chaque niveau, la ligne de l'archive (`dry.db`, ouverte en
+lecture seule) donne ce que la publication porte, comme le labo serveur
+(`preparer_import.py`) : position, joueurs, type, icône, et une description
+« Archive 2023 | créateur … | … coeurs | … parties » suivie de l'originale,
+coupée pour tenir dans les 512 unités UTF-16 de Refresh ; le titre est coupé à
+64 (`UgcLimits`). La racine de chaque niveau doit être dans le magasin avec son
+SHA-1. Deux niveaux qui partagent une racine : le premier de la liste est
+publié, les autres sont notés « même racine que … » et jamais essayés, car
+Refresh refuse une racine déjà publiée.
+
+# importer
+
+1. Les conteneurs propres à l'import démarrent (commandes `import` de la
+   configuration, celles des services) : Refresh n'y est pas celui de l'unité.
+2. `archive` (qui publie) et `nel3ab-import` (qui complète, rôle Curator) sont
+   créés s'ils manquent. `archive` reçoit le rôle Trusted pour la durée de
+   l'import, et le perd à la fin, même sur une erreur : en lecture seule, seul
+   Trusted publie, et avec des tickets non vérifiés, un moteur compromis
+   pourrait se présenter comme `archive`.
+3. La liste du serveur est lue d'abord (`levels/newest`, page par page) : toute
+   racine déjà présente est sautée. Un second passage ne publie donc rien.
+4. Publication par l'API du jeu, sous `archive`, avec un ticket NP non signé.
+   Refresh permet 15 publications par 900 s et par utilisateur, dans un
+   limiteur en mémoire (`PublishEndpoints.cs:27-31`) : l'outil redémarre son
+   Refresh toutes les 15 publications, avant que le limiteur ne refuse.
+5. L'API d'administration, sous `nel3ab-import` : `PATCH`
+   (`isReUpload`, `originalPublisher`) et team pick, pour chaque niveau publié
+   qui ne les a pas encore. Un 429 redémarre Refresh et reprend la demande.
+6. Un reçu : l'empreinte du plan et de la liste, les nombres, la durée.
+
+Le mot de passe de l'API de `nel3ab-import` est tiré au hasard et gardé dans
+`<secrets>/import-api.json` (mode 600) avant d'être posé : un passage coupé le
+retrouve. Aucun secret dans le journal ni sur une ligne de commande.
+"""
+
+import argparse
+import hashlib
+import json
+import math
+import re
+import secrets
+import sqlite3
+import sys
+import time
+import xml.etree.ElementTree as ET
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import Any
+from xml.sax.saxutils import escape
+
+from moteurs.rpcs3.lbp import commun
+
+#: L'empreinte de `selection-retenue.json`, décidée le 6 décembre 2026 à 16:31 UTC.
+LISTE_RETENUE = "fd020b65ac7fe954128de92a97a607dcb4a66bbdad92440aa8e71d9fadaebea5"
+TITRE_MAX, DESCRIPTION_MAX = 64, 512
+#: `PublishEndpoints.cs:27-29` de Refresh v3.7.2 : 15 publications par 900 s et par utilisateur.
+PUBLICATIONS_PAR_VIE = 15
+ARCHIVE, EMAIL_ARCHIVE = "archive", "archive@nel3ab.invalid"
+IMPORT, EMAIL_IMPORT = "nel3ab-import", "import@nel3ab.invalid"
+#: Le fichier (mode 600) qui garde le mot de passe de l'API de `nel3ab-import`.
+SECRET_API = "import-api.json"  # noqa: S105 -- un nom de fichier, pas un mot de passe
+#: Combien de 429 de suite sur la même demande avant d'abandonner.
+ESSAIS_429 = 3
+#: L'attente de Refresh après un redémarrage ; le labo serveur a vu 8 à 10 s.
+PRET_DELAI_S, PRET_PAS_S = 180.0, 2.0
+PAGE = 100
+#: Les caractères qu'XML 1.0 refuse ; Refresh ne lirait pas la publication.
+HORS_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f￾￿\ud800-\udfff]")
+SHA1 = re.compile(r"^[0-9a-f]{40}$")
+
+
+class PlanError(ValueError):
+    """La liste, l'archive ou le magasin ne permettent pas un plan sûr."""
+
+
+class ImportRateError(RuntimeError):
+    """L'import s'arrête : Refresh, le relais ou une commande a échoué."""
+
+
+# --- le plan -------------------------------------------------------------------------------------
+
+
+def unites_utf16(texte: str) -> int:
+    return len(texte.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def couper_utf16(texte: str, limite: int) -> str:
+    """Le plus long début de `texte` qui tient en `limite` unités UTF-16, sans couper une paire."""
+    sortie, unites = [], 0
+    for caractere in texte:
+        largeur = 2 if ord(caractere) > 0xFFFF else 1
+        if unites + largeur > limite:
+            break
+        sortie.append(caractere)
+        unites += largeur
+    return "".join(sortie)
+
+
+def propre(texte: str | None) -> str:
+    return HORS_XML.sub("", texte or "")
+
+
+def description(auteur: str, coeurs: int, parties: int, originale: str | None) -> str:
+    """L'en-tête du labo serveur puis l'originale, coupée avec « ... » pour tenir dans 512."""
+    tete = f"Archive 2023 | créateur {auteur} | {coeurs} coeurs | {parties} parties"
+    corps = propre(originale).strip()
+    if not corps:
+        return couper_utf16(tete, DESCRIPTION_MAX)
+    place = DESCRIPTION_MAX - unites_utf16(tete) - 2
+    if unites_utf16(corps) > place:
+        corps = couper_utf16(corps, place - 3).rstrip() + "..."
+    return tete + "\n\n" + corps
+
+
+def chemin_magasin(magasin: Path, sha1: str) -> Path:
+    """`DryDataStore.GetPath` avec `UseFolderNames` : `dry23r<h0>/<h0h1>/<h2h3>/<sha1>`."""
+    return magasin / f"dry23r{sha1[0]}" / sha1[:2] / sha1[2:4] / sha1
+
+
+def dans_le_magasin(magasin: Path, sha1: str) -> bool:
+    chemin = chemin_magasin(magasin, sha1)
+    if not chemin.is_file():
+        return False
+    return hashlib.sha1(chemin.read_bytes(), usedforsecurity=False).hexdigest() == sha1
+
+
+def lire_selection(selection: Path, recu: Path, attendu: str = LISTE_RETENUE) -> list[dict]:
+    """La liste retenue, refusée si son empreinte ou ses comptes ne sont pas ceux du reçu décidé."""
+    octets = selection.read_bytes()
+    empreinte = hashlib.sha256(octets).hexdigest()
+    lu_recu = json.loads(recu.read_text())
+    if empreinte != attendu or lu_recu.get("sha256") != attendu:
+        raise PlanError(f"liste d'empreinte {empreinte[:16]}…, pas celle décidée ({attendu[:16]}…)")
+    niveaux = json.loads(octets)
+    comptes = {jeu: sum(1 for n in niveaux if n["jeu"] == jeu) for jeu in commun.TITRES}
+    if comptes != lu_recu.get("comptes") or len(niveaux) != lu_recu.get("total"):
+        raise PlanError(f"comptes {comptes} différents du reçu {lu_recu.get('comptes')}")
+    return niveaux
+
+
+def planifier(niveaux: list[dict], archive: Path, magasin: Path) -> list[dict]:
+    """Une entrée de plan par niveau de la liste, dans l'ordre de la liste."""
+    connexion = sqlite3.connect(f"file:{archive}?mode=ro&immutable=1", uri=True)
+    connexion.row_factory = sqlite3.Row
+    plan, refus, premiers = [], [], {}
+    try:
+        for niveau in niveaux:
+            ligne = connexion.execute("SELECT * FROM slot WHERE id = ?", (niveau["id"],)).fetchone()
+            if ligne is None or ligne["rootLevel"] is None:
+                refus.append(f"{niveau['id']}: absent de l'archive")
+                continue
+            racine = bytes(ligne["rootLevel"]).hex()
+            if racine != niveau["racine"] or not SHA1.match(racine):
+                refus.append(f"{niveau['id']}: racine différente de la liste")
+                continue
+            if not dans_le_magasin(magasin, racine):
+                refus.append(f"{niveau['id']}: racine absente du magasin ou SHA-1 faux")
+                continue
+            icone_brute = ligne["icon"]
+            icone = (
+                bytes(icone_brute).hex()
+                if icone_brute and len(icone_brute) == 20
+                else niveau["icone"]
+            )
+            entree = {
+                "id_archive": niveau["id"],
+                "jeu": niveau["jeu"],
+                "titre": couper_utf16(propre(ligne["name"]), TITRE_MAX),
+                "description": description(
+                    ligne["npHandle"], ligne["heartCount"], ligne["playCount"], ligne["description"]
+                ),
+                "auteur": ligne["npHandle"],
+                "coeurs": ligne["heartCount"],
+                "parties": ligne["playCount"],
+                "racine": racine,
+                "icone": icone,
+                "icone_absente": bool(SHA1.match(icone)) and not dans_le_magasin(magasin, icone),
+                "x": ligne["locationX"],
+                "y": ligne["locationY"],
+                "min": ligne["minPlayers"] or 1,
+                "max": ligne["maxPlayers"] or 4,
+                "verrouille": bool(ligne["initiallyLocked"]),
+                "sous_niveau": bool(ligne["isSubLevel"]),
+                "copiable": int(bool(ligne["shareable"])),
+                "type": ligne["leveltype"] or "",
+                "aventure": bool(ligne["isAdventurePlanet"]),
+                "fond": ligne["background"],
+                "meme_racine_que": premiers.get(racine),
+            }
+            premiers.setdefault(racine, niveau["id"])
+            plan.append(entree)
+    finally:
+        connexion.close()
+    if refus:
+        raise PlanError(f"{len(refus)} niveaux refusés: " + "; ".join(refus[:10]))
+    return plan
+
+
+def ecrire_plan(sortie: Path, plan: list[dict], selection_sha256: str) -> str:
+    """Le plan en JSON, et son empreinte, que le reçu d'import reprend."""
+    contenu = json.dumps(
+        {"selection_sha256": selection_sha256, "niveaux": plan}, ensure_ascii=False, indent=1
+    ).encode()
+    commun.ecrire_prive(sortie.parent, sortie.name, contenu)
+    return hashlib.sha256(contenu).hexdigest()
+
+
+def lire_plan(chemin: Path, attendu: str = LISTE_RETENUE) -> tuple[list[dict], str]:
+    octets = commun.lire_sans_lien(chemin)
+    contenu = json.loads(octets)
+    if contenu.get("selection_sha256") != attendu:
+        raise PlanError("plan tiré d'une autre liste que celle décidée")
+    return contenu["niveaux"], hashlib.sha256(octets).hexdigest()
+
+
+def slot_xml(n: dict) -> bytes:
+    """Le corps de `/lbp/publish`, champ pour champ celui de l'importeur du labo serveur."""
+    fond = f"<backgroundGUID>{n['fond']}</backgroundGUID>" if n["fond"] else ""
+    return (
+        '<slot type="user">'
+        f"<name>{escape(n['titre'])}</name><description>{escape(n['description'])}</description>"
+        f"<icon>{escape(n['icone'])}</icon><rootLevel>{n['racine']}</rootLevel>"
+        f"<location><x>{n['x']}</x><y>{n['y']}</y></location>"
+        f"<initiallyLocked>{str(n['verrouille']).lower()}</initiallyLocked>"
+        f"<isSubLevel>{str(n['sous_niveau']).lower()}</isSubLevel>"
+        f"<isAdventurePlanet>{str(n['aventure']).lower()}</isAdventurePlanet>"
+        f"<shareable>{n['copiable']}</shareable><leveltype>{escape(n['type'])}</leveltype>"
+        f"<minPlayers>{n['min']}</minPlayers><maxPlayers>{n['max']}</maxPlayers>{fond}"
+        "</slot>"
+    ).encode()
+
+
+# --- Refresh par le relais -----------------------------------------------------------------------
+
+
+class Lanceur:
+    """Ce que l'import demande au côté conteneur. La production : `LanceurCommandes`."""
+
+    def demarrer(self) -> None:
+        raise NotImplementedError
+
+    def redemarrer_refresh(self) -> None:
+        raise NotImplementedError
+
+    def arreter(self) -> None:
+        raise NotImplementedError
+
+    def cli(self, arguments: list[str]) -> tuple[int, str]:
+        raise NotImplementedError
+
+    def relais(self) -> commun.Transport:
+        raise NotImplementedError
+
+
+class LanceurCommandes(Lanceur):
+    """Les commandes `import` de la configuration, la ligne de commande de Refresh et le relais."""
+
+    def __init__(self, config: commun.Config, erreurs: Path) -> None:
+        if config.import_ is None:
+            raise commun.ConfigError("la configuration n'a pas de commandes `import`")
+        self._commandes = config.import_
+        self._cli = commun.CliRefresh(config.refresh_cli)
+        self._relais = config.relais
+        self._erreurs = erreurs
+
+    def demarrer(self) -> None:
+        commun.executer_commande(self._commandes["demarrer"])
+
+    def redemarrer_refresh(self) -> None:
+        commun.executer_commande(self._commandes["redemarrer_refresh"])
+
+    def arreter(self) -> None:
+        commun.executer_commande(self._commandes["arreter"])
+
+    def cli(self, arguments: list[str]) -> tuple[int, str]:
+        return self._cli(arguments)
+
+    def relais(self) -> commun.Transport:
+        return commun.Relais(self._relais, self._erreurs)
+
+
+def jeton_jeu(reseau: commun.Transport, jeu: str, npid: str = ARCHIVE) -> str:
+    """Le cookie `MM_AUTH=…` d'une connexion par l'API du jeu, ticket NP non signé."""
+    titre = commun.TITRES[jeu]
+    reponse = reseau.http(
+        "POST",
+        "/lbp/login",
+        commun.ticket_np(npid, titre),
+        {"User-Agent": commun.USER_AGENTS[jeu], "Content-Type": "application/octet-stream"},
+    )
+    if reponse.status != 200:
+        raise ImportRateError(f"connexion de {npid} en {jeu}: {reponse.status}")
+    ticket = ET.fromstring(reponse.corps).findtext("authTicket")  # noqa: S314 -- réponse de notre Refresh
+    if not ticket:
+        raise ImportRateError(f"connexion de {npid} en {jeu}: pas de ticket")
+    return ticket
+
+
+def json_de(reponse: commun.Reponse) -> Any:
+    try:
+        return json.loads(reponse.corps)
+    except ValueError:
+        return None
+
+
+def pret(reseau: commun.Transport, dormir: Callable[[float], None], horloge: Callable[[], float]):
+    """Attend que Refresh réponde. Un 429 est une réponse : le serveur écoute."""
+    fin = horloge() + PRET_DELAI_S
+    while True:
+        statut = reseau.http("GET", "/api/v3/instance").status
+        if statut in (200, 429):
+            return
+        if horloge() >= fin:
+            raise ImportRateError(
+                f"Refresh ne répond pas après {PRET_DELAI_S:.0f} s (dernier statut {statut})"
+            )
+        dormir(PRET_PAS_S)
+
+
+def lister(route: str, demander: Callable[..., commun.Reponse]) -> list[dict]:
+    """Tous les niveaux d'une catégorie de l'API v3, page par page (`skip` compte depuis 1)."""
+    trouves: dict[int, dict] = {}
+    debut = 0
+    while True:
+        reponse = demander("GET", f"/api/v3/levels/{route}&skip={debut + 1}&count={PAGE}")
+        corps = json_de(reponse)
+        if reponse.status != 200 or not isinstance(corps, dict):
+            raise ImportRateError(f"liste {route}: {reponse.status}")
+        page = corps.get("data") or []
+        for niveau in page:
+            trouves[int(niveau["levelId"])] = niveau
+        total = (corps.get("listInfo") or {}).get("totalItems")
+        debut += PAGE
+        if len(page) < PAGE or (isinstance(total, int) and debut >= total):
+            break
+    return sorted(trouves.values(), key=lambda n: n["levelId"])
+
+
+def sous_niveaux(plan: list[dict], demander: Callable[..., commun.Reponse]) -> list[dict]:
+    """Les sous-niveaux du plan déjà publiés, cherchés un à un par leur racine (`levels/hash`).
+
+    Refresh ne montre un sous-niveau dans une liste qu'à celui qui l'a publié
+    (`FilterByLevelFilterSettings`, Refresh v3.7.2) : ni `levels/newest` ni
+    `levels/byUser` lus sans être `archive` ne les donnent. Le plan en a 14.
+    """
+    trouves = []
+    for n in plan:
+        if not n["sous_niveau"] or n["meme_racine_que"] is not None:
+            continue
+        reponse = demander("GET", f"/api/v3/levels/hash/{n['racine']}")
+        if reponse.status == 200:
+            trouves.append((json_de(reponse) or {})["data"])
+        elif reponse.status != 404:
+            raise ImportRateError(f"recherche du sous-niveau {n['id_archive']}: {reponse.status}")
+    return trouves
+
+
+class Import:
+    """Un passage d'import ; `dormir` et `horloge` sont ceux de l'essai, ou les vrais."""
+
+    def __init__(
+        self,
+        plan: list[dict],
+        lanceur: Lanceur,
+        secrets_: Path,
+        journal: commun.Journal,
+        dormir: Callable[[float], None] = time.sleep,
+        horloge: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.plan = plan
+        self.lanceur = lanceur
+        self.secrets = commun.dossier_prive(secrets_)
+        self.journal = journal
+        self.dormir = dormir
+        self.horloge = horloge
+        self.reseau: commun.Transport | None = None
+        self.jeton_api: str | None = None
+        self.jetons: dict[str, str] = {}
+        self.redemarrages = 0
+        self.publiees_dans_cette_vie = 0
+
+    # -- outils -------------------------------------------------------------------------------
+
+    def _reseau(self) -> commun.Transport:
+        if self.reseau is None:
+            raise ImportRateError("relais non ouvert")
+        return self.reseau
+
+    def redemarrer(self, raison: str) -> None:
+        self.lanceur.redemarrer_refresh()
+        self.redemarrages += 1
+        self.jetons.clear()
+        self.publiees_dans_cette_vie = 0
+        self.journal(etape="redemarrage", raison=raison, numero=self.redemarrages)
+        pret(self._reseau(), self.dormir, self.horloge)
+
+    def demander(
+        self, methode: str, chemin: str, corps: Any = None, api: bool = False
+    ) -> commun.Reponse:
+        """Une demande ; un 429 redémarre Refresh et la reprend, `ESSAIS_429` fois au plus."""
+        for _ in range(ESSAIS_429 + 1):
+            entetes = {"Content-Type": "application/json"} if corps is not None else {}
+            if api and self.jeton_api:
+                entetes["Authorization"] = self.jeton_api
+            octets = None if corps is None else json.dumps(corps).encode()
+            reponse = self._reseau().http(methode, chemin, octets, entetes)
+            if reponse.status != 429:
+                return reponse
+            self.redemarrer("429")
+        raise ImportRateError(f"{methode} {chemin}: 429 après {ESSAIS_429} redémarrages")
+
+    def cli(self, arguments: list[str]) -> None:
+        code, _ = self.lanceur.cli(arguments)
+        self.journal(
+            etape="refresh-cli", options=[a for a in arguments if a.startswith("--")], code=code
+        )
+        if code != 0:
+            raise ImportRateError(f"ligne de commande de Refresh {arguments[0]}: code {code}")
+
+    def utilisateur(self, nom: str, email: str) -> None:
+        chemin = f"/api/v3/users/name/{nom}"
+        if self.demander("GET", chemin).status == 200:
+            return
+        self.cli(["--new-user", "-u", nom, "-e", email])
+        if self.demander("GET", chemin).status != 200:
+            raise ImportRateError(f"l'utilisateur {nom} n'existe pas après sa création")
+
+    def connexion_api(self) -> None:
+        """Le jeton de `nel3ab-import`, mot de passe gardé avant d'être posé."""
+        try:
+            secret = json.loads(commun.lire_sans_lien(self.secrets / SECRET_API))
+        except FileNotFoundError:
+            secret = {"sha512": hashlib.sha512(secrets.token_bytes(32)).hexdigest()}
+            commun.ecrire_prive(self.secrets, SECRET_API, json.dumps(secret).encode())
+        self.journal.interdire(secret["sha512"])
+        identifiants = {"emailAddress": EMAIL_IMPORT, "passwordSha512": secret["sha512"]}
+        donnees = (json_de(self.demander("POST", "/api/v3/login", identifiants)) or {}).get(
+            "data"
+        ) or {}
+        if "resetToken" in donnees:
+            pose = {"resetToken": donnees["resetToken"], "passwordSha512": secret["sha512"]}
+            if self.demander("PUT", "/api/v3/resetPassword", pose).status != 200:
+                raise ImportRateError("le mot de passe de l'API d'import n'a pas été posé")
+            donnees = (json_de(self.demander("POST", "/api/v3/login", identifiants)) or {}).get(
+                "data"
+            ) or {}
+        if "tokenData" not in donnees:
+            raise ImportRateError(
+                f"connexion à l'API refusée : {IMPORT} a un autre mot de passe que {SECRET_API}"
+            )
+        self.jeton_api = str(donnees["tokenData"])
+        self.journal.interdire(self.jeton_api)
+
+    # -- les étapes ---------------------------------------------------------------------------
+
+    def racines_du_serveur(self) -> dict[str, int]:
+        niveaux = lister("newest?", self.demander) + sous_niveaux(self.plan, self.demander)
+        return {n["rootLevelHash"]: int(n["levelId"]) for n in niveaux}
+
+    def publier(self, a_publier: list[dict], bilan: dict) -> dict[str, int]:
+        publies: dict[str, int] = {}
+        for n in a_publier:
+            if self.publiees_dans_cette_vie >= PUBLICATIONS_PAR_VIE:
+                self.redemarrer("lot")
+            for _ in range(ESSAIS_429 + 1):
+                if n["jeu"] not in self.jetons:
+                    self.jetons[n["jeu"]] = jeton_jeu(self._reseau(), n["jeu"])
+                self.publiees_dans_cette_vie += 1
+                reponse = self._reseau().http(
+                    "POST",
+                    "/lbp/publish",
+                    slot_xml(n),
+                    {
+                        "Cookie": self.jetons[n["jeu"]],
+                        "User-Agent": commun.USER_AGENTS[n["jeu"]],
+                        "Content-Type": "text/xml",
+                    },
+                )
+                if reponse.status != 429:
+                    break
+                self.redemarrer("429")
+            else:
+                raise ImportRateError(
+                    f"publication de {n['id_archive']}: 429 après {ESSAIS_429} redémarrages"
+                )
+            ident = None
+            if reponse.status == 200:
+                ident = int(ET.fromstring(reponse.corps).findtext("id") or 0) or None  # noqa: S314
+            self.journal(
+                etape="publier",
+                id_archive=n["id_archive"],
+                jeu=n["jeu"],
+                status=reponse.status,
+                refresh_id=ident,
+            )
+            if ident is None:
+                bilan["echecs"].append({"id_archive": n["id_archive"], "status": reponse.status})
+            else:
+                publies[n["racine"]] = ident
+        return publies
+
+    def completer(self, bilan: dict) -> None:
+        par_racine = {n["racine"]: n for n in self.plan if n["meme_racine_que"] is None}
+        publies = lister(f"byUser?u={ARCHIVE}", self.demander)
+        vus = {n["rootLevelHash"] for n in publies}
+        publies += [
+            n for n in sous_niveaux(self.plan, self.demander) if n["rootLevelHash"] not in vus
+        ]
+        for niveau in publies:
+            n = par_racine.get(niveau["rootLevelHash"])
+            if n is None:
+                continue
+            ident = int(niveau["levelId"])
+            chemin = f"/api/v3/admin/levels/id/{ident}"
+            if not niveau.get("isReUpload") or niveau.get("originalPublisher") != n["auteur"]:
+                corps = {"isReUpload": True, "originalPublisher": n["auteur"]}
+                statut = self.demander("PATCH", chemin, corps, api=True).status
+                self.journal(
+                    etape="completer", id_archive=n["id_archive"], refresh_id=ident, patch=statut
+                )
+                if statut != 200:
+                    bilan["echecs_completer"].append(
+                        {"id_archive": n["id_archive"], "patch": statut}
+                    )
+            if not niveau.get("teamPicked"):
+                statut = self.demander("POST", chemin + "/teamPick", api=True).status
+                self.journal(
+                    etape="team-pick", id_archive=n["id_archive"], refresh_id=ident, status=statut
+                )
+                if statut != 200:
+                    bilan["echecs_completer"].append(
+                        {"id_archive": n["id_archive"], "pick": statut}
+                    )
+            bilan["completes"] += 1
+
+    def lancer(self) -> dict:
+        """Un passage à la fois : deux imports lanceraient deux Refresh sur la même base."""
+        with commun.verrou(self.secrets, ".verrou-import"):
+            return self._lancer()
+
+    def _lancer(self) -> dict:
+        debut = self.horloge()
+        bilan: dict[str, Any] = {
+            "niveaux_du_plan": len(self.plan),
+            "meme_racine": [n["id_archive"] for n in self.plan if n["meme_racine_que"] is not None],
+            "echecs": [],
+            "echecs_completer": [],
+            "completes": 0,
+        }
+        for n in self.plan:
+            if n["meme_racine_que"] is not None:
+                self.journal(
+                    etape="meme-racine", id_archive=n["id_archive"], racine_de=n["meme_racine_que"]
+                )
+        self.lanceur.demarrer()
+        try:
+            with self.lanceur.relais() as reseau:
+                self.reseau = reseau
+                pret(reseau, self.dormir, self.horloge)
+                self.utilisateur(ARCHIVE, EMAIL_ARCHIVE)
+                self.utilisateur(IMPORT, EMAIL_IMPORT)
+                self.cli(["--set-curator", "-u", IMPORT])
+                self.cli(["--set-trusted", "-u", ARCHIVE])
+                try:
+                    presents = self.racines_du_serveur()
+                    a_publier = [
+                        n
+                        for n in self.plan
+                        if n["meme_racine_que"] is None and n["racine"] not in presents
+                    ]
+                    bilan["deja_presents"] = sum(
+                        1
+                        for n in self.plan
+                        if n["meme_racine_que"] is None and n["racine"] in presents
+                    )
+                    bilan["publies"] = len(self.publier(a_publier, bilan))
+                finally:
+                    self.cli(["--set-default", "-u", ARCHIVE])
+                self.connexion_api()
+                try:
+                    self.completer(bilan)
+                finally:
+                    self.cli(["--set-default", "-u", IMPORT])
+        finally:
+            self.reseau = None
+            self.lanceur.arreter()
+        bilan["redemarrages"] = self.redemarrages
+        bilan["duree_s"] = round(self.horloge() - debut, 1)
+        return bilan
+
+
+def importer(
+    plan: list[dict],
+    plan_sha256: str,
+    lanceur: Lanceur,
+    secrets_: Path,
+    recu: Path,
+    journal: commun.Journal,
+    dormir: Callable[[float], None] = time.sleep,
+    horloge: Callable[[], float] = time.monotonic,
+) -> int:
+    passage = Import(plan, lanceur, secrets_, journal, dormir, horloge)
+    debut = commun.maintenant_utc()
+    bilan = passage.lancer()
+    contenu = {
+        "debut_utc": debut,
+        "fin_utc": commun.maintenant_utc(),
+        "plan_sha256": plan_sha256,
+        "selection_sha256": LISTE_RETENUE,
+        **bilan,
+    }
+    commun.ecrire_prive(recu.parent, recu.name, json.dumps(contenu, indent=1).encode())
+    journal(etape="recu", **{k: v for k, v in contenu.items() if not isinstance(v, list)})
+    return commun.RATE if bilan["echecs"] or bilan["echecs_completer"] else 0
+
+
+def lots(nombre: int) -> int:
+    """Le nombre de redémarrages de publication pour `nombre` niveaux."""
+    return max(0, math.ceil(nombre / PUBLICATIONS_PAR_VIE) - 1)
+
+
+def compter(plan: Iterable[dict]) -> dict[str, int]:
+    return {jeu: sum(1 for n in plan if n["jeu"] == jeu) for jeu in commun.TITRES}
+
+
+def principal(arguments: list[str]) -> int:
+    analyse = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sous = analyse.add_subparsers(dest="action", required=True)
+    p = sous.add_parser("planifier")
+    p.add_argument("--selection", type=Path, required=True)
+    p.add_argument("--recu", type=Path, required=True)
+    p.add_argument("--archive", type=Path, required=True)
+    p.add_argument("--magasin", type=Path, required=True)
+    p.add_argument("--sortie", type=Path, required=True)
+    i = sous.add_parser("importer")
+    i.add_argument("--plan", type=Path, required=True)
+    i.add_argument("--recu-import", type=Path, required=True)
+    i.add_argument("--config", type=Path, default=commun.CONFIG)
+    i.add_argument("--secrets", type=Path, default=commun.CONFIG.parent)
+    options = analyse.parse_args(arguments)
+    journal = commun.Journal()
+    try:
+        if options.action == "planifier":
+            niveaux = lire_selection(options.selection, options.recu)
+            plan = planifier(niveaux, options.archive, options.magasin)
+            empreinte = ecrire_plan(options.sortie, plan, LISTE_RETENUE)
+            journal(
+                etape="plan",
+                niveaux=len(plan),
+                par_jeu=compter(plan),
+                meme_racine=sum(1 for n in plan if n["meme_racine_que"] is not None),
+                racines_partagees=len(
+                    {n["racine"] for n in plan if n["meme_racine_que"] is not None}
+                ),
+                icones_absentes=sum(1 for n in plan if n["icone_absente"]),
+                sha256=empreinte,
+            )
+            return 0
+        plan, empreinte = lire_plan(options.plan)
+        config = commun.lire_config(options.config)
+        lanceur = LanceurCommandes(config, options.recu_import.parent / "relais-import.err")
+        return importer(plan, empreinte, lanceur, options.secrets, options.recu_import, journal)
+    except (PlanError, commun.ConfigError, commun.OccupeError, OSError, ValueError) as refus:
+        sys.stderr.write(f"import refusé: {refus}\n")
+        return commun.REFUS
+    except (ImportRateError, commun.RelaisError) as rate:
+        sys.stderr.write(f"import arrêté: {rate}\n")
+        return commun.RATE
+
+
+if __name__ == "__main__":
+    sys.exit(principal(sys.argv[1:]))

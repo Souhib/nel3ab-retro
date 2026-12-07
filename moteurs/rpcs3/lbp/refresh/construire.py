@@ -1,4 +1,4 @@
-"""Notre Refresh: la recette de l'image `nel3ab/refresh:v3.7.2-archive.1` (ADR D84).
+"""Notre Refresh: la recette des images `nel3ab/refresh:v3.7.2-archive.1-<instant>` (ADR D84).
 
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.refresh.construire --archive A --travail DOSSIER
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.refresh.construire --archive A --travail D --amont
@@ -29,10 +29,16 @@ fichiers publiés est comparé, octet pour octet, à ceux de `/refresh/app` dans
 (lus par `docker save`). C'est la preuve que la source est celle de l'image: sortie 0 si tous sont
 égaux, 1 sinon, avec les fichiers qui diffèrent.
 
-Sans `--amont`, l'image est étiquetée ETIQUETTE et le manifeste (`manifeste.json`, voisin de ce
-fichier, son seul écrivain) reçoit: les empreintes de l'archive, de la retouche et du SDK, la liste
-des paquets NuGet restaurés (version, SHA-256 du .nupkg), les empreintes des assemblages recopiés,
-et l'identifiant de l'image. `services.py` désigne ensuite l'image par cet identifiant.
+Sans `--amont`, l'image reçoit une étiquette à elle (`etiquette_de`: la recette et l'instant UTC
+de la construction) et le manifeste (`manifeste.json`, voisin de ce fichier, son seul écrivain)
+reçoit: les empreintes de l'archive, de la retouche et du SDK, la liste des paquets NuGet restaurés
+(version, SHA-256 du .nupkg), les empreintes des assemblages recopiés, l'étiquette et l'identifiant
+de l'image. `services.py` désigne ensuite l'image par cet identifiant.
+
+Une étiquette par construction, parce qu'une reconstruction qui reprend l'étiquette d'une image la
+lui retire: le 7 décembre 2026, la seconde construction a pris `nel3ab/refresh:v3.7.2-archive.1` à
+la première (`sha256:43c0c21d…`), que Docker n'a plus montrée ensuite. Une construction ne déplace
+donc aucune étiquette, et celle de l'image en service lui reste.
 
 Le manifeste est un fichier suivi par git: sans `--amont`, la recette refuse (10), avant toute
 construction, de tourner depuis l'arbre principal d'un dépôt (`arbre_principal`). Celui de cette
@@ -66,7 +72,7 @@ ICI = Path(__file__).resolve().parent
 DIFFERENCE, REFUS, ECHEC = 1, 10, 11
 
 RECETTE = "v3.7.2-archive.1"
-ETIQUETTE = f"nel3ab/refresh:{RECETTE}"
+DEPOT_IMAGE = "nel3ab/refresh"
 DEPOT_AMONT = "https://github.com/LittleBigRefresh/Refresh"
 REVISION = "4060ec45340dad6b8cfd608ec437d78a9a0e52eb"
 #: L'archive GitHub de la révision, téléchargée le 7 décembre 2026 à 14:56 UTC.
@@ -216,9 +222,19 @@ def appliquer_correctif(source: Path, correctif: Path, lancer: Executer = execut
         raise RefusError(f"la retouche laisse des rejets: {', '.join(restes)}")
 
 
+def etiquette_de(instant: float) -> str:
+    """L'étiquette d'une construction: la recette et son instant UTC, à la seconde."""
+    return f"{DEPOT_IMAGE}:{RECETTE}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(instant))}"
+
+
 def argv_construction(
-    source: Path, cible: str, correctif_sha256: str, sortie: Path | None = None
+    source: Path,
+    cible: str,
+    correctif_sha256: str,
+    sortie: Path | None = None,
+    etiquette: str | None = None,
 ) -> list[str]:
+    """`--output` vers `sortie` (les assemblages), ou `--tag` à `etiquette` (l'image)."""
     argv = [
         "docker",
         "build",
@@ -232,10 +248,12 @@ def argv_construction(
         f"--build-arg=CORRECTIF={correctif_sha256}",
         f"--build-arg=SOURCE={ARCHIVE_SHA256}",
     ]
+    if (sortie is None) == (etiquette is None):
+        raise ValueError("une sortie ou une étiquette, l'une des deux")
     if sortie is not None:
         argv.append(f"--output=type=local,dest={sortie}")
     else:
-        argv.append(f"--tag={ETIQUETTE}")
+        argv.append(f"--tag={etiquette}")
     return [*argv, str(source)]
 
 
@@ -298,10 +316,7 @@ def paquets_nuget(texte: str) -> list[dict]:
 
 
 def manifeste(
-    correctif_sha256: str,
-    rendu: Path,
-    image_id: str,
-    maintenant: Callable[[], float] = time.time,
+    correctif_sha256: str, rendu: Path, etiquette: str, image_id: str, instant: float
 ) -> dict:
     publies = rendu / "publish"
     version_sdk = (rendu / "sdk-version.txt").read_text().strip()
@@ -327,9 +342,9 @@ def manifeste(
         "assemblages": {nom: sha256_fichier(publies / nom) for nom in RECOPIES},
         "nuget": paquets_nuget((rendu / "paquets-nuget.sha256").read_text()),
         "image": {
-            "etiquette": ETIQUETTE,
+            "etiquette": etiquette,
             "id": image_id,
-            "construite_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(maintenant())),
+            "construite_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(instant)),
         },
         "reseau": (
             "le SDK et l'image officielle tirés par empreinte avant la construction; pendant "
@@ -383,6 +398,7 @@ def principal(
     arguments: list[str],
     lancer: Executer = executer,
     arbre: Callable[[Path], Path | None] = arbre_principal,
+    maintenant: Callable[[], float] = time.time,
 ) -> int:
     lecteur = argparse.ArgumentParser(prog="python3 -m moteurs.rpcs3.lbp.refresh.construire")
     lecteur.add_argument("--archive", type=Path, required=True)
@@ -414,15 +430,21 @@ def principal(
             ecarts = rapport["differents"] + rapport["seulement_recompiles"]
             ecarts += rapport["seulement_officiels"]
             return DIFFERENCE if ecarts else 0
-        construire(argv_construction(source, "image", correctif_sha256), journal, lancer)
+        instant = maintenant()
+        etiquette = etiquette_de(instant)
+        construire(
+            argv_construction(source, "image", correctif_sha256, etiquette=etiquette),
+            journal,
+            lancer,
+        )
         fini = lancer(
-            ["docker", "image", "inspect", "--format", "{{.Id}}", ETIQUETTE],
+            ["docker", "image", "inspect", "--format", "{{.Id}}", etiquette],
             capture_output=True,
             text=True,
         )
         if fini.returncode != 0:
-            raise EchecError(f"{ETIQUETTE} introuvable après sa construction")
-        contenu = manifeste(correctif_sha256, rendu, fini.stdout.strip())
+            raise EchecError(f"{etiquette} introuvable après sa construction")
+        contenu = manifeste(correctif_sha256, rendu, etiquette, fini.stdout.strip(), instant)
         MANIFESTE.write_text(json.dumps(contenu, ensure_ascii=False, indent=1) + "\n")
         sys.stdout.write(json.dumps({"image": contenu["image"], "dossier": str(dossier)}) + "\n")
         shutil.rmtree(source)

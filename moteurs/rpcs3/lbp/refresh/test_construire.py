@@ -167,14 +167,14 @@ class Retouche(Essai):
 class Commandes(Essai):
     def test_la_construction_par_empreintes_sans_provenance_ni_tirage(self):
         source = self.neuf("s")
-        argv = construire.argv_construction(source, "image", "c" * 64)
+        argv = construire.argv_construction(source, "image", "c" * 64, etiquette="nel3ab/refresh:x")
         self.assertEqual(argv[:2], ["docker", "build"])
         self.assertIn(f"--build-arg=SDK={construire.SDK}", argv)
         self.assertIn(f"--build-arg=AMONT={construire.AMONT}", argv)
         self.assertIn(f"--build-arg=CORRECTIF={'c' * 64}", argv)
         self.assertIn(f"--build-arg=SOURCE={construire.ARCHIVE_SHA256}", argv)
         self.assertIn("--provenance=false", argv)
-        self.assertIn(f"--tag={construire.ETIQUETTE}", argv)
+        self.assertIn("--tag=nel3ab/refresh:x", argv)
         self.assertFalse(any(a.startswith("--pull") for a in argv))
         self.assertEqual(argv[-1], str(source))
         sortie = construire.argv_construction(source, "assemblages", "c" * 64, self.dossier / "r")
@@ -182,6 +182,19 @@ class Commandes(Essai):
         self.assertFalse(any(a.startswith("--tag") for a in sortie))
         for nom in (construire.SDK, construire.AMONT):
             self.assertRegex(nom, r"@sha256:[0-9a-f]{64}$")
+        # Ni les deux, ni aucune: une image sans étiquette, ou des assemblages étiquetés.
+        for options in ({}, {"sortie": self.dossier / "r", "etiquette": "nel3ab/refresh:x"}):
+            with self.subTest(options=sorted(options)), self.assertRaises(ValueError):
+                construire.argv_construction(source, "image", "c" * 64, **options)
+
+    def test_chaque_construction_a_son_etiquette(self):
+        """Une reconstruction qui reprend l'étiquette d'une image la lui retire (vu le 7 décembre
+        2026): deux instants, deux étiquettes, et aucune n'est celle de l'image en service."""
+        premiere = construire.etiquette_de(1_796_668_794.0)
+        self.assertEqual(premiere, "nel3ab/refresh:v3.7.2-archive.1-20261207T183954Z")
+        self.assertNotEqual(construire.etiquette_de(1_796_668_795.0), premiere)
+        manifeste = json.loads(construire.MANIFESTE.read_text(encoding="utf-8"))
+        self.assertNotEqual(manifeste["image"]["etiquette"], premiere)
 
     def test_le_dockerfile_recopie_les_assemblages_que_la_recette_nomme(self):
         texte = construire.DOCKERFILE.read_text(encoding="utf-8")
@@ -278,6 +291,8 @@ class FauxDocker:
         self.rendu = rendu
         self.officiels = officiels
         self.appels: list[list[str]] = []
+        #: Les étiquettes posées par `docker build --tag`, comme Docker les garde.
+        self.etiquettes: list[str] = []
 
     def __call__(self, argv, **options):
         self.appels.append(argv)
@@ -290,11 +305,14 @@ class FauxDocker:
                 for nom, contenu in self.rendu.items():
                     (dossier / nom).parent.mkdir(parents=True, exist_ok=True)
                     (dossier / nom).write_bytes(contenu)
+            self.etiquettes += [a.removeprefix("--tag=") for a in argv if a.startswith("--tag=")]
             return subprocess.CompletedProcess(argv, 0)
         if argv[:2] == ["docker", "save"]:
             image = image_sauvegardee([{f"refresh/app/{n}": c for n, c in self.officiels.items()}])
             return subprocess.CompletedProcess(argv, 0, image, b"")
         if argv[:3] == ["docker", "image", "inspect"]:
+            if argv[-1] not in self.etiquettes:
+                return subprocess.CompletedProcess(argv, 1, "", f"No such image: {argv[-1]}")
             return subprocess.CompletedProcess(argv, 0, "sha256:" + "a" * 64 + "\n", "")
         raise AssertionError(f"appel inattendu: {argv}")
 
@@ -305,7 +323,13 @@ class Principal(Essai):
         self.attendu = attendu(archive)
         self.archive = archive
 
-    def lancer(self, faux: FauxDocker, *options: str, tronc: Path | None = None) -> int:
+    def lancer(
+        self,
+        faux: FauxDocker,
+        *options: str,
+        tronc: Path | None = None,
+        instant: float = 1_796_668_794.0,
+    ) -> int:
         travail = self.dossier / "travail"
         travail.mkdir(exist_ok=True)
         correctif = self.dossier / "c.patch"
@@ -324,6 +348,7 @@ class Principal(Essai):
                 ["--archive", str(self.archive), "--travail", str(travail), *options],
                 faux,
                 arbre=lambda _dossier: tronc,
+                maintenant=lambda: instant,
             )
 
     def test_la_preuve_de_la_source_compare_chaque_fichier_a_l_image_officielle(self):
@@ -362,6 +387,11 @@ class Principal(Essai):
         self.assertEqual(cibles, ["--target=assemblages", "--target=image"])
         manifeste = json.loads((self.dossier / "manifeste.json").read_text())
         self.assertEqual(manifeste["image"]["id"], "sha256:" + "a" * 64)
+        self.assertEqual(faux.etiquettes, [construire.etiquette_de(1_796_668_794.0)])
+        self.assertEqual(
+            manifeste["image"]["etiquette"], "nel3ab/refresh:v3.7.2-archive.1-20261207T183954Z"
+        )
+        self.assertEqual(manifeste["image"]["construite_utc"], "2026-12-07T18:39:54Z")
         self.assertEqual(
             manifeste["correctif"]["sha256"],
             hashlib.sha256((self.dossier / "c.patch").read_bytes()).hexdigest(),
@@ -380,6 +410,16 @@ class Principal(Essai):
         # La source retouchée, puis retirée; le rendu et le journal restent.
         (dossier,) = (self.dossier / "travail").glob("retouche-*")
         self.assertFalse((dossier / "source").exists())
+        # Une seconde construction, plus tard, sur le même Docker: une étiquette de plus, et la
+        # première reste à son image.
+        self.assertEqual(self.lancer(faux, instant=1_796_720_400.0), 0)
+        self.assertEqual(
+            faux.etiquettes,
+            [
+                "nel3ab/refresh:v3.7.2-archive.1-20261207T183954Z",
+                "nel3ab/refresh:v3.7.2-archive.1-20261208T090000Z",
+            ],
+        )
 
     def test_depuis_l_arbre_principal_rien_n_est_construit(self):
         """Le manifeste est suivi par git: l'arbre principal (celui des services) ne change que
@@ -425,6 +465,34 @@ class ArbrePrincipal(Essai):
         self.assertEqual(construire.arbre_principal(depot / "moteurs"), depot.resolve())
         self.assertIsNone(construire.arbre_principal(self.dossier / "chantier" / "moteurs"))
         self.assertIsNone(construire.arbre_principal(self.neuf("copie")))
+
+    def test_jumeau_git_en_echec_pour_une_autre_raison_refuse(self):
+        """Seul « not a git repository » dit une copie sans git: tout autre échec de git (ici un
+        dossier qui n'existe pas) refuse, plutôt que de laisser construire dans un arbre inconnu."""
+        absent = self.dossier / "absent" / "moteurs"
+        with self.assertRaisesRegex(construire.RefusError, "cannot change to"):
+            construire.arbre_principal(absent)
+        # Par la recette: refusée en 10, avant tout Docker.
+        appels = []
+
+        def lancer(argv, **options):
+            appels.append(argv)
+            if argv[0] == "git":
+                return construire.executer(argv, **options)
+            raise AssertionError(f"appel inattendu: {argv}")
+
+        with (
+            mock.patch.object(construire, "MANIFESTE", absent / "manifeste.json"),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as erreur,
+        ):
+            code = construire.principal(
+                ["--archive", str(self.dossier / "r.tar.gz"), "--travail", str(self.dossier)],
+                lancer,
+                arbre=lambda dossier: construire.arbre_principal(dossier, lancer),
+            )
+        self.assertEqual(code, construire.REFUS)
+        self.assertIn("git rev-parse a échoué (128)", erreur.getvalue())
+        self.assertEqual([a[0] for a in appels], ["git"])
 
 
 class Accord(unittest.TestCase):

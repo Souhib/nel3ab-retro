@@ -155,13 +155,18 @@ ETIQUETTES_REFRESH = {
 }
 #: Le remède entier, dit par chaque refus: une image reconstruite a un autre identifiant, que
 #: seul un commit reporte ici, et `construire.py` refuse d'écrire son manifeste dans l'arbre
-#: principal (celui des services, qui ne change que par une fusion).
+#: principal (celui des services, qui ne change que par une fusion). Et les trois façons de
+#: perdre l'image: `docker image prune -a`, une réinstallation de Docker, et, vue le 7 décembre
+#: 2026, une reconstruction qui lui prenait son étiquette (`construire.py` en donne une neuve à
+#: chaque construction depuis).
 CONSTRUIRE_REFRESH = (
     "la reconstruire depuis un worktree, `/usr/bin/python3 -B -m "
     "moteurs.rpcs3.lbp.refresh.construire --archive <archive de la révision 4060ec45> --travail "
     "<dossier>`, puis reporter l'identifiant de `refresh/manifeste.json` dans "
     '`IMAGES["refresh"]` de `services.py`, commiter les deux et fusionner par `git merge '
-    "--ff-only` (ADR D84): une image reconstruite a un autre identifiant"
+    "--ff-only` (ADR D84): une image reconstruite a un autre identifiant. Elle se perd par "
+    "`docker image prune -a`, une réinstallation de Docker, ou (avant que chaque construction "
+    "ait la sienne) une reconstruction qui lui prenait son étiquette"
 )
 
 #: Les chiffres de l'archive 2023 que notre Refresh ajoute aux siens (ADR D84), rangés par la

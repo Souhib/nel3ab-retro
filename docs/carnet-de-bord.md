@@ -41344,6 +41344,144 @@ texte entier voit aussi bien une ligne de trop qu'une ligne en moins.
 **Pas encore vu :** le texte à l'écran de LittleBigPlanet 2, la poussée, et
 la mise en service elle-même.
 
+### Nuit du 7 au 8 décembre 2026 : trois défauts des sauvegardes, corrigés avant les sauvegardes multiples
+
+La proposition des sauvegardes multiples (plusieurs parties par jeu et par
+personne) avait relevé, en lisant le code le 6 décembre, trois défauts hors
+de son sujet. Le propriétaire a demandé de les corriger d'abord, à part :
+« oui règle les problèmes ». Les trois étaient encore là le 7 au soir. Ils
+sont corrigés sur la branche `chantier/defauts-sauvegardes`, ni fusionnée ni
+en service.
+
+**Premier défaut : un emplacement personnel Switch sans ses contenus.** Un
+emplacement, c'est le dossier où une partie est rangée : `neuve` et
+`debloquee` sont communs à la salle, et chaque personne reconnue a le sien,
+`joueur-…`. Ryubing, l'émulateur Switch, lit dans chaque emplacement deux
+listes : la mise à jour choisie (`updates.json`) et les contenus
+additionnels, les DLC (`dlc.json`). L'outil `switch-dlc.py` écrivait la
+seconde dans `neuve` et `debloquee` seulement, et la première avait été posée
+à la main dans ces deux-là. Un emplacement personnel, copié du gabarit (la
+configuration de départ de Ryubing), n'avait ni l'une ni l'autre.
+
+Ce que la machine montrait, lu sans rien écrire : cinq emplacements
+personnels Switch, trois de Smash et deux de Mario Tennis. Les deux de Mario
+Tennis avaient leur mise à jour, parce que le gabarit porte celle de Mario
+Tennis depuis le premier essai de septembre. Les trois de Smash n'avaient ni
+la mise à jour ni les contenus, et leur journal le disait : Smash v1.0.0,
+aucun contenu chargé, quand `debloquee` démarrait la v13.0.5 avec ses 99. Le
+défaut était donc plus large que la proposition ne le disait : la mise à
+jour manquait aussi, et sans elle les combattants additionnels ne sont pas
+dans le jeu. La correction couvre les deux listes.
+
+Deux façons de corriger. Écrire la liste dans chaque emplacement oblige
+l'outil à parcourir les dossiers personnels, et un emplacement créé plus tard
+n'aurait toujours rien, sauf si la salle recopiait celle d'un voisin : deux
+écrivains pour un même fichier, et une source qu'un moteur peut avoir
+changée, puisque chaque conteneur écrit son emplacement. L'autre façon a été
+choisie : le titre tient ses deux listes à côté de ses emplacements
+(`<state>/<titre>/updates.json` et `dlc.json`), dans un dossier qu'aucun
+conteneur ne monte. `switch-dlc.py` y écrit la sienne, entière sous un nom
+provisoire puis renommée. Le propriétaire y écrit la mise à jour, comme il
+l'écrivait avant dans les deux emplacements. À chaque départ, emplacement
+verrouillé et avant tout conteneur, la salle recopie dans l'emplacement les
+listes que le titre a. Un seul écrivain par fichier, et aucun lien suivi : un
+lien symbolique à la place d'une liste, ou sur le chemin de la copie, arrête
+la salle avant tout conteneur (ADR D36). C'est le choix que la PS3 avait déjà
+fait le 4 décembre pour ses contenus (D76). Un titre sans liste laisse ses
+emplacements tels quels : rien ne change tant que la mise en service n'a pas
+remonté les listes au niveau du titre.
+
+Les essais : le vrai `main` de la salle, sur un emplacement personnel neuf,
+voit les deux listes arriver avant le conteneur ; une liste changée au titre
+remplace la copie de l'emplacement au départ suivant ; le jumeau, un titre
+sans liste, laisse `neuve` avec la sienne et l'emplacement personnel sans
+rien. Un dossier, un tube nommé ou une liste de plus de 1 Mio à la place
+d'une liste arrêtent la salle (la plus longue liste de la machine, celle de
+Smash, fait 25 742 octets). Rouge d'abord sur le code d'avant : `{} !=
+{'updates.json': …, 'dlc.json': …}`. Mutants vus rouges : l'appel retiré de
+`main`, la vérification « fichier ordinaire » retirée (le cas du tube
+rougit), `O_NOFOLLOW` retiré (le cas du lien rougit). Deux fichiers dorés
+nouveaux, aucun autre ne change : `switch-contenus-du-titre`, où
+l'emplacement personnel reçoit les deux listes octet pour octet et le moteur
+le dossier des mises à jour en lecture seule, et `switch-lien-du-titre`, où
+un lien à la place de `dlc.json` arrête la salle sur `OSError` avant toute
+commande Docker.
+
+Une salle de labo l'a montré sur le vrai Ryubing, la nuit du 7 au 8 vers
+23h51 UTC. Le vrai `main` de la salle, copié de chaque version du code et
+figé avec ses empreintes, sur un état du labo : le gabarit de production
+copié, les deux listes de `neuve` posées au niveau du titre, un emplacement
+personnel neuf de Smash, les quatre manettes virtuelles de la salle et un
+seul conteneur moteur `ps-essai-dsv-*`, sans capture ni réseau. Le code
+d'avant (74ec223) : aucune liste dans l'emplacement, pas de dossier des mises
+à jour, « Super Smash Bros. Ultimate v1.0.0 » et aucun contenu. Le code
+corrigé : les deux listes, le dossier des mises à jour en lecture seule,
+« v13.0.5 » et 99 lignes `AddAocItem: Found AddOnContent`. Les deux bras ont
+duré 22 et 25 s. Un piège en chemin : le premier essai, sans les manettes
+virtuelles, s'est arrêté 150 s sur « Player1 gamepad not found » sans
+charger le jeu. Avec les quatre manettes de la salle, seul changement entre
+les deux essais, le jeu s'est chargé en deux secondes. Une salle de labo
+Ryubing doit donc reprendre les manettes de la salle. La garde du labo n'a
+rien refusé (185 contrôles), Jellyfin ne transcodait pas, et à la fin il ne
+restait ni conteneur du labo, ni manette virtuelle, ni processus ; les copies
+du gabarit sont effacées.
+
+**Deuxième défaut : la relance Wii après une nouvelle partie.** Changer
+d'appareil sur un jeu Wii (de la manette GameCube à la Wiimote) oblige à
+relancer Dolphin, et la page relance avec le code de sauvegarde du dernier
+lancement. Avec une identité, « nouvelle partie » (code 0) crée la
+sauvegarde de la personne qui lance. Relancer avec 0 recommençait une
+nouvelle partie : le worker rangeait dans l'historique (`history`) la partie
+qu'on venait de commencer, et repartait de zéro. La page lit maintenant si
+elle connaît son adresse. Après sa propre nouvelle partie, une page
+identifiée relance « ma sauvegarde » (2), celle qu'elle vient de créer. Sans
+identité, 0 est la partie neuve commune de la salle, `neuve`, que rien ne
+remet à zéro : la relancer reprend la même partie, et la page garde 0. Un
+cas voisin était faux aussi : après la nouvelle partie d'une AUTRE page, une
+page identifiée relançait 0, ce qui aurait commencé une partie à son nom et
+rangé sa propre sauvegarde dans l'historique. Elle renvoie maintenant à la
+bibliothèque, comme elle le faisait déjà pour « ma sauvegarde » d'un autre.
+
+Les essais : la fonction (`sauvegardeRelancee`) rouge d'abord, `expected 0
+to be 2` et `expected 0 to be null`. Puis le câblage de la page, dans un
+vrai navigateur : une étape `relance-nouvelle-partie` du pilote des
+parcours joue les trois cas (identifiée, sans identité, lancée par Bo) avec
+l'annonce du salon simulé, son `/api/me`, le choix d'appareil du menu et le
+`begin` envoyé. Elle rougit sur la page de 74ec223 (« la relance demande
+… "save":0, pas la sauvegarde 2 ») et sur deux mutants du câblage, l'identité
+forcée à faux puis à vrai ; elle passe sur la page construite ici.
+
+**Troisième défaut : `chosen-person` qui ne s'écrit pas.** Au lancement,
+le worker retient dans de petits fichiers le jeu (`chosen-rom`),
+l'emplacement (`chosen-save`) et qui lance (`chosen-person`). Si le jeu ne
+s'écrivait pas, le lancement était annulé. Si la personne ne s'écrivait pas,
+il partait quand même, alors que le commentaire juste au-dessus disait que
+sans ce fichier le lancement suivant jouerait sur la sauvegarde de la
+personne précédente. `chosen-save` avait le même défaut, et son commentaire
+promettait à tort « on repartira sur une partie neuve » : une écriture qui
+échoue garde l'ancienne valeur, pas la valeur par défaut, et le jeu serait
+parti sur l'emplacement du lancement précédent. Les deux annulent maintenant
+le lancement, comme le jeu, avec une erreur « lancement annulé » au journal.
+Ils s'écrivent avant le jeu : un lancement annulé laisse le jeu retenu tel
+qu'il était, et l'emplacement avant la personne, pour qu'un échec entre les
+deux laisse au jeu en cours la personne qui l'a lancé.
+
+L'essai fait vraiment échouer l'écriture. Le worker écrit sous un nom
+provisoire neuf, puis le renomme : un dossier non vide posé à ce nom
+provisoire l'en empêche, et l'ancien fichier reste lisible, ce qui est
+exactement le cas redouté. Rouge d'abord : « le lancement est parti sans sa
+personne », « … sans son emplacement ». Le jumeau lance. Mutants vus rouges :
+chacun des deux retours retiré (son seul essai rougit), et l'ancien ordre,
+le jeu écrit en premier (les deux essais rougissent sur le jeu retenu).
+
+Ce qui n'arrive pas à la page : le worker accepte un lancement sur son port
+de contrôle, puis l'écrit un peu plus tard dans sa boucle. Une annulation à
+ce moment ne parvient qu'au journal, comme celle de `chosen-rom` depuis
+toujours. La page attend le redémarrage jusqu'à la limite de son écran de
+chargement, puis propose ses sorties, sans la raison. Porter la raison
+jusqu'à la page demanderait un chemin du worker au salon puis à la page, qui
+n'existe pas.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

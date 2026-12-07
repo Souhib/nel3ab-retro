@@ -227,11 +227,43 @@ L'outil lit l'en-tête de chaque NCA avec la clé d'en-tête de la console
 (`template/system/prod.keys`), au lieu de croire le nom du fichier. Il refuse un
 NSP qui n'a pas exactement une partie de données, ou dont le titre n'appartient
 pas au jeu : le titre d'un contenu additionnel est celui du jeu plus `0x1000`,
-puis son numéro. Il écrit la même liste dans les deux emplacements, qui doivent
-être fermés. Au lancement, l'adaptateur refuse de démarrer si un fichier listé
+puis son numéro. Au lancement, l'adaptateur refuse de démarrer si un fichier listé
 manque : Ryubing se contenterait d'un avertissement, et Smash démarrerait sans
 ses combattants. Le journal du moteur annonce chaque contenu chargé
 (`AddAocItem: Found AddOnContent`).
+
+### Les listes du titre (depuis le 8 décembre 2026)
+
+Un titre tient ses deux listes à côté de ses emplacements :
+`<state>/<titre>/dlc.json`, les contenus additionnels, et
+`<state>/<titre>/updates.json`, la mise à jour choisie. À chaque départ,
+emplacement verrouillé et avant tout conteneur, la salle copie celles qui
+existent dans `data/games/<titre>/` de l'emplacement (`contenus_du_titre` de
+`docker/switch-room.py`). Tous les emplacements du titre les reçoivent donc :
+`neuve`, `debloquee` et chaque emplacement personnel, présent ou futur. Une
+liste changée au titre atteint chaque emplacement à son départ suivant ; une
+partie en cours garde celle de son départ, et la salle n'a plus besoin d'être
+fermée pour la changer.
+
+Un seul écrivain par fichier : `switch-dlc.py` écrit `dlc.json` du titre, entier
+puis renommé ; le propriétaire écrit `updates.json` du titre à la main, comme il
+écrivait avant celui des deux emplacements, par exemple :
+
+```json
+{"selected": "/run-data/updates/super-smash-bros-ultimate-v2031616.nsp", "paths": ["/run-data/updates/super-smash-bros-ultimate-v2031616.nsp"]}
+```
+
+La salle seule écrit la copie de l'emplacement. Aucun conteneur ne monte le
+dossier du titre, et aucun lien n'y est suivi : un lien à la place d'une liste,
+ou sur le chemin de la copie, arrête la salle avant tout conteneur (ADR D36). Un
+titre sans liste laisse ses emplacements tels qu'ils sont.
+
+Jusqu'au 7 décembre 2026, `switch-dlc.py` écrivait la liste dans `neuve` et
+`debloquee` seulement, et la mise à jour se choisissait dans ces deux
+emplacements. Un emplacement personnel, copié du gabarit, n'avait ni l'une ni
+l'autre : ce soir-là, les trois emplacements personnels de Smash de la machine
+démarraient la v1.0.0 sans contenu additionnel, quand `debloquee` démarrait la
+v13.0.5 avec ses 99 (carnet, « trois défauts des sauvegardes »).
 
 ## Mario Kart 8 Deluxe
 

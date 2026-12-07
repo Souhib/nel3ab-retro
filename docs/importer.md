@@ -148,8 +148,9 @@ l'éditeur ou la présentation : ils s'ajoutent à la main, comme avant.
 
 Une mise à jour ou un contenu additionnel n'est pas installé par cette page.
 La salle Switch les lit dans son dossier privé `updates`, choisis jeu par jeu
-dans les deux emplacements de sauvegarde ; un contenu additionnel s'y inscrit
-avec `docker/switch-dlc.py`, salle fermée. Le message de la carte nomme le jeu
+dans les listes du titre, que chaque emplacement reçoit à son départ ; un
+contenu additionnel s'y inscrit avec `docker/switch-dlc.py`
+([Les listes du titre](switch-room.md#les-listes-du-titre-depuis-le-8-decembre-2026)). Le message de la carte nomme le jeu
 quand il est déjà dans la bibliothèque. La Switch 2 (NUP) reste à confirmer.
 
 ## La quarantaine

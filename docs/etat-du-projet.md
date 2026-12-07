@@ -6,6 +6,28 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 8 décembre, la nuit : trois défauts des sauvegardes corrigés sur la
+branche `chantier/defauts-sauvegardes`, ni fusionnée ni en service.** (Carnet :
+« Nuit du 7 au 8 décembre 2026 : trois défauts des sauvegardes ». ADR D32,
+D36 et D38, amendés le 7 décembre.) Demandés par le propriétaire avant les
+sauvegardes multiples. (a) Switch : un titre tient sa mise à jour et ses
+contenus additionnels à côté de ses emplacements (`<state>/<titre>/updates.json`
+et `dlc.json`), et la salle les recopie dans chaque emplacement à son départ ;
+les trois emplacements personnels de Smash de la machine démarraient la v1.0.0
+sans contenu, une salle de labo sur un emplacement personnel neuf démarre la
+v13.0.5 avec ses 99. (b) Wii : après sa nouvelle partie, une page identifiée
+qui change d'appareil reprend la sauvegarde qu'elle vient de créer, au lieu de
+la ranger dans l'historique. (c) Worker : un `chosen-save` ou un
+`chosen-person` qui ne s'écrit pas annule le lancement, comme `chosen-rom`.
+Mise en service, dans cet ordre, aucune salle ouverte : fusion
+`--ff-only` ; remonter les listes Switch (`switch-dlc.py` pour Smash et Mario
+Kart 8 Deluxe, une copie de l'`updates.json` de `neuve` au niveau du titre pour
+les six titres ; tant que ce n'est pas fait, la salle laisse chaque emplacement
+tel qu'il est) ; reconstruire le worker, qui porte la page et prend effet à la
+salle suivante. Le salon ne change pas. Pas encore vu : une vraie salle sur un
+emplacement personnel après la remontée, et une relance Wii dans une vraie
+soirée.
+
 **Au 7 décembre, la nuit : notre version de Refresh en service depuis
 23h00 UTC.** (ADR D84.) Les classements de LittleBigPlanet (les plus aimés,
 les mieux notés, les plus joués, les étoiles de LBP1) suivent maintenant les
@@ -4548,6 +4570,7 @@ d'une option réfutée par une expérience.
 | Switch ralentie en cours de partie | Le 14 septembre 2026, Mario Tennis à quatre passe de 60 à 40 images/s en 45 minutes. Le fil de rendu de Ryujinx crée 600 à 1 000 objets GPU de 4 Kio par seconde, et `drm_buddy` du noyau 6.8 les range dans une liste triée dont la longueur suit la fragmentation de la VRAM (16,3 % du temps de rendu à 6 457 blocs libres, 3 % à 3 240). `RADV_PERFTEST=nosam` est écarté (57 img/s au témoin, 56 avec). Le noyau 7.0.0-31 remplace cette liste par un arbre. Installé le 14 septembre 2026 avec l'accord de Souhib (`linux-generic-hwe-24.04`) ; le 6.8.0-139 reste dans GRUB. Mesuré après redémarrage : 59 img/s sur le même banc (57 au témoin du 6.8), allocation de la VRAM ramenée à 1,79 % du fil de rendu. Reste à vérifier sur une vraie soirée à quatre que la cadence ne baisse plus au bout de 45 minutes. La boîte noire relèvera cette soirée : `just boite-noire <jour> <plage>` montre la cadence, le fil de rendu et les captures. Le pilote de fréquence est passé à `amd-pstate-epp`, et l'audio HDMI du GPU est signalé non opérationnel (inutilisé par les salles). Preuves : Carnet, « Mario Tennis à quatre ralentit en cours de partie » ; relevés dans `~/.local/state/nel3ab/diagnostics/2026-09-14-lenteur-tennis/`. |
 | Attente du disque pendant les parties | Le 30 novembre 2026, Smash a gelé 56 s pendant que la machine attendait le disque (SSD ou NAS : on ne savait pas) ; ce jour-là, les attentes de plusieurs secondes en partie tombaient à 1 h 42 (48 s), 1 h 59, 10 h 36, 12 h 16 et 16 h 05. Depuis D70, la boîte noire dit le SSD, le NAS et qui attend : lire le prochain gel avec `just chronologie`. Seuls 2,5 à 5 % du fichier de Smash étaient en mémoire. Le 1er décembre, deux gels de Smash ont compté 135 et 502 ms « de disque » pour la salle, sans lecture pour le premier et une seule de 128 Kio pour le second, le SSD à 1 % : Linux compte aussi comme disque une page verrouillée ou en cours de déplacement (compactage, mesuré). Depuis D71, les relevés comptent les pages déplacées et nomment qui d'autre prend un cœur ; la cause n'est pas établie. |
 | Sauvegardes « tout débloqué » GameCube et Wii, par salle | Elles vivent dans `salles/N/saves/<jeu>/debloquee` ; le 30 novembre 2026, celles de la salle 1 ont été copiées dans les salles 2 et 3. Un nouvel import doit être posé dans chaque salle (`tools/save-unlocked.py` dans chacune), ou devenir commun avec une copie au lancement. |
+| Lancement annulé sans un mot | Depuis le 7 décembre 2026 (défaut 1.8 c), un `chosen-save` ou un `chosen-person` qui ne s'écrit pas annule le lancement, comme `chosen-rom` depuis toujours. Le worker a déjà accepté ce lancement sur son port de contrôle, et le salon l'a annoncé : la raison va au journal du worker, la page attend jusqu'à la limite de son écran de chargement. La porter jusqu'à la page demanderait un chemin du worker au salon puis à la page. |
 | Lancement Switch refusé sans un mot | Une salle qui demande un jeu Switch pendant qu'une autre tient la Switch reste sur son menu (30 novembre 2026, Mario Kart 8 Deluxe en salle 2, Smash en salle 1 vide depuis 73 s). Le journal du worker le dit, la page non. Le menu des jeux pourrait dire quelle salle tient la Switch. |
 | Arrêts de Smash (code 134), 30 novembre 2026 | Le second arrêt est une lecture par le système de la console émulée (`nn::ro::detail::GetExceptionInfo`) d'une adresse que Ryubing ne connaît pas, refusée en mode HostMapped ; la cause du premier n'est pas établie. La prochaine fois, lire `plantages/<heure>-emulator.log` dans le dossier de la partie (sortie d'erreur du moteur) avec le journal de Ryubing de la même heure. Un abandon natif muet reste muet : seul un vidage complet de la mémoire le dirait, à mesurer d'abord (taille, durée de l'arrêt). Changer de mode mémoire ou de ramasse-miettes serait un essai à mesurer, pas un correctif. |
 | Gel de Zen sous Windows | Refaire une séance sur le poste concerné, avec heure du gel et diagnostic graphique. Les essais de pilote et d'accélération proposés n'ont pas de résultat confirmé dans le suivi. |

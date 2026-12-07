@@ -1668,6 +1668,21 @@ only when it launched itself; for another person's launch it no longer knows
 the slot and says so, since `save: 2` from this page would open its own
 person's save (`sauvegardeRelancee`).
 
+**Amended 2026-12-07 (defect 1.8 b of the multiple-saves proposal): the
+relaunch after a new game.** With an identity, a new game (slot 0) creates
+the launcher's own save: `folder_for` gives `joueur-…` for 0 as for 2. The
+relaunch of a Wii device change sent 0 again, and the worker moved the game
+just started into `history` and began another. `sauvegardeRelancee` now
+takes whether the page knows its address (`login` of `/api/me`). After its
+own new game, an identified page relaunches 2, the save it has just created.
+Without an identity, 0 is the room's common new game, `neuve`, which nothing
+resets, and it stays 0. After another page's new game, an identified page no
+longer relaunches 0, which would start a game in its own name and move its
+own save to `history`; it sends to the library, as for another page's slot 2.
+Proof: `parcours-navigateur`'s step `relance-nouvelle-partie` (the three
+cases), red on 74ec223's page and on both mutants of the wiring (identity
+forced to false, then to true).
+
 ### D33: The room entry mode lives in the URL and follows the session, 2026-11-22
 
 `?entrer=jouer` and `?entrer=regarder` enter the room directly; the lobby cards
@@ -1874,6 +1889,27 @@ under a 3-second deadline), each red on the code before, with the choices
 still written as regular files; `personal`'s request test with a link and a
 pipe. Not reviewed: the save folders Dolphin writes under `saves/`, and
 `personal::mount`'s `create_dir_all` there.
+
+**Amended 2026-12-07 (defect 1.8 a): a Switch title's lists, one writer each.**
+`switch-dlc.py` wrote `dlc.json` into `neuve` and `debloquee` only, and the
+update selection lived in those two slots, so a personal slot made from the
+template had neither: the machine's three personal Smash slots started v1.0.0
+with no add-on that evening, `debloquee` v13.0.5 with 99 (their engine logs).
+A title now keeps `updates.json` and `dlc.json` beside its slots, in a folder
+no container mounts. `switch-dlc.py` writes `dlc.json` there, whole under a
+pending name then renamed from the folder's descriptor, never through a link;
+the owner writes `updates.json`. At every start, slot locked and before any
+container, the room copies each list the title has into the slot
+(`contenus_du_titre`): read with `O_NOFOLLOW | O_NONBLOCK`, a regular file of
+at most 1 MiB (Smash's 99 add-ons weigh 25,742 bytes), written through
+`ouvrir_sans_lien`; every list is read before the first write, so a refusal
+writes nothing. A title without lists leaves its slots as they were. Proof:
+the room's `main` tests (a new personal slot, a stale slot copy replaced, the
+twin without lists, a folder, a pipe and an oversized list refused), the link
+tests (at the title, at the slot copy, at the slot's `games` folder, with the
+ordinary twin), two golden scenarios, and a lab Ryubing room on a new personal
+slot of Smash: 74ec223's room started v1.0.0 with 0 add-ons, this one v13.0.5
+with 99 (carnet, 7-8 December 2026).
 
 ### D37: A retro theme, and its effects behind a three-level setting per device, 2026-11-23
 
@@ -2133,7 +2169,11 @@ Decision:
   (`nel3ab_emulator::take_open_order`): it removes the file first, so a crash
   cannot replay it over a later choice, then resolves the key against its own
   scan and hands it to `remember_choice` with the pads this room kept for that
-  game. That one function still writes the whole set. A key the scan no longer
+  game. That one function still writes the whole set (amended 2026-12-07,
+  defect 1.8 c: the save slot and the person are written before the game, and
+  either failing cancels the launch like the game itself; a failed write keeps
+  the previous value, so the next game would have started on the previous
+  launch's slot or person). A key the scan no longer
   has keeps the room on its menu, never on `settings.rom`; the lobby refuses
   it earlier too (422), reading the freshest catalogue just before the start.
   A Switch-group game is refused (409) while another room holds the Switch.

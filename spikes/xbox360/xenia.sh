@@ -40,8 +40,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 mkdir -p "$run_data"
 if [ "${NEL3AB_MANETTES_PAR_LIENS:-0}" = 1 ]; then
-    if ! python3 "${NEL3AB_PROBE_DIR:-/probe}/manettes_branchees.py" liens --pid $$ \
-        --trace "$run_data/manettes-branchees.jsonl" >> "$run_data/manettes-branchees.err" 2>&1; then
+    # Sa sortie est « PID DEPART » de son fils, pour un garde: la salle Xbox 360 n'en a
+    # pas (horodate.py ne fait que dater). Un suiveur qui finirait avant Xenia sur une
+    # exception le dit dans manettes-branchees.err; tué par un signal, il ne laisse
+    # rien (ADR D85, non couvert ici, contrairement aux lanceurs PlayStation).
+    if ! suiveur=$(python3 "${NEL3AB_PROBE_DIR:-/probe}/manettes_branchees.py" liens --pid $$ \
+        --trace "$run_data/manettes-branchees.jsonl" 2>> "$run_data/manettes-branchees.err"); then
         echo "manettes branchées: les liens des places ne sont pas posés, la partie ne part pas (voir manettes-branchees.err)" >&2
         exit 150
     fi

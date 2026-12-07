@@ -5,10 +5,12 @@ conteneur remplacés par des dossiers jetables (NEL3AB_RUN_DATA, NEL3AB_PADS_DIR
 NEL3AB_<MOTEUR>), comme spikes/xbox360/test_xenia_sh.py le fait pour Xenia.
 """
 
+import contextlib
 import hashlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -65,6 +67,11 @@ def init():
         else:
             ecrire(f"\u00b7W {heure()} {{Pad Thread}} evdev: evdev add_device in bindPadToDevice "
                    f"failed for device nel3ab essai P{i + 1}")
+    for i in lies:
+        # La vraie ligne de chaque départ (pas de capteur de mouvement), que le garde ne
+        # doit pas prendre pour une place non liée.
+        ecrire(f"\u00b7W {heure()} {{Pad Thread}} evdev: evdev add_motion_device in "
+               f"bindPadToDevice failed for device nel3ab essai P{i + 1}")
     for i in lies:
         ecrire(f"\u00b7S {heure()} {{Pad Thread}} Input: Evdev device {i} connected")
     return lies
@@ -135,25 +142,41 @@ def attendre(condition, quoi: str, delai: float = 15.0):
     raise AssertionError(f"pas vu en {delai:g} s: {quoi}")
 
 
+def suiveurs_vivants(racine: Path) -> list[int]:
+    """Les suiveurs lancés pour CET essai: leur ligne de commande nomme son dossier jetable."""
+    marque = str(racine).encode()
+    trouves = []
+    for entree in Path("/proc").iterdir():
+        if not entree.name.isdigit():
+            continue
+        try:
+            ligne = (entree / "cmdline").read_bytes()
+        except OSError:
+            continue
+        if b"manettes_branchees.py" in ligne and marque in ligne:
+            trouves.append(int(entree.name))
+    return trouves
+
+
 def attendre_les_suiveurs(racine: Path, delai: float = 10.0) -> None:
     """Le fils du suiveur vit jusqu'à la fin du moteur, puis rebranche tout et sort: le
     dossier jetable ne s'efface qu'après lui."""
-    marque = str(racine).encode()
+    attendre(lambda: not suiveurs_vivants(racine), "la fin des suiveurs", delai)
 
-    def vivants():
-        trouves = []
-        for entree in Path("/proc").iterdir():
-            if not entree.name.isdigit():
-                continue
-            try:
-                ligne = (entree / "cmdline").read_bytes()
-            except OSError:
-                continue
-            if b"manettes_branchees.py" in ligne and marque in ligne:
-                trouves.append(entree.name)
-        return trouves
 
-    attendre(lambda: not vivants(), "la fin des suiveurs", delai)
+def arreter_la_partie(lanceur: subprocess.Popen, racine: Path) -> None:
+    """Le nettoyage d'une partie lancée sans attendre sa fin: 30 s pour finir sur « fin »,
+    puis ses suiveurs et le lanceur tués. Un essai rouge ne doit jamais bloquer la suite:
+    un fils du suiveur qui garderait la sortie de son père bloquerait le lanceur dans
+    `suiveur=$(...)` avant le moteur, et lui-même attendrait la fin de ce lanceur."""
+    try:
+        lanceur.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        for pid in suiveurs_vivants(racine):
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        lanceur.kill()
+        lanceur.wait()
 
 
 class Lanceurs(unittest.TestCase):
@@ -908,7 +931,7 @@ class Lanceurs(unittest.TestCase):
             stdout=sortie,
             stderr=subprocess.STDOUT,
         )
-        self.addCleanup(lanceur.wait)
+        self.addCleanup(arreter_la_partie, lanceur, self.racine)
         self.addCleanup(self.ordres.write_text, "fin")
         return lanceur
 
@@ -930,7 +953,7 @@ class Lanceurs(unittest.TestCase):
         (réponse du propriétaire), la manette 1 se débranche comme les autres."""
         lanceur = self.partie_rpcs3()
         attendre(lambda: self.compte("Evdev device 3 disconnected"), "la place 4 débranchée")
-        self.assertEqual(self.compte("bindPadToDevice failed"), 0)
+        self.assertEqual(self.compte("evdev add_device in bindPadToDevice failed"), 0)
         self.assertEqual(self.compte("Evdev device 0 disconnected"), 0)
         self.assertEqual(self.modes(), [0o600, 0, 0, 0])
         self.places("1 2")
@@ -961,6 +984,10 @@ class Lanceurs(unittest.TestCase):
             ],
         )
         self.assertEqual((self.run_data / "manettes-branchees.err").read_text(), "")
+        # Le jumeau des alertes: une partie ordinaire n'en laisse aucune, ni place non liée
+        # (les lignes « add_motion_device » de chaque départ n'en sont pas), ni suiveur
+        # parti avant le moteur (il finit après lui).
+        self.assertEqual(self.garde(), {})
 
     def test_le_jumeau_quatre_places_prises_quatre_manettes(self):
         """Le jumeau des quatre Sackboy (A1 et F0 sans suiveur): quatre joueurs assis,
@@ -979,7 +1006,9 @@ class Lanceurs(unittest.TestCase):
         fil des manettes 0,7 s après le départ de RPCS3, le 7 décembre 2026)."""
         lanceur = self.partie_rpcs3(FAUX_INIT_S="1.0")
         attendre(lambda: self.compte("Evdev device 3 disconnected"), "la place 4 débranchée")
-        self.assertEqual(self.compte("bindPadToDevice failed"), 0, self.lignes_rpcs3())
+        self.assertEqual(
+            self.compte("evdev add_device in bindPadToDevice failed"), 0, self.lignes_rpcs3()
+        )
         self.assertEqual(self.compte("Input: Evdev device 1 connected"), 1)
         self.finir(lanceur)
 
@@ -996,7 +1025,9 @@ class Lanceurs(unittest.TestCase):
             "la place 4 débranchée après le nouvel Init",
         )
         self.assertEqual(self.compte("Using input configuration"), 2)
-        self.assertEqual(self.compte("bindPadToDevice failed"), 0, self.lignes_rpcs3())
+        self.assertEqual(
+            self.compte("evdev add_device in bindPadToDevice failed"), 0, self.lignes_rpcs3()
+        )
         apres = self.lignes_rpcs3()[
             [
                 i
@@ -1031,7 +1062,10 @@ class Lanceurs(unittest.TestCase):
 
     def test_un_suiveur_qui_refuse_laisse_la_partie_et_les_quatre_manettes(self):
         """Un devices.json de trois nœuds: le suiveur refuse, sa raison reste dans
-        l'emplacement, et RPCS3 part avec ses quatre manettes branchées, comme avant D85."""
+        l'emplacement, et RPCS3 part avec ses quatre manettes branchées, comme avant D85.
+        Une ligne sur la sortie de la salle le dit, comme pour shadPS4 et Xenia: sans elle,
+        un joueur seul retrouvait ses quatre Sackboy sans que rien ne dise pourquoi
+        (relecture du 7 décembre 2026)."""
         (self.racine / "pads/devices.json").write_text(
             json.dumps(["/dev/input/event12", "/dev/input/event13", "/dev/input/event9"])
         )
@@ -1042,6 +1076,108 @@ class Lanceurs(unittest.TestCase):
         self.assertIn("devices.json doit nommer 4 nœuds", erreur)
         self.assertIn("suiveur sorti avant d'être en place", erreur)
         self.assertEqual(self.modes(), [0o600] * 4)
+        self.assertIn(
+            "manettes branchées: le suiveur des places a refusé, les quatre manettes restent "
+            "branchées pour le jeu (voir manettes-branchees.err)",
+            sortie.stderr,
+        )
+
+    def test_le_jumeau_un_suiveur_en_place_ne_dit_rien_sur_la_sortie(self):
+        """Le même départ, devices.json entier: aucune ligne du suiveur sur la sortie."""
+        environ = self.rpcs3(self.journal_rpcs3("Async Recompiler (multi-threaded)"))
+        sortie = self.lancer("rpcs3.sh", environ, "/game/input.iso")
+        self.assertEqual(sortie.returncode, 0, sortie.stderr)
+        self.assertNotIn("manettes branchées", sortie.stderr + sortie.stdout)
+
+    def test_le_journal_d_hier_sans_arret_est_range_avant_le_suiveur(self):
+        """Un départ d'hier tué (garde 154, arrêt forcé) laisse un RPCS3.log sans « Stopping
+        emulator »: son `Init` et ses quatre « connected ». Lu par le suiveur, il lui
+        ferait débrancher les places libres avant le nouvel `Init`, et RPCS3 ne les lierait
+        plus de la partie (« bindPadToDevice failed »). rpcs3.sh le range avant de lancer
+        le suiveur (mutant D de la relecture: le suiveur avant `tourner`)."""
+        hier = self.run_data / "home/.cache/rpcs3/RPCS3.log"
+        hier.parent.mkdir(parents=True)
+        hier.write_text(
+            "\ufeffRPCS3 v0.0.44-20683-26c0f450 Alpha | master\n"
+            "\u00b7! 0:00:00.480000 {Pad Thread} Input: Using input configuration: '' "
+            "(override='salle')\n"
+            + "".join(
+                f"\u00b7S 0:00:00.62000{n} {{Pad Thread}} Input: Evdev device {n} connected\n"
+                for n in range(4)
+            ),
+            encoding="utf-8",
+        )
+        lanceur = self.partie_rpcs3()
+        # L'`Init` de CE départ (son journal écrit « Used configuration », celui d'hier non)
+        # a lié ou refusé ses quatre manettes: le verdict d'abord.
+        attendre(
+            lambda: (
+                self.compte("SYS: Used configuration") == 1
+                and self.compte("Input: Evdev device ")
+                - self.compte("disconnected")
+                + self.compte("evdev add_device in bindPadToDevice failed")
+                >= 4
+            ),
+            "les quatre liaisons de l'Init de ce départ",
+        )
+        self.assertEqual(
+            self.compte("evdev add_device in bindPadToDevice failed"), 0, self.lignes_rpcs3()
+        )
+        attendre(lambda: self.compte("Evdev device 3 disconnected"), "la place 4 débranchée")
+        self.assertEqual(self.compte("Input: Evdev device 1 connected"), 1)
+        (range_,) = (self.run_data / "journaux").glob("*-RPCS3.log")
+        self.assertIn("Evdev device 3 connected", range_.read_text(encoding="utf-8"))
+        self.finir(lanceur)
+
+    def test_une_place_que_rpcs3_n_a_pas_liee_est_notee(self):
+        """Un nœud illisible à l'`Init` (jumeau rouge E0 du labo du mécanisme): RPCS3 ne le
+        liera jamais, et la place n'aura pas de manette de la partie. Le garde le note dans
+        garde.json; la partie continue. Avant la relecture du 7 décembre 2026, seule la
+        trace du suiveur le disait."""
+        self.noeuds[2].chmod(0)
+        lanceur = self.partie_rpcs3()
+        attendre(
+            lambda: self.compte(
+                "evdev add_device in bindPadToDevice failed for device nel3ab essai P3"
+            ),
+            "la place 3 non liée",
+        )
+        avertissements = attendre(
+            lambda: self.garde().get("avertissements"), "l'avertissement du garde"
+        )
+        self.assertEqual(
+            [a["ligne"].split("} ", 1)[1] for a in avertissements],
+            ["evdev: evdev add_device in bindPadToDevice failed for device nel3ab essai P3"],
+        )
+        self.finir(lanceur)
+
+    def test_un_suiveur_tue_est_dit_par_le_garde(self):
+        """Un suiveur tué par un signal laisse les nœuds comme ils étaient: une place prise
+        ensuite n'aurait pas de manette pour le jeu, et rien ne le disait (relecture du
+        7 décembre 2026). Le garde, qui connaît son numéro et son heure de départ, le note
+        dans garde.json et le dit sur la sortie; la partie continue."""
+        lanceur = self.partie_rpcs3()
+        attendre(lambda: self.compte("Evdev device 3 disconnected"), "la place 4 débranchée")
+        (debut,) = [e for e in self.trace() if e["evenement"] == "debut"]
+        os.kill(debut["pid"], signal.SIGKILL)
+        avertissements = attendre(
+            lambda: self.garde().get("avertissements"), "l'avertissement du garde"
+        )
+        self.assertEqual(
+            [(a["ligne"], a["source"], a["suiveur"]) for a in avertissements],
+            [("le suiveur des places s'est arrêté avant le moteur", "garde", debut["pid"])],
+        )
+        attendre(
+            lambda: (
+                "garde: le suiveur des places s'est arrêté avant le moteur"
+                in (self.racine / "sortie.log").read_text()
+            ),
+            "la ligne du garde sur la sortie",
+        )
+        # Tué, il n'a rien rebranché: c'est ce que l'alerte dit.
+        self.assertEqual(self.modes(), [0o600, 0, 0, 0])
+        self.ordres.write_text("fin")
+        self.assertEqual(lanceur.wait(timeout=30), 0, (self.racine / "sortie.log").read_text())
 
     # --- MangoHud -------------------------------------------------------------------
 
@@ -1107,7 +1243,7 @@ class Lanceurs(unittest.TestCase):
             text=True,
         )
         self.addCleanup(lambda: lanceur.stderr.close())
-        self.addCleanup(lanceur.wait)
+        self.addCleanup(arreter_la_partie, lanceur, self.racine)
         self.addCleanup(self.ordres.write_text, "fin")
         return lanceur
 

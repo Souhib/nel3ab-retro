@@ -46,6 +46,25 @@ EXIT2 = (
     "sys_process: _sys_process_exit2(status=0, arg=*0x10010390, arg_size=0x1080, arg4=0x10000000)"
 )
 ARRET = "·! 0:03:19.504157 SYS: Stopping emulator..."
+#: Les lignes d'un exitspawn quand liblv2 tourne en HLE, et l'inscription d'une fonction
+#: à appeler avant un exitspawn. Aucun journal ne les a: liblv2 tourne en LLE par défaut
+#: (PPUModule.cpp:2686 de la 26c0f450), et la base par jeu ne demande jamais
+#: « liblv2.sprx:hle ». Écrites ici depuis les chaînes de format des sources de la
+#: 26c0f450 (sys_game_.cpp:148 et :155, sysPrxForUser.cpp:38), avec l'en-tête de EXIT2.
+EXITSPAWN_HLE = (
+    "·W 0:03:19.503900 {PPU[0x1000000] Thread (main_thread) [HLE:0x0100a3f4]} "
+    "sysPrxForUser: sys_game_process_exitspawn(path=/dev_bdvd/PS3_GAME/USRDIR/mp.self, "
+    "argv=**0x10010390, envp=**0x0, data=*0x0, data_size=0x0, prio=1001, flags=0x0)"
+)
+EXITSPAWN2_HLE = (
+    "·W 0:03:19.503900 {PPU[0x1000000] Thread (main_thread) [HLE:0x0100a3f4]} "
+    "sysPrxForUser: sys_game_process_exitspawn2(path=/dev_bdvd/PS3_GAME/USRDIR/mp.self, "
+    "argv=**0x10010390, envp=**0x0, data=*0x0, data_size=0x0, prio=1001, flags=0x0)"
+)
+INSCRIPTION = (
+    "·W 0:00:04.120400 {PPU[0x1000000] Thread (main_thread) [HLE:0x0100a3f4]} "
+    "sysPrxForUser: _sys_process_atexitspawn(0x10012340)"
+)
 #: Du jumeau rouge E0: l'`Init` qui n'a pas pu lier une place illisible.
 NON_LIEE = (
     "·W 0:08:41.104000 {Pad Thread} evdev: evdev add_device in bindPadToDevice failed "
@@ -180,6 +199,26 @@ class Liaison(unittest.TestCase):
         self.lire(liaison, INIT, *LIEES)
         self.assertIsNone(liaison.lire(EXPORT))
         self.assertTrue(liaison.pret)
+
+    def test_l_inscription_d_un_exitspawn_n_est_pas_un_arret(self):
+        """Le jumeau faux: « _sys_process_atexitspawn( » inscrit une fonction au début d'un
+        jeu, en HLE; le motif « exitspawn( » de la v2 du labo l'aurait pris pour un arrêt
+        et rouvert les quatre nœuds pour toute la partie (relecture du 7 décembre 2026)."""
+        liaison = mb.Liaison()
+        self.lire(liaison, INIT, *LIEES)
+        self.assertIsNone(liaison.lire(INSCRIPTION))
+        self.assertTrue(liaison.pret)
+
+    def test_un_exitspawn_en_hle_s_arrete_a_sa_ligne_d_exit2(self):
+        """Le vrai: en HLE, `exitspawn` écrit sa ligne puis finit par `_sys_process_exit2`
+        (sys_game_.cpp:143), qui écrit la sienne (sys_process.cpp:397). C'est elle qui
+        rouvre, comme en LLE."""
+        for appel in (EXITSPAWN_HLE, EXITSPAWN2_HLE):
+            with self.subTest(appel=appel[90:126]):
+                liaison = mb.Liaison()
+                self.lire(liaison, INIT, *LIEES)
+                self.assertEqual(self.lire(liaison, appel, EXIT2), [None, "arret"])
+                self.assertFalse(liaison.pret)
 
     def test_une_place_que_l_init_n_a_pas_liee_est_dite(self):
         liaison = mb.Liaison()
@@ -359,6 +398,75 @@ class Liens(unittest.TestCase):
         lignes = [json.loads(ligne) for ligne in self.trace.chemin.read_text().splitlines()]
         self.assertEqual([ligne["evenement"] for ligne in lignes], ["erreur"])
         self.assertIn("Permission denied", lignes[0]["texte"])
+
+
+class SuiviDesLiens(unittest.TestCase):
+    """`suivre_les_liens` dans ce processus, sur une horloge du test: chaque `time.sleep`
+    du suiveur est un passage, et l'heure n'avance que de ce que le test dit."""
+
+    def setUp(self):
+        self.temporaire = tempfile.TemporaryDirectory()
+        self.racine = Path(self.temporaire.name)
+        self.pads = self.racine / "pads"
+        self.pads.mkdir()
+        noeuds = [f"/dev/input/event{n}" for n in (12, 13, 9, 10)]
+        (self.pads / "devices.json").write_text(json.dumps(noeuds))
+        (self.racine / "dev/input").mkdir(parents=True)
+        (self.racine / "dev/nel3ab").mkdir()
+        for place in range(1, 5):
+            (self.racine / f"dev/nel3ab/p{place}").touch()
+        (self.pads / "seats").write_text("2\n")
+        self.moteur = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(self.moteur.wait)
+        self.addCleanup(self.moteur.kill)
+
+    def tearDown(self):
+        self.temporaire.cleanup()
+
+    def liens(self):
+        return sorted(nom.name for nom in (self.racine / "dev/input").iterdir())
+
+    def suivre(self, pendant_le_passage):
+        options = argparse.Namespace(pid=self.moteur.pid)
+        self.trace = mb.Trace(self.racine / "trace.jsonl")
+        self.passages = []
+        self.maintenant = 1000.0
+
+        def passage(_secondes):
+            self.passages.append(self.liens())
+            pendant_le_passage(len(self.passages))
+
+        horloge = mock.Mock(wraps=mb.time, sleep=passage, monotonic=lambda: self.maintenant)
+        with mock.patch.object(mb, "time", horloge):
+            mb.suivre_les_liens(options, self.trace, lambda: None, self.pads, self.racine)
+
+    def gestes(self):
+        return [
+            (ligne["evenement"], ligne.get("place"))
+            for ligne in map(json.loads, self.trace.chemin.read_text().splitlines())
+            if ligne["evenement"] in ("branchee", "debranchee", "retiree-pour-l-ordre")
+        ]
+
+    def finir(self):
+        self.moteur.kill()
+        self.moteur.wait()
+
+    def test_une_exception_rebranche_tout_avant_de_sortir(self):
+        """Le mode des liens comme celui des nœuds: un suiveur qui tombe pose les quatre
+        liens, jamais une place prise sans manette (mutant E de la relecture,
+        `finally: pass`, resté vert sur tous les essais d'avant)."""
+
+        class PanneError(Exception):
+            pass
+
+        def pendant(numero):
+            if numero == 1:
+                raise PanneError
+
+        with self.assertRaises(PanneError):
+            self.suivre(pendant)
+        self.assertEqual(self.passages, [["event13"]], "seule la place 2 était branchée")
+        self.assertEqual(self.liens(), ["event10", "event12", "event13", "event9"])
 
 
 if __name__ == "__main__":

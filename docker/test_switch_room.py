@@ -1015,6 +1015,35 @@ class RoomOrphans(unittest.TestCase):
                 )
         self.assertEqual(host.commands, [])
 
+    def test_unplugging_by_link_with_one_controller_is_refused_before_any_container(self):
+        """ADR D85: the seat follower links four seats. A one-controller plan asking for it
+        would start the room, then the launcher would refuse with exit 150 and the reason
+        only in the slot (review of 2026-12-07). No plan does it; serve refuses it first."""
+        launch = module.EngineLaunch(
+            environment=[], mounts=[], command=["true"], controllers=1, manettes_par_liens=True
+        )
+        with Host() as host:
+            config = {"image": "sha256:essai", "engine": str(host.root)}
+            with self.assertRaisesRegex(ValueError, "needs the four controllers"):
+                module.serve(
+                    config, host.root / "jeu.xci", host.slot, host.pads, launch, lambda _s: None
+                )
+        self.assertEqual(host.commands, [])
+
+    def test_the_twin_one_controller_without_links_passes_that_check(self):
+        """The Switch 2's single pad, plugged by its host path: not refused by that rule."""
+        launch = module.EngineLaunch(environment=[], mounts=[], command=["true"], controllers=1)
+        with Host(statuses=[None], capture_life=1e9, stdin_after=1001.0) as host:
+            module.serve(
+                {"image": "sha256:essai", "engine": str(host.root)},
+                host.root / "jeu.xci",
+                host.slot,
+                host.pads,
+                launch,
+                lambda _s: None,
+            )
+        self.assertTrue(any(a[:2] == ["docker", "run"] for kind, a, _o in host.commands))
+
 
 class EngineLog(unittest.TestCase):
     """RYU-4: Ryubing dates its lines from a stopwatch reset at launch.

@@ -22,10 +22,16 @@ cache="${XDG_CACHE_HOME:-$HOME/.cache}/rpcs3"
 qt_x11
 tourner "$cache/RPCS3.log"
 # Après le rangement du journal d'hier: le suiveur lit les liaisons de CE départ.
+# Un journal d'hier sans ligne d'arrêt (départ tué) lui donnerait l'`Init` et les
+# quatre « connected » d'hier: il débrancherait les places libres avant le nouvel
+# `Init`, et elles ne se lieraient plus de la partie (relecture du 7 décembre 2026).
 # S'il refuse (devices.json illisible, nœud absent), les quatre manettes restent
-# branchées, comme avant D85, et la partie part: sa raison est dans
+# branchées, comme avant D85, et la partie part: une ligne sur la sortie de la
+# salle le dit, comme shadps4.sh et xenia.sh, et sa raison est dans
 # manettes-branchees.err.
-manettes_branchees noeuds --journal-moteur "$cache/RPCS3.log" || true
+if ! manettes_branchees noeuds --journal-moteur "$cache/RPCS3.log"; then
+    echo "manettes branchées: le suiveur des places a refusé, les quatre manettes restent branchées pour le jeu (voir manettes-branchees.err)" >&2
+fi
 captures
 textes=(--texte config="$reglages/config.yml")
 # Le mode de shaders APPLIQUÉ, lu dans le journal sur toute la partie: l'adaptateur
@@ -36,12 +42,13 @@ verifies=(--reglage "Shader Mode" '^  Shader Mode: (.*)$' "Async Recompiler (mul
     "risque de blocage de la carte graphique partagée (ADR D72)"
     "le mode de shaders appliqué n'est pas vérifié (ADR D72)")
 # « Keep pads connected: false », le défaut de RPCS3 (system_config.h:304 de la
-# 26c0f450), que la salle n'écrit pas: le débranchement de D85 n'existe que
-# par lui. Vrai, RPCS3 garde une manette « connectée » pour le jeu quand son
-# nœud devient illisible (PadHandler.cpp:883-894): les places libres resteraient
-# branchées, et LittleBigPlanet ferait entrer quatre Sackboy. Signalé sans
-# arrêter la partie, comme le mode de shaders: c'est ce qui se passait avant
-# D85, et la base des réglages par jeu du 30 novembre 2026 ne le nomme pas.
+# 26c0f450): le débranchement de D85 n'existe que par lui. Vrai, RPCS3 garde une
+# manette « connectée » pour le jeu quand son nœud devient illisible
+# (PadHandler.cpp:883-894): les places libres resteraient branchées, et
+# LittleBigPlanet ferait entrer quatre Sackboy. L'adaptateur l'écrit dans
+# config.yml et le retire de tout réglage par jeu (CLES_IMPOSEES); le garde le
+# vérifie encore, second filet si un fichier venait le défaire. Signalé sans
+# arrêter la partie, comme le mode de shaders: c'est ce qui se passait avant D85.
 verifies+=(--reglage "Keep pads connected" '^  Keep pads connected: (.*)$' "false"
     "les manettes des places libres restent branchées pour le jeu (ADR D85)"
     "le débranchement des places libres n'est pas vérifié (ADR D85)")
@@ -95,6 +102,13 @@ fi
 recu rpcs3 "$rpcs3" "${textes[@]}" \
     --ligne firmware="$reglages/dev_flash/vsh/etc/version.txt" \
     --empreinte manettes="$reglages/input_configs/global/salle.yml"
+# Une place que l'`Init` de RPCS3 n'a pas liée (« evdev add_device in
+# bindPadToDevice failed », jumeau rouge E0 du labo du mécanisme): un nœud du
+# suiveur encore en 0000 à cet instant. Elle n'aura pas de manette de la partie,
+# même prise ensuite. Noté dans garde.json, la partie continue. « add_motion_device
+# in bindPadToDevice failed » vient à chaque départ (pas de capteur de mouvement):
+# le motif ne le prend pas.
 lancer rpcs3-horodate.log --suivre "$cache/RPCS3.log" \
     --motif '^·F ' --motif "with cli argument failed" "${verifies[@]}" \
+    --avertir 'evdev add_device in bindPadToDevice failed for device .*' \
     --reglage-delai "${NEL3AB_RPCS3_MODE_S:-60}" -- "$rpcs3" "$@"

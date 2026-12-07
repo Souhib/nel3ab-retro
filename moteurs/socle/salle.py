@@ -195,6 +195,12 @@ def serve(
     launch = launch() if callable(launch) else launch
     if launch.controllers not in (1, 4):
         raise ValueError("A room must launch one or four controllers")
+    # The seat follower links four seats from `seats` and devices.json (ADR D85): with
+    # one controller it would refuse in the engine's launcher, the game would not start
+    # (exit 150), and the reason would sit in the slot. No plan asks for it; refused here,
+    # before any container, with its reason.
+    if launch.manettes_par_liens and launch.controllers != 4:
+        raise ValueError("Unplugging empty seats by link needs the four controllers")
     # Le porteur de l'espace réseau du moteur (ADR D81), vérifié avant room_held et avant
     # tout `docker run`: son réseau doit être interne, à la passerelle isolée. Sans
     # porteur, rien de ceci ne s'exécute et le moteur garde `--network none`. Chaque

@@ -3,7 +3,7 @@
 
     python3 garde.py --journal F --pid N --etat F [--motif RE]... [--avertir RE]...
         [--suivre F] [--reglage NOM RE ATTENDU ECART MANQUE]... [--reglage-delai S]
-        [--reglage-delai-de NOM S]...
+        [--reglage-delai-de NOM S]... [--suiveur-des-places PID DEPART]
 
 Lit la sortie du moteur sur l'entrée standard. Chaque ligne repart telle quelle
 vers la sortie (le journal du conteneur, que `keep_crash` garde quand le moteur
@@ -62,6 +62,18 @@ ligne, est dit, et la partie continue avec ce que RPCS3 a choisi.
 connexion à RPCN d'une salle LittleBigPlanet en ligne vient bien après la
 configuration au premier départ d'un emplacement, qui compile (1:08 et 3:08 au
 labo final du 7 décembre 2026), quand le mode de shaders se lit en 0,1 s.
+
+POURQUOI le suiveur des places. `--suiveur-des-places PID DEPART` nomme le
+suiveur de manettes_branchees.py (ADR D85) que le lanceur a mis en place, par son
+numéro et son heure de départ (le champ 22 de /proc/PID/stat, qui distingue un
+numéro resservi). Un suiveur qui finit avant le moteur ne suit plus `seats`: tué
+par un signal, il laisse les nœuds ou les liens comme ils étaient, et une place
+prise ensuite n'aurait pas de manette pour le jeu; sorti sur une exception, il a
+tout rebranché, et le jeu revoit les quatre manettes d'avant D85. Le garde le
+note dans `--etat` et le dit sur la sortie, une fois; la partie continue. Le
+suiveur ne finit de lui-même qu'APRÈS le moteur (il attend sa fin), et le garde
+regarde le moteur après le suiveur: la fin d'une partie ne donne pas d'alerte.
+Relecture du 7 décembre 2026: avant, ce cas ne laissait aucune trace.
 
 `--etat` n'existe que si le garde a quelque chose à dire. `avertissements`
 liste les lignes notées (heure UTC, ligne entière, source); `signal`, `ligne`,
@@ -202,6 +214,16 @@ class Garde:
             ):
                 self.dire(f"garde: RPCS3 n'a écrit aucune ligne « {nom} » {quand}: {manque}")
 
+    def suiveur_parti(self, pid: int) -> None:
+        """Le suiveur des places a fini avant le moteur: noté, et dit une fois."""
+        texte = "le suiveur des places s'est arrêté avant le moteur"
+        if self.noter(texte, texte, "garde", suiveur=pid):
+            self.dire(
+                f"garde: {texte}: prendre ou quitter une place ne change plus rien pour le "
+                "jeu, les manettes restent comme il les a laissées (ADR D85, voir "
+                "manettes-branchees.err)"
+            )
+
     def dire(self, texte: str) -> None:
         """Une ligne sur la sortie du moteur: le journal du conteneur la garde, la
         capture de la boîte noire et `plantages/` aussi."""
@@ -272,6 +294,34 @@ def suivre(garde: Garde, chemin: Path) -> None:
                 time.sleep(PAS)
 
 
+def depart_du_processus(pid: int) -> int | None:
+    """L'heure de départ de `pid` (champ 22 de /proc/PID/stat, en tops d'horloge), ou None
+    s'il n'existe plus ou n'est plus qu'un zombie."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    champs = stat.rpartition(")")[2].split()
+    if champs[:1] == ["Z"]:
+        return None
+    return int(champs[19])
+
+
+def veiller_le_suiveur(garde: Garde, pid: int, depart: int) -> None:
+    """Le suiveur des places tant que le moteur vit: dit une fois s'il part avant lui.
+
+    Le suiveur d'abord, le moteur ensuite: un suiveur qui finit normalement a vu le
+    moteur fini, et le garde le voit fini aussi."""
+    while True:
+        if depart_du_processus(pid) != depart:
+            if garde.vivant():
+                garde.suiveur_parti(pid)
+            return
+        if not garde.vivant():
+            return
+        time.sleep(PAS)
+
+
 def principal() -> int:
     analyse = argparse.ArgumentParser()
     analyse.add_argument("--journal", type=Path, required=True)
@@ -290,6 +340,9 @@ def principal() -> int:
     analyse.add_argument("--reglage-delai", type=float, default=60.0)
     analyse.add_argument(
         "--reglage-delai-de", nargs=2, action="append", default=[], metavar=("NOM", "S")
+    )
+    analyse.add_argument(
+        "--suiveur-des-places", nargs=2, type=int, metavar=("PID", "DEPART"), default=None
     )
     options = analyse.parse_args()
     noms = {nom for nom, *_ in options.reglage}
@@ -312,6 +365,10 @@ def principal() -> int:
     if options.suivre is not None:
         suiveur = threading.Thread(target=suivre, args=(garde, options.suivre), daemon=True)
         suiveur.start()
+    if options.suiveur_des_places is not None:
+        threading.Thread(
+            target=veiller_le_suiveur, args=(garde, *options.suiveur_des_places), daemon=True
+        ).start()
     minuteries = []
     for delai in sorted(set(delais.values())):
         concernes = frozenset(nom for nom, son_delai in delais.items() if son_delai == delai)

@@ -30,7 +30,7 @@ nel3ab-labo/manettes-branchees/labo-mecanisme/rapport.md).
   quatre nœuds lisibles jusqu'à ce que RPCS3 les ait liés (les quatre lignes « Evdev
   device N connected » après « Using input configuration »), et les rouvre tous dès que
   le programme s'arrête pour en lancer un autre (exitspawn: « _sys_process_exit2( »,
-  « exitspawn( », « SYS: Stopping emulator »). Black Ops II a fait son nouvel `Init`
+  « SYS: Stopping emulator »). Black Ops II a fait son nouvel `Init`
   1,2 à 1,9 s après; un suiveur qui attendait l'`Init` pour rouvrir a perdu les places 2
   à 4 pour toute la suite (jumeau rouge E0). Le `chmod` vise le nœud du conteneur, un
   autre inode que celui de l'hôte, qui reste en 0600. Il suivrait un lien, et c'est sans
@@ -46,8 +46,10 @@ nel3ab-labo/manettes-branchees/labo-mecanisme/rapport.md).
   mène qu'à un nœud que le moteur tient déjà: aucun clavier, aucune souris, aucune
   manette réelle de la machine (pads.py:2-6).
 
-Le processus rend la main au lanceur dès que le suiveur est en place: sortie 0, ou 1 avec
-la raison sur sa sortie d'erreur, que le lanceur garde dans l'emplacement. En `liens`,
+Le processus rend la main au lanceur dès que le suiveur est en place: sortie 0, avec sur sa
+sortie le numéro et l'heure de départ du fils qui suit (« PID DEPART », pour le garde du
+lanceur, qui dit si ce fils finit avant le moteur), ou 1 avec la raison sur sa sortie
+d'erreur, que le lanceur garde dans l'emplacement. En `liens`,
 « en place » veut dire les liens de `seats` posés: le lanceur refuse le départ sinon, un
 moteur SDL sans lien n'aurait aucune manette. En `noeuds`, les nœuds lus; un refus laisse
 les quatre manettes branchées, comme avant D85. Son fils suit ensuite la partie toutes les
@@ -100,13 +102,18 @@ INIT = "Input: Using input configuration"
 #: Une manette liée par cet `Init`, ou rouverte ensuite (« Evdev device 1 disconnected »
 #: ne l'est pas: le numéro est suivi de « disconnected »).
 LIEE = re.compile(r"Input: Evdev device ([0-9]+) connected\s*$")
-#: L'arrêt du programme: un exitspawn ou la fin de la partie. BO2 a écrit les deux
-#: premières lignes de ce genre au labo (E1) et en production: « _sys_process_exit2( »
-#: puis « SYS: Stopping emulator... ». « exitspawn( » vient de la v2 du labo, qui l'a
-#: lu sans jamais le voir: un appel d'une fonction d'exitspawn, s'il est écrit. Les
-#: lignes d'import et d'export du départ (« sys_game_process_exitspawn2 » sans
-#: parenthèse) n'en sont pas: F1 et G1 n'ont réagi qu'à l'arrêt de fin.
-ARRETS = ("_sys_process_exit2(", "exitspawn(", "SYS: Stopping emulator")
+#: L'arrêt du programme: un exitspawn ou la fin de la partie. BO2 a écrit ces deux
+#: lignes au labo (E1) et en production: « _sys_process_exit2( » puis « SYS: Stopping
+#: emulator... ». Tout exitspawn écrit la première, que liblv2 tourne en LLE (le défaut,
+#: PPUModule.cpp:2686: l'appel système, sys_process.cpp:397) ou en HLE (`exitspawn`
+#: finit par `_sys_process_exit2`, sys_game_.cpp:143), et la seconde suit (System.cpp:3666).
+#: POURQUOI pas « exitspawn( », le motif de la v2 du labo, retiré le 7 décembre 2026 sur
+#: la relecture: en HLE, il trouvait aussi « _sys_process_atexitspawn(0x…) »
+#: (sysPrxForUser.cpp:38), une simple inscription au début d'un jeu, et le suiveur aurait
+#: rouvert les quatre nœuds pour toute la partie; il n'ajoutait rien aux deux lignes
+#: ci-dessus. Les lignes d'import et d'export du départ (« sys_game_process_exitspawn2 »
+#: sans parenthèse) n'en sont pas non plus: F1 et G1 n'ont réagi qu'à l'arrêt de fin.
+ARRETS = ("_sys_process_exit2(", "SYS: Stopping emulator")
 #: Une manette que l'`Init` n'a pas pu lier (E0, nœud illisible): notée, rien de plus.
 #: « add_motion_device » échoue à chaque départ (pas de capteur de mouvement): pas elle.
 NON_LIEE = "evdev add_device in bindPadToDevice failed"
@@ -354,7 +361,11 @@ def suivre_les_noeuds(
     liaison = Liaison()
     journal = JournalSuivi(Path(options.journal_moteur))
     trace.noter(
-        "debut", mode="noeuds", noeuds=[str(c) for c in noeuds.chemins.values()], uid=os.getuid()
+        "debut",
+        mode="noeuds",
+        noeuds=[str(c) for c in noeuds.chemins.values()],
+        uid=os.getuid(),
+        pid=os.getpid(),
     )
     en_place()
     try:
@@ -443,6 +454,7 @@ def suivre_les_liens(
         mode="liens",
         liens={place: str(lien) for place, (lien, _cible) in liens.liens.items()},
         uid=os.getuid(),
+        pid=os.getpid(),
     )
     try:
         # Le premier passage doit réussir en entier: un /dev/input où le suiveur ne peut
@@ -488,8 +500,15 @@ def suivre(options: argparse.Namespace, en_place: Callable[[], None]) -> None:
         suivre_les_liens(options, trace, en_place, pads, racine)
 
 
-def attendre_le_fils(lecture: int, delai: float) -> int:
-    """Le père: 0 quand le fils dit qu'il est en place, 1 s'il meurt avant ou tarde."""
+def depart_du_processus(pid: int) -> str:
+    """L'heure de départ de `pid`, le champ 22 de /proc/PID/stat (en tops d'horloge): avec
+    le numéro, elle désigne CE processus, même si le numéro resservait."""
+    return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[19]
+
+
+def attendre_le_fils(lecture: int, delai: float, fils: int) -> int:
+    """Le père: 0 quand le fils dit qu'il est en place, après avoir écrit « PID DEPART »
+    du fils sur sa sortie; 1 s'il meurt avant ou tarde."""
     prets, _, _ = select.select([lecture], [], [], delai)
     if not prets:
         sys.stderr.write(f"manettes branchées: suiveur pas en place en {delai:g} s\n")
@@ -497,16 +516,27 @@ def attendre_le_fils(lecture: int, delai: float) -> int:
     if os.read(lecture, 1) != b"1":
         sys.stderr.write("manettes branchées: suiveur sorti avant d'être en place\n")
         return 1
+    try:
+        depart = depart_du_processus(fils)
+    except OSError:
+        sys.stderr.write("manettes branchées: suiveur sorti juste après sa mise en place\n")
+        return 1
+    sys.stdout.write(f"{fils} {depart}\n")
     return 0
 
 
 def principal(arguments: list[str] | None = None) -> int:
     options = analyser(arguments)
     lecture, ecriture = os.pipe()
-    if os.fork():
+    fils = os.fork()
+    if fils:
         os.close(ecriture)
-        return attendre_le_fils(lecture, DELAI_EN_PLACE)
+        return attendre_le_fils(lecture, DELAI_EN_PLACE, fils)
     os.close(lecture)
+    # Le fils écrit sur la sortie d'erreur, jamais sur la sortie du père: le lanceur la lit
+    # jusqu'à sa fin (`suiveur=$(...)`, commun.sh), et un fils qui la garderait ouverte le
+    # bloquerait jusqu'à la fin de la partie, avant même le départ du moteur.
+    os.dup2(2, 1)
 
     def en_place() -> None:
         nonlocal ecriture

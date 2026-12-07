@@ -6,8 +6,8 @@
  "horodatage": 1796054024,
  "horodatage_utc": "2026-11-30T15:53:44Z",
  "entrees_de_l_original": 2299,
- "regle": "Chaque ligne dont la clé est l'une de « Renderer », « Shader Mode », « Internet enabled », « DNS address », « IP swap list », « UPNP Enabled », « PSN status », « Clans Enabled » part, à toute profondeur et dans toute section; un en-tête qui n'a plus rien sous lui part aussi; une entrée qui n'a plus rien quitte la base (« vides »). Aucune entrée gardée ne contient plus ces noms, ni comme clé ni ailleurs.",
- "pourquoi": "La salle PS3 impose « Renderer: Vulkan » et « Shader Mode: Async Recompiler (multi-threaded) » dans config.yml (ADR D72, D10): les modes avec interpréteur ont bloqué la carte graphique partagée 6 fois sur 6 le 2 décembre 2026. Une salle LittleBigPlanet en ligne impose aussi les six clés de sa section Net (ADR D81): une entrée qui les changerait la ferait partir hors ligne. RPCS3 applique custom_configs/config_<titre>.yml après config.yml: une entrée qui garderait ces clés déferait la règle.",
+ "regle": "Chaque ligne dont la clé est l'une de « Renderer », « Shader Mode », « Keep pads connected », « Internet enabled », « DNS address », « IP swap list », « UPNP Enabled », « PSN status », « Clans Enabled » part, à toute profondeur et dans toute section; un en-tête qui n'a plus rien sous lui part aussi; une entrée qui n'a plus rien quitte la base (« vides »). Aucune entrée gardée ne contient plus ces noms, ni comme clé ni ailleurs.",
+ "pourquoi": "La salle PS3 impose « Renderer: Vulkan » et « Shader Mode: Async Recompiler (multi-threaded) » dans config.yml (ADR D72, D10): les modes avec interpréteur ont bloqué la carte graphique partagée 6 fois sur 6 le 2 décembre 2026. Une salle LittleBigPlanet en ligne impose aussi les six clés de sa section Net (ADR D81): une entrée qui les changerait la ferait partir hors ligne. « Keep pads connected: false » aussi (ADR D85): vrai, une place libre resterait une manette branchée pour le jeu. RPCS3 applique custom_configs/config_<titre>.yml après config.yml: une entrée qui garderait ces clés déferait la règle.",
  "retires": {
   "BLES00884": [
    "Video/Renderer: OpenGL"

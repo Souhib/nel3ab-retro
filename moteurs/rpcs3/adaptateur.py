@@ -566,18 +566,30 @@ A_FUSIONNER = re.compile(r"patch_[^/]*\.farc")
 #: Une APP_VER de PARAM.SFO, « 01.26 »: cumulative.txt en porte les chiffres, « 0126 ».
 APP_VER = re.compile(r"[0-9]{2}\.[0-9]{2}")
 
-#: essais/ps3-jeu/plans/config-async.yml, tel quel.
-CONFIG_YML = "Video:\n  Renderer: Vulkan\n  Shader Mode: Async Recompiler (multi-threaded)\n"
+#: essais/ps3-jeu/plans/config-async.yml, tel quel, plus « Keep pads connected: false »
+#: (ADR D85, 7 décembre 2026). C'est le défaut de RPCS3 (system_config.h:304 de la
+#: 26c0f450), et le débranchement des places libres n'existe que par lui: vrai, RPCS3
+#: garde une manette « connectée » pour le jeu quand son nœud devient illisible
+#: (PadHandler.cpp:883-894), et LittleBigPlanet ferait entrer quatre Sackboy. Écrit
+#: plutôt que seulement vérifié (relecture du 7 décembre 2026): une autre valeur devient
+#: impossible au lieu d'être signalée. Le garde de rpcs3.sh la vérifie encore, second
+#: filet si un fichier venait la défaire.
+CONFIG_YML = (
+    "Video:\n  Renderer: Vulkan\n  Shader Mode: Async Recompiler (multi-threaded)\n"
+    "Input/Output:\n  Keep pads connected: false\n"
+)
 #: Les clés de CONFIG_YML et de NET_YML, qu'aucun réglage par jeu ne peut défaire: RPCS3
 #: applique custom_configs/config_<titre>.yml APRÈS config.yml (System.cpp:1813-1840
 #: de la 26c0f450). Un essai les tient égales aux clés de ces deux textes. Les six clés
 #: Net (ADR D81): une entrée qui couperait Internet ou changerait de serveur PSN ferait
 #: partir hors ligne une salle LittleBigPlanet que l'adaptateur a mise en ligne. La base
 #: du 30 novembre 2026 n'en nomme aucune (relu le 7 décembre 2026): la filtrer ne change
-#: aucune entrée.
+#: aucune entrée. « Keep pads connected » (ADR D85): la base n'en nomme aucune non plus
+#: (relu le 7 décembre 2026).
 CLES_IMPOSEES = (
     "Renderer",
     "Shader Mode",
+    "Keep pads connected",
     "Internet enabled",
     "DNS address",
     "IP swap list",

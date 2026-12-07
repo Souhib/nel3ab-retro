@@ -26,7 +26,8 @@ Recompiler (multi-threaded), parce que les modes avec interpréteur ont bloqué
 la carte graphique partagée 6 fois sur 6 le 2 décembre 2026 (ADR D72, D10).
 Depuis le 7 décembre 2026, aussi les six clés de la section Net qu'une salle
 LittleBigPlanet en ligne écrit (ADR D81); la base du 30 novembre n'en nommait
-aucune, et aucune entrée n'a changé.
+aucune, et aucune entrée n'a changé. Depuis le soir du même jour, « Keep pads
+connected: false » (ADR D85), que la base ne nommait pas non plus.
 Les réglages d'un jeu s'appliquent APRÈS `config.yml` et les déferaient: la
 base du 30 novembre 2026 donne un Shader Mode à 36 entrées (28 « Legacy
 Recompiler (single-threaded) », 8 « Async Recompiler with Shader
@@ -106,7 +107,9 @@ POURQUOI = (
     "(multi-threaded) » dans config.yml (ADR D72, D10): les modes avec interpréteur ont "
     "bloqué la carte graphique partagée 6 fois sur 6 le 2 décembre 2026. Une salle "
     "LittleBigPlanet en ligne impose aussi les six clés de sa section Net (ADR D81): une "
-    "entrée qui les changerait la ferait partir hors ligne. RPCS3 applique "
+    "entrée qui les changerait la ferait partir hors ligne. « Keep pads connected: false » "
+    "aussi (ADR D85): vrai, une place libre resterait une manette branchée pour le jeu. "
+    "RPCS3 applique "
     "custom_configs/config_<titre>.yml après config.yml: une entrée qui garderait ces clés "
     "déferait la règle."
 )

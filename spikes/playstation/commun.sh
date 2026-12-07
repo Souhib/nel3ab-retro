@@ -86,15 +86,19 @@ captures() {
 # Le suiveur des places (ADR D85) rend la main quand il est en place, puis suit
 # la partie jusqu'à la fin de CE processus, que `exec` garde pour le moteur. Sa
 # trace est rangée comme les journaux du moteur; ses erreurs restent dans
-# l'emplacement, jamais dans /dev/null. Rend le code du suiveur: à l'appelant de
-# dire ce qu'un refus coûte.
+# l'emplacement, jamais dans /dev/null, et ne sont jamais rangées: chaque départ
+# y ajoute les siennes. Rend le code du suiveur: à l'appelant de dire ce qu'un
+# refus coûte. En place, il écrit « PID DEPART » de son fils, gardé dans
+# `suiveur`: `lancer` le donne au garde, qui dit si ce fils finit avant le
+# moteur (relecture du 7 décembre 2026: un suiveur tué ne laissait aucune trace).
+suiveur=
 manettes_branchees() {
     local mode=$1
     shift
     tourner "$run_data/manettes-branchees.jsonl"
-    python3 "$sonde/manettes_branchees.py" "$mode" --pid $$ \
+    suiveur=$(python3 "$sonde/manettes_branchees.py" "$mode" --pid $$ \
         --trace "$run_data/manettes-branchees.jsonl" "$@" \
-        >> "$run_data/manettes-branchees.err" 2>&1
+        2>> "$run_data/manettes-branchees.err")
 }
 
 # Les manettes d'un moteur SDL (shadPS4), débranchées par lien quand la salle
@@ -134,6 +138,12 @@ lancer() {
     fifo=$(mktemp -u "${XDG_RUNTIME_DIR:-/tmp}/moteur-sortie.XXXXXX")
     mkfifo "$fifo"
     rm -f "$run_data/garde.json"
+    # Le suiveur des places, s'il est en place: deux nombres, rien d'autre ne passe
+    # au garde (un garde qui refuserait ses arguments laisserait le moteur sans
+    # lecteur de sa sortie).
+    if [[ $suiveur =~ ^[0-9]+\ [0-9]+$ ]]; then
+        garde+=(--suiveur-des-places ${suiveur% *} ${suiveur#* })
+    fi
     python3 "$ici/garde.py" --journal "$run_data/$horodate" --pid $$ \
         --etat "$run_data/garde.json" "${garde[@]}" < "$fifo" &
     if [ "${NEL3AB_MANGOHUD:-0}" = 1 ]; then

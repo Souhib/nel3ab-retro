@@ -493,6 +493,7 @@ class ReglagesDuJeu(unittest.TestCase):
                 "DNS address",
                 "IP swap list",
                 "Internet enabled",
+                "Keep pads connected",
                 "PSN status",
                 "Renderer",
                 "Shader Mode",

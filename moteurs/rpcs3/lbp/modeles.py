@@ -40,6 +40,10 @@ moitié écrit n'existe jamais sous son nom. Il contient le dossier `<titre>_USE
 et `manifeste.json` (`{"fichiers": {"<chemin relatif>": "<sha256>"}}`, chemins
 relatifs au dossier du titre), puis il est relu et comparé au manifeste. Un
 modèle qui existe déjà n'est jamais réécrit : un modèle figé se retire à la main.
+Il est relu contre son manifeste et gardé, et seuls les modèles qui manquent sont
+construits : après un passage coupé (une source fausse, un processus tué), la
+même commande reprend là où il s'est arrêté. Un modèle déjà là qui ne tient plus
+son manifeste arrête tout, sans rien construire de plus.
 """
 
 import argparse
@@ -287,8 +291,35 @@ def construire_un(
     }
 
 
+def construire(
+    sortie: Path,
+    sources: dict[str, Path],
+    archive: Path,
+    magasin: Path,
+    lune: list[int],
+    journal: commun.Journal,
+) -> None:
+    """Les trois modèles dans `sortie`. Un modèle déjà là est vérifié et gardé; seuls ceux
+    qui manquent sont construits, dans l'ordre de `commun.TITRES`."""
+    sortie.mkdir(parents=True, exist_ok=True)
+    for jeu, titre in commun.TITRES.items():
+        final = sortie / titre
+        if final.is_symlink() or (final.exists() and not final.is_dir()):
+            raise ModeleError(f"{final} n'est pas un dossier de modèle")
+        if final.exists():
+            verifier_modele(final)
+            journal(etape="modele", jeu=jeu, titre=titre, etat="deja-la-verifie")
+            continue
+        fait = construire_un(jeu, sources[jeu], sortie, archive, magasin, lune)
+        journal(etape="modele", etat="construit", **fait)
+
+
 def verifier_modele(dossier: Path) -> None:
-    """Chaque fichier du modèle est au manifeste avec son empreinte, et rien d'autre n'y est."""
+    """Chaque fichier du modèle est au manifeste avec son empreinte, et rien d'autre n'y est.
+    Un lien n'y est jamais lu: le modèle est une copie figée, pas un renvoi."""
+    liens = [c for c in dossier.rglob("*") if c.is_symlink()]
+    if liens:
+        raise ModeleError(f"le modèle {dossier} tient un lien : {liens[0]}")
     manifeste = json.loads((dossier / MANIFESTE).read_text())["fichiers"]
     presents = {
         chemin.relative_to(dossier).as_posix()
@@ -334,17 +365,8 @@ def principal(arguments: list[str]) -> int:
             journal(etape="lune", nombre=choix["nombre"], par_jeu=choix["par_jeu"])
             return 0
         lune = lire_lune(options.lune)
-        options.sortie.mkdir(parents=True, exist_ok=True)
-        for jeu in commun.TITRES:
-            fait = construire_un(
-                jeu,
-                getattr(options, f"source_{jeu}"),
-                options.sortie,
-                options.archive,
-                options.magasin,
-                lune,
-            )
-            journal(etape="modele", **fait)
+        sources = {jeu: getattr(options, f"source_{jeu}") for jeu in commun.TITRES}
+        construire(options.sortie, sources, options.archive, options.magasin, lune, journal)
         return 0
     except (
         ModeleError,

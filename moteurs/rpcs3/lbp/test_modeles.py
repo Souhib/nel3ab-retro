@@ -12,6 +12,7 @@ prouve sur les modèles de production), ni que les profils sources n'ont jamais
 """
 
 import hashlib
+import io
 import json
 import os
 import stat
@@ -352,6 +353,75 @@ class Codecs(unittest.TestCase):
             profil_lune.poser(
                 essai.bigfart(), Path("/nulle/part"), Path("/nulle/part"), list(range(83))
             )
+
+
+class Reprise(Banc):
+    """`construire` relancé après un passage coupé reprend où il s'est arrêté (relecture du
+    7 décembre 2026: il refusait tout dès le premier modèle déjà là)."""
+
+    def setUp(self):
+        super().setUp()
+        self.niveaux = [self.niveau(100 + i, 1000 - i) for i in range(3)]
+        essai.archive(self.archive, self.niveaux)
+        self.sources = {
+            "lbp1": self.source("lbp1", "littlefart7", essai.littlefart("lbp1")),
+            "lbp2": self.source("lbp2", "littlefart3", essai.littlefart("lbp2")),
+            "lbp3": self.source("lbp3", "bigfart8", essai.bigfart()),
+        }
+        self.journal = commun.Journal(io.StringIO())
+
+    def construire(self):
+        modeles.construire(
+            self.sortie,
+            self.sources,
+            self.archive,
+            self.magasin,
+            [n["id"] for n in self.niveaux],
+            self.journal,
+        )
+
+    def test_apres_une_source_fausse_la_meme_commande_construit_ceux_qui_manquent(self):
+        lbp2 = self.sources["lbp2"]
+        (lbp2 / "USRDIR/littlefart4").write_bytes(essai.littlefart("lbp2"))
+        with self.assertRaisesRegex(modeles.ModeleError, "2 fichiers littlefart"):
+            self.construire()
+        self.assertEqual(sorted(p.name for p in self.sortie.iterdir()), ["BCES00141"])
+        avant = {
+            p: (p.read_bytes(), p.stat().st_mtime_ns)
+            for p in (self.sortie / "BCES00141").rglob("*")
+            if p.is_file()
+        }
+        os.unlink(lbp2 / "USRDIR/littlefart4")
+        self.construire()
+        self.assertEqual(
+            sorted(p.name for p in self.sortie.iterdir()), ["BCES00141", "BCES00850", "BCES01663"]
+        )
+        apres = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in avant}
+        self.assertEqual(apres, avant, "le modèle déjà là n'est pas réécrit")
+        etats = [ligne["etat"] for ligne in self.journal.lignes if ligne.get("etape") == "modele"]
+        self.assertEqual(etats, ["construit", "deja-la-verifie", "construit", "construit"])
+        for titre in ("BCES00141", "BCES00850", "BCES01663"):
+            modeles.verifier_modele(self.sortie / titre)
+
+    def test_jumeaux_un_modele_deja_la_abime_ou_un_lien_arrete_tout(self):
+        modeles.construire_un("lbp1", self.sources["lbp1"], self.sortie)
+        sfo = self.sortie / "BCES00141/BCES00141_USER1/PARAM.SFO"
+        os.chmod(sfo, 0o644)
+        sfo.write_bytes(b"autre")
+        with self.assertRaisesRegex(modeles.ModeleError, "empreinte"):
+            self.construire()
+        self.assertEqual(sorted(p.name for p in self.sortie.iterdir()), ["BCES00141"])
+        sfo.write_bytes(b"SFO lbp1")
+        modeles.verifier_modele(self.sortie / "BCES00141")
+        # Un fichier du manifeste remplacé par un lien vers les mêmes octets ailleurs: son
+        # empreinte est la bonne, seul le refus des liens le voit.
+        ailleurs = self.dossier / "ailleurs.sfo"
+        ailleurs.write_bytes(b"SFO lbp1")
+        sfo.unlink()
+        sfo.symlink_to(ailleurs)
+        with self.assertRaisesRegex(modeles.ModeleError, "tient un lien"):
+            self.construire()
+        self.assertEqual(sorted(p.name for p in self.sortie.iterdir()), ["BCES00141"])
 
 
 class Verification(Banc):

@@ -5225,6 +5225,8 @@ class AtelierRefus(unittest.TestCase):
             ),
             ("chemin relatif", {"comptes": "lbp/comptes"}, "absolute normalized path"),
             ("chemin qui remonte", {"modeles": "/srv/../etc"}, "absolute normalized path"),
+            ("deux barres en tête", {"comptes": "//srv/comptes"}, "absolute normalized path"),
+            ("deux barres au milieu", {"modeles": "/srv//modeles"}, "absolute normalized path"),
             ("clé absente", {"dossier_correctif": None}, "absolute normalized path"),
         ):
             with self.subTest(cas=nom), tempfile.TemporaryDirectory() as temporaire:

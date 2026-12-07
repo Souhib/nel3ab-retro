@@ -3549,10 +3549,14 @@ class EnLigne(NamedTuple):
 
 
 def chemin_absolu(valeur: object, cle: str) -> Path:
-    """Un chemin absolu déjà normalisé (ni `..`, ni `//`, ni `/` final), ou un refus."""
+    """Un chemin absolu déjà normalisé (ni `..`, ni `//`, ni `/` final), ou un refus.
+
+    `normpath` garde deux barres en tête, que POSIX laisse à l'implémentation: elles sont
+    refusées à part, comme partout ailleurs dans le chemin."""
     if (
         not isinstance(valeur, str)
         or not valeur.startswith("/")
+        or valeur.startswith("//")
         or os.path.normpath(valeur) != valeur
     ):
         raise ValueError(f"lbp.json: {cle} must be an absolute normalized path, not {valeur!r}")

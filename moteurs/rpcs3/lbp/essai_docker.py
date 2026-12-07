@@ -6,7 +6,7 @@ fichier que nomme `NEL3AB_LBP_FAUX_ETAT`: ce sont les commandes `docker` et `ip`
 posent en tête du PATH quand ils lancent les vrais modules par `python3 -m`, comme l'unité.
 
 Ce que le faux joue, d'après Docker 29.3.0 au labo du 6 décembre 2026 (`serveur/journaux/
-reseau-inspect.json`) et ses messages: `version`, `ps`, `network ls|inspect|create`, `run`,
+reseau-inspect.json`) et ses messages: `version`, `ps`, `network ls|inspect|create|rm`, `run`,
 `exec` (pg_isready, pg_dump), `logs`, `stop`, `restart`, `rm`, `image inspect`; `ip -json -4
 route show table all` au format lu sur cette machine. La ligne de commande de Refresh (un
 `run --rm` étiqueté `cli`) ne réussit que si un PostgreSQL qui tourne a l'adresse de `db.json`
@@ -314,6 +314,26 @@ class FauxDocker:
                     }
                 )
             return 0, f"{reseaux[nom]['Id']}\n".encode(), ""
+        if argv[:1] == ["rm"] and len(argv) == 2:
+            if argv[1] not in reseaux:
+                return 1, b"", f"Error response from daemon: network {argv[1]} not found\n"
+            attaches = [
+                nom
+                for nom, c in self.etat["conteneurs"].items()
+                if c["etat"] == "running" and argv[1] in c["adresses"]
+            ]
+            if attaches:
+                return (
+                    1,
+                    b"",
+                    (
+                        "Error response from daemon: error while removing network: network "
+                        f"{argv[1]} id {reseaux[argv[1]]['Id']} has active endpoints "
+                        f'(name:"{attaches[0]}")\n'
+                    ),
+                )
+            del reseaux[argv[1]]
+            return 0, f"{argv[1]}\n".encode(), ""
         raise ValueError("network")
 
     def adresses_prises(self, reseau: str) -> set[str]:

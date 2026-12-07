@@ -33,7 +33,10 @@ Un service qui ne part pas ou ne répond pas arrête ce qui a été lancé, en g
 `arreter` arrête Refresh puis RPCN, écrit une copie `pg_dump` de la base dans `sauvegarde/`
 (décision 9: la copie NAS prend cette copie, jamais les fichiers vivants de PostgreSQL), puis
 arrête PostgreSQL. Chaque conteneur arrêté laisse son journal dans `journaux/` avant d'être
-retiré: ce qu'un service a dit doit survivre au départ suivant.
+retiré: ce qu'un service a dit doit survivre au départ suivant. Il retire enfin le réseau du jeu
+(`retirer_le_reseau_du_jeu`): une salle qui part pendant que les services sont arrêtés manque
+alors la condition 4 de l'adaptateur et part hors ligne d'elle-même, au lieu de chercher RPCN à
+une adresse muette. `demarrer` le recrée.
 
 Les trois commandes `import-*` sont celles de l'import des niveaux (`importer.py`, proposition
 3.9), qu'`outils.json` nomme (`preparer.py`, son seul écrivain). L'import tourne AVANT l'unité,
@@ -44,7 +47,9 @@ en 10.213.62.11, et Refresh à PostgreSQL en 10.213.63.10 (`db.json`). RPCN n'y 
 n'en a pas besoin. `import-demarrer` refuse tant qu'un service de l'unité tourne (deux
 PostgreSQL sur le même dossier de données), et `demarrer` refuse tant qu'un conteneur de
 l'import tourne. `import-redemarrer-refresh` redémarre le Refresh de l'import, dont le limiteur
-de publications vit en mémoire; `import-arreter` arrête les deux et garde leurs journaux.
+de publications vit en mémoire; `import-arreter` arrête les deux, garde leurs journaux et
+retire le réseau du jeu comme `arreter`. Pendant l'import, ce réseau existe et RPCN n'y est
+pas: une salle LittleBigPlanet qui part à ce moment passe la condition 4.
 
 Chaque conteneur: `--cap-drop=ALL`, `no-new-privileges`, le compte de la machine, une limite
 de processus et de mémoire, aucun port publié, l'image par empreinte et `--pull=never`: le
@@ -933,9 +938,39 @@ def arreter(
             dire({"arrete": POSTGRES.nom})
         except (EchecError, OSError) as faute:
             fautes.append(str(faute))
+    retirer_le_reseau_du_jeu(lancer)
     for faute in fautes:
         dire({"echec": faute})
     return ECHEC if fautes else 0
+
+
+def retirer_le_reseau_du_jeu(lancer: Executer) -> None:
+    """`nel3ab-lbp-jeu` retiré une fois les services arrêtés, s'il existe.
+
+    Docker refuse de retirer un réseau où un conteneur qui tourne est attaché: le porteur
+    d'une salle qui joue encore en ligne. Ce refus est toléré, pas une faute de l'arrêt: la
+    copie de la base et l'arrêt des services comptent plus. Il est dit sur la sortie
+    d'erreur, que le journal de l'unité garde: tant que le réseau reste, une salle qui part
+    passe la condition 4 et cherche des services arrêtés. Le départ suivant le recrée ou le
+    vérifie (`assurer_reseau`)."""
+    try:
+        if JEU.nom not in reseaux_existants(lancer):
+            return
+    except RefusError as refus:
+        sys.stderr.write(f"{JEU.nom} non retiré: {refus}\n")
+        sys.stderr.flush()
+        return
+    fini = lancer(["docker", "network", "rm", JEU.nom], 60)
+    if fini.returncode == 0:
+        dire({"reseau_retire": JEU.nom})
+        return
+    sys.stderr.write(
+        f"{JEU.nom} reste: Docker refuse de le retirer ({fini.returncode}: "
+        f"{(fini.stderr or '').strip()}). Un porteur de salle y est sans doute encore attaché; "
+        "jusqu'à son retrait, une salle LittleBigPlanet qui part le trouve et cherche des "
+        "services arrêtés.\n"
+    )
+    sys.stderr.flush()
 
 
 # --- L'import des niveaux -------------------------------------------------------------------
@@ -1035,6 +1070,8 @@ def import_arreter(
             dire({"arrete": service.nom})
         except (EchecError, OSError) as faute:
             fautes.append(str(faute))
+    # Comme après `arreter`: une salle qui part avant l'unité manque la condition 4.
+    retirer_le_reseau_du_jeu(lancer)
     for faute in fautes:
         dire({"echec": faute})
     return ECHEC if fautes else 0

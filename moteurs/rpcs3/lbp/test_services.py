@@ -19,8 +19,10 @@ réseaux. C'est le labo final (proposition, section 7).
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import http.server
+import io
 import ipaddress
 import json
 import shutil
@@ -611,6 +613,53 @@ class Arreter(Essai):
             ["a-garder.txt", *anciennes[3:], "refresh-20261208T032000Z.dump"],
         )
 
+    def arreter_avec_erreurs(self, docker: FauxDocker) -> tuple[int, str]:
+        erreurs = io.StringIO()
+        with contextlib.redirect_stderr(erreurs):
+            code = services.arreter(self.r, docker, maintenant=lambda: 1_796_700_000.0)
+        return code, erreurs.getvalue()
+
+    def test_l_arret_retire_le_reseau_du_jeu_apres_postgres_et_garde_celui_de_la_base(self):
+        """Services arrêtés, une salle qui part ne trouve plus le réseau (condition 4) et part
+        hors ligne d'elle-même. Le départ suivant le recrée."""
+        docker = self.demarre()
+        avant = len(docker.appels)
+        self.assertEqual(self.arreter_avec_erreurs(docker), (0, ""))
+        apres = docker.appels[avant:]
+        retrait = apres.index(["docker", "network", "rm", "nel3ab-lbp-jeu"])
+        self.assertLess(
+            apres.index(["docker", "stop", "--timeout=60", "nel3ab-lbp-postgres"]), retrait
+        )
+        self.assertEqual(sorted(docker.etat["reseaux"]), ["nel3ab-lbp-base"])
+        self.assertIn('"reseau_retire": "nel3ab-lbp-jeu"', self.sortie.getvalue())
+        self.assertEqual(self.demarrer(docker), 0)
+        self.assertEqual(sorted(docker.etat["reseaux"]), ["nel3ab-lbp-base", "nel3ab-lbp-jeu"])
+
+    def test_jumeau_un_porteur_encore_attache_garde_le_reseau_et_l_arret_reussit(self):
+        docker = self.demarre()
+        docker.etat["conteneurs"]["salle-3-moteur-porteur"] = {
+            "etat": "running",
+            "etiquettes": {"nel3ab.room": "3"},
+            "argv": [],
+            "adresses": {"nel3ab-lbp-jeu": "10.213.62.129"},
+            "volumes": {},
+            "journal": "",
+        }
+        code, erreurs = self.arreter_avec_erreurs(docker)
+        self.assertEqual(code, 0)
+        self.assertIn("nel3ab-lbp-jeu reste", erreurs)
+        self.assertIn("has active endpoints", erreurs)
+        self.assertIn("nel3ab-lbp-jeu", docker.etat["reseaux"])
+        # Les services, eux, sont arrêtés et la base copiée.
+        self.assertEqual(sorted(docker.etat["conteneurs"]), ["salle-3-moteur-porteur"])
+        self.assertEqual(len(list((self.r.etat / "sauvegarde").iterdir())), 1)
+
+    def test_un_reseau_deja_absent_n_est_ni_retire_ni_dit(self):
+        docker = self.demarre()
+        del docker.etat["reseaux"]["nel3ab-lbp-jeu"]
+        self.assertEqual(self.arreter_avec_erreurs(docker), (0, ""))
+        self.assertNotIn(["docker", "network", "rm", "nel3ab-lbp-jeu"], docker.appels)
+
     def test_dockerd_absent_a_l_arret_echoue(self):
         docker = faux_docker(dockerd=False)
         self.assertEqual(services.arreter(self.r, docker), services.ECHEC)
@@ -730,6 +779,8 @@ class Import(Essai):
                 "nel3ab-lbp-import-refresh-20261208T032000Z.log",
             ],
         )
+        # Le réseau du jeu part avec l'import, celui de la base reste.
+        self.assertEqual(sorted(docker.etat["reseaux"]), ["nel3ab-lbp-base"])
         # Le jumeau: rien à arrêter, rien d'échoué.
         self.assertEqual(services.import_arreter(self.r, docker), 0)
 

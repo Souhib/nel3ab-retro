@@ -47,6 +47,7 @@ from moteurs.rpcs3.lbp import (
     test_preparer,
 )
 from moteurs.rpcs3.lbp.essai_docker import FauxDocker
+from moteurs.socle import lancement
 
 DEPOT = Path(__file__).resolve().parents[3]
 VECTEURS = DEPOT / "core/crates/emulator/person-key-vectors.json"
@@ -464,6 +465,60 @@ class Outils(Essai):
         lances = [a for a in docker.appels if "--label=nel3ab.lbp=cli" in a]
         self.assertEqual(len(lances), 5)
         self.assertTrue(all(f"--network={services.BASE.nom}" in a for a in lances))
+
+
+# --- la chaîne entière: préparation, services, comptes, modèle, puis une salle ---------------
+
+
+class Chaine(test_modeles.Banc):
+    """Ce que la salle décide quand chaque chantier a fait sa part: en ligne quand les services
+    tournent, hors ligne par la condition 4 quand ils sont arrêtés (le réseau du jeu retiré)."""
+
+    def setUp(self):
+        super().setUp()
+        self.maison = Maison(self.dossier / "m")
+        self.assertEqual(self.maison.demarrer(), 0)
+        banc = essai.Banc()
+        self.addCleanup(banc.fermer)
+        config = commun.lire_config(self.maison.outils_json)
+        login, self.personne = vecteurs()[0]
+        code = comptes.synchroniser(
+            [comptes.Membre(login, "Souhib", 1, True, False)],
+            {},
+            config.comptes,
+            banc.relais,
+            banc.refresh.cli,
+            commun.Journal(_Tampon()),
+        )
+        self.assertEqual(code, 0)
+        modeles.construire_un(
+            "lbp1",
+            self.source("lbp1", "littlefart2", essai.littlefart("lbp1")),
+            self.maison.atelier().modeles,
+        )
+
+    def decider(self, emplacement: str):
+        slot = self.dossier / "etat/bces00611" / emplacement
+        slot.mkdir(parents=True, exist_ok=True)
+        contexte = self.maison.contexte("bces00611", slot)
+        with mock.patch.object(adaptateur, "executer", self.maison.docker):
+            return adaptateur.decider_l_atelier(contexte)
+
+    def test_en_ligne_puis_hors_ligne_par_la_condition_4_quand_les_services_s_arretent(self):
+        decision = self.decider(self.personne)
+        self.assertTrue(decision.en_ligne, decision.raison)
+        self.assertEqual(decision.compte.npid, "Souhib")
+        self.assertEqual(decision.modele.nom, "BCES00141_USER1")
+        self.assertEqual(decision.profil, "copie")
+        self.assertEqual(decision.atelier.reseau, services.JEU.nom)
+        with contextlib.redirect_stderr(io.StringIO()) as erreurs:
+            self.assertEqual(self.maison.servir(services.arreter), 0)
+        self.assertEqual(erreurs.getvalue(), "")
+        decision = self.decider(self.personne)
+        self.assertEqual((decision.condition, decision.raison), (4, lancement.RESEAU_ABSENT))
+        # Le jumeau: les services repartis, la salle repart en ligne.
+        self.assertEqual(self.maison.demarrer(), 0)
+        self.assertTrue(self.decider(self.personne).en_ligne)
 
 
 class ImportCommeLOutil(unittest.TestCase):

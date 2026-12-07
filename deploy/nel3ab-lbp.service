@@ -7,8 +7,11 @@
 #
 # Une unité `oneshot` qui reste active: `demarrer` lance les trois conteneurs,
 # attend qu'ils répondent, puis rend la main. Docker les garde en vie, pas ce
-# processus. `arreter` les arrête et écrit la copie `pg_dump` de la base que la
-# copie NAS emporte (décision 9, tools/abri.sh).
+# processus. `arreter` les arrête, écrit la copie `pg_dump` de la base que la
+# copie NAS emporte (décision 9, tools/abri.sh), puis retire le réseau du jeu:
+# une salle LittleBigPlanet qui part pendant l'arrêt part hors ligne d'elle-même.
+# Tant que l'unité tourne, la copie NAS demande en plus une copie de la base
+# sans rien arrêter, avant chaque passage (`services.py sauvegarder`).
 #
 # `Requires` et `After` docker.service, pour deux raisons:
 # - à l'arrêt de la machine, systemd arrête cette unité AVANT Docker (l'ordre
@@ -64,8 +67,9 @@ SuccessExitStatus=12
 # au labo du 6 décembre 2026, PostgreSQL a répondu en 2,2 s et Refresh en 2 s.
 TimeoutStartSec=900
 # `arreter`: les délais de `docker stop` (Refresh 30 s, RPCN 30 s, PostgreSQL
-# 60 s) et de la copie (120 s) font 240 s; le reste laisse passer les journaux
-# et les retraits. Un arrêt de la machine attend au plus 600 s.
+# 60 s), de la copie (120 s) et du retrait du réseau (60 s) font 300 s; le reste
+# laisse passer les journaux et les retraits. Un arrêt de la machine attend au
+# plus 600 s.
 TimeoutStopSec=600
 
 [Install]

@@ -192,6 +192,8 @@ COPIE_S = 120
 #: La durée de la synchronisation des comptes n'est pas connue (chantier Outils): elle borne
 #: seulement le départ de l'unité.
 SYNCHRONISATION_S = 300
+#: Le délai du retrait du réseau du jeu à l'arrêt: un plafond, pas une mesure.
+RETRAIT_RESEAU_S = 60
 #: Les copies gardées ici; la copie NAS garde l'historique (`tools/abri.sh`, sa rétention).
 COPIES_GARDEES = 5
 #: Le journal de Refresh a fait 139 312 octets en 80 minutes de labo, import de 62 niveaux et
@@ -989,7 +991,7 @@ def retirer_le_reseau_du_jeu(lancer: Executer) -> None:
         sys.stderr.write(f"{JEU.nom} non retiré: {refus}\n")
         sys.stderr.flush()
         return
-    fini = lancer(["docker", "network", "rm", JEU.nom], 60)
+    fini = lancer(["docker", "network", "rm", JEU.nom], RETRAIT_RESEAU_S)
     if fini.returncode == 0:
         dire({"reseau_retire": JEU.nom})
         return

@@ -948,7 +948,9 @@ class Unite(unittest.TestCase):
             + services.SYNCHRONISATION_S
         )
         self.assertGreater(int(self.valeur("Service", "TimeoutStartSec")), depart)
-        arret = sum(s.arret_s for s in services.SERVICES) + services.COPIE_S
+        arret = (
+            sum(s.arret_s for s in services.SERVICES) + services.COPIE_S + services.RETRAIT_RESEAU_S
+        )
         self.assertGreater(int(self.valeur("Service", "TimeoutStopSec")), arret)
 
 

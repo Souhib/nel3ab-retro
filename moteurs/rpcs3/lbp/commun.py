@@ -23,7 +23,9 @@ RPCN reçus au lancement : une demande ne choisit qu'un chemin.
 
 # La configuration des outils
 
-`~/.config/nel3ab/lbp/outils.json` par défaut, lu par `lire_config` :
+`~/.config/nel3ab/lbp/outils.json` par défaut, lu par `lire_config`, écrit par la
+préparation (`preparer.py`), son seul écrivain ; `test_contrats.py` éprouve l'un
+contre l'autre :
 
 - `refresh`, `rpcn` : l'URL de Refresh et l'hôte RPCN vus du réseau des jeux ;
 - `relais` : la commande qui lance le relais (une liste, jamais un texte passé
@@ -34,7 +36,8 @@ RPCN reçus au lancement : une demande ne choisit qu'un chemin.
 - `comptes`, `personnes`, `tailscaled` : le dossier des comptes, le fichier
   des pseudos du salon (lu seulement) et la socket de tailscaled ;
 - `import` (facultatif) : les commandes `demarrer`, `redemarrer_refresh` et
-  `arreter` des conteneurs propres à l'import.
+  `arreter` des conteneurs propres à l'import, les actions `import-*` des
+  services (`services.py`).
 """
 
 import argparse

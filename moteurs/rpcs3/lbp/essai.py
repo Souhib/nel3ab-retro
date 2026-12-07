@@ -318,6 +318,10 @@ class FauxRefresh:
         self.limiteur = Limiteur(horloge)
         self.redemarrages = 0
         self.pas_pret = 0
+        #: 380 demandes par 90 s (`RefreshGameServer.cs:144`) ; un essai peut le baisser.
+        self.global_max = 380
+        #: Appelé quand un mot de passe est posé par `resetPassword`, avant qu'il le soit.
+        self.observateur_reset = None
         self.demandes: list[tuple[str, str, int]] = []
         self.cli_appels: list[list[str]] = []
         self._verrou = threading.RLock()
@@ -473,7 +477,7 @@ class FauxRefresh:
         cookie = entetes.get("cookie", "")
         jeton_jeu = self.jetons_jeu.get(cookie.removeprefix("MM_AUTH=")) if cookie else None
         qui = qui_api or (jeton_jeu[0] if jeton_jeu else None) or adresse
-        if self.limiteur.viole("global", qui, 90, 380, 45):
+        if self.limiteur.viole("global", qui, 90, self.global_max, 45):
             return 429, "text/plain", b"You have been rate-limited."
         if chemin.startswith("/api/v3/"):
             return self._api(methode, chemin[len("/api/v3/") :], requete, corps, qui_api, adresse)
@@ -532,6 +536,8 @@ class FauxRefresh:
             cle = self.reinitialisations.pop(str(demande.get("resetToken")), None)
             if cle is None:
                 return self._erreur(401, "invalid reset token")
+            if self.observateur_reset is not None:
+                self.observateur_reset()
             self.utilisateurs[cle]["sha512"] = demande.get("passwordSha512")
             return self._json(200, {"success": True})
         if methode == "GET" and route.startswith("users/name/"):

@@ -8729,3 +8729,650 @@ read-only folder. A LittleBigPlanet 3 profile with its 61-level moon weighs
 **Deployment.** Merge into `main` with `git merge --ff-only` while no room
 container runs. Nothing to restart: each room reads its script and its
 modules at every start (`moteurs/socle`), so the next game uses the new code.
+
+**Merged, 2026-12-07.** `main` moved to 6027a0d by `git merge --ff-only`
+(fc0b94d, 84d284a, then 6027a0d for `CLAUDE.md`). The CI of 6027a0d
+(47729193454) went red in its `python` job, on
+`test_un_shutil_qui_ne_retire_pas_par_descripteur_ne_retire_rien`. The test
+switched off `shutil._use_fd_functions`, which works only before Python 3.13:
+Python 3.14 decides at import how `shutil` removes, so the test's copies were
+removed. The CI's `/usr/bin/python3` is 3.14; production runs 3.12.3.
+Reproduced locally: 3.14.7 red, 3.12.3 and 3.13 green. 626c8e3 makes `rmtree`
+itself refuse instead of a private detail of `shutil`: green on the three
+versions, and the « `except OSError` only » mutant stays red. CI 47729626602
+green, `porte` included. Nothing was restarted; each slot prunes at its next
+game.
+
+### D81: A LittleBigPlanet room plays online against a local, read-only level server through a porter container, with one account per tailnet person, 2026-12-07 (night)
+
+**Status.** Built on `chantier/atelier-lbp`, at 24851a2. Not merged into
+`main`, not in service. A final lab runs on a frozen copy of 24851a2 (« Final
+lab » below), and the owner gives his go after its report. On `main`
+nothing changes until then.
+
+**The owner's words.** On 2026-12-06 the owner asked for the community's
+best levels downloaded ahead of time, not one save per level, and for a
+local server with no internet rather than a public one (session notes, not a
+receipt). The level list came next: « Je valide la liste que tu as fait,
+tant que c'est ce qu'on a dit sur les 5000 coeurs ou plus » (14:26 UTC, 2,547
+levels, `selection-5000/liste-validee.json`), then « Je suis d'accord avec tes
+recommendations. Je ferai un essai plus tard a 4 manettes » (16:31 UTC: six
+incomplete levels removed, 2,541 kept, `liste-retenue.json`, SHA-256
+`fd020b65…`). Then: « Vas-y, prépare la proposition pour l'atelier LBP ». The
+proposal (`~/nel3ab-labo/playstation/essais/lbp-niveaux/proposition-atelier/proposition.md`,
+version 2 after an independent counter-reading) ended on fourteen questions.
+The owner answered them in the night of 6 to 7 December;
+`decisions-v3.md`, beside it, records the answers and the contracts between
+the work sites, and wins where the two differ:
+
+| Q | The owner's answer |
+|---|---|
+| 1 | The game patch, applied by RPCS3's patch system: yes. |
+| 2 | The services are always on: a systemd unit started with the machine. |
+| 3 | No publishing. Refresh is read-only, and a player's publication simply fails. Hearts, ratings and comments go with it (accepted). |
+| 4 | One account per tailnet person, created automatically on the operator's side (at the services' start, and by a tool), never by a room. |
+| 5 | The online name is the lobby nickname, cleaned. |
+| 6 | An « unlocked community » template starts each person's LittleBigPlanet save: copied once, never over an existing profile. |
+| 7 | The LittleBigPlanet 3 moon holds 61 levels: the most hearted, no adventure, no level with a missing file, shown to the owner before the go. |
+| 8 | LittleBigPlanet 2 gets `0x1fff`. |
+| 9 | NAS copy: yes, the level store and a `pg_dump`, never PostgreSQL's live files. |
+| 10 | Dive In is off (`EnableDiveIn` false). « on jouera qu'en local ». |
+| 11 | The three games go live together, once all three work. |
+| 12 | A room connects with the account of the person who launched the game. |
+| 13 | No moon for LittleBigPlanet 1 and 2. |
+| 14 | Prune the `backups/` copies, in a change of its own, before LittleBigPlanet goes live (D80). |
+
+Answer 12 meets a limit, measured in the code. A room script receives only
+`rom titre emplacement manettes` (`moteurs/socle/salle.py`, `principal`): for
+`debloquee`, and for `neuve` without a person, it cannot know who launched.
+Those games stay offline. A known person always plays in `joueur-<key>`, a new
+game included (`saves::folder_for`). Passing the launcher's identity to the
+script would change the worker and every room; it is left out of this work,
+and the owner is told so.
+
+**What the labs showed.** Five labs ran on 2026-12-06 under
+`~/nel3ab-labo/playstation/essais/lbp-niveaux/` (`base`, `serveur`, `profil`,
+`menus`, `ps4`), with RPCS3 0.0.44-20683 and a frozen copy of `main` 6ca377d.
+
+- **No way out.** A Docker network created `--internal`, with
+  `com.docker.network.bridge.gateway_mode_ipv4=isolated`, has no address on
+  the host side. With a default route added inside, 1.1.1.1 answers « No
+  route to host », ARP fails, and DNS to 8.8.8.8 gets no answer. Docker's
+  iptables rules were not read: that needs root.
+- **The patch is required, and the published one crashes LittleBigPlanet 3.**
+  Without a patch the game asks for Sony's host, and no request reaches
+  Refresh (twin n3). Patchwork 2.0-rc1's LittleBigPlanet 3 entry writes the
+  URL at 0x00d8429c and 0x00d842ec, inside our executable's code, and the game
+  stopped at 4:03. Without those two lines it starts, connects and plays.
+- **A route, or nothing.** At start RPCS3 makes a UDP `connect()` to 8.8.8.8
+  to learn its own address; no packet leaves. Without a route it declares
+  itself offline for the whole game, with no message (twin n4).
+- **One login at a time.** The same account in a second room got
+  `LoginAlreadyLoggedIn` at 18.3 s, and that room stayed offline. Two
+  LittleBigPlanet rooms with two accounts played side by side.
+- **The three games.** LittleBigPlanet 3 went end to end: RPCN, then
+  Refresh, our titles in its Team Picks, nine downloads answered 200, a level
+  played. LittleBigPlanet 2 opens Community, Recent Activity, Store and Me
+  with `lbp2GameProgressionFlags` `0x1fff`; LittleBigPlanet 1 opens Community
+  with `lbp1GameProgressionStatus` 4. With an ordinary profile, both stay on
+  « Story ».
+- **The moon.** A LittleBigPlanet 3 moon written by our code with 61 levels
+  loads and plays, and the game rewrites it without loss. A moon of 82 full
+  craters loaded in the room that froze; the cause of that freeze is not
+  established.
+- **Publishing.** Refresh takes 15 publications per 900 s and per user, in a
+  limiter that lives in memory; the lab restarted Refresh between batches.
+
+**Decision.**
+
+1. **Three services on two internal networks.** Refresh v3.7.2, RPCN 1.12.1
+   (its release binary, run in the `python` image) and PostgreSQL 17, each
+   image pinned by digest (`moteurs/rpcs3/lbp/services.py`, `IMAGES`). Both
+   networks are created `--internal` with the isolated gateway:
+   `nel3ab-lbp-jeu`, 10.213.62.0/24 (Refresh .11, RPCN .12, Docker's own
+   addresses in .128/25), and `nel3ab-lbp-base`, 10.213.63.0/24 (PostgreSQL
+   .10, Refresh .11, Docker's own addresses in .128/25). An engine never
+   joins the base network. The labs keep 10.213.61.0/24. Every container runs
+   with `--cap-drop=ALL`, `no-new-privileges`, the machine's account, a
+   process and memory limit (PostgreSQL 1 GB and 256, Refresh 3 GB and 512,
+   RPCN 512 MB and 256, the lab's ceilings), no published port, `--init`,
+   `--restart=no`, `--pull=never` and three rotated logs of 10 MB. No secret
+   goes on a command line: PostgreSQL reads its password from a mounted file.
+2. **Refresh's settings carry the decisions, and every start checks them:**
+   `ReadOnlyMode` true (Q3), `ReadonlyModeForTrustedUsers` false (the import's
+   `archive` must publish), `EnableDiveIn` false (Q10), `RegistrationEnabled`
+   false, `UseTicketVerification` false, `PermitPsnLogin` true,
+   `EnforcePatchwork` true with major version 2,
+   `AllowUsersToUseIpAuthentication` false, `PrintAuthenticationData` false,
+   and `PermitShowingOnlineUsers` true (the verifier lists every user). A
+   setting changed by hand refuses the start rather than opening the server.
+3. **The unit, `deploy/nel3ab-lbp.service`**, always on (Q2), under the
+   machine's account, `Requires` and `After` `docker.service`. It is
+   `Type=oneshot` with `RemainAfterExit=yes`: `services.py demarrer` starts
+   the containers, waits for them, and returns; Docker keeps them alive.
+   - `demarrer` checks what the preparation wrote and RPCN's binary by its
+     digest, refuses a service already running, checks or creates the two
+     networks (and refuses one with other options, or a subnet the host
+     already routes), starts PostgreSQL and waits for `pg_isready`, then
+     Refresh on both networks, then RPCN, then waits from a probe on the game
+     network until Refresh answers `{"success": true}` and RPCN accepts a
+     connection. Last, outside the lock, it runs the account sync.
+   - `arreter` stops Refresh, then RPCN, writes a `pg_dump` in custom format
+     into `sauvegarde/` (kept only whole, with its `PGDMP` signature; the new
+     copy and the four newest others stay), stops PostgreSQL, then removes
+     the game network: a room that starts while the services are stopped
+     fails condition 4 and goes offline by itself, instead of asking a silent
+     address. Docker refuses the removal while a room's porter is attached;
+     that refusal is reported and tolerated.
+   - Each container's log goes to `~/.local/state/nel3ab/lbp/journaux/`
+     before the container is removed.
+   - `ExecStopPost=… nettoyer` stops whatever the unit left after a start
+     that failed, timed out or was interrupted: systemd runs no `ExecStop`
+     then. The first SIGTERM, SIGHUP or SIGINT becomes an exception
+     (`signaux.interruptible`): during the launches, the start undoes what it
+     launched; during the account sync, it runs the whole stop, dump
+     included.
+   - One `flock`, `~/.local/state/nel3ab/lbp/services.verrou`, is held by
+     every command that starts, stops or removes a container or a network,
+     the import's included; a second waits 30 s, then refuses.
+   - Exit codes: 10 refused before any container, 11 a service failed (what
+     was started is stopped), 12 services up but the account sync failed,
+     which the unit counts as success (`SuccessExitStatus=12`).
+     `TimeoutStartSec=960`, `TimeoutStopSec=600`.
+   - A crashed service stays down until `systemctl restart nel3ab-lbp`:
+     Docker gets no restart policy, so that Docker and the unit never both
+     restart the same container. No room ever starts the services.
+4. **The porter, in the socle.** `Porteur(reseau, image, route="8.8.8.8/32")`
+   and `EngineLaunch.porteur`, `None` by default: an engine keeps
+   `--network none` and every golden file outside LittleBigPlanet is
+   unchanged. With a porter, `serve`:
+   - checks, before `room_held` and before any `docker run`, that the network
+     is `Internal` and its gateway `isolated` (one read-only
+     `docker network inspect`; a refused start runs nothing else);
+   - after `room_held` and the pads, just before the engine, runs
+     `docker run -d --init --pull=never --name <engine>-porteur` with the
+     room's label, `--network <network>`, `--cap-drop=ALL
+     --cap-add=NET_ADMIN --security-opt=no-new-privileges --pids-limit=16
+     --memory=32m`, busybox by digest, `sleep 2147483647`, then
+     `docker exec <porter> ip route add 8.8.8.8/32 dev eth0`: the engine
+     starts only once the route exists, and a failed route stops the start;
+   - starts the engine with `--network container:<porter>`, replacing its one
+     `--network none`. The engine gains the network and no privilege;
+     `NET_ADMIN` stays with the porter;
+   - removes the porter after the engine, in the same exit path
+     (`docker stop --timeout 5`, then `rm`), without ever raising. A porter
+     left by a killed adapter carries the room's label: `stop_orphans` stops
+     it at that room's next start, never another room's.
+
+   `docker/switch-room.py` carries the same field in its copy of
+   `EngineLaunch`; `test_differentiel.py` masks the statements that name the
+   porter, at any depth, before comparing `serve`, and its twins prove that
+   the neighbouring statements stay compared.
+5. **The four conditions of an online room**, read in this order by
+   `moteurs/rpcs3/adaptateur.py` (`decider_l_atelier`), the network last
+   because it is the decision's only Docker command:
+   1. the title is BCES00611, BCES00850 or BCES01663;
+   2. `ps3.json` carries the key `lbp`, a bare file name read in the `lbp/`
+      folder beside `ps3.json` (`Contexte.configuration`, the configuration
+      path that `principal` now passes), and that `lbp.json` reads;
+   3. the slot belongs to a person and `<comptes>/<person>.json` exists. The
+      person of `joueur-<key>-s<n>` (n from 2 to 99, no leading zero) is
+      `joueur-<key>` (`emplacement.personne`), ready for the numbered saves
+      the owner asked for separately; `neuve` and `debloquee` belong to nobody;
+   4. the network exists, `Internal`, with an isolated gateway.
+
+   Online, the adapter writes `config.yml` with the lab's `Net` section
+   (`Internet enabled: Connected`, `PSN status: RPCN` and four more keys, all
+   six in `CLES_IMPOSEES`, so a per-game setting cannot undo them);
+   `rpcn.yml` in mode 600 (`Version: 2`, the host, NPID and derived password
+   in quotes, `Token: ""`, `Hosts: "nel3ab|<rpcn>"`, IPv6 off), removed when
+   the room closes; the two patch files, copied byte for byte after their
+   SHA-256 matched `lbp.json`; `NEL3AB_RPCS3_EN_LIGNE=1`; and the porter in
+   the plan. A condition missing: none of this, and the `rpcn.yml` and patch
+   of an earlier start are removed. Another title: nothing at all. The
+   worker's journal gets one line,
+   `{"lbp_rpcs3": "en_ligne" | "hors_ligne", "condition", "raison", "profil"}`,
+   with no account name and no password. Refused, so the room does not start:
+   a malformed `lbp.json` (a path that is not absolute and normalised, a path
+   starting with `//` included), an account file of another shape or readable
+   by group or others, a patch file with another digest, a template that does
+   not match its manifest. Every write and removal goes through the D36
+   helpers. Each start of a person also removes the `rpcn.yml` that a killed
+   room left in that slot's archives under `history/` (a « new game » moves
+   the whole slot there before the adapter runs).
+6. **The « unlocked community » template** (Q6, Q7, Q8, Q13). One per
+   profile title: BCES00141 for LittleBigPlanet 1 (disc BCES00611), BCES00850,
+   BCES01663. `modeles.py construire` builds each once, from a profile made
+   offline and never connected, with one change: LittleBigPlanet 1's status
+   set to 4, LittleBigPlanet 2's flags OR `0x1fff`, LittleBigPlanet 3's empty
+   moon given the 61 levels of `moteurs/rpcs3/lbp/lune-lbp3.json` (26
+   LittleBigPlanet 1, 32 LittleBigPlanet 2, 3 LittleBigPlanet 3; the list for
+   the owner is `lune-lbp3.md`). It writes `manifeste.json`, renames the
+   template into place only once it is verified, never rewrites one, and on a
+   rerun keeps the templates that match their manifest and builds only those
+   missing. The adapter copies the template into a person's slot that has no
+   `<profile>_USER1`, after reading the share's loan registry and before
+   `partager`, through a provisional folder renamed at once: never over an
+   existing folder, not while the registry lends this slot, never for
+   `neuve` or `debloquee`. It copies as soon as the `lbp` key exists and the
+   slot is a person's, even without an account or a network, because Q6 does
+   not depend on them; so a missing or wrong template refuses a person who
+   has no profile yet, rather than letting the game create one that would
+   never receive the template.
+7. **The launcher's guard.** When `NEL3AB_RPCS3_EN_LIGNE=1`, `rpcs3.sh` adds
+   two `--reglage` lines: « Correctif » (an applied patch entry other than
+   « Patchwork Combined Patch », the one that carries our server's address)
+   and « RPCN » (« You are now logged in RPCN »; a login failure or a missing
+   address is written at once). Both go to `garde.json` and never stop the
+   game. They keep the common 60 s delay.
+8. **Accounts** (Q4, Q5). `python3 -m moteurs.rpcs3.lbp.comptes synchroniser`
+   runs at every unit start and by hand. It reads the tailnet members from
+   tailscaled's LocalAPI, the nicknames from the lobby's `people.json` (read
+   only), and computes `joueur-<key>` as the lobby does (held by the shared
+   key vectors). A person who has an account file is not touched: the NPID is
+   fixed at creation. Otherwise the NPID is the cleaned nickname, 3 to 16 of
+   `A-Z a-z 0-9 _ -`, else the lobby's suggested name, else « joueur », with a
+   numeric suffix on a collision that ignores case like RPCN. It creates the
+   RPCN account and logs in to prove it, creates the Refresh user of the same
+   name by its command line (`--new-user`) and reads it back by the API, and
+   writes the account file last, mode 600: `{"npid", "mot_de_passe"}`, the
+   password in the derived form `rpcn.yml` expects (PBKDF2-SHA3-256, 200,000
+   rounds, RPCS3's salt, 64 upper-case hex digits). A pending file in mode
+   600 resumes an interrupted pass with the same name and password, and a
+   lock refuses two passes. Refresh's `users/name` lookups are kept under
+   its limit of 30 per 180 s per address: at most 29 in any sliding window of
+   181 s, two lookups for a new person (three when a pass resumes one), and a
+   429 waits 301 s before resuming.
+   No password on a command line: it reaches the relay by its standard input.
+   Only the NPID, which is public, goes on `--new-user`'s command line, with
+   the address `lbp-<npid>@nel3ab.invalid`.
+9. **The relay.** The host has no address on the internal network, so the
+   tools stay on the host (they read tailscaled and write account files) and
+   send only their network exchanges through
+   `python3 -m moteurs.rpcs3.lbp.commun relais`, run in a throwaway container
+   on `nel3ab-lbp-jeu` (`--pull=never`, its own label). It speaks only to the
+   Refresh URL and RPCN host given at its launch; a request chooses only a
+   path.
+10. **The import** (proposal 3.9), once, before the unit's first start.
+    `importer.py planifier` builds the plan from the decided list (its
+    SHA-256 is in the code), `dry.db` and the store: 2,541 levels, 7 noted
+    « same root as … » on 6 shared roots and never tried, so 2,534
+    publications. `importer.py importer` runs its own containers through
+    `services.py import-demarrer`, `import-redemarrer-refresh` and
+    `import-arreter` (same images, folders, networks and addresses as the
+    unit, named `nel3ab-lbp-import-*`; refused while the unit runs, and the
+    unit refuses while they run). It gives `archive` the Trusted role and
+    `nel3ab-import` the Curator role for the import only, and returns both to
+    the ordinary role on every exit, a signal included, and again at the
+    start of the next import. There is no administrator: one would pass the
+    read-only mode. It reads the server's list first (sub-levels by their
+    root) and skips any root already there, publishes through the game API as
+    `archive` with an unsigned NP ticket, restarts its Refresh every 15
+    publications, then sets re-upload, original publisher and team pick
+    through the admin API as `nel3ab-import`, and writes a receipt. Exit 10
+    means refused before any work, 11 stopped after work began.
+    `verifier.py`, with the unit up, checks the count, titles, roots, games,
+    team picks, re-uploads, creators, that every user of Refresh is back to
+    role 0, and what a token of each game sees. That last check corrects the
+    proposal: a token sees its own game and the older ones (LittleBigPlanet 2
+    sees 1 and 2, LittleBigPlanet 3 sees all three), as `FilterByGameVersion`
+    and the lab's report say.
+11. **The preparation**, `preparer.py`, once, by the owner. It checks its
+    inputs and the four images without writing, then makes each product only
+    if it is missing and refuses one that differs: folders in 700, secrets in
+    600, RPCN's files at their digests and its TLS key generated in a
+    container with no network, the production patch (the lab's file with only
+    Refresh's address changed, 10.213.61.11 to 10.213.62.11, same length;
+    SHA-256 `9ccbee3f…`, 6,589 bytes; the version that crashed LittleBigPlanet
+    3 is refused), Refresh's files, `lbp.json`, `outils.json` (its only
+    writer), and the store, each file checked against its SHA-1. It never adds
+    the `lbp` key to `ps3.json`: that gesture puts the rooms online, and it
+    stays the owner's.
+12. **The NAS copy** (Q9). `tools/abri.sh` excludes `lbp/postgres` and every
+    `rpcn.yml`, copies the rest of `~/.local/state/nel3ab/lbp` (the 1.7 GB
+    store, the dumps, the logs) and adds `~/.local/share/nel3ab/lbp` (RPCN's
+    binary, the production patch, the templates). While the unit is active,
+    each pass first asks `services.py sauvegarder` for a fresh dump without
+    stopping anything. If that fails, the pass still copies the players'
+    saves, then exits 23, a code restic does not use, and `etat.json` says
+    `base_lbp: "ratée"`.
+13. **`deploy-check` and optional units.** `deploy/unites-optionnelles` names
+    `nel3ab-lbp.service`: absent from the machine, it is named without
+    turning the gate red; installed, it must match the repository. An
+    ordinary unit absent stays red, and a listed name with no file in
+    `deploy/` is red (`deploy/unites-installees.sh`). Once installed,
+    `deploy/services-a-jour.sh` compares the unit's start with the date of its
+    `services.py`; installed and stopped, it says the LittleBigPlanet rooms go
+    offline.
+
+**What was weighed.**
+
+- *A public community server over the internet (Beacon, Bonsai).* The owner
+  prefers a local server. LBP Union's alert of 2024-12-07 describes remote
+  code execution through peer-to-peer play that « cannot be completely
+  mitigated by any custom server ». Beacon refuses to host the archive. And
+  the engines would need the internet.
+- *One save per level*, or *the moon alone*. The owner did not want the
+  first; a moon holds 82 craters, not 2,541 levels. The moon stays the
+  offline fallback, inside the LittleBigPlanet 3 template.
+- *Writing levels straight into PostgreSQL.* A publication writes the level,
+  its statistics, a revision and the publisher's counter; a direct write
+  would depend on Refresh's internal schema.
+- *Changing Refresh* to verify tickets with our RPCN's key or to loosen its
+  limiter. Refresh hardcodes the official RPCN's key, and changing it engages
+  the AGPL and a version of our own to maintain.
+- *Patchwork's LittleBigPlanet 3 entry as published*: it crashed the game.
+  *A URL-only patch with `EnforcePatchwork` off*: never tried.
+- *`NET_ADMIN` for the engine*, *a route added from the host with
+  `nsenter`*, *a non-internal network closed by firewall rules*, *one network
+  per room*. The engine runs unreviewed archive content with no privilege;
+  the adapters have no root; the lab could not read Docker's iptables rules;
+  a network per room needs Refresh and RPCN on each and a patch per room.
+- *The porter started by the adapter in `preparer`.* It started before the
+  room's lock (counter-reading of 2026-12-06).
+- *The route in the porter's own command*, as in the lab (`sh -c "ip route
+  add … && exec sleep 86400"`). It raced the engine's start and ended after a
+  day; a `docker exec` returns once the route exists.
+- *The services started by the first LittleBigPlanet room.* Shared containers
+  would outlive that room, and `stop_orphans` would stop them at its next
+  start.
+- *Accounts created by a room* (« automatique » inside the adapter): it would
+  give a room RPCN's and Refresh's creation rights. The owner's « automatic »
+  is the unit and a tool.
+- *An administrator account for the import.* An administrator passes the
+  read-only mode, and with unverified tickets any engine on the network can
+  present itself under any name. The import uses Trusted and Curator for its
+  duration only, and the verifier requires every role back to 0.
+- *Running the tools whole inside a container*, as the lab did. The account
+  sync reads tailscaled's socket and writes account files on the host; only
+  the network exchanges move, through the relay.
+- *A missing template: let the person play.* The game would create a profile
+  that never receives the template. The room refuses instead, and says why.
+- *Copying PostgreSQL's files to the NAS.* A database copied while running
+  may not start again, and nothing showed it either way. A dump is
+  consistent while Refresh writes.
+- *A dump only at each stop.* With services always on, it would be as old as
+  the last restart, and none would exist before the first stop after the
+  import. Hence the hourly `sauvegarder`.
+- *`deploy-check` red until the unit is installed.* It would stay red on the
+  branch, then on `main`, until the owner's go, and a gate that is red for a
+  known reason teaches people to skip it.
+
+**Evidence.**
+
+- The recipes that read the changed files, green at 24851a2 in the work
+  tree, under `nice -n 19`: `moteurs-test` 635 tests (345 at 6a32a8b, before
+  the work sites), `playstation-test` 30 launcher tests and 298 module tests
+  (25 and 267 before), `salles-dore` (five new LittleBigPlanet scenarios: online,
+  no account, `neuve`, an open network, a refused patch; six LittleBigPlanet 2
+  golden files changed by exactly one line, the offline line of condition 2;
+  no other golden file changed), `deploy-check` (« optionnelle, pas
+  installée: nel3ab-lbp.service »), `abri-test` (86 checks), `control`
+  (1,874 passed, 22 skipped).
+- Python 3.14: `moteurs-test`'s 635 tests and the 30 launcher tests also pass
+  under 3.14, the version of the CI's `/usr/bin/python3`; production runs
+  3.12.3 (see D80, merged the same night).
+- `test_contrats.py`, 14 tests, has the real writer write and the real reader
+  read: `lbp.json` from the preparation read by the adapter, with its patch at
+  its digest; an account written by the sync (fake RPCN and Refresh, real
+  relay) read for the worker's vector slot and for its `-s2` save; the three
+  templates built by `modeles.py` verified and copied by the adapter;
+  `outils.json` passing the tools' strict reader; the `import-*` commands run
+  as the import runs them, and refused while the unit runs; and the whole
+  chain, a room online, then offline by condition 4 after `arreter`, then
+  online after the next `demarrer`. Each comes with twins (a path relative or
+  not normalised, a digest in upper case, an account in 640 or 604, another
+  person's slot, `-s1` without an account, a template file changed or added
+  after building).
+- Named mutants, each run and seen red on its test, then restored: 29 in the
+  adapter and the socle (the porter given to every room, the porter started
+  before `room_held`, `stop_orphans` without its room filter, only the
+  network's existence read, condition 3 forgotten, `rpcn.yml` written by
+  `write_bytes`, the account and password in the journal line, each of the
+  template's four guards, the guard's three patterns…), 35 in the services,
+  the preparation, `deploy-check` and the NAS copy, 65 in the tools, 37 at
+  the integration and 31 for the review's fixes. One survives, explained:
+  creating the relay's error log in 0o666 instead of 0o600 passes, because the
+  `fchmod` that follows always closes it; only the gap between the two would
+  show it.
+- The real lab inputs, read without writing anything: RPCN's archive and its
+  five files at their pinned digests; the production patch `9ccbee3f…`, nine
+  addresses replaced and no `10.213.61.` left; the store, 145,742 files and
+  1,701,510,733 bytes (2,051,661,824 on disk in 4 KiB blocks), matching its
+  index with no difference; a full SHA-1 re-read in 6.0 s with a warm cache
+  (a lower bound). The plan: 2,541 levels (732, 1,439, 370), 2,534 to publish
+  (729, 1,435, 370), 168 Refresh restarts, 232 descriptions cut to 512 UTF-16
+  units, 14 sub-levels, 18 adventures, one icon missing (5851). The moon: 61
+  levels, the 61st at 58,638 hearts, levels 5851 and 30059 left out for a
+  missing file, the same list as one drawn from the lab's closure files. A dry
+  run of `construire` on lab profiles built the three templates in 1 s, the
+  LittleBigPlanet 3 one at 39,394,860 bytes with 3,688 resources. The ported
+  profile codecs rewrite the lab's 7 local profiles and 4 moons byte for
+  byte.
+- The lab's own journals, reread on 2026-12-07: 46 RPCN logins in 57 rooms,
+  42 between 9.4 and 21.7 s, then 54.5 s, 108.6 s, 241.9 s and 261.1 s (first
+  starts that were compiling); 47 rooms applied both patch entries, the
+  server's entry 0.28 to 3.3 s after the start. No route of the machine's 91,
+  read the same day, falls in 10.x.
+- **The integration** (merges 3a855b3, bdf5772, 41ecab5) found gaps between
+  the work sites, each fixed with its test: nobody wrote `outils.json`, which
+  the tools require (every unit start would have ended on 12); the three
+  import commands existed nowhere; the relay had no `--pull=never`, so it
+  could fetch its image from the internet, and a fixed name, so two tools
+  started together would refuse each other; an administrator credentials
+  file that nothing read; `nel3ab-import`
+  left Curator on some errors, and the verifier read only two roles; Refresh's
+  command line joined a network with no automatic range, where it could take
+  a stopped PostgreSQL's address; the adapter would have read the account
+  under a numbered slot's name; `arreter` left the game network in place.
+- **An independent review** by three readers found 14 defects, one
+  important, each reproduced, fixed and tested (9c316ba to 24851a2). The
+  important one: the account sync ignored Refresh's limit on `users/name` (30
+  per 180 s, then 120 s blocked), and a new person cost three lookups, so the
+  11th new person of a pass and all after were refused; the fake Refresh,
+  called « as strict as the real one », did not model that limit (with it: 25
+  people gave 10 accounts and 15 refusals). The others: a test red about once
+  in 200 runs with no defect (the NPID « ab » looked for in a random
+  temporary folder name); a killed room's `rpcn.yml` kept forever in a « new
+  game » archive; a path starting with `//` accepted; the dump retention able
+  to delete the copy it had just written; a `docker run` past its delay
+  leaving a container that dockerd finished starting; an interrupted start
+  leaving the three containers running behind an inactive unit; no common
+  lock between the unit and the import (two PostgreSQL on one data folder);
+  two docstrings that named one privileged identity instead of two; three
+  `outils.json` keys validated and read by nothing; the import's roles left
+  raised after a SIGHUP or SIGTERM; its exit code saying « refused » after
+  work had been done; `construire` unable to resume after a partial build;
+  and a privacy test that could not fail on its command-line half.
+
+**Not proven.**
+
+- No work site and no test ran a Docker command. The porter (`--init`,
+  `--pull=never`, the `docker exec` route under `NET_ADMIN`,
+  `sleep 2147483647` in busybox), the services' options (Refresh on two
+  networks by `--network=name=…,ip=…`, RPCN's binary mounted alone,
+  `pg_isready` and `pg_dump` by `docker exec` under `--user 1000`), the
+  relay, the import containers and `docker network inspect`'s real answer on
+  these networks are known only from the lab of 2026-12-06 and the
+  documentation. The final lab runs them.
+- systemd's real behaviour: the unit stopped before Docker at shutdown, a
+  Docker restart propagated by `Requires`, `SuccessExitStatus` with a
+  oneshot, `ExecStopPost` after an interrupted start.
+- That RPCS3 reads the NPID and password in quotes and accepts the label
+  `nel3ab` in `Hosts`: the lab wrote neither.
+- That the three games accept the templates. The codecs rewrite the lab's
+  files byte for byte, but no production template has loaded in a game. No
+  source profile exists yet that is LittleBigPlanet 3 with an empty moon and
+  never connected, and the code does not check LittleBigPlanet 3's local
+  profile. The same template at two people online has not been seen.
+- That Refresh in read-only mode refuses a player's publication, and
+  `archive`'s after the import, while levels still play.
+- The import's duration (2,534 publications, 168 restarts), and Refresh's
+  limiter after a block: only « the 16th publication gets 429 » is measured.
+- The services' memory and processor, at rest and during a game.
+- A room whose network exists but whose services are silent: research says
+  RPCN's `connect()` may block the game about two minutes. `arreter` removes
+  the network to avoid it; a service crashed alone does not.
+- The RPCN guard's 60 s: four of the lab's 46 logins came later (up to 4:21,
+  first starts compiling), so a slow first start writes a « no login » line
+  that does not go away when the login comes.
+- The NAS copy takes RPCN's SQLite database and Refresh's own data store
+  while they run, with no precaution, and restoring a dump has never been
+  tried.
+- Everything on the game network can reach everything else: nothing blocks
+  one room from another, and with `UseTicketVerification` false any
+  container there can present itself to Refresh as any player. Read-only
+  mode limits what that gains. Docker's iptables rules for these bridges were
+  never read.
+- The NPID is on `--new-user`'s command line for the few seconds that
+  container lives (`ps`, `docker inspect`); it is the public name.
+- An orphan engine of the same slot (a killed reading or private room) can
+  still write `dev_hdd0/game` while the template is copied: `room_held`
+  stops it only later, in `serve`. The single rename prevents overwriting a
+  full profile, not losing that orphan's game.
+- What the proposal's « Not proven » already listed: Treasure Hunter
+  (40545131) crashed three times out of three with four pads, and the list
+  keeps 18 adventures, one tried; 107 kept levels miss files in the archive;
+  the largest closure (48544656, 2,934 resources) against Refresh's 340
+  downloads per 300 s; the freezes s3b and f1; LittleBigPlanet 2's bits
+  0x10, 0x20 and 0x40 never separated (one « Cross-Buy Newsflash! » screen);
+  Patchwork's licence, and its version is a release candidate.
+- The full `just` (it includes `switch-saves-test` and `xbox360-test`, which
+  read the changed `docker/switch-room.py`) and the remote CI have not run on
+  the branch.
+
+**Questions left to the owner.** Should the RPCN guard get its own delay
+(the lab saw logins up to 4:21)? Should `nel3ab-import` stay, at role 0,
+after the import (the verifier reads the player view with it), or go? Is a
+crashed service that waits for `systemctl restart nel3ab-lbp` acceptable?
+And the limit of answer 12: `neuve` and `debloquee` games stay offline.
+
+**Final lab.** Running in the night of 2026-12-07, on a frozen copy of
+24851a2 made at 02:20 UTC
+(`~/nel3ab-labo/playstation/essais/lbp-niveaux/final/depot-24851a2/`, with
+its digest manifest), under the rules of `final/cahier.md`: containers named
+`ps-essai-lbpf-*`, no write under the production folders, a guard before
+each container, nothing of the lab left at the end. None of its results is
+written here yet. What it must show:
+
+1. The preparation in the lab's own home, from the real lab inputs: folders
+   and modes, secrets in 600, RPCN checked, the production patch `9ccbee3f…`,
+   the store copied and checked (and how long), `lbp.json`, `outils.json`.
+2. The source profiles (LittleBigPlanet 1 and 2 never connected,
+   LittleBigPlanet 3 with an empty moon and never connected), made if needed
+   by playing each game offline in a fresh lab room, then `modeles.py
+   construire` (61 levels on the moon).
+3. The full import through the services' import commands, with its own
+   containers: its duration, its restarts, the 7 same-root duplicates, the
+   receipt; then `verifier.py`, and no user left with a role.
+4. The unit's services (`services.py demarrer`): the exit probe and its twin
+   (an exit that exists must be seen), a porter that cannot reach
+   PostgreSQL, the account sync of two people (and Refresh's `users/name`
+   limit), `sauvegarder` (the dump's duration and size), then `arreter`
+   (the game network removed) and a new `demarrer`.
+5. Rooms through the copy's real adapter, with a lab `ps3.json` that carries
+   `lbp`: the three games online with the template copied at the first game,
+   two people; the listed levels seen in the menus (captures read); one level
+   played per game; `rpcn.yml` as the adapter writes it accepted by RPCN (a
+   successful login line); the two guard lines of `rpcs3.sh`; two rooms at
+   once; the same person in two rooms (the second offline); a room without an
+   account, without the `lbp` key, and with the network gone (services
+   stopped), each offline, its start time against an online control,
+   alternating; no route (n4); read-only: a player's publication refused
+   (what the game shows), `archive`'s refused after the import, and a level
+   that still plays; the level with the largest closure (48544656) played,
+   with the number of resources requested; a numbered save
+   `joueur-<key>-s2` online with its person's account.
+6. The memory and processor of the three services, at rest and during a
+   game, with Jellyfin's activity noted.
+
+**Deployment.** The owner's steps, after the final lab's report and his go.
+They follow the code at 24851a2; the lab runs the same commands in its own
+home and may correct them. Never `deploy/mettre-en-service.sh`: it installs
+other units and the Caddyfile and restarts the lobby, the black box and
+Caddy, and restarting Caddy cuts the players' connections.
+
+1. Read the final lab's report, and `moteurs/rpcs3/lbp/lune-lbp3.md`, the 61
+   moon levels (it holds horror titles; rank 9 is « Five Nights At
+   Freddy's »). Give the go.
+2. Run the full `just` on the branch. Then, while no room container runs, in
+   `~/nel3ab-retro`: `git merge --ff-only chantier/atelier-lbp`, and read
+   `main`'s CI down to `porte`. Nothing to build or restart: each room reads
+   its script and modules at every start, and the lobby and worker do not
+   change. Until step 8, every LittleBigPlanet room stays offline (condition
+   2) and writes one more line in the worker's journal.
+3. From the main tree (the commands written into `outils.json` name the tree
+   the preparation runs from):
+
+   ```
+   cd ~/nel3ab-retro
+   LABO=~/nel3ab-labo/playstation/essais/lbp-niveaux
+   /usr/bin/python3 -B -m moteurs.rpcs3.lbp.preparer \
+       --rpcn "$LABO/serveur/sources/rpcn-1.12.1/rpcn-linux.tar.gz" \
+       --correctif-labo "$LABO/serveur/patch/imported_patch.yml" \
+       --config-correctif "$LABO/serveur/patch/patch_config-actif.yml" \
+       --magasin "$LABO/selection-5000/ressources" \
+       --index "$LABO/selection-5000/index/ressources.jsonl"
+   ```
+
+   A missing image is named with the `docker pull` to run.
+4. The import, with the unit not installed (or stopped):
+
+   ```
+   mkdir -m 700 ~/.local/share/nel3ab/lbp/import
+   /usr/bin/python3 -B -m moteurs.rpcs3.lbp.importer planifier \
+       --selection "$LABO/selection-5000/selection-retenue.json" \
+       --recu "$LABO/selection-5000/liste-retenue.json" \
+       --archive "$LABO/base/archive/dry.db" \
+       --magasin ~/.local/state/nel3ab/lbp/niveaux \
+       --sortie ~/.local/share/nel3ab/lbp/import/plan.json
+   /usr/bin/python3 -B -m moteurs.rpcs3.lbp.importer importer \
+       --plan ~/.local/share/nel3ab/lbp/import/plan.json \
+       --recu-import ~/.local/share/nel3ab/lbp/import/recu.json
+   ```
+
+   Exit 0 writes the receipt; 10 refused before any work; 11 stopped after
+   work began (rerun the same command: it skips what is published).
+5. The templates, from the source profiles the final lab names:
+
+   ```
+   /usr/bin/python3 -B -m moteurs.rpcs3.lbp.modeles construire \
+       --lune moteurs/rpcs3/lbp/lune-lbp3.json \
+       --archive "$LABO/base/archive/dry.db" \
+       --magasin ~/.local/state/nel3ab/lbp/niveaux \
+       --sortie ~/.local/share/nel3ab/lbp/modeles \
+       --source-lbp1 <profile>/BCES00141_USER1 \
+       --source-lbp2 <profile>/BCES00850_USER1 \
+       --source-lbp3 <profile>/BCES01663_USER1
+   ```
+
+6. The unit, which needs sudo; starting it also creates the accounts:
+
+   ```
+   sudo install -m 644 deploy/nel3ab-lbp.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now nel3ab-lbp
+   ```
+
+   Then `systemctl status nel3ab-lbp` (exit 0, or 12 if the accounts failed:
+   rerun `/usr/bin/python3 -B -m moteurs.rpcs3.lbp.comptes synchroniser`
+   from `~/nel3ab-retro`) and `journalctl -u nel3ab-lbp`.
+7. The check, with the unit up:
+
+   ```
+   /usr/bin/python3 -B -m moteurs.rpcs3.lbp.verifier \
+       --plan ~/.local/share/nel3ab/lbp/import/plan.json \
+       --sortie ~/.local/share/nel3ab/lbp/import/verification.json
+   ```
+
+8. Rooms online: add `"lbp": "lbp.json"` to `~/.config/nel3ab/ps3.json`. The
+   three templates must exist first: with the key, a person without a profile
+   is refused if a template is missing.
+9. `just deploy-check`: the installed unit must match the repository. Then,
+   in a later commit, remove `nel3ab-lbp.service` from
+   `deploy/unites-optionnelles`, as the list asks once a name is installed.
+10. A first evening, with the owner's own four-pad try of the adventures.
+
+To go back: remove the `lbp` key, and every LittleBigPlanet room is offline
+as before; `sudo systemctl disable --now nel3ab-lbp` stops the services and
+writes a last dump. Not tried.

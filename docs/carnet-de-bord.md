@@ -39351,6 +39351,327 @@ en montrera vingt au plus.
 dans `main`. À la fusion, rien à relancer : chaque salle relit son script et
 le socle à chaque départ.
 
+**Fusionnée la même nuit, et un essai qui dépendait de la version de
+Python.** La branche est entrée dans `main` le 7 décembre (6027a0d). La CI de
+ce commit est tombée rouge sur un seul essai, celui qui simule un Python
+incapable de retirer par descripteur. Pour le simuler, l'essai changeait un
+réglage interne de `shutil`. Jusqu'à Python 3.13, ce réglage est lu à chaque
+retrait ; Python 3.14 décide une fois pour toutes au chargement de `shutil`,
+si bien que l'essai n'empêchait plus rien et que ses copies partaient. Or la
+CI lance un Python 3.14, quand la machine de production a le 3.12.3. Reproduit
+ici : rouge sous 3.14.7, vert sous 3.12.3 et 3.13. Le correctif (626c8e3) fait
+refuser `rmtree` lui-même, la fonction publique, au lieu d'un détail interne
+de la bibliothèque ; l'essai est vert sous les trois versions, et son mutant
+reste rouge. CI verte ensuite, `porte` comprise. Leçon : un faux qui touche
+un détail privé d'une bibliothèque casse au premier changement de cette
+bibliothèque ; faire échouer la fonction publique que le code appelle. Rien
+n'a été relancé : chaque emplacement trop plein sera élagué à sa prochaine
+partie.
+
+### 7 décembre 2026, la nuit : l'atelier LittleBigPlanet, construit en parallèle
+
+Les joueurs de LittleBigPlanet publiaient leurs propres niveaux sur les
+serveurs du jeu. Une archive garde tous les niveaux en ligne des trois jeux
+PS3, dans un instantané pris du 16 au 20 février 2023 et publié en 2024 : un
+index de chaque niveau, et 1,22 To de fichiers. Le 6 décembre, le
+propriétaire a dit ce qu'il voulait : les meilleurs niveaux téléchargés
+d'avance, plutôt qu'une sauvegarde par niveau, et un serveur local, sans
+Internet, plutôt qu'un serveur public. Cette entrée raconte comment ce souhait
+est devenu un « atelier » : un serveur LittleBigPlanet sur la machine, des
+comptes pour chaque personne, et des salles qui s'y connectent (ADR D81). Rien
+n'est encore en service.
+
+**Le 6 décembre, cinq labos.** Ils ont tourné dans
+`~/nel3ab-labo/playstation/essais/lbp-niveaux/`, sans jamais toucher la
+production.
+
+- *Le labo « base »* a lu l'index de l'archive et tiré une liste : les niveaux
+  de 5 000 cœurs ou plus. Le propriétaire l'a validée à 14h26 UTC (2 547
+  niveaux), puis a accepté à 16h31 d'en retirer six auxquels manquait un
+  morceau : 2 541 niveaux, 732 pour LittleBigPlanet 1, 1 439 pour le 2, 370
+  pour le 3. Leurs fichiers ont été téléchargés : 145 742 fichiers, 1,7 Go.
+- *Le labo « serveur »* a fait tourner Refresh, le serveur libre qui remplace
+  celui des niveaux, avec RPCN, celui qui remplace le PSN de Sony pour RPCS3,
+  et PostgreSQL, la base de Refresh. Les trois vivaient sur un réseau Docker
+  « interne », d'où rien ne sort : même avec une route ajoutée à la main, une
+  adresse d'Internet répondait « No route to host ». Il a montré trois
+  choses sans lesquelles rien ne marche. Le jeu a besoin d'un correctif pour
+  appeler notre serveur au lieu de celui de Sony. Le correctif publié par
+  Patchwork écrivait l'adresse du serveur à deux endroits du code même de
+  LittleBigPlanet 3, qui s'arrêtait au bout de 4 minutes ; sans ces deux
+  lignes du correctif, le jeu joue. RPCS3
+  demande au système, au départ, par où il joindrait 8.8.8.8, sans rien
+  envoyer : sans aucune route, il se déclare hors ligne pour toute la partie,
+  sans un mot. Et un compte ne se connecte qu'une fois à la fois : le même
+  compte dans une deuxième salle la laisse hors ligne.
+- *Les labos « menus » et « profil »* ont ouvert ce qu'un profil ordinaire
+  laisse fermé. LittleBigPlanet 1 et 2 restent sur « Story » tant que le
+  profil ne dit pas que l'histoire est assez avancée. Une valeur posée dans
+  le profil ouvre Community dans le 1, et Community, Recent Activity, Store et
+  Me dans le 2. LittleBigPlanet 3 a une « lune », un coin du profil où ranger
+  des niveaux, qui marche hors ligne : 61 niveaux écrits par notre code s'y
+  chargent et s'y jouent.
+- *Le labo « ps4 »* a joué sur PS3 des niveaux publiés depuis la version PS4
+  de LittleBigPlanet 3 : 11 sur 11 téléchargés et chargés. Il a aussi vu une
+  aventure, Treasure Hunter, planter trois fois sur trois à quatre manettes,
+  et passer deux fois sur deux à une manette.
+
+**La proposition et les quatorze questions.** Le propriétaire a demandé une
+proposition le jour même. Une première version a été relue par un lecteur
+indépendant, qui a corrigé une vingtaine de faits et trouvé cinq défauts de
+conception, dont celui-ci : le conteneur qui ouvre le réseau au moteur
+partait avant que la salle prenne son verrou. La version 2 finissait sur
+quatorze questions courtes. Le propriétaire y a répondu dans la nuit : le
+correctif, oui ; les services toujours allumés ; aucune publication par les
+joueurs, dont la publication doit simplement échouer ; un compte
+par personne du tailnet, créé automatiquement, jamais par une salle ; le
+pseudo du salon comme nom en ligne ; un profil modèle « communauté
+débloquée » copié à la première partie ; 61 niveaux sur la lune ; Dive In
+coupé (« on jouera qu'en local ») ; la copie sur le NAS ; les trois jeux
+ensemble ; et l'élagage des copies `backups/` d'abord, dans un changement à
+part (l'entrée précédente). Une réponse a buté sur le code : « la salle se
+connecte avec le compte de la personne qui a lancé ». Le script d'une salle
+ne reçoit que le disque, le titre, l'emplacement et les manettes. Pour une
+partie « tout débloqué », ou neuve sans personne, il ne sait pas qui a lancé :
+ces parties restent hors ligne. Le dire au propriétaire fait partie du
+travail.
+
+**Cinq chantiers en même temps.** Le travail a été coupé en cinq chantiers,
+chacun dans sa propre copie de travail, partie du même `main` (6a32a8b) :
+
+- *l'adaptateur*, qui décide si une salle PS3 est en ligne et le « porteur »
+  du socle ;
+- *les services*, l'unité systemd qui lance Refresh, RPCN et PostgreSQL, la
+  préparation, et la copie NAS ;
+- *les outils*, les comptes, l'import des niveaux, sa vérification et les
+  profils modèles ;
+- *l'élagage* des copies `backups/` (ADR D80) ;
+- *l'intégration*, qui fusionne les trois branches LittleBigPlanet, écrit
+  la documentation et lance les portes.
+
+Deux règles rendaient ce parallèle possible. Un fichier n'a qu'un seul
+écrivain : un chantier ne touche jamais un fichier d'un autre. Et chaque
+fichier qui passe d'un chantier à l'autre a un contrat écrit avant le code
+(`decisions-v3.md`, section 3) : la forme de `lbp.json`, d'un fichier de
+compte, d'un modèle et de son manifeste. Aucun chantier n'a lancé une seule
+commande Docker ni écrit dans les dossiers de la production ; tout tournait
+contre des doubles, dans des dossiers temporaires. Chaque fonction nouvelle
+avait son « mutant » nommé, une version volontairement fausse que son essai
+devait voir rouge.
+
+**Ce que chaque chantier a construit.**
+
+- *Le porteur.* Un moteur tourne avec `--network none` : il n'a aucun
+  réseau. Pour LittleBigPlanet en ligne, le socle lance maintenant, juste
+  avant le moteur et après le verrou de la salle, un petit conteneur par
+  partie, le porteur, sur le réseau interne du serveur. Le porteur ajoute la
+  route que RPCS3 cherche, puis dort. Le moteur partage son réseau, sans
+  recevoir aucun droit : le droit d'ajouter une route reste au porteur. Avant
+  de rien lancer, le socle vérifie que ce réseau est bien interne et que sa
+  passerelle n'a aucune adresse côté machine. Toutes les autres salles
+  gardent `--network none`, et leurs fichiers dorés n'ont pas bougé.
+- *Les quatre conditions.* Une salle LittleBigPlanet passe en ligne si son
+  titre est l'un des trois jeux, si `ps3.json` porte la clé `lbp`, si
+  l'emplacement est celui d'une personne qui a un compte, et si le réseau
+  existe, interne et isolé. Il manque une condition : la salle part hors
+  ligne, comme avant, et le journal du worker dit laquelle, sans nom de
+  compte ni mot de passe. En ligne, l'adaptateur écrit le compte RPCN de la
+  personne (`rpcn.yml`, lisible du seul compte de la machine, retiré à la fin
+  de la partie) et les deux fichiers du correctif, chacun vérifié par son
+  empreinte. Le lanceur note ensuite dans `garde.json` un correctif qui n'a
+  pas été appliqué, ou une connexion à RPCN qui manque, sans jamais arrêter la
+  partie.
+- *Le profil modèle.* À la première partie LittleBigPlanet d'une personne,
+  l'adaptateur copie le modèle du jeu dans son emplacement, jamais par-dessus
+  un profil qui existe. Le modèle de LittleBigPlanet 1 porte la valeur qui a
+  ouvert Community au labo, celui du 2 celle qui a ouvert les quatre menus,
+  celui du 3 les 61 niveaux les plus aimés sur sa lune
+  (`moteurs/rpcs3/lbp/lune-lbp3.md`, à lire par le propriétaire avant son
+  accord). Un modèle part d'un profil jamais connecté : l'outil refuse un
+  profil de LittleBigPlanet 1 ou 2 qui a déjà accepté l'EULA du serveur ou qui
+  porte un NPID.
+- *Les services.* Une unité systemd « oneshot », lancée au démarrage de la
+  machine : elle démarre PostgreSQL, attend qu'il réponde, puis Refresh, puis
+  RPCN, attend qu'ils répondent depuis le réseau des salles, et crée les
+  comptes qui manquent. À l'arrêt, elle copie la base par `pg_dump` avant
+  d'arrêter PostgreSQL, puis retire le réseau du jeu, pour qu'une salle partie
+  à ce moment se sache hors ligne au lieu d'attendre un serveur muet. Refresh
+  est en lecture seule, Dive In coupé, et ces réglages sont revérifiés à
+  chaque départ.
+- *Les comptes.* L'outil lit les membres du tailnet auprès de tailscaled, et
+  leurs pseudos dans le fichier du salon. Il crée pour chacun un compte RPCN
+  et un utilisateur Refresh du même nom, le NPID, puis écrit le fichier de
+  compte en dernier. Le mot de passe n'apparaît jamais sur une ligne de
+  commande ni dans un journal. Comme la machine n'a aucune adresse sur le
+  réseau interne, les outils lui parlent par un « relais », un petit
+  programme lancé dans un conteneur jetable de ce réseau.
+- *L'import.* 2 534 publications (sept niveaux partagent la racine d'un
+  autre, et Refresh refuse une racine déjà publiée), sous un utilisateur
+  `archive`, par l'API du jeu. Refresh n'accepte que 15 publications par
+  quart d'heure et par utilisateur, mais il compte en mémoire : l'outil le
+  redémarre toutes les 15 publications, soit 168 fois. Pendant l'import, deux
+  utilisateurs ont un rôle de plus, Trusted pour publier malgré la lecture
+  seule et Curator pour mettre chaque niveau en avant ; tous deux le perdent à
+  la fin, quoi qu'il arrive. Une vérification relit ensuite tout par l'API,
+  et refuse qu'un seul utilisateur garde un rôle.
+- *La copie NAS.* Les fichiers vivants de PostgreSQL ne partent pas : une
+  base copiée pendant qu'elle tourne peut ne pas repartir. Tant que l'unité
+  tourne, chaque passage horaire demande d'abord une copie `pg_dump` aux
+  services. Il emporte aussi le magasin des niveaux, les modèles et le
+  correctif. Aucun `rpcn.yml` ne part.
+- *`deploy-check`.* Une unité nouvelle le rendait rouge jusqu'à son
+  installation, donc jusqu'au feu vert du propriétaire. Une liste d'unités
+  « optionnelles » la nomme maintenant sans rougir tant qu'elle n'est pas
+  installée ; installée, elle doit être identique à celle du dépôt.
+
+**Ce que l'intégration a trouvé.** Fusionner trois branches qui avaient
+chacune ses essais verts a montré ce qu'aucune ne voyait seule. Personne
+n'écrivait `outils.json`, le fichier de configuration que les outils
+exigent : chaque départ de l'unité aurait fini avec les services en marche et
+aucun compte. Les trois commandes qui lancent les conteneurs propres à
+l'import n'existaient nulle part : l'outil d'import les attendait des
+services, qui ne les avaient pas écrites. Le relais aurait pu tirer son image
+d'Internet, et portait un nom figé, si bien que deux outils lancés ensemble
+se seraient refusés. Un fichier d'accès administrateur dormait, que rien ne
+lisait, alors qu'un administrateur passe la lecture seule : il a disparu, et
+l'atelier n'a plus aucun administrateur. La ligne de commande de Refresh
+pouvait prendre l'adresse de PostgreSQL arrêté. L'adaptateur aurait cherché
+le compte sous le nom d'une sauvegarde numérotée (`joueur-<clé>-s2`), alors
+que les comptes n'en écrivent qu'un par personne. Chaque écart a été corrigé
+avec son essai, puis un fichier d'essais de contrat, `test_contrats.py`, fait
+écrire le vrai écrivain et lire le vrai lecteur pour chaque fichier qui
+passe d'un chantier à l'autre, jusqu'à la chaîne entière : une salle en
+ligne, hors ligne après l'arrêt des services, de nouveau en ligne après leur
+départ.
+
+**Ce que la relecture a trouvé.** Trois relecteurs indépendants ont lu la
+branche intégrée. Quatorze défauts, chacun reproduit, puis corrigé avec son
+essai et son mutant. Le plus important : Refresh limite les recherches d'un
+utilisateur par son nom à 30 par 3 minutes, puis bloque 2 minutes. Une
+personne nouvelle en coûtait trois ; au premier passage sur un tailnet de
+onze personnes nouvelles ou plus, la onzième et toutes les suivantes étaient
+refusées. Le faux Refresh des essais, qui se disait « aussi strict que le
+vrai », ne connaissait pas cette limite. Avec elle, 25 personnes donnaient
+10 comptes et 15 refus. L'outil tient maintenant la limite et attend au lieu
+de refuser.
+Les autres :
+
+- un départ de l'unité interrompu par `systemctl stop` laissait les trois
+  conteneurs tourner derrière une unité arrêtée, parce que systemd ne lance
+  pas l'arrêt d'un départ qui n'a pas abouti, et que Python mourait sur le
+  signal sans faire son ménage ;
+- rien n'empêchait l'unité et l'import de démarrer au même instant, ce qui
+  aurait lancé deux PostgreSQL sur la même base ; un seul verrou les tient
+  maintenant tous les deux ;
+- un `docker run` qui dépassait son délai pouvait laisser un conteneur que
+  Docker finissait de créer, sans que personne ne l'arrête ;
+- la rétention des copies de la base pouvait effacer celle qu'elle venait
+  d'écrire, si l'horloge avait reculé ;
+- l'import, coupé par la fermeture de son terminal, laissait `archive` et
+  l'autre utilisateur avec leurs rôles, et son code de sortie disait
+  « refusé » même après avoir publié ;
+- un `rpcn.yml` laissé par une salle tuée pouvait rester sans fin dans
+  l'archive qu'une « partie neuve » fait de l'emplacement ;
+- la construction des modèles ne savait pas reprendre après un passage coupé ;
+- un essai rougissait une fois sur deux cents sans défaut, et un autre ne
+  pouvait pas échouer sur la moitié de ce que son nom promettait.
+
+**Les pièges, et ce qu'ils apprennent.**
+
+- *Un faux aussi strict que le vrai doit connaître chaque limite des routes
+  que le code appelle.* Le faux Refresh avait la limite de publication, celle
+  que le labo avait vue, et pas celle de la recherche d'un utilisateur, lue
+  seulement dans le code de Refresh par la relecture. Pour chaque route
+  appelée, lire ses attributs de limite dans le code du serveur.
+- *Un essai rouge une fois sur deux cents.* Il vérifiait qu'un NPID trop
+  court, « ab », n'apparaissait pas dans un message d'erreur. Le message
+  commence par un chemin de dossier temporaire, dont le nom est tiré au
+  hasard et contient « ab » environ une fois sur deux cents. Le relecteur l'a
+  forcé en choisissant le dossier temporaire. Le NPID de l'essai est
+  maintenant « Q9 », qu'aucun nom tiré au hasard ne peut contenir (ils
+  n'ont pas de majuscule), et l'essai cherche la valeur hors du chemin.
+- *Un mutant « tué » par une erreur de chargement n'est pas tué.* Le premier
+  passage d'un mutant visait une classe d'essai qui n'existait pas : l'essai
+  n'a même pas chargé, et le script l'a compté rouge. Refait avec les bons
+  noms, il était rouge sur ses assertions. Lire le nom de l'essai qui
+  rougit, et la raison, avant de compter un mutant.
+- *Deux gardes qui suffisent chacune se cachent l'une l'autre*, deux fois
+  encore : le profil déjà présent et la cible du renommage dans l'adaptateur,
+  la route par défaut sautée à deux endroits dans les services. Chaque garde
+  a maintenant un essai qui rougit quand on retire celle-là seulement.
+- *Un client Docker qui abandonne n'arrête pas son conteneur.* Le piège était
+  déjà dans les règles du projet pour `docker exec` ; il est revenu pour
+  `docker run`. Ce qu'on a demandé à Docker se défait par son nom, qu'il ait
+  répondu ou non.
+- *Un brouillon partagé entre agents.* Le script des mutants d'un chantier a
+  été remplacé par celui d'un autre pendant la nuit, dans le dossier
+  commun. Ce chantier a déplacé ses outils dans un dossier à lui : des agents
+  qui travaillent en même temps ont besoin chacun du sien.
+
+**Ce qui n'est pas prouvé.**
+
+- Aucune commande Docker n'a tourné : ni le porteur, ni les services, ni le
+  relais, ni l'import. Leur forme vient du labo du 6 décembre et de la
+  documentation. Le comportement de systemd (l'ordre à l'arrêt de la
+  machine, le redémarrage avec Docker) non plus.
+- Qu'un jeu accepte les modèles : leurs fichiers sont réécrits octet pour
+  octet comme ceux du labo, mais aucun modèle de production n'a été ouvert
+  dans un jeu. Aucun profil de LittleBigPlanet 3 à lune vide et jamais
+  connecté n'existe encore.
+- Que la lecture seule refuse vraiment la publication d'un joueur, et laisse
+  jouer les niveaux.
+- La durée de l'import, le coût des services au repos et en partie, et ce
+  que fait une salle dont le réseau existe mais dont les services sont
+  muets.
+- Treasure Hunter à quatre manettes, et les 17 autres aventures de la liste :
+  le propriétaire fera l'essai lui-même.
+- La porte entière (`just`) et la CI distante n'ont pas tourné sur la
+  branche ; les recettes qui lisent les fichiers changés sont vertes, sous
+  Python 3.12 comme 3.14 pour les essais des moteurs.
+
+**Labo final.** Il tourne dans la nuit du 7 décembre, sur une copie figée de
+la branche à 24851a2 (faite à 02h20 UTC), avec ses propres conteneurs
+(`ps-essai-lbpf-*`), ses propres réseaux et un dossier du labo qui tient lieu
+de dossier personnel, sans rien écrire dans la production. Ses résultats
+seront ajoutés ici ; aucun n'est écrit pour l'instant. Ce qu'il doit montrer
+(`~/nel3ab-labo/playstation/essais/lbp-niveaux/final/cahier.md`) :
+
+1. la préparation, à partir des vraies entrées du labo : dossiers et modes,
+   secrets lisibles du seul compte, RPCN vérifié, le correctif de production,
+   le magasin copié et vérifié, avec sa durée ;
+2. les profils sources des modèles, fabriqués s'il le faut en jouant chaque
+   jeu hors ligne dans une salle de labo neuve, puis les trois modèles
+   construits, avec 61 niveaux sur la lune ;
+3. l'import complet, sa durée, ses redémarrages, les sept doublons de
+   racine, son reçu, puis la vérification, et aucun utilisateur qui garde un
+   rôle ;
+4. les services de l'unité : la sonde qui vérifie qu'aucun paquet ne sort, et
+   son jumeau, une sortie qui existe et qu'elle doit voir ; un porteur qui ne
+   joint pas PostgreSQL ; les comptes de deux personnes ; la copie de la
+   base (sa durée et sa taille), l'arrêt qui retire le réseau du jeu, puis un
+   nouveau départ ;
+5. les salles, par le vrai adaptateur : les trois jeux en ligne avec le modèle
+   copié, deux personnes, les niveaux de la liste vus dans les menus, un
+   niveau joué par jeu, `rpcn.yml` accepté par RPCN, les deux lignes de la
+   garde ; deux salles à la fois ; la même personne dans deux salles ; une
+   salle sans compte, sans la clé `lbp`, sans réseau, chacune hors ligne,
+   avec son temps de départ contre un témoin en ligne, en alternance ; pas de
+   route ; une publication de joueur refusée, une publication d'`archive`
+   refusée après l'import, et un niveau qui se joue quand même ; le niveau à
+   la plus grande fermeture (2 934 ressources) joué ; une sauvegarde
+   numérotée `joueur-<clé>-s2` en ligne avec le compte de sa personne ;
+6. la mémoire et le processeur des trois services, au repos et pendant une
+   partie, avec l'activité de Jellyfin notée.
+
+**État.** Sur la branche `chantier/atelier-lbp`, à 24851a2, pas fusionnée
+dans `main`, pas en service. Elle attend le rapport du labo final et le feu
+vert du propriétaire. Ensuite, dans l'ordre : la fusion, la préparation,
+l'import, les modèles, l'installation de l'unité (avec sudo), la
+vérification, et enfin la clé `lbp` dans `ps3.json`, le geste qui met les
+salles en ligne (les commandes exactes sont dans l'ADR D81 et dans
+[`playstation.md`](playstation.md)). Jamais `deploy/mettre-en-service.sh`,
+qui relancerait Caddy et couperait les joueurs.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -42199,3 +42520,88 @@ soit le jour du calendrier où il tombe.
 retire des arbres de dossiers (`copytree`, `rmtree`). Son `rmtree` sait
 retirer un dossier depuis un dossier déjà ouvert (`dir_fd`), sans repasser
 par un chemin où un lien pourrait apparaître.
+
+**LBP** : l'abréviation de LittleBigPlanet dans les noms de fichiers, de
+modules et de conteneurs (`lbp.json`, `moteurs/rpcs3/lbp/`, `nel3ab-lbp`).
+
+**PSN** : *PlayStation Network*, le service en ligne de Sony pour la PS3 :
+comptes, connexion, amis. RPCS3 ne s'y connecte pas ; il le remplace par RPCN.
+
+**RPCN** : le serveur libre qui joue le rôle du PSN pour RPCS3 : il tient les
+comptes et les connexions. L'atelier LittleBigPlanet en fait tourner sa
+propre copie sur la machine, sur un réseau interne. Un compte RPCN ne se
+connecte qu'une fois à la fois.
+
+**NPID** : le nom d'un compte PSN ou RPCN, celui que les autres joueurs voient
+dans le jeu : 3 à 16 caractères parmi `A-Z a-z 0-9 _ -`. Dans l'atelier, c'est
+le pseudo du salon nettoyé, fixé à la création du compte et jamais renommé.
+
+**Refresh** : un serveur libre qui remplace les serveurs de LittleBigPlanet :
+les niveaux, leurs listes, les profils en ligne. L'atelier y importe les
+2 541 niveaux retenus et le garde en lecture seule.
+
+**PostgreSQL** : un système de base de données libre. Refresh y range ses
+utilisateurs, ses niveaux et leurs compteurs.
+
+**Patchwork** : un correctif de la communauté pour LittleBigPlanet sur PS3.
+RPCS3 l'applique au code du jeu en mémoire, sans changer le moteur : le jeu
+appelle alors un autre serveur que celui de Sony, et s'annonce avec la marque
+« PatchworkLBPx 2.0 », que Refresh vérifie. L'atelier garde ses entrées, met
+l'adresse de son propre Refresh, et retire deux lignes qui faisaient planter
+LittleBigPlanet 3.
+
+**EULA** : *End User License Agreement*, les conditions d'utilisation qu'un
+programme montre et fait accepter. Le serveur de LittleBigPlanet a les
+siennes : un profil qui les a acceptées s'est déjà connecté, et ne sert donc
+pas de modèle.
+
+**Porteur (atelier LittleBigPlanet)** : un petit conteneur par partie, sur le
+réseau interne du serveur, qui ajoute une route puis dort. Le moteur partage
+son réseau (`--network container:<porteur>`) sans recevoir aucun droit : le
+droit d'ajouter la route reste au porteur. Il part juste avant le moteur et
+disparaît avec lui.
+
+**Réseau Docker interne, passerelle isolée** : un réseau entre conteneurs que
+Docker ne relie à rien (`--internal`), et dont la passerelle n'a même pas
+d'adresse du côté de la machine (`gateway_mode_ipv4=isolated`). Aucun paquet
+n'en sort, et la machine elle-même ne le joint pas.
+
+**Relais (atelier LittleBigPlanet)** : un petit programme lancé dans un
+conteneur jetable du réseau interne. Les outils de la machine lui confient
+leurs demandes pour Refresh et RPCN, puisque la machine n'a aucune adresse sur
+ce réseau. Un mot de passe lui arrive par son entrée, jamais sur une ligne de
+commande.
+
+**Profil modèle (LittleBigPlanet)** : un dossier de profil figé, un par jeu,
+avec la liste de ses fichiers et de leurs empreintes, son manifeste. La salle
+le copie à la première partie d'une personne, jamais par-dessus un profil qui
+existe.
+
+**Lune (LittleBigPlanet)** : un coin du profil où le joueur range des niveaux,
+posés sur des cratères. Elle marche hors ligne. Le modèle de LittleBigPlanet 3
+y pose 61 niveaux, pour 82 cratères au plus.
+
+**Racine et fermeture (d'un niveau LittleBigPlanet)** : la racine est le
+fichier principal d'un niveau, nommé par son empreinte SHA-1 ; la fermeture
+est la racine et tout ce dont elle dépend, de proche en proche (textures,
+sons, objets). Refresh refuse de publier deux fois la même racine.
+
+**Dive In** : le menu de LittleBigPlanet qui fait rejoindre la partie d'un
+autre joueur en ligne. L'atelier le coupe (`EnableDiveIn` à faux) : une
+salle ne rejoint pas la partie d'une autre.
+
+**Trusted et Curator** : deux rôles de Refresh au-dessus d'un joueur
+ordinaire. En lecture seule, un utilisateur Trusted, ou d'un rôle plus haut,
+publie encore ; un Curator peut aussi changer la fiche d'un niveau et le
+mettre en avant. L'import les donne à `archive` et à `nel3ab-import` le temps
+de l'import, puis les retire ; la vérification refuse qu'un seul utilisateur
+en garde un.
+
+**pg_dump** : l'outil de PostgreSQL qui écrit une copie cohérente d'une base
+pendant qu'elle tourne. Au format « custom », le fichier commence par les cinq
+octets `PGDMP`, que l'atelier vérifie avant de garder une copie.
+
+**Unité `oneshot`** : une unité systemd dont le programme fait son travail
+puis rend la main. Avec `RemainAfterExit=yes`, systemd la tient pour active
+jusqu'à son arrêt. L'unité de l'atelier lance ses conteneurs puis rend la
+main : c'est Docker qui les garde en vie.

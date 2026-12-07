@@ -1,4 +1,4 @@
-# État du projet au 6 décembre 2026
+# État du projet au 7 décembre 2026
 
 Ce point de reprise conserve le travail commencé en septembre et les
 livraisons datées jusqu'au 10 novembre. Il indique où retrouver les décisions, les expériences
@@ -6,9 +6,50 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Dans la nuit du 7 décembre : l'atelier LittleBigPlanet, sur
+`chantier/atelier-lbp` (24851a2), pas fusionné dans `main`, pas en service ;
+il attend le rapport du labo final et le feu vert du propriétaire.** (Carnet :
+« 7 décembre 2026, la nuit : l'atelier LittleBigPlanet, construit en
+parallèle ». ADR D81. Mode d'emploi :
+[LittleBigPlanet en ligne](playstation.md#littlebigplanet-en-ligne-latelier).)
+Un serveur LittleBigPlanet local (Refresh v3.7.2, RPCN 1.12.1, PostgreSQL 17)
+sur deux réseaux Docker internes, sans sortie, lancé par l'unité
+`deploy/nel3ab-lbp.service`, toujours allumée ; un compte par personne du
+tailnet, au nom de son pseudo nettoyé ; les 2 541 niveaux retenus importés
+une fois (2 534 publications : sept partagent la racine d'un autre), Refresh
+en lecture seule, Dive In coupé ; un profil modèle par jeu
+copié à la première partie (la lune de LittleBigPlanet 3 porte 61 niveaux,
+`moteurs/rpcs3/lbp/lune-lbp3.md`). Une salle LittleBigPlanet passe en ligne
+par un « porteur », un petit conteneur qui tient le réseau du moteur, à
+quatre conditions : un des trois titres, la clé `lbp` dans `ps3.json`, un
+emplacement de personne qui a un compte, le réseau interne et isolé. Sinon
+elle part hors ligne, comme aujourd'hui ; les parties « tout débloqué » et
+neuves sans personne restent hors ligne, faute de savoir qui a lancé.
+Construit en cinq chantiers parallèles (adaptateur, services, outils,
+élagage D80, intégration), à un écrivain par fichier et sur des contrats
+écrits d'avance. L'intégration a trouvé neuf écarts entre les chantiers, sans
+compter trois erreurs de ruff (le plus grave : personne n'écrivait
+`outils.json`, que les outils exigent), une relecture indépendante
+quatorze défauts (le plus important : la limite de Refresh sur la recherche
+d'un utilisateur, qui refusait la onzième personne d'un premier passage),
+tous corrigés avec leur essai. Vert dans la copie de travail, sous
+`nice -n 19` : `moteurs-test` (635 essais), `playstation-test` (30 + 298),
+`salles-dore` (cinq scénarios nouveaux, six dorés LittleBigPlanet 2 changés
+d'une ligne, aucun autre), `deploy-check` (l'unité dite « optionnelle, pas
+installée »), `abri-test` (86 vérifications), `control` (1 874 réussis,
+22 sautés) ; les essais des moteurs aussi sous Python 3.14. Pas lancés sur la
+branche : le `just` entier et la CI. Pas prouvé : aucune commande Docker n'a
+tourné, aucun modèle n'a été ouvert dans un jeu, ni la lecture seule, ni la
+durée de l'import, ni le coût des services. Le labo final tourne sur une copie
+figée de 24851a2 (`~/nel3ab-labo/playstation/essais/lbp-niveaux/final/`) ;
+ses résultats viendront dans l'ADR D81 et le carnet. La mise en service suit
+les étapes numérotées de l'ADR D81 : fusion, préparation, import, modèles,
+unité (avec sudo), vérification, puis la clé `lbp`. Jamais
+`deploy/mettre-en-service.sh`, qui relance Caddy.
+
 **Dans la nuit du 6 au 7 décembre : chaque emplacement ne garde que ses vingt
-copies `backups/` les plus récentes, sur `chantier/elagage-sauvegardes`, pas
-encore fusionnée dans `main`.** (Carnet : « Nuit du 6 au 7 décembre 2026 : les
+copies `backups/` les plus récentes, fusionné dans `main` (6027a0d), CI verte
+sur 626c8e3.** (Carnet : « Nuit du 6 au 7 décembre 2026 : les
 copies `backups/` ne grossissent plus sans fin ». ADR D80.) Avant et après
 chaque partie, les salles copient les sauvegardes dans `backups/`, et rien ne
 les retirait : 177 copies, 1,87 Go le 6 décembre à 23h40 UTC, dont 73 copies et
@@ -23,8 +64,12 @@ inchangés ; le banc doré charge maintenant `shutil` avant ses faux. Rien n'a
 été retiré à la main : à la première partie de chaque emplacement trop plein,
 la salle retirera 66 copies et 1,2 Go, toutes Switch (53 chez Smash). Pas
 prouvé : que les instantanés du NAS tiennent chacune de ces copies (dépôt
-restic non relu). Fusion : `git merge --ff-only` pendant qu'aucun conteneur
-de salle ne tourne, rien à relancer.
+restic non relu). Fusionné par `git merge --ff-only` le 7 décembre (6027a0d),
+rien à relancer. La CI de 6027a0d (47729193454) est tombée rouge sur un seul
+essai : il simulait un `shutil` sans retrait par descripteur par un détail
+interne que Python 3.14 ne lit plus (la CI lance 3.14, la production
+3.12.3). 626c8e3 fait refuser `rmtree` lui-même ; CI 47729626602 verte,
+`porte` comprise.
 
 **Au 6 décembre, le soir : la boîte noire capture les creux vus par toutes
 les pages, relève la liaison de chaque joueur, et lit son profil d'avant,

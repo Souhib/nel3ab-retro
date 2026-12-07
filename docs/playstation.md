@@ -27,7 +27,9 @@ son Sway, ses quatre manettes virtuelles, sa capture et son son. Le récit et
 les mesures sont dans le carnet, entrées « 2 décembre 2026 : les trois
 PlayStation » et « 3 décembre 2026 : la nuit des PlayStation ». Les
 décisions sont l'ADR D72, avec ses amendements, l'ADR D73 pour le partage
-d'un titre PS3, et l'ADR D75 pour les réglages par jeu de RPCS3.
+d'un titre PS3, et l'ADR D75 pour les réglages par jeu de RPCS3. L'ADR D81,
+pas encore en service, met LittleBigPlanet en ligne sur un serveur local
+(section « LittleBigPlanet en ligne : l'atelier »).
 
 ## Vraie salle (3 décembre)
 
@@ -166,6 +168,7 @@ refusé.
 | `verbose_logs` | facultative | | | vrai pour rallumer les journaux bavards de PCSX2 (verbeux, consoles EE et IOP, manettes, enregistrement des entrées) ; faux par défaut |
 | `firmware` | | oui | | le dossier `dev_flash` du firmware 4.93 installé, monté en lecture seule, jamais copié |
 | `licences` | | facultative | | le dossier des licences du propriétaire, qui ne tient que des `<content ID>.rap` de 16 octets ; chaque départ copie celles du titre dans l'emplacement (« Les contenus d'un jeu PS3 ») |
+| `lbp` | | facultative | | un nom de fichier seul, `"lbp.json"`, lu dans le dossier `lbp/` à côté de `ps3.json` : il met les salles LittleBigPlanet en ligne (« LittleBigPlanet en ligne : l'atelier », ADR D81) ; absente, elles restent hors ligne |
 | `addcont` | | | facultative | le dossier des contenus additionnels, rangés par titre en majuscules (`<addcont>/CUSA20499/<contenu>/`) ; seul le dossier du titre joué est monté, en lecture seule |
 | `refresh_hz` | oui | oui | oui | la cadence de Sway, de 30 à 240 ; 60 par défaut, mais **120** comme les autres salles (le 10 septembre 2026, 60 Hz perdait une image deux fois par seconde) |
 | `hold_front_buffer` | oui | oui | oui | vrai ou faux, faux par défaut |
@@ -885,6 +888,227 @@ quelle (des liens, la copie d'`EBOOT.BIN`, 4 à 7 Mo, et `dl`, creux). Le partag
 emplacement d'avant y emporterait sa copie cachée du firmware et son
 installation, environ 4,9 Go.
 
+## LittleBigPlanet en ligne : l'atelier
+
+**Pas encore en service.** Le code est sur la branche `chantier/atelier-lbp`
+(24851a2), pas dans `main`. Il attend le rapport du labo final
+(`~/nel3ab-labo/playstation/essais/lbp-niveaux/final/`) et le feu vert du
+propriétaire. Les commandes ci-dessous suivent ce code ; le labo final les
+rejoue dans son propre dossier et peut les corriger. Les raisons sont dans
+l'ADR D81, le récit dans le carnet (« 7 décembre 2026, la nuit : l'atelier
+LittleBigPlanet, construit en parallèle »).
+
+### Ce qui tourne
+
+Un serveur LittleBigPlanet sur la machine : Refresh v3.7.2 (les niveaux),
+RPCN 1.12.1 (les comptes, à la place du PSN) et PostgreSQL 17 (la base de
+Refresh). L'unité `nel3ab-lbp.service` les lance au démarrage de la machine,
+jamais une salle. Ils vivent sur deux réseaux Docker internes, d'où rien ne
+sort et que la machine elle-même ne joint pas :
+
+| Réseau | Sous-réseau | Qui y est |
+|---|---|---|
+| `nel3ab-lbp-jeu` | 10.213.62.0/24 | Refresh en .11, RPCN en .12, les porteurs des salles, la sonde et le relais des outils (adresses de Docker en .128/25) |
+| `nel3ab-lbp-base` | 10.213.63.0/24 | PostgreSQL en .10, Refresh en .11 (adresses de Docker en .128/25) ; jamais un moteur |
+
+Les labos gardent 10.213.61.0/24. Refresh est en lecture seule : un joueur ne
+publie rien, et ne donne ni cœur, ni note, ni commentaire. Dive In est coupé.
+
+| Dossier | Ce qu'il tient |
+|---|---|
+| `~/.local/state/nel3ab/lbp/` | `postgres/` (jamais copié sur le NAS), `refresh/`, `rpcn/`, `niveaux/` (le magasin, 1,7 Go, monté en lecture seule dans Refresh), `sauvegarde/` (les copies `pg_dump`, cinq gardées), `journaux/` (le journal de chaque conteneur retiré), `services.verrou` |
+| `~/.config/nel3ab/lbp/` (700, fichiers 600) | `lbp.json`, `outils.json`, `postgres-mot-de-passe`, `comptes/` (un fichier par personne), `import-api.json`, `relais-comptes.err` (ce que le relais des comptes a dit en erreur) |
+| `~/.local/share/nel3ab/lbp/` (700) | `rpcn/` (le binaire et ses empreintes), `correctif/` (le correctif de production), `modeles/` (les trois profils modèles), `import/` (le plan, le reçu, la vérification) |
+
+### Les quatre conditions d'une salle en ligne
+
+Une salle PS3 passe en ligne si les quatre tiennent, lues dans cet ordre :
+
+1. le titre est BCES00611 (LittleBigPlanet 1), BCES00850 (2) ou BCES01663 (3) ;
+2. `ps3.json` porte la clé `lbp`, et `lbp.json` se lit ;
+3. l'emplacement est celui d'une personne (`joueur-<clé>`, ou une sauvegarde
+   numérotée `joueur-<clé>-s<n>`, qui prend le compte de sa personne), et
+   `~/.config/nel3ab/lbp/comptes/joueur-<clé>.json` existe ;
+4. le réseau `nel3ab-lbp-jeu` existe, interne, à la passerelle isolée.
+
+Il en manque une : la salle part hors ligne, comme avant l'atelier, et retire
+le `rpcn.yml` et le correctif d'un départ précédent. Une partie neuve sans
+personne et une partie « tout débloqué » restent toujours hors ligne : le
+script de la salle ne sait pas qui l'a lancée. Le journal du worker dit la
+décision sur une ligne, sans nom de compte ni mot de passe :
+
+    {"lbp_rpcs3": "hors_ligne", "condition": 3, "raison": "cette personne n'a pas de compte", "profil": "deja_la"}
+
+`profil` dit le sort du profil modèle : `copie`, `deja_la`, `pret_en_attente`
+(une salle tuée tient encore le profil de la personne dans le partage),
+`registre_illisible`, ou `null` pour une partie qui n'est à personne.
+
+En ligne, la salle écrit le compte RPCN de la personne
+(`home/.config/rpcs3/rpcn.yml`, mode 600, retiré à la fin de la partie), le
+correctif du jeu, et lance un « porteur », un petit conteneur qui tient le
+réseau du moteur. Le moteur ne reçoit aucun droit ; il garde `--cap-drop=ALL`.
+Le lanceur écrit dans `garde.json` un correctif qui n'a pas été appliqué ou
+une connexion à RPCN qui manque dans la minute, sans arrêter la partie. Un
+premier départ qui compile encore peut se connecter plus tard (jusqu'à 4 min
+21 s au labo) : sa ligne « aucune connexion » reste alors.
+
+La salle **refuse de démarrer**, avec un message, si `lbp.json` est mal formé,
+si un fichier de compte est lisible par d'autres que le compte de la machine
+ou n'a pas sa forme, si un fichier du correctif n'a pas l'empreinte que
+`lbp.json` attend, ou si une personne sans profil doit recevoir un modèle
+absent ou abîmé. D'où l'ordre des étapes plus bas : les modèles avant la clé.
+
+La même personne dans deux salles : la seconde part hors ligne, car un compte
+RPCN ne se connecte qu'une fois à la fois. Dive In étant coupé, une salle ne
+rejoint pas la partie d'une autre ; le jeu entre salles n'a jamais été
+essayé.
+
+### La clé `lbp` et `lbp.json`
+
+Le geste qui met les salles en ligne est une ligne de plus dans
+`~/.config/nel3ab/ps3.json` :
+
+```json
+  "lbp": "lbp.json"
+```
+
+`lbp.json`, à côté, dans `~/.config/nel3ab/lbp/`, est écrit par la
+préparation, jamais à la main : le réseau, l'image du porteur par son
+empreinte, l'adresse de RPCN, l'empreinte des deux fichiers du correctif, et
+les chemins absolus des dossiers du correctif, des modèles et des comptes.
+Retirer la clé remet toutes les salles LittleBigPlanet hors ligne, au départ
+suivant de chacune.
+
+### Les comptes
+
+Un compte par personne du tailnet, créé par
+`python3 -m moteurs.rpcs3.lbp.comptes synchroniser` : à chaque départ de
+l'unité, ou à la main depuis `~/nel3ab-retro`. Le nom en ligne, le NPID, est
+le pseudo du salon nettoyé (3 à 16 caractères parmi `A-Z a-z 0-9 _ -`),
+sinon le nom que le salon propose, sinon « joueur », suivi d'un numéro en cas
+de doublon. Il est fixé à la création et jamais renommé. Le fichier
+`comptes/joueur-<clé>.json` (mode 600) porte le NPID et le mot de passe sous
+sa forme dérivée ; il ne s'affiche pas. Une personne qui a déjà son fichier
+n'est pas touchée. Un passage coupé reprend au suivant (`comptes/en-cours/`).
+Codes : 0 fait ; 10 refusé (configuration, tailscaled muet, un autre passage
+en cours) ; 11 au moins une personne sans compte.
+
+### L'unité
+
+| Geste | Commande |
+|---|---|
+| installer (sudo) | `sudo install -m 644 deploy/nel3ab-lbp.service /etc/systemd/system/`, puis `sudo systemctl daemon-reload` et `sudo systemctl enable --now nel3ab-lbp` |
+| état | `systemctl status nel3ab-lbp` : active, et le code du départ |
+| journal | `journalctl -u nel3ab-lbp`, et `~/.local/state/nel3ab/lbp/journaux/` pour les conteneurs retirés |
+| relancer | `sudo systemctl restart nel3ab-lbp` : un service tombé seul reste arrêté jusque-là, Docker ne le relance pas |
+| arrêter | `sudo systemctl stop nel3ab-lbp` : Refresh, RPCN, une copie `pg_dump`, PostgreSQL, puis le réseau du jeu retiré ; une salle qui part ensuite est hors ligne |
+
+Codes du départ : 0 en marche ; 10 refusé avant tout conteneur (préparation
+absente, réglage de Refresh changé à la main, réseau d'une autre forme,
+sous-réseau déjà routé, service déjà en marche) ; 11 un service n'a pas
+démarré ou n'a pas répondu, et ce qui était lancé est arrêté ; 12 services en
+marche mais comptes ratés, que systemd compte comme un succès. Sans Docker au
+démarrage de la machine, systemd ne lance pas l'unité ; une fois Docker
+revenu, `sudo systemctl start nel3ab-lbp`.
+
+### Une fois, avant la première soirée
+
+Dans cet ordre, quand aucune salle ne tourne, depuis l'arbre principal (les
+commandes écrites dans `outils.json` nomment l'arbre d'où la préparation
+part) :
+
+```
+cd ~/nel3ab-retro
+LABO=~/nel3ab-labo/playstation/essais/lbp-niveaux
+
+# 1. La préparation : dossiers, secrets, RPCN, correctif, fichiers de Refresh,
+#    lbp.json, outils.json, et la copie vérifiée du magasin.
+/usr/bin/python3 -B -m moteurs.rpcs3.lbp.preparer \
+    --rpcn "$LABO/serveur/sources/rpcn-1.12.1/rpcn-linux.tar.gz" \
+    --correctif-labo "$LABO/serveur/patch/imported_patch.yml" \
+    --config-correctif "$LABO/serveur/patch/patch_config-actif.yml" \
+    --magasin "$LABO/selection-5000/ressources" \
+    --index "$LABO/selection-5000/index/ressources.jsonl"
+
+# 2. L'import, l'unité absente ou arrêtée : 2 534 publications, 168
+#    redémarrages de son propre Refresh.
+mkdir -m 700 ~/.local/share/nel3ab/lbp/import
+/usr/bin/python3 -B -m moteurs.rpcs3.lbp.importer planifier \
+    --selection "$LABO/selection-5000/selection-retenue.json" \
+    --recu "$LABO/selection-5000/liste-retenue.json" \
+    --archive "$LABO/base/archive/dry.db" \
+    --magasin ~/.local/state/nel3ab/lbp/niveaux \
+    --sortie ~/.local/share/nel3ab/lbp/import/plan.json
+/usr/bin/python3 -B -m moteurs.rpcs3.lbp.importer importer \
+    --plan ~/.local/share/nel3ab/lbp/import/plan.json \
+    --recu-import ~/.local/share/nel3ab/lbp/import/recu.json
+
+# 3. Les modèles, depuis les profils sources que le labo final nomme.
+/usr/bin/python3 -B -m moteurs.rpcs3.lbp.modeles construire \
+    --lune moteurs/rpcs3/lbp/lune-lbp3.json \
+    --archive "$LABO/base/archive/dry.db" \
+    --magasin ~/.local/state/nel3ab/lbp/niveaux \
+    --sortie ~/.local/share/nel3ab/lbp/modeles \
+    --source-lbp1 <profil>/BCES00141_USER1 \
+    --source-lbp2 <profil>/BCES00850_USER1 \
+    --source-lbp3 <profil>/BCES01663_USER1
+```
+
+Puis l'unité (tableau plus haut), qui crée les comptes en démarrant, et la
+vérification, l'unité en marche :
+
+```
+/usr/bin/python3 -B -m moteurs.rpcs3.lbp.verifier \
+    --plan ~/.local/share/nel3ab/lbp/import/plan.json \
+    --sortie ~/.local/share/nel3ab/lbp/import/verification.json
+```
+
+Enfin la clé `lbp` dans `ps3.json`, et `just deploy-check`.
+
+- **La préparation** vérifie tout sans rien écrire, puis ne fait que ce qui
+  manque. Un produit déjà là mais différent est refusé, jamais écrasé. Une
+  image Docker absente est nommée avec la commande `docker pull` qui manque.
+  Le correctif de production attendu a le SHA-256 `9ccbee3f…`.
+- **L'import** est rejouable : il lit d'abord ce que Refresh a déjà, et ne
+  republie rien. Code 10 : refusé avant tout travail ; 11 : arrêté après le
+  début, relancer la même commande. Il refuse de partir pendant que l'unité
+  tourne, et l'unité refuse pendant qu'il tourne. Si un import tué net laisse
+  ses conteneurs, le suivant refuse de partir ; depuis `~/nel3ab-retro`,
+  `/usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-arreter` les
+  arrête. Les rôles d'`archive` et de `nel3ab-import` sont rendus à la fin,
+  sur un signal aussi, et encore au début de l'import suivant.
+- **Les modèles** : une commande relancée garde les modèles déjà faits qui
+  tiennent leur manifeste, et construit seulement ceux qui manquent. Un modèle
+  figé ne se réécrit jamais ; le refaire demande de le retirer à la main. Lire
+  `moteurs/rpcs3/lbp/lune-lbp3.md` avant le feu vert : les 61 niveaux de la
+  lune, dont des titres d'horreur.
+- **La vérification** doit dire qu'aucun utilisateur de Refresh ne garde un
+  rôle.
+
+### Ce qu'il faut regarder
+
+- `systemctl status nel3ab-lbp` : actif, code 0 (ou 12, et alors relancer la
+  synchronisation des comptes).
+- Le journal du worker, à chaque départ LittleBigPlanet : la ligne
+  `lbp_rpcs3`, et sa condition quand la salle est hors ligne.
+- `garde.json` de l'emplacement : aucun avertissement « Correctif » ou
+  « RPCN ».
+- `~/.local/state/nel3ab-abri/etat.json` : `base_lbp` vaut « copiée » tant
+  que l'unité tourne ([la copie chiffrée](abri.md)).
+- `just deploy-check` : l'unité installée identique à celle du dépôt, et
+  `deploy/services-a-jour.sh` qui compare son départ à la date de
+  `services.py`. Une fois l'unité installée, retirer son nom de
+  `deploy/unites-optionnelles`.
+
+Jamais `deploy/mettre-en-service.sh` pour l'atelier : il installe d'autres
+unités et relance le salon, la boîte noire et Caddy, et relancer Caddy coupe
+les joueurs.
+
+**Revenir en arrière.** Retirer la clé `lbp` de `ps3.json` : chaque salle
+LittleBigPlanet repart hors ligne à son départ suivant.
+`sudo systemctl disable --now nel3ab-lbp` arrête les services et écrit une
+dernière copie de la base. Ce retour n'a pas été essayé.
+
 ## Ce qu'une partie laisse dans son emplacement
 
 | Fichier | Ce qu'il dit |
@@ -892,7 +1116,8 @@ installation, environ 4,9 Go.
 | `rpcs3-horodate.log`, `shadps4-horodate.log`, `pcsx2-horodate.log` | la sortie du moteur, chaque ligne datée ; rangée avant chaque départ, huit gardées |
 | `journaux/<heure>-<journal>` | le journal propre du moteur de chaque départ, rangé avant le suivant ; huit gardés par nom |
 | `demarrages.jsonl` | un reçu par départ : exécutable et provenance, réglages, affichage, manettes, et pour la PS2 l'empreinte du BIOS et de ses compagnons ; ses erreurs dans `demarrages.err` |
-| `garde.json` | pourquoi la garde a arrêté le moteur, s'il l'a fait (le conteneur sort alors sur 154) ; pour la PS2, sous `avertissements`, les autres erreurs que PCSX2 a signalées sans arrêter la partie (16 textes au plus) ; pour la PS3, sous `avertissements` avec `reglage`, `lu` et `attendu`, un mode de shaders appliqué autre que « Async Recompiler (multi-threaded) », ou aucune ligne « Shader Mode » dans la minute du départ (ADR D74) |
+| `garde.json` | pourquoi la garde a arrêté le moteur, s'il l'a fait (le conteneur sort alors sur 154) ; pour la PS2, sous `avertissements`, les autres erreurs que PCSX2 a signalées sans arrêter la partie (16 textes au plus) ; pour la PS3, sous `avertissements` avec `reglage`, `lu` et `attendu`, un mode de shaders appliqué autre que « Async Recompiler (multi-threaded) », ou aucune ligne « Shader Mode » dans la minute du départ (ADR D74) ; pour une salle LittleBigPlanet en ligne, les réglages « Correctif » et « RPCN » (ADR D81) |
+| `home/.config/rpcs3/rpcn.yml`, `patches/imported_patch.yml`, `patch_config.yml` | une salle LittleBigPlanet en ligne seulement : le compte RPCN de la personne (mode 600, retiré à la fin de la partie) et le correctif du jeu ; une salle hors ligne retire ceux d'un départ précédent |
 | `bios/` | PS2 seulement : `bios.nvm`, `bios.mec` et les points de montage vides du BIOS |
 | `captures/*.png`, `captures/grim.log` | les captures toutes les `captures_s` secondes, et les erreurs de l'outil |
 | `performance/` | les relevés de MangoHud, seulement avec `mangohud: true` |

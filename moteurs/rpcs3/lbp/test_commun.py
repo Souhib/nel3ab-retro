@@ -86,6 +86,26 @@ class FichiersPrives(unittest.TestCase):
         with self.assertRaises(commun.ConfigError):
             commun.dossier_prive(self.dossier / "lien")
 
+    def test_creer_en_700_ne_depend_pas_du_masque_et_ne_touche_pas_l_existant(self):
+        """Un masque qui retire des droits au propriétaire (0o277) donnerait 500 à un
+        `mkdir(mode=0o700)` seul: le `chmod` qui suit rend 700. Un dossier qui existait en 755
+        reste en 755."""
+        existant = self.dossier / "existant"
+        existant.mkdir()
+        existant.chmod(0o755)
+        ancien = os.umask(0o277)
+        try:
+            commun.creer_en_700(existant / "a" / "b")
+        finally:
+            os.umask(ancien)
+        for chemin, mode in (
+            (existant, 0o755),
+            (existant / "a", 0o700),
+            (existant / "a" / "b", 0o700),
+        ):
+            with self.subTest(chemin=chemin.name):
+                self.assertEqual(stat.S_IMODE(chemin.stat().st_mode), mode)
+
     def test_un_dossier_prive_est_cree_en_700_et_un_dossier_ouvert_refuse(self):
         cree = commun.dossier_prive(self.dossier / "comptes")
         self.assertEqual(stat.S_IMODE(cree.stat().st_mode), 0o700)

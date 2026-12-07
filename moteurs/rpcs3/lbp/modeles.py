@@ -267,7 +267,7 @@ def construire_un(
             octets = retouches.get(relatif)
             if octets is None:
                 octets = commun.lire_sans_lien(source / relatif)
-            (dossier / relatif).parent.mkdir(parents=True, exist_ok=True)
+            commun.creer_en_700((dossier / relatif).parent)
             (dossier / relatif).write_bytes(octets)
             os.chmod(dossier / relatif, 0o444)
             manifeste[f"{titre}_USER1/{relatif.as_posix()}"] = hashlib.sha256(octets).hexdigest()
@@ -301,7 +301,7 @@ def construire(
 ) -> None:
     """Les trois modèles dans `sortie`. Un modèle déjà là est vérifié et gardé; seuls ceux
     qui manquent sont construits, dans l'ordre de `commun.TITRES`."""
-    sortie.mkdir(parents=True, exist_ok=True)
+    commun.creer_en_700(sortie)
     for jeu, titre in commun.TITRES.items():
         final = sortie / titre
         if final.is_symlink() or (final.exists() and not final.is_dir()):

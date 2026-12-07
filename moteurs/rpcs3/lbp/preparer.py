@@ -114,7 +114,7 @@ def dossier(chemin: Path, mode: int = 0o700) -> Path:
     """`chemin`, créé en `mode` s'il manque. Présent, il doit être un dossier à nous, pas un
     lien, et déjà en `mode`: l'outil ne resserre ni n'ouvre en silence un dossier qu'il n'a
     pas fait."""
-    chemin.parent.mkdir(parents=True, exist_ok=True)
+    commun.creer_en_700(chemin.parent)
     try:
         os.mkdir(chemin, mode)
         os.chmod(chemin, mode)

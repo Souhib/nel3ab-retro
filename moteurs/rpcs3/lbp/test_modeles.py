@@ -403,6 +403,27 @@ class Reprise(Banc):
         for titre in ("BCES00141", "BCES00850", "BCES01663"):
             modeles.verifier_modele(self.sortie / titre)
 
+    def test_chaque_dossier_cree_l_est_en_700_quel_que_soit_le_masque(self):
+        """Au labo final, sous un masque 002, les dossiers des modèles étaient en 775 sous un
+        `modeles/` en 700."""
+        self.sortie = self.dossier / "plus/loin/modeles"
+        ancien = os.umask(0o002)
+        try:
+            self.construire()
+        finally:
+            os.umask(ancien)
+        dossiers = [self.dossier / "plus", self.dossier / "plus/loin", self.sortie]
+        dossiers += [c for c in self.sortie.rglob("*") if c.is_dir()]
+        self.assertIn(self.sortie / "BCES00850/BCES00850_USER1/USRDIR", dossiers)
+        self.assertEqual(
+            {
+                str(c): oct(stat.S_IMODE(c.stat().st_mode))
+                for c in dossiers
+                if c.stat().st_mode & 0o077
+            },
+            {},
+        )
+
     def test_jumeaux_un_modele_deja_la_abime_ou_un_lien_arrete_tout(self):
         modeles.construire_un("lbp1", self.sources["lbp1"], self.sortie)
         sfo = self.sortie / "BCES00141/BCES00141_USER1/PARAM.SFO"

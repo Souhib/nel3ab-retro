@@ -206,6 +206,27 @@ class Preparation(Essai):
             (autre.config / services.MOT_DE_PASSE_POSTGRES).read_text(), mot_de_passe
         )
 
+    def test_chaque_dossier_cree_l_est_en_700_quel_que_soit_le_masque(self):
+        """Au labo final du 7 décembre 2026, sous un masque 002, les parents créés étaient en
+        775 (`.config`, `.config/nel3ab`, `.local/share`...). Le jumeau: un dossier qui
+        existait avant n'est pas touché."""
+        (self.dossier / "maison").mkdir()
+        (self.dossier / "maison").chmod(0o755)
+        ancien = os.umask(0o002)
+        try:
+            self.preparer()
+        finally:
+            os.umask(ancien)
+        crees = {
+            str(c.relative_to(self.dossier / "maison")): stat.S_IMODE(c.lstat().st_mode)
+            for c in (self.dossier / "maison").rglob("*")
+            if c.is_dir() and not c.is_symlink()
+        }
+        self.assertIn(".config", crees)
+        self.assertIn(".local/share/nel3ab", crees)
+        self.assertEqual({c: m for c, m in crees.items() if m != 0o700}, {})
+        self.assertEqual(stat.S_IMODE((self.dossier / "maison").stat().st_mode), 0o755)
+
     def test_lbp_json_suit_la_spec_3_2(self):
         self.preparer()
         lu = json.loads((self.r.config / "lbp.json").read_text())

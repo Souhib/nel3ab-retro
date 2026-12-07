@@ -149,6 +149,20 @@ class Reponse(NamedTuple):
 # --- fichiers privés -----------------------------------------------------------------------------
 
 
+def creer_en_700(chemin: Path) -> Path:
+    """`chemin` et chacun de ses parents qui manque, créés en 700, quel que soit le masque du
+    processus: `mkdir(parents=True)` leur donnait ce masque, et le labo final du 7 décembre
+    2026 a trouvé des dossiers en 775 sous la maison et sous `modeles/`. Un dossier qui
+    existe n'est pas touché."""
+    for dossier in reversed([chemin, *chemin.parents]):
+        try:
+            os.mkdir(dossier, 0o700)
+        except FileExistsError:
+            continue
+        os.chmod(dossier, 0o700)
+    return chemin
+
+
 def dossier_prive(chemin: Path) -> Path:
     """Crée le dossier en mode 700 s'il manque ; refuse un lien ou un dossier ouvert aux autres.
 
@@ -158,12 +172,7 @@ def dossier_prive(chemin: Path) -> Path:
     """
     if chemin.is_symlink():
         raise ConfigError(f"{chemin} est un lien")
-    # Chaque dossier qui manque est créé en 700, les parents aussi : `mkdir(parents=True)`
-    # leur donnerait le masque du processus.
-    for dossier in reversed([chemin, *chemin.parents]):
-        if not dossier.exists():
-            dossier.mkdir(mode=0o700)
-            os.chmod(dossier, 0o700)
+    creer_en_700(chemin)
     etat = chemin.lstat()
     if not chemin.is_dir():
         raise ConfigError(f"{chemin} n'est pas un dossier")

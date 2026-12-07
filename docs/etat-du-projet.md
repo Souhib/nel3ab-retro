@@ -7,9 +7,9 @@ conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règ
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
 **Au 7 décembre, le matin : l'atelier LittleBigPlanet, sur
-`chantier/atelier-lbp` (code à 8f1cd59), pas fusionné dans `main`, pas en
-service. Deux labos finaux faits, un troisième en cours sur 8f1cd59 ; le feu
-vert du propriétaire attendu.** (Carnet : « 7 décembre 2026, la nuit :
+`chantier/atelier-lbp` (code à e2a0ca5), pas fusionné dans `main`, pas en
+service. Trois labos finaux faits, le dernier sur 8f1cd59 ; le feu vert du
+propriétaire attendu.** (Carnet : « 7 décembre 2026, la nuit :
 l'atelier LittleBigPlanet, construit en parallèle », puis « 7 décembre 2026,
 le matin : deux labos finaux pour l'atelier, et un verrou qui meurt avec son
 script ». ADR D81. Mode d'emploi :
@@ -45,10 +45,23 @@ quatorze défauts, tous corrigés avec leur essai.
   salle tué par SIGKILL rend le verrou du compte, son moteur reste connecté,
   et la seconde salle plante encore (1 fois sur 1). Le porteur porte depuis
   une étiquette Docker du compte, que la cinquième condition lit. Le
-  troisième tourne depuis 6h50 UTC sur une copie figée de 8f1cd59
-  (`final/cahier-ter.md`), pour le code qu'aucun des deux n'a fait tourner.
-- **Seize commits** après c40772c, chacun vu rouge sur ses mutants nommés.
-  Vert à 8f1cd59 dans la copie de travail : `moteurs-test` (666 essais,
+  troisième, sur 8f1cd59 de 6h50 à 7h26 UTC, a fait tourner le code
+  qu'aucun des deux n'avait vu, et sa contre-lecture confirme ses cinq
+  points :
+  - une préparation neuve, tous ses dossiers en 700 ;
+  - les modèles égaux octet pour octet à ceux du premier labo ;
+  - l'import refusé en 0,34 s tant que l'unité tourne, puis complet en
+    845,1 s, verrou tenu jusqu'au bout ;
+  - un second import sans aucun rôle donné ;
+  - B4 corrigé deux fois sur deux, avec de vraies salles : la seconde salle
+    de la personne part hors ligne et ne plante plus, une autre personne
+    joue en ligne à côté, et le départ suivant de la salle tuée arrête son
+    orphelin et se connecte.
+
+  Il a trouvé deux textes faux, corrigés en e2a0ca5 : un commentaire, et
+  `import-arreter`, qui tentait de retirer le réseau de l'unité en marche.
+- **Dix-sept commits de code** après c40772c (2a02b22 à e2a0ca5), chacun vu
+  rouge sur ses mutants nommés. Vert à 8f1cd59 dans la copie de travail : `moteurs-test` (666 essais,
   aussi sous Python 3.14.7), `playstation-test` (31 + 304), `salles-dore`
   (24 scénarios ; seul le doré LittleBigPlanet en ligne change, et
   `ps3-lbp-compte-orphelin` et `ps3-lbp-orphelin-de-la-salle` arrivent),
@@ -62,7 +75,7 @@ quatorze défauts, tous corrigés avec leur essai.
   niveaux affichés contre 2 156 comptés, une attente de 13 s dans un menu
   après un redémarrage de Refresh, et les départs qui recompilent quand le
   mode change (ADR D81, « Not proven »).
-- **Ensuite** : le rapport du troisième labo, le feu vert du propriétaire,
+- **Ensuite** : le `just` entier sur la branche, le feu vert du propriétaire,
   puis les étapes numérotées de l'ADR D81 : fusion, préparation, import
   (qui refuse tant que l'unité tourne), modèles (depuis les copies de
   `final/salles/sources/`, à garder jusque-là), unité (avec sudo),

@@ -8745,8 +8745,10 @@ game.
 
 ### D81: A LittleBigPlanet room plays online against a local, read-only level server through a porter container, with one account per tailnet person, 2026-12-07 (night)
 
-**Status.** Built on `chantier/atelier-lbp`. Its code is at 8f1cd59; the
-documentation commit that carries this text comes after it. Not merged into
+**Status.** Built on `chantier/atelier-lbp`. Its code is at e2a0ca5. After
+8f1cd59, the code the third lab ran, it changes one gesture and two texts:
+`import-arreter` keeps the unit's network while the unit runs, Docker's
+refusal fits on one line, and a comment of condition 5 is corrected; the documentation commit that carries this text comes after it. Not merged into
 `main`, not in service: it waits for the owner's go, and on `main` nothing
 changes until then. Three final labs tried the branch on real containers,
 each on a frozen copy (« Final lab » below):
@@ -8754,27 +8756,66 @@ each on a frozen copy (« Final lab » below):
 - the first, on 24851a2, on 2026-12-07 from 02:20 to 04:17 UTC, in two
   parts, the server and the rooms;
 - the second, on ea625b6, from 05:07 to 06:02 UTC;
-- the third, on 8f1cd59, running since 06:50 UTC.
+- the third, on 8f1cd59, from 06:50 to 07:26 UTC.
 
 Sixteen commits after the documentation commit c40772c (2a02b22 to
-8f1cd59) fix what the first two found. The third lab runs the code that
-neither of them ran.
+8f1cd59) fix what the first two found. The third lab ran the code that
+neither of them ran, and found no break of a contract; e2a0ca5 fixes the
+two texts it found wrong.
 
-**Third lab: running. This paragraph is to be filled from
-`final/ter/rapport.md` and its counter-reading `final/ter/contre-lecture.md`.**
-It runs on a frozen copy of 8f1cd59 (`final/depot-8f1cd59/`), under
-`final/cahier-ter.md`. What it must show: a fresh preparation with every
-folder it creates in 700, and a changed `outils.json` refused by the name of
-its key; the templates rebuilt, byte for byte equal to the first lab's; the
-import refused (10) while the unit runs, with no Refresh command line and the
-unit's worker not replaced; a full import that holds the common lock
-(`nettoyer` waits 30 s and refuses during it); a second import pass that
-gives no role; B4 with real rooms (the person's second room offline by
-condition 5 while the first room's orphan engine lives, another person's
-room online beside it, and the first room's next start stopping its orphan
-and going online); and, if time allows, the kept output of a Refresh restart
-and `import-arreter`'s message naming the attached containers. Results: not
-written yet.
+**Third lab.** On a frozen copy of 8f1cd59 (`final/depot-8f1cd59/`), under
+`final/cahier-ter.md`, 36 minutes with no forced stop; report
+`final/ter/rapport.md`, counter-reading `final/ter/contre-lecture.md`, which
+confirms items 1 to 5 on their evidence:
+
+1. A fresh preparation in an empty home: exit 0 in 46.86 s, its 21 folders
+   in 700, parents included, the secrets in 600, `outils.json` with
+   `import.verifier` and `import.verrou` (an absolute path). A changed key
+   refuses (10) by its name and the remedy, never its value; the file put
+   back, everything is « déjà là » in 17.15 s.
+2. The templates rebuilt in 1.05 s: the 16 files equal byte for byte to the
+   first lab's, the folders now in 700 (775 before 2a02b22).
+3. The import with the unit's services up: exit 10 in 0.34 s, no Refresh
+   command line and no `docker run` of the import, the unit's worker not
+   replaced, the roles unchanged.
+4. The full import, the unit stopped: exit 0 in 845.1 s, 2,534 publications
+   all 200, 181 Refresh restarts (168 per batch, 13 after a 429), the 7
+   same-root duplicates. `services nettoyer`, run after 225 publications,
+   waited 30.16 s and refused (11), and the import went on. `/proc/locks`
+   showed one write `flock`, the importer's, from 06:57:47.9 to 07:12:01.8,
+   and the `import-*` commands holding the inherited descriptor 4. Then
+   `demarrer` and `verifier.py`: `bon: true`, 2,534 levels, every role 0.
+5. A second import with nothing to publish: exit 0 in 25.0 s, no Trusted
+   and no Curator given (47 reads of the roles over its life, all 0). Its
+   two `--set-default` lines for a role left by an earlier pass ran and
+   exited 139 (no database yet): they take a role away, never give one.
+6. B4 with real rooms, twice (u1 to u4, then v1 to v3). Ana online in
+   LBP3, her porter labelled; her room script killed by SIGKILL; the lock
+   free 2 s later while the engine, porter and pads lived and the engine's
+   TCP connection to RPCN stayed established. Her LBP1 room in another room
+   then went offline by condition 5 (`none`, no porter, no `rpcn:` line, no
+   lock kept), and « Yes » to « go online? » gave « Failed to sign in » with
+   no crash (captures read). Bruno's room beside the orphan went online.
+   The killed room's next start wrote `orphelins_arretes`, RPCN received
+   Terminate, and the room logged in 16 s later. The label set on the porter
+   and the label searched were the same key and value, with no rewrite by
+   the lab's filters; the value matches the account's NPID digest and does
+   not contain it.
+7. A third person added while the unit ran: the restart's journal line
+   carries its output (two items, no password). `import-arreter` with the
+   unit up named Refresh and RPCN as attached; it also tried to remove the
+   unit's network and said a room « passes condition 4 », the normal state,
+   as if it needed repair, and Docker's text cut the line in two. e2a0ca5
+   keeps the network while the unit runs and puts Docker's text on one line.
+
+The lab also found the comment of condition 5 wrong: it said `room_held`
+stops the room's own orphan before the decision. The decision runs first;
+the account's `docker ps` left 0.2 s before `stop_orphans`, twice, and the
+filter on the room's root is what skips that porter (fixed in e2a0ca5).
+Not tried: a Docker that does not answer, another death than a SIGKILL of
+the script, `demarrer` during the import, the cut of the kept output at its
+bounds. Each duration ran once, with no alternation, on a machine whose
+idle time fell to 0.1 % at worst.
 
 **The owner's words.** On 2026-12-06 the owner asked for the community's
 best levels downloaded ahead of time, not one save per level, and for a
@@ -8903,10 +8944,12 @@ and the owner is told so.
      copy and the four newest others stay), stops PostgreSQL, then removes
      the game network: a room that starts while the services are stopped
      fails condition 4 and goes offline by itself, instead of asking a silent
-     address. Docker refuses the removal while a container is attached, a
-     room's porter for `arreter`, Refresh and RPCN for an `import-arreter` run
-     while the unit is up. That refusal is tolerated, and reported with the
-     containers that `docker network inspect` says are attached (8f1cd59).
+     address. Docker refuses the removal while a room's porter is attached.
+     That refusal is tolerated, and reported on one line with the containers
+     that `docker network inspect` says are attached (8f1cd59, e2a0ca5).
+     `import-arreter` removes the game network too, except while the unit's
+     services run: the network is then the unit's, and it says so
+     (`reseau_garde`, e2a0ca5; the third lab saw the old attempt refused).
    - Each container's log goes to `~/.local/state/nel3ab/lbp/journaux/`
      before the container is removed.
    - `ExecStopPost=… nettoyer` stops whatever the unit left after a start
@@ -8986,9 +9029,13 @@ and the owner is told so.
       "nel3ab.room-root"}}'`, which prints the room of each. A lock already
       held, or a porter of another room, sends the room
       offline (« compte déjà en partie dans une autre salle »), the lock
-      released. The room's own porter does not count: an orphan that this
-      room's killed script left is stopped by `room_held` (`stop_orphans`)
-      before the first container, as the second lab saw (h1). A Docker that
+      released. The room's own porter does not count. The decision runs
+      before `room_held` (`principal` calls `preparer` before `serve`), so an
+      orphan porter that this room's killed script left is still running when
+      the room reads Docker: the filter on the room's root skips it, and
+      `room_held` (`stop_orphans`) stops it afterwards, before the first
+      container (h1 in the second lab; u4 and v3 in the third, where the
+      account's `docker ps` ran 0.2 s before `stop_orphans`). A Docker that
       does not answer also sends the room offline, with its own reason
       (« docker ne dit pas si le compte est en partie dans une autre
       salle »). As for condition 4, offline can neither log the account in
@@ -9437,10 +9484,17 @@ below). What they did not run or prove:
   The copy made before her first game there was pruned by D80 about ten
   starts later, and the oldest copy left differs from the template; why is
   not established.
-- The code after ea625b6 on real containers: the import's unit check and
-  lock (291682d), B4's label (02d81bd), and the fifth round (9bb52ca,
-  4789bd2, 8f1cd59). Roles only for what remains (b397519) and folders in
-  700 (2a02b22) did not run either. The third lab runs them (« Status »).
+- B4's label against a Docker that does not answer, or another death of
+  the room script than a SIGKILL. Only two SIGKILLs ran (third lab).
+- One rare path of the roles, read in the code by the third lab's
+  counter-reading and not tried: a pass killed between the end of
+  `completer` and `rendre_les_roles`, whose containers no longer run at the
+  next pass (machine shut down, or `import-arreter` run first), would leave
+  `nel3ab-import` Curator. `verifier.py` sees it (`roles_non_nuls`).
+- How long a person plays offline after a room script dies: only the next
+  start of that same room stops its orphan, and the porter sleeps without
+  end. In the third lab it lasted 3 min 57 s, then 3 min, because the room
+  was started again by hand.
 
 What the labs found and left without a fix:
 
@@ -9545,7 +9599,7 @@ are under `~/nel3ab-labo/playstation/essais/lbp-niveaux/final/`, where
 | Server | 24851a2 | 02:20 to 03:08 | `serveur/rapport.md` | `contre-lecture/verdict.md` |
 | Rooms | 24851a2 | 03:10 to 04:17 | `salles/rapport.md` | `contre-lecture/verdict.md` |
 | Second lab (A, B, C) | ea625b6 | 05:07 to 06:02 | `bis/rapport.md` | `bis/contre-lecture.md` |
-| Third lab | 8f1cd59 | from 06:50 | `ter/rapport.md`, to come | `ter/contre-lecture.md`, to come |
+| Third lab | 8f1cd59 | 06:50 to 07:26 | `ter/rapport.md` | `ter/contre-lecture.md` |
 
 The production black box recorded the lab's rooms by their label from 02:47
 to 06:00 UTC: keep that in mind when reading `just boite-noire` for that
@@ -9696,22 +9750,24 @@ Defects found, and what became of them:
 |---|---|---|---|
 | A Refresh command line (an account creation) stops the background worker of the unit's Refresh: cleanup, statistics, Cool Levels, end of punishments | first lab, server | 43b62d8: a sync that ran the command line restarts Refresh | second lab, A1 to A3 |
 | The same person in two rooms: RPCN refuses the second login, then RPCS3 dies on « Yes », 2 times out of 2 | first lab, rooms (a2, a3) | 38a9698: condition 5, the account's `flock` | second lab, d1 and e1 |
-| The same case after a SIGKILL of the room script: the lock is released, the orphan engine stays logged in, and the crash comes back, 1 time out of 1 | second lab, B4 | 02d81bd and 88e6cd2: the account's label on the porter, read by condition 5 | third lab |
+| The same case after a SIGKILL of the room script: the lock is released, the orphan engine stays logged in, and the crash comes back, 1 time out of 1 | second lab, B4 | 02d81bd and 88e6cd2: the account's label on the porter, read by condition 5 | third lab, twice (u2, v2) |
 | The guard missed « Connection to RPCN Failed! », and its 60 s were too short for a first start, whose login came up to 3:08 after the start | first lab, rooms (y1, a1, b1) | eb99e08: the pattern, and 300 s for RPCN | second lab, C1 and C2 |
 | A silent RPCN freezes RPCS3, and the room dies without naming RPCN | second lab, C3 | none in the engine; `rpcs3.sh`'s comment (a1e740f) | « Not proven » above |
-| Trusted and Curator given when nothing remained to do | first lab, server | b397519 | third lab |
+| Trusted and Curator given when nothing remained to do | first lab, server | b397519 | third lab, item 5 |
 | The roles' journal line knew exit 1 or 139, and the command line exited 125 | first lab, server | b397519: `SENS_DU_CODE` | tests |
-| Folders created at the process mask, 775 | first lab, both parts | 2a02b22 | third lab |
+| Folders created at the process mask, 775 | first lab, both parts | 2a02b22 | third lab, items 1 and 2 |
 | The first account pass at 23 people estimated near the 300 s | first lab, server (an estimate) | 929ded9: 600 s, and 1,260 s for the unit's start | not measured |
-| The import's first Refresh command line ran before the unit check, and nothing kept the unit from starting during the import | the review after the first lab | 291682d | third lab |
-| An `outils.json` of an earlier version blocks `preparer` and the tools without saying why | second lab | 9bb52ca: the refusal names the keys and the remedy | third lab |
-| A successful restart's output was lost from the journal | second lab | 4789bd2 | third lab, if time allows |
-| `import-arreter`'s message blamed a porter while Refresh and RPCN were attached | second lab | 8f1cd59 | third lab, if time allows |
+| The import's first Refresh command line ran before the unit check, and nothing kept the unit from starting during the import | the review after the first lab | 291682d | third lab, items 3 and 4 |
+| An `outils.json` of an earlier version blocks `preparer` and the tools without saying why | second lab | 9bb52ca: the refusal names the keys and the remedy | third lab, item 1 |
+| A successful restart's output was lost from the journal | second lab | 4789bd2 | third lab, item 7 |
+| `import-arreter`'s message blamed a porter while Refresh and RPCN were attached | second lab | 8f1cd59 | third lab, item 7 |
+| `import-arreter` with the unit up tried to remove the unit's network, its message called the normal state a fault, and Docker's text cut it in two lines | third lab, item 7 | e2a0ca5: the network kept while the unit runs, Docker's text on one line | tests (two mutants red) |
+| The comment of condition 5 said `room_held` stops the room's own orphan before the decision | third lab | e2a0ca5: the filter on the room's root, named | comment |
 
 The other findings stay under « Not proven » above.
 
 **Deployment.** The owner's steps, after the third lab's report and his go.
-They follow the code at 8f1cd59; the final labs ran the same commands in
+They follow the code at e2a0ca5; the final labs ran the same commands in
 their own home. Never `deploy/mettre-en-service.sh`: it installs other units
 and the Caddyfile and restarts the lobby, the black box and Caddy, and
 restarting Caddy cuts the players' connections.

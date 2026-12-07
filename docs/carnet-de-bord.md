@@ -39679,8 +39679,9 @@ fin de l'entrée suivante.
 L'entrée précédente finissait sur un labo final en cours, sans résultat.
 Cette nuit-là, deux labos finaux ont essayé l'atelier LittleBigPlanet sur de
 vrais conteneurs, et seize commits ont corrigé ce qu'ils ont trouvé. Un
-troisième labo tourne depuis 6h50 UTC sur le code corrigé. Rien n'est en
-service : la branche attend toujours le feu vert du propriétaire.
+troisième labo a fait tourner le code corrigé de 6h50 à 7h26 UTC (plus bas,
+« Le troisième labo »). Rien n'est en service : la branche attend toujours
+le feu vert du propriétaire.
 
 **Comment un labo final travaille.** Il prend une copie figée de la branche,
 faite par `git archive` avec l'empreinte de chaque fichier, relue au début
@@ -39817,8 +39818,11 @@ valeur opaque : 16 chiffres tirés de l'empreinte du nom, jamais le nom
 lui-même. Le porteur vit autant que le moteur, qui n'a pas d'autre réseau
 que le sien. Avant de partir en ligne, une salle demande donc à Docker si un
 porteur en marche porte cette étiquette. Celui d'une autre salle la fait
-partir hors ligne. Le sien ne compte pas : une salle arrête ses propres
-orphelins avant son premier conteneur, comme avant. Un Docker qui ne répond
+partir hors ligne. Le sien ne compte pas. La salle décide avant d'arrêter
+ses propres orphelins, donc elle voit encore ce porteur : elle l'écarte parce
+qu'il porte sa propre étiquette de salle, puis l'arrête avant son premier
+conteneur, comme avant. Le troisième labo a montré cet ordre : la question à
+Docker est partie 0,2 s avant l'arrêt de l'orphelin. Un Docker qui ne répond
 pas la fait aussi partir hors ligne, parce qu'une salle hors ligne ne peut
 ni connecter le compte deux fois ni faire planter RPCS3 (02d81bd). La
 conséquence est voulue : tant que l'orphelin vit, la personne joue hors
@@ -39897,13 +39901,45 @@ garde le nomme.
       autre ;
     - le `rpcn.yml` d'un script tué, qui reste jusqu'au départ suivant ;
     - une course de l'import, lue dans le code et pas reproduite.
-- Le code des seize commits sur de vrais conteneurs : c'est le travail du
-  troisième labo.
 
-**État.** Branche `chantier/atelier-lbp`, code à 8f1cd59, pas fusionnée,
-pas en service. Le troisième labo tourne sur une copie figée de 8f1cd59
-(`final/cahier-ter.md`) ; ses résultats iront dans l'ADR D81. Ensuite vient
-le feu vert du propriétaire, puis les étapes de l'ADR D81 et de
+**Le troisième labo.** Il a pris une copie figée de 8f1cd59 et une maison
+vide. En 36 minutes, sans arrêt imposé, il a fait tourner le code que les
+deux premiers n'avaient pas vu :
+
+- une préparation neuve, tous ses dossiers en 700 (en accès au seul compte
+  de la machine) ;
+- les modèles reconstruits, égaux octet pour octet à ceux du premier labo ;
+- l'import refusé en 0,34 s tant que les services tournent, sans toucher au
+  travailleur de fond de Refresh ;
+- l'import complet en 845,1 s. Pendant ce temps, un `nettoyer` lancé exprès
+  a attendu 30 s puis refusé : le verrou commun était bien tenu par l'import
+  en cours, et pas seulement à son départ ;
+- un second import, sans rien à publier, qui n'a donné aucun rôle ;
+- le cas B4, deux fois, avec de vraies salles. Le script de la salle d'Ana
+  est tué par SIGKILL, et son moteur reste connecté. Sa seconde salle part
+  alors hors ligne, et « Yes » donne « Failed to sign in » au lieu d'un
+  plantage. Bruno joue en ligne à côté. Le départ suivant de la salle tuée
+  arrête l'orphelin, qui dit au revoir à RPCN, puis se connecte 16 s plus
+  tard.
+
+Pour que B4 ne soit pas un essai vide, le labo a vérifié que l'étiquette
+posée sur le porteur et l'étiquette cherchée par la seconde salle étaient la
+même, sans réécriture par ses propres filtres. Il a trouvé deux textes faux.
+Le commentaire de la cinquième condition croyait que la salle arrête son
+propre orphelin avant de décider : c'est l'inverse, et c'est le filtre sur
+la racine de la salle qui l'écarte. Et `import-arreter`, lancé pendant que
+l'unité tournait, tentait de retirer le réseau de l'unité, puis décrivait
+l'état normal comme une panne. Les deux sont corrigés (e2a0ca5).
+
+Restent non essayés : un Docker qui ne répond pas, une autre mort du script
+que SIGKILL, et `demarrer` pendant l'import. Et il faut savoir une chose :
+tant que l'orphelin d'une salle vit, la personne joue hors ligne dans ses
+autres salles, jusqu'au départ suivant de cette salle-là. Au labo, cela a
+duré 3 à 4 minutes, parce que la salle a été relancée à la main.
+
+**État.** Branche `chantier/atelier-lbp`, code à e2a0ca5, pas fusionnée,
+pas en service. Ensuite vient le `just` entier, puis le feu vert du
+propriétaire, puis les étapes de l'ADR D81 et de
 [`playstation.md`](playstation.md). Les profils sources des modèles sont
 dans `~/nel3ab-labo/playstation/essais/lbp-niveaux/final/salles/sources/` :
 à garder jusqu'à la construction des modèles de production.

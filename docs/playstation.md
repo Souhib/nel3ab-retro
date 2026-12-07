@@ -891,8 +891,8 @@ installation, environ 4,9 Go.
 ## LittleBigPlanet en ligne : l'atelier
 
 **Pas encore en service.** Le code est sur la branche `chantier/atelier-lbp`
-(8f1cd59), pas dans `main`. Deux labos finaux l'ont fait tourner sur de vrais
-conteneurs, un troisième tourne sur 8f1cd59, et le tout attend le feu vert du
+(e2a0ca5), pas dans `main`. Trois labos finaux l'ont fait tourner sur de vrais
+conteneurs, le dernier sur 8f1cd59, et le tout attend le feu vert du
 propriétaire. Leurs rapports sont sous
 `~/nel3ab-labo/playstation/essais/lbp-niveaux/final/` (`rapport.md`
 d'abord). Les commandes ci-dessous suivent ce code ; les labos les ont jouées
@@ -1142,7 +1142,9 @@ Enfin la clé `lbp` dans `ps3.json`, et `just deploy-check`.
   tant qu'un conteneur de l'import tourne. Si un import tué net laisse ses
   conteneurs, le suivant refuse de partir ; depuis `~/nel3ab-retro`,
   `/usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-arreter` les
-  arrête. Si le réseau du jeu reste ensuite, son message nomme les
+  arrête. Il retire aussi le réseau du jeu, sauf si les services de l'unité
+  tournent : ce réseau est alors le leur, et il le dit (`reseau_garde`). Si
+  Docker refuse de le retirer, le message nomme, sur une ligne, les
   conteneurs que Docker y dit attachés.
 - **Les rôles.** `archive` ne reçoit Trusted que s'il reste à publier,
   `nel3ab-import` Curator que s'il reste à compléter. Ils sont rendus à la

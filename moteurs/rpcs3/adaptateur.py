@@ -311,6 +311,7 @@ from moteurs.socle.emplacement import (
     descendre,
     dossier_sans_lien,
     ouvrir_sans_lien,
+    personne,
     sans_lien,
 )
 from moteurs.socle.emplacement import valide as emplacement_valide
@@ -3395,9 +3396,11 @@ def dire_la_copie(copie: Copie | None, refus: Exception | None = None) -> None:
 #:
 #: 1. le titre est l'un de PROFILS_LBP, les trois LittleBigPlanet du propriétaire;
 #: 2. ps3.json porte la clé `lbp`, et le fichier qu'elle nomme se lit (`lire_l_atelier`);
-#: 3. l'emplacement est celui d'une personne (`joueur-<clé>`) et son compte existe,
-#:    `<comptes>/<emplacement>.json` (`lire_le_compte`). `neuve` et `debloquee` restent
-#:    hors ligne: le script d'une salle ne sait pas qui les a lancées (décision 12);
+#: 3. l'emplacement est celui d'une personne (`joueur-<clé>`, ou une sauvegarde de plus
+#:    `joueur-<clé>-s<n>`) et son compte existe, `<comptes>/joueur-<clé>.json`
+#:    (`lire_le_compte`, `emplacement.personne`): un compte par personne, quel que soit le
+#:    numéro de la sauvegarde jouée. `neuve` et `debloquee` restent hors ligne: le script
+#:    d'une salle ne sait pas qui les a lancées (décision 12);
 #: 4. le réseau existe, interne, à la passerelle isolée (`etat_du_reseau` du socle). C'est
 #:    la seule commande Docker de la décision, et la dernière: un départ refusé avant ne
 #:    lance rien.
@@ -3604,16 +3607,22 @@ def lire_l_atelier(contexte: Contexte) -> Atelier | None:
 
 
 def lire_le_compte(atelier: Atelier, slot: Path) -> Compte | None:
-    """Le compte de l'emplacement, `<comptes>/<emplacement>.json`, ou None s'il n'existe pas.
+    """Le compte de la personne de l'emplacement, `<comptes>/<personne>.json`, ou None s'il
+    n'existe pas ou que l'emplacement n'est à personne. La personne de `joueur-<clé>-s<n>`
+    est `joueur-<clé>` (`emplacement.personne`): une sauvegarde de plus ne demande pas un
+    autre compte, et `comptes` n'en écrit qu'un par personne.
 
     Un secret de l'opérateur: un fichier ordinaire, lu sans suivre de lien, que ni le
     groupe ni les autres ne lisent (mode 600). Hors de ça, ou hors de sa forme, un refus:
     un NPID ou un mot de passe qui ne sont pas de leur forme iraient tels quels dans
     rpcn.yml."""
+    qui = personne(slot.name)
+    if qui is None:
+        return None
     fd = ouvrir_dossier(atelier.comptes)
     if fd is None:
         raise ValueError(f"lbp.json: comptes {atelier.comptes} is not a folder")
-    nom = f"{slot.name}.json"
+    nom = f"{qui}.json"
     lieu = atelier.comptes / nom
     try:
         try:
@@ -3817,7 +3826,8 @@ def decider_l_atelier(contexte: Contexte) -> EnLigne | None:
         return EnLigne(2, SANS_CLE_LBP)
     # Le modèle d'abord: il ne dépend ni du compte ni du réseau (décision 6).
     modele, etat = None, None
-    if slot.name.startswith("joueur-"):
+    a_quelqu_un = personne(slot.name) is not None
+    if a_quelqu_un:
         nom = f"{profil}_USER1"
         etat = pret_en_attente(slot)
         if etat is None:
@@ -3825,7 +3835,7 @@ def decider_l_atelier(contexte: Contexte) -> EnLigne | None:
                 etat = "deja_la"
             else:
                 modele, etat = verifier_le_modele(atelier.modeles, profil), "copie"
-    if not slot.name.startswith("joueur-"):
+    if not a_quelqu_un:
         return EnLigne(3, SANS_PERSONNE, atelier, modele=modele, profil=etat)
     compte = lire_le_compte(atelier, slot)
     if compte is None:

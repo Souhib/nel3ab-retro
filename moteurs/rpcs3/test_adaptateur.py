@@ -5098,6 +5098,41 @@ class AtelierEnLigne(unittest.TestCase):
             self.assertIn(f'NPID: "{NPID_B}"', lu_b)
             self.assertIn(f'Password: "{MDP_B}"', lu_b)
 
+    def test_une_sauvegarde_numerotee_se_connecte_avec_le_compte_de_sa_personne(self):
+        """Sauvegardes multiples, 3.10: `joueur-a-s2` joue sous le compte `joueur-a.json`, le
+        seul que `comptes` écrit pour cette personne. Les jumeaux: `-s1` et `-s01` ne sont
+        pas un numéro et restent sans compte; un fichier nommé comme la sauvegarde numérotée,
+        sans celui de sa personne, n'en est pas un."""
+        for choix, comptes, attendu in (
+            ("joueur-a-s2", ("joueur-a",), "en_ligne"),
+            ("joueur-a-s99", ("joueur-a",), "en_ligne"),
+            ("joueur-a-s1", ("joueur-a",), "hors_ligne"),
+            ("joueur-a-s01", ("joueur-a",), "hors_ligne"),
+            ("joueur-a-s2", ("joueur-a-s2",), "hors_ligne"),
+        ):
+            with (
+                self.subTest(emplacement=choix, comptes=comptes),
+                tempfile.TemporaryDirectory() as temporaire,
+            ):
+                atelier = Atelier(Path(temporaire))
+                for nom in comptes:
+                    atelier.compte(nom, NPID_A, MDP_A)
+                contexte = atelier.contexte(choix=choix)
+                plan, journal = atelier.preparer(contexte)
+                ligne = ligne_lbp(journal)
+                self.assertEqual(ligne["lbp_rpcs3"], attendu, ligne)
+                rpcn = config_rpcs3(contexte) / "rpcn.yml"
+                if attendu == "en_ligne":
+                    self.assertIn(f'NPID: "{NPID_A}"', rpcn.read_text())
+                    self.assertIsNotNone(plan.porteur)
+                else:
+                    self.assertEqual(
+                        (ligne["condition"], ligne["raison"]), (3, adaptateur.SANS_COMPTE)
+                    )
+                    self.assertFalse(rpcn.exists())
+                # Chaque sauvegarde d'une personne reçoit le modèle (décision 6).
+                self.assertEqual(ligne["profil"], "copie")
+
     def test_neuve_et_debloquee_restent_hors_ligne_meme_avec_un_compte_a_leur_nom(self):
         """La décision 12: le script d'une salle ne sait pas qui a lancé ces parties. Un
         fichier de compte nommé comme elles n'y change rien, et aucune ne reçoit le modèle."""

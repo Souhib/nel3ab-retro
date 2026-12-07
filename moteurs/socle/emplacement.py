@@ -33,10 +33,29 @@ from typing import IO
 SLOT = r"^(neuve|debloquee|joueur-[a-z0-9][a-z0-9-]*)$"
 #: Le message d'un lien refusé, suivi du chemin où il se trouve.
 REFUS = "l'hôte ne suit aucun lien de l'emplacement"
+#: Une sauvegarde de plus d'une personne, n°2 à 99: `joueur-<clé>-s<n>`, sans zéro devant
+#: (proposition des sauvegardes multiples, sections 3.1 et 3.10). Le n°1 garde le nom
+#: d'aujourd'hui, `joueur-<clé>`. `-s1`, `-s0`, `-s01` et `-s100` ne sont pas un numéro:
+#: chacun n'a qu'une écriture, et ces noms restent ceux d'une personne à part entière.
+NUMEROTE = re.compile(r"(joueur-[a-z0-9][a-z0-9-]*)-s(?:[2-9]|[1-9][0-9])")
 
 
 def valide(choix: str) -> bool:
     return re.fullmatch(SLOT, choix) is not None
+
+
+def personne(choix: str) -> str | None:
+    """L'emplacement n°1 de la personne qui joue dans `choix`, ou None s'il n'est à personne.
+
+    `joueur-<clé>-s<n>` (n de 2 à 99) rend `joueur-<clé>`; `joueur-<clé>` se rend lui-même;
+    `neuve`, `debloquee` et tout nom qu'une salle refuse rendent None. Ce qui appartient à
+    la personne et non à une de ses sauvegardes (le compte LittleBigPlanet,
+    `<comptes>/<personne>.json`) se lit sous ce nom, quel que soit le numéro joué.
+    """
+    if not valide(choix) or not choix.startswith("joueur-"):
+        return None
+    numerote = NUMEROTE.fullmatch(choix)
+    return choix if numerote is None else numerote.group(1)
 
 
 def chemin(state: str, titre: str, choix: str) -> Path:

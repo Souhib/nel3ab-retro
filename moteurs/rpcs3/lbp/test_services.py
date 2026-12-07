@@ -789,6 +789,51 @@ class Import(Essai):
         self.assertLessEqual(set(preparer.COMMANDES_IMPORT.values()), set(services.ACTIONS))
 
 
+class Sauvegarder(Essai):
+    """La copie de la base sans rien arrêter, pour la copie NAS tant que l'unité tourne."""
+
+    def test_une_copie_sans_rien_arreter_avec_la_retention_de_l_arret(self):
+        sauvegarde = self.r.etat / "sauvegarde"
+        anciennes = [f"refresh-2026120{j}T000000Z.dump" for j in range(1, 8)]
+        for nom in anciennes:
+            (sauvegarde / nom).write_bytes(b"PGDMP ancienne")
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), 0)
+        avant = len(docker.appels)
+        self.assertEqual(services.sauvegarder(self.r, docker, lambda: 1_796_700_000.0), 0)
+        apres = docker.appels[avant:]
+        self.assertFalse(any(a[1] in ("stop", "rm", "restart", "run") for a in apres), apres)
+        self.assertEqual(
+            {n: c["etat"] for n, c in docker.etat["conteneurs"].items()},
+            dict.fromkeys(
+                ("nel3ab-lbp-postgres", "nel3ab-lbp-refresh", "nel3ab-lbp-rpcn"), "running"
+            ),
+        )
+        self.assertEqual(
+            sorted(p.name for p in sauvegarde.iterdir()),
+            [*anciennes[3:], "refresh-20261208T032000Z.dump"],
+        )
+        copie = sauvegarde / "refresh-20261208T032000Z.dump"
+        self.assertEqual(copie.read_bytes()[:5], b"PGDMP")
+        self.assertEqual(stat.S_IMODE(copie.stat().st_mode), 0o600)
+
+    def test_jumeaux_une_copie_ratee_ou_sans_postgres_ne_laisse_rien_et_echoue(self):
+        sauvegarde = self.r.etat / "sauvegarde"
+        for nom, docker in (
+            ("pg_dump en échec", faux_docker(copie="echec")),
+            ("pg_dump vide", faux_docker(copie="vide")),
+            ("unité arrêtée", faux_docker()),
+        ):
+            with self.subTest(cas=nom):
+                if nom != "unité arrêtée":
+                    self.assertEqual(self.demarrer(docker), 0)
+                self.assertEqual(
+                    services.sauvegarder(self.r, docker, lambda: 1_796_700_000.0), services.ECHEC
+                )
+                self.assertEqual(list(sauvegarde.iterdir()), [])
+        self.assertIn("ne tourne pas: aucune copie de la base", self.sortie.getvalue())
+
+
 class Sonde(unittest.TestCase):
     """Le texte de la sonde, exécuté pour de vrai, contre un HTTP et une prise TCP locaux."""
 

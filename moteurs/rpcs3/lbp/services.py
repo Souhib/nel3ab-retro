@@ -2,6 +2,7 @@
 
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services demarrer
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services arreter
+    /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services sauvegarder
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-demarrer
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-redemarrer-refresh
     /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services import-arreter
@@ -37,6 +38,11 @@ retiré: ce qu'un service a dit doit survivre au départ suivant. Il retire enfi
 (`retirer_le_reseau_du_jeu`): une salle qui part pendant que les services sont arrêtés manque
 alors la condition 4 de l'adaptateur et part hors ligne d'elle-même, au lieu de chercher RPCN à
 une adresse muette. `demarrer` le recrée.
+
+`sauvegarder` écrit la même copie `pg_dump` sans rien arrêter, avec les mêmes contrôles et la
+même rétention qu'à l'arrêt: la copie NAS (`tools/abri.sh`) l'appelle avant chaque passage
+tant que l'unité tourne, pour emporter une base de moins d'une heure et pas seulement celle du
+dernier arrêt. pg_dump lit un instantané cohérent pendant que Refresh écrit.
 
 Les trois commandes `import-*` sont celles de l'import des niveaux (`importer.py`, proposition
 3.9), qu'`outils.json` nomme (`preparer.py`, son seul écrivain). L'import tourne AVANT l'unité,
@@ -944,6 +950,29 @@ def arreter(
     return ECHEC if fautes else 0
 
 
+def sauvegarder(
+    r: Racines, lancer: Executer = executer, maintenant: Callable[[], float] = time.time
+) -> int:
+    """Une copie `pg_dump` de la base de l'unité qui tourne, sans rien arrêter: les contrôles
+    et la rétention de l'arrêt (`copier_la_base`). PostgreSQL de l'unité arrêté (unité
+    arrêtée, ou l'import qui a les siens): aucune copie, et un échec."""
+    try:
+        docker_repond(lancer)
+        presents = conteneurs(lancer)
+    except RefusError as refus:
+        dire({"echec": str(refus)})
+        return ECHEC
+    if presents.get(POSTGRES.nom) != "running":
+        dire({"echec": f"{POSTGRES.nom} ne tourne pas: aucune copie de la base"})
+        return ECHEC
+    try:
+        dire({"copie": str(copier_la_base(r, lancer, maintenant()))})
+    except (EchecError, OSError) as faute:
+        dire({"echec": str(faute)})
+        return ECHEC
+    return 0
+
+
 def retirer_le_reseau_du_jeu(lancer: Executer) -> None:
     """`nel3ab-lbp-jeu` retiré une fois les services arrêtés, s'il existe.
 
@@ -1077,7 +1106,14 @@ def import_arreter(
     return ECHEC if fautes else 0
 
 
-ACTIONS = ("demarrer", "arreter", "import-demarrer", "import-redemarrer-refresh", "import-arreter")
+ACTIONS = (
+    "demarrer",
+    "arreter",
+    "sauvegarder",
+    "import-demarrer",
+    "import-redemarrer-refresh",
+    "import-arreter",
+)
 
 
 def principal(arguments: list[str], maison: Path | None = None) -> int:
@@ -1089,6 +1125,8 @@ def principal(arguments: list[str], maison: Path | None = None) -> int:
         return demarrer(r)
     if action == "arreter":
         return arreter(r)
+    if action == "sauvegarder":
+        return sauvegarder(r)
     if action == "import-demarrer":
         return import_demarrer(r)
     if action == "import-redemarrer-refresh":

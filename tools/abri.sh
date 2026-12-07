@@ -47,6 +47,21 @@
 # `lbp/`. Le motif vise le seul dossier `postgres`, pas `lbp/`: ses voisins
 # restent copiés (moteurs/rpcs3/lbp/services.py).
 #
+# Tant que l'unité `nel3ab-lbp` tourne, la copie de la base du dernier arrêt
+# peut avoir des semaines: avant chaque passage, ce script demande donc aux
+# services une copie `pg_dump` sans rien arrêter (`services.py sauvegarder`, les
+# contrôles et la rétention de l'arrêt), qui part avec ce passage. Son échec
+# n'arrête pas la copie NAS: les sauvegardes des joueurs partent quand même, et
+# le passage finit sur 23, que l'état nomme (`base_lbp`). Unité arrêtée ou
+# absente: rien n'est demandé, la copie du dernier arrêt suffit.
+#
+# Les fichiers figés de l'atelier LittleBigPlanet (`~/.local/share/nel3ab/lbp`:
+# le binaire de RPCN, le correctif de production et les profils modèles) sont
+# copiés: les refaire demande les sources du labo. Aucun `rpcn.yml` ne part:
+# l'adaptateur y écrit le mot de passe dérivé d'une personne le temps d'une
+# partie, et une salle tuée le laisse dans l'emplacement jusqu'à son départ
+# suivant. Le compte lui-même est dans `~/.config/nel3ab/lbp/comptes`, copié.
+#
 # Les tubes nommés (`*.fifo`) sont enregistrés comme des tubes, sans être lus:
 # un lecteur qui en ouvre un reste bloqué tant que personne n'écrit dedans.
 #
@@ -62,24 +77,31 @@
 #
 # Codes de sortie: ceux de restic (1 erreur, 3 fichier illisible) passent tels
 # quels; ce script rend 20 pour un mot de passe absent ou trop ouvert, 21 pour
-# un NAS absent, 22 pour des sources toutes absentes. Ils ne recouvrent pas
+# un NAS absent, 22 pour des sources toutes absentes, 23 pour une copie faite
+# alors que celle de la base LittleBigPlanet a échoué. Ils ne recouvrent pas
 # ceux de restic: le 21 novembre, un 3 du script et un 3 de restic se
 # confondaient dans le journal.
 set -euo pipefail
 
 depot="${NEL3AB_ABRI_DEPOT:-/mnt/nas/nel3ab-abri/restic}"
 secret="${NEL3AB_ABRI_SECRET:-$HOME/.config/nel3ab-abri/mot-de-passe}"
-sources="${NEL3AB_ABRI_SOURCES:-$HOME/.local/state/nel3ab:$HOME/.config/nel3ab:$HOME/.local/share/nel3ab/switch/template:$HOME/.local/share/nel3ab/switch2}"
+sources="${NEL3AB_ABRI_SOURCES:-$HOME/.local/state/nel3ab:$HOME/.config/nel3ab:$HOME/.local/share/nel3ab/switch/template:$HOME/.local/share/nel3ab/switch2:$HOME/.local/share/nel3ab/lbp}"
+# La racine du dépôt de ce script: `python3 -m moteurs.rpcs3.lbp.services` s'y lance.
+depot_code="$(cd "$(dirname "$0")/.." && pwd)"
 
 etat="${NEL3AB_ABRI_ETAT:-$HOME/.local/state/nel3ab-abri/etat.json}"
 
 # Une copie qui échoue en silence pendant des semaines ne protège rien. Chaque
 # passage écrit donc son issue, réussie ou non, là où le salon peut la lire.
 debut=$(date -u +%FT%TZ)
+# La copie de la base LittleBigPlanet demandée avant le passage: « non demandée »
+# tant que le script n'y est pas arrivé, « unité arrêtée », « copiée » ou « ratée ».
+base_lbp="non demandée"
 issue() {
     local code=$?
     mkdir -p "$(dirname "$etat")"
-    printf '{"debut":"%s","fin":"%s","code":%d}\n' "$debut" "$(date -u +%FT%TZ)" "$code" > "$etat.tmp"
+    printf '{"debut":"%s","fin":"%s","code":%d,"base_lbp":"%s"}\n' \
+        "$debut" "$(date -u +%FT%TZ)" "$code" "$base_lbp" > "$etat.tmp"
     mv "$etat.tmp" "$etat"
 }
 trap issue EXIT
@@ -119,6 +141,19 @@ if [ "${#presents[@]}" -eq 0 ]; then
     exit 22
 fi
 
+# L'état lu comme systemd le dit, le mot entier: `is-active` rend 3 aussi bien
+# pour « inactive » que pour « activating » (CLAUDE.md, règle 4).
+if [ "$(systemctl show nel3ab-lbp.service -p ActiveState --value)" = active ]; then
+    if (cd "$depot_code" && /usr/bin/python3 -B -m moteurs.rpcs3.lbp.services sauvegarder); then
+        base_lbp="copiée"
+    else
+        base_lbp="ratée"
+        echo "abri: la copie de la base LittleBigPlanet a échoué; la copie NAS part quand même" >&2
+    fi
+else
+    base_lbp="unité arrêtée"
+fi
+
 restic --retry-lock 30m backup --one-file-system --tag nel3ab --host lgf \
     --exclude '**/.cache' \
     --exclude '**/mesa_shader_cache' \
@@ -138,6 +173,7 @@ restic --retry-lock 30m backup --one-file-system --tag nel3ab --host lgf \
     --exclude '**/xdg/shadPS4/cache' \
     --exclude "$HOME/.local/state/nel3ab/deployments/*/nel3ab-worker" \
     --exclude "$HOME/.local/state/nel3ab/lbp/postgres" \
+    --exclude '**/rpcn.yml' \
     "${presents[@]}"
 
 # La rétention: deux jours heure par heure, un mois jour par jour, trois mois
@@ -151,4 +187,7 @@ fi
 # l'index est sain peut encore porter des paquets illisibles.
 if [ "${NEL3AB_ABRI_VERIFIER:-non}" = oui ]; then
     restic --retry-lock 30m check --read-data-subset="${NEL3AB_ABRI_PART:-1/16}"
+fi
+if [ "$base_lbp" = ratée ]; then
+    exit 23
 fi

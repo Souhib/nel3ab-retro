@@ -9,14 +9,50 @@
 # dépôt sans parent, un mauvais mot de passe, un paquet abîmé. Une copie qui
 # réussit doit se RESTAURER à l'identique; un fichier présent dans le dépôt ne
 # prouve rien tant qu'on ne l'a pas relu.
+#
+# Un faux `systemctl` et le faux `docker` des services LittleBigPlanet
+# (moteurs/rpcs3/lbp/essai_docker.py) sont en tête du PATH: la copie ne lit
+# jamais l'état de la vraie unité nel3ab-lbp ni le vrai Docker. Le faux
+# systemctl ne répond qu'à la question que pose abri.sh, et sort en 64 sinon.
 set -euo pipefail
 
 script="$(cd "$(dirname "$0")" && pwd)/abri.sh"
+depot="$(cd "$(dirname "$0")/.." && pwd)"
 racine=$(mktemp -d)
 trap 'chmod -R u+w "$racine" 2>/dev/null; rm -rf "$racine"' EXIT
 export HOME="$racine/home"
 etat="$HOME/.local/state/nel3ab-abri/etat.json"
 echecs=0
+
+faux="$racine/faux"
+mkdir -p "$faux"
+echo inactive > "$racine/lbp-etat"
+cat > "$faux/systemctl" <<FIN
+#!/bin/sh
+echo "\$*" >> "$racine/systemctl-appels"
+if [ "\$*" = "show nel3ab-lbp.service -p ActiveState --value" ]; then cat "$racine/lbp-etat"; exit 0; fi
+echo "faux systemctl: appel inattendu: \$*" >&2
+exit 64
+FIN
+chmod 755 "$faux/systemctl"
+# PostgreSQL de l'unité tourne pour le faux docker; c'est le faux systemctl qui dit
+# si l'unité est active.
+(cd "$depot" && /usr/bin/python3 -B -c '
+import sys
+from pathlib import Path
+from moteurs.rpcs3.lbp import essai_docker
+etat = essai_docker.etat_neuf()
+etat["conteneurs"]["nel3ab-lbp-postgres"] = {
+    "etat": "running", "etiquettes": {"nel3ab.lbp": "service"}, "argv": [],
+    "adresses": {"nel3ab-lbp-base": "10.213.63.10"}, "volumes": {}, "journal": "",
+}
+essai_docker.ecrire_programmes(Path(sys.argv[1]), etat)
+' "$faux")
+export PATH="$faux:$PATH" NEL3AB_LBP_FAUX_ETAT="$faux/etat.json"
+faux_docker() {  # faux_docker <expression python sur `etat`>
+    python3 -c 'import json,sys; etat=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' \
+        "$NEL3AB_LBP_FAUX_ETAT" "$1"
+}
 
 attendu() {  # attendu <code> <libellé> <commande...>
     local voulu="$1" libelle="$2"; shift 2
@@ -35,6 +71,7 @@ vrai() {  # vrai <libellé> <test...>
     if "$@"; then echo "ok: $libelle"; else echo "ÉCHEC: $libelle"; echecs=$((echecs + 1)); fi
 }
 code_ecrit() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["code"])' "$etat"; }
+base_ecrite() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["base_lbp"])' "$etat"; }
 
 etat_dir="$HOME/.local/state/nel3ab"
 mkdir -p "$etat_dir/personal-saves/jeu-a" "$etat_dir/salles/1/.cache/mesa_shader_cache" \
@@ -130,6 +167,18 @@ head -c 300 /dev/urandom > "$c/BCES01663/PARAM.SFO"
 head -c 10000 /dev/urandom > "$c/BCES01663/USRDIR/EBOOT.BIN"
 truncate -s 100M "$c/BCES01663/USRDIR/output/dl"
 head -c 5000 /dev/urandom > "$c/BCES01663_USER1/USRDIR/littlefart5"
+# Le compte RPCN d'une partie LittleBigPlanet (7 décembre 2026): rpcn.yml porte le mot de
+# passe dérivé le temps de la partie, et une salle tuée le laisse. Il ne part jamais, ni de
+# l'emplacement ni d'une archive; config.yml, son voisin, part.
+printf 'Version: 2\nPassword: "%s"\n' "$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" \
+    > "$etat_dir/ps3/bces01663/joueur-c/home/.config/rpcs3/rpcn.yml"
+echo 'Video:' > "$etat_dir/ps3/bces01663/joueur-c/home/.config/rpcs3/config.yml"
+cp "$etat_dir/ps3/bces01663/joueur-c/home/.config/rpcs3/rpcn.yml" \
+    "$lbp2/history/joueur-a-1796428800000000000/home/.config/rpcs3/rpcn.yml"
+# Les fichiers figés de l'atelier: les modèles et le correctif partent.
+mkdir -p "$HOME/.local/share/nel3ab/lbp/modeles/BCES01663" "$HOME/.local/share/nel3ab/lbp/correctif"
+echo '{"fichiers": {}}' > "$HOME/.local/share/nel3ab/lbp/modeles/BCES01663/manifeste.json"
+head -c 6000 /dev/urandom > "$HOME/.local/share/nel3ab/lbp/correctif/imported_patch.yml"
 # Le serveur LittleBigPlanet (décision 9, 7 décembre 2026): les fichiers vivants
 # de PostgreSQL restent sur la machine; la copie pg_dump, le magasin des niveaux et
 # les réglages de Refresh, ses voisins, partent.
@@ -187,9 +236,15 @@ for f in .local/state/nel3ab/personal-saves/jeu-a/carte.gci \
          .local/state/nel3ab/lbp/sauvegarde/refresh-20261207T010000Z.dump \
          .local/state/nel3ab/lbp/niveaux/dry23r5/5d/df/5ddf8aed22e965fc01baedf388254e01ec98b4f7 \
          .local/state/nel3ab/lbp/refresh/refreshGameServer.json \
+         .local/state/nel3ab/ps3/bces01663/joueur-c/home/.config/rpcs3/config.yml \
+         .local/share/nel3ab/lbp/modeles/BCES01663/manifeste.json \
+         .local/share/nel3ab/lbp/correctif/imported_patch.yml \
          .local/share/nel3ab/switch/template/system/prod.keys.absent; do
     vrai "restauré à l'identique: $f" cmp -s "$HOME/$f" "$r/$f"
 done
+vrai "unité arrêtée: la copie a demandé son état" grep -qxF "show nel3ab-lbp.service -p ActiveState --value" "$racine/systemctl-appels"
+vrai "unité arrêtée: aucune copie de la base demandée" [ "$(faux_docker 'len(etat["appels"])')" = 0 ]
+vrai "unité arrêtée: l'état le dit" [ "$(base_ecrite)" = "unité arrêtée" ]
 for f in .local/state/nel3ab/salles/1/.cache/mesa_shader_cache/x \
          .local/state/nel3ab/salles/1/Cache/Shaders/Vulkan-specialized-ps-GALE01.cache \
          .local/state/nel3ab/salles/1/Cache/GALE01.uidcache \
@@ -216,7 +271,9 @@ for f in .local/state/nel3ab/salles/1/.cache/mesa_shader_cache/x \
          .local/state/nel3ab/ps3/bces00850/joueur-a/home/.cache/contenus-prives/journaux-contenus/2026-12-05T18-00-00Z-x.log \
          .local/state/nel3ab/ps3/bces00850/partage-rpcs3/mis-de-cote/20261205T000000-1796428800000000000/BCES00850_USER1/USRDIR/bigfart1 \
          .local/state/nel3ab/lbp/postgres/pgdata/base/16384/2619 \
-         .local/state/nel3ab/lbp/postgres/pgdata/PG_VERSION; do
+         .local/state/nel3ab/lbp/postgres/pgdata/PG_VERSION \
+         .local/state/nel3ab/ps3/bces01663/joueur-c/home/.config/rpcs3/rpcn.yml \
+         .local/state/nel3ab/ps3/bces00850/history/joueur-a-1796428800000000000/home/.config/rpcs3/rpcn.yml; do
     vrai "exclu: $f" [ ! -e "$r/$f" ]
 done
 vrai "exclu en entier: le dossier vivant de PostgreSQL" [ ! -e "$r/.local/state/nel3ab/lbp/postgres" ]
@@ -237,6 +294,32 @@ restic restore "$premier" --target "$racine/avant" \
     --include "$HOME/.local/state/nel3ab/personal-saves" >/dev/null
 vrai "la version précédente reste restaurable" \
     cmp -s "$racine/ancienne.gci" "$racine/avant$HOME/.local/state/nel3ab/personal-saves/jeu-a/carte.gci"
+
+# La base LittleBigPlanet pendant que l'unité tourne (décision 9): une copie pg_dump
+# demandée aux services avant le passage, sans rien arrêter, et emportée par lui.
+echo active > "$racine/lbp-etat"
+avant_base=$(ls "$lbp/sauvegarde")
+attendu 0 "unité en marche: la copie de la base part avec le passage" timeout 120 "$script"
+nouvelle=$(comm -13 <(echo "$avant_base") <(ls "$lbp/sauvegarde"))
+vrai "une copie de la base de plus, au format de pg_dump" \
+    bash -c "[ -n '$nouvelle' ] && [ \"\$(head -c 5 '$lbp/sauvegarde/$nouvelle')\" = PGDMP ]"
+restic restore latest --target "$racine/avec-base" \
+    --include "$HOME/.local/state/nel3ab/lbp/sauvegarde" >/dev/null
+vrai "cette copie de la base est dans l'instantané du passage" \
+    cmp -s "$lbp/sauvegarde/$nouvelle" "$racine/avec-base$lbp/sauvegarde/$nouvelle"
+vrai "l'état dit la base copiée" [ "$(base_ecrite)" = "copiée" ]
+vrai "rien n'a été arrêté ni lancé" \
+    [ "$(faux_docker 'sum(a[1] in ("stop", "rm", "run", "restart") for a in etat["appels"])')" = 0 ]
+# Le jumeau: pg_dump échoue. La copie NAS part quand même, et le passage finit sur 23.
+python3 -c 'import json,sys; e=json.load(open(sys.argv[1])); e["copie"]="echec"; json.dump(e, open(sys.argv[1], "w"))' \
+    "$NEL3AB_LBP_FAUX_ETAT"
+instantanes() { restic snapshots --json | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'; }
+avant_instantanes=$(instantanes)
+attendu 23 "une copie de la base ratée n'arrête pas la copie NAS" timeout 120 "$script"
+vrai "un instantané de plus malgré l'échec" [ "$(instantanes)" = $((avant_instantanes + 1)) ]
+vrai "l'état dit la base ratée, sur le code 23" bash -c "[ '$(base_ecrite)' = ratée ] && [ '$(code_ecrit)' = 23 ]"
+vrai "aucune copie partielle de la base ne reste" [ -z "$(find "$lbp/sauvegarde" -name '*.partiel')" ]
+echo inactive > "$racine/lbp-etat"
 
 # Refus 4: une sauvegarde illisible fait échouer le passage (code 3 de
 # restic), même si l'instantané est écrit. Un profileur illisible, lui, est

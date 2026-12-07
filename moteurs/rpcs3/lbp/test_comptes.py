@@ -299,8 +299,6 @@ class Principal(unittest.TestCase):
 
     def config(self, **autres):
         contenu = {
-            "refresh": "http://127.0.0.1:9",
-            "rpcn": "127.0.0.1",
             "relais": ["/bin/false"],
             "refresh_cli": ["/bin/false"],
             "comptes": str(self.dossier / "comptes"),

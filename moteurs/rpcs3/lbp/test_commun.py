@@ -275,8 +275,6 @@ class Config(unittest.TestCase):
         self._t = tempfile.TemporaryDirectory()
         self.chemin = Path(self._t.name) / "outils.json"
         self.base = {
-            "refresh": "http://10.213.62.11:10061",
-            "rpcn": "10.213.62.12",
             "relais": ["docker", "run"],
             "refresh_cli": ["docker", "run"],
             "comptes": "/x/comptes",
@@ -293,7 +291,7 @@ class Config(unittest.TestCase):
 
     def test_une_config_complete_se_lit(self):
         config = self._lire(self.base)
-        self.assertEqual((config.port_rpcn, config.import_), (31313, None))
+        self.assertIsNone(config.import_)
         self.assertEqual(config.comptes, Path("/x/comptes"))
 
     def test_jumeaux_cle_de_trop_cle_manquante_chemin_relatif_commande_vide(self):
@@ -303,6 +301,10 @@ class Config(unittest.TestCase):
             {**self.base, "comptes": "comptes"},
             {**self.base, "relais": []},
             {**self.base, "import": {"demarrer": ["x"]}},
+            # Les clés qu'aucun outil ne lisait: refusées, pour qu'on ne croie pas les régler.
+            {**self.base, "refresh": "http://10.213.62.11:10061"},
+            {**self.base, "rpcn": "10.213.62.12"},
+            {**self.base, "port_rpcn": 31313},
         ):
             with self.subTest(mauvais=sorted(mauvais)), self.assertRaises(commun.ConfigError):
                 self._lire(mauvais)

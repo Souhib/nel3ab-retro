@@ -383,11 +383,14 @@ class Outils(Essai):
     def test_outils_json_passe_le_lecteur_strict_des_outils(self):
         config = commun.lire_config(self.maison.outils_json)
         r = self.maison.r
-        self.assertEqual(
-            (config.refresh, config.rpcn, config.port_rpcn),
-            (commun.REFRESH, commun.RPCN, commun.PORT_RPCN),
-        )
-        # Les constantes des deux chantiers disent la même chose.
+        # Les adresses que le relais joint sont dans sa commande, et nulle part ailleurs.
+        relais = config.relais
+        self.assertEqual(relais[relais.index("--refresh") + 1], services.URL_REFRESH)
+        self.assertEqual(relais[relais.index("--rpcn") + 1], services.ADRESSE_RPCN)
+        self.assertEqual(relais[relais.index("--network") + 1], services.JEU.nom)
+        self.assertNotIn("--port-rpcn", relais)
+        # Les constantes des deux chantiers disent la même chose: le port par défaut du relais
+        # est celui de RPCN.
         self.assertEqual(commun.REFRESH, services.URL_REFRESH)
         self.assertEqual(commun.RPCN, services.ADRESSE_RPCN)
         self.assertEqual(commun.PORT_RPCN, services.PORT_RPCN)
@@ -420,6 +423,8 @@ class Outils(Essai):
         sans_import = {k: v for k, v in bon.items() if k != "import"}
         cas = {
             "clé de trop": {**bon, "administration": {"nom": "nel3ab-admin"}},
+            "adresse que personne ne lit": {**bon, "rpcn": "10.213.62.99"},
+            "port que personne ne lit": {**bon, "port_rpcn": 31314},
             "commande d'import de trop": {**bon, "import": {**bon["import"], "vider": ["x"]}},
             "commande d'import manquante": {
                 **bon,

@@ -27,9 +27,12 @@ RPCN reçus au lancement : une demande ne choisit qu'un chemin.
 préparation (`preparer.py`), son seul écrivain ; `test_contrats.py` éprouve l'un
 contre l'autre :
 
-- `refresh`, `rpcn` : l'URL de Refresh et l'hôte RPCN vus du réseau des jeux ;
 - `relais` : la commande qui lance le relais (une liste, jamais un texte passé
-  à un shell). `argv_relais_docker` donne la forme de production ;
+  à un shell). `argv_relais_docker` donne la forme de production, et c'est elle
+  qui porte l'URL de Refresh et l'hôte RPCN que le relais joint (`--refresh`,
+  `--rpcn`) : aucune autre clé ne les répète. Jusqu'au 7 décembre 2026, des
+  clés `refresh`, `rpcn` et `port_rpcn` étaient lues et validées sans qu'aucun
+  outil ne s'en serve ; elles sont maintenant refusées comme clés inconnues ;
 - `refresh_cli` : le début de la commande qui lance la ligne de commande de
   Refresh sur la base des services (`--new-user`, `--set-trusted`...). Sa forme
   est celle des services, pas d'ici ;
@@ -723,9 +726,6 @@ class CliRefresh:
 
 
 class Config(NamedTuple):
-    refresh: str
-    rpcn: str
-    port_rpcn: int
     relais: list[str]
     refresh_cli: list[str]
     comptes: Path
@@ -736,9 +736,6 @@ class Config(NamedTuple):
 
 CONFIG = Path.home() / ".config/nel3ab/lbp/outils.json"
 CLES_CONFIG = {
-    "refresh",
-    "rpcn",
-    "port_rpcn",
     "relais",
     "refresh_cli",
     "comptes",
@@ -770,27 +767,17 @@ def lire_config(chemin: Path) -> Config:
     if not isinstance(brut, dict):
         raise ConfigError(f"{chemin}: un objet JSON est attendu")
     inconnues = set(brut) - CLES_CONFIG
-    manquantes = (CLES_CONFIG - {"import", "port_rpcn"}) - set(brut)
+    manquantes = (CLES_CONFIG - {"import"}) - set(brut)
     if inconnues or manquantes:
         raise ConfigError(
             f"{chemin}: clés inconnues {sorted(inconnues)}, manquantes {sorted(manquantes)}"
         )
-    if not isinstance(brut["refresh"], str) or not brut["refresh"].startswith("http://"):
-        raise ConfigError("refresh: une URL http:// est attendue")
-    if not isinstance(brut["rpcn"], str) or not brut["rpcn"]:
-        raise ConfigError("rpcn: un hôte est attendu")
-    port = brut.get("port_rpcn", PORT_RPCN)
-    if not isinstance(port, int) or isinstance(port, bool) or not 0 < port < 65536:
-        raise ConfigError("port_rpcn: un port est attendu")
     commandes = None
     if "import" in brut:
         if not isinstance(brut["import"], dict) or set(brut["import"]) != set(COMMANDES_IMPORT):
             raise ConfigError(f"import: exactement les commandes {list(COMMANDES_IMPORT)}")
         commandes = {nom: _argv(brut["import"][nom], f"import.{nom}") for nom in COMMANDES_IMPORT}
     return Config(
-        refresh=brut["refresh"],
-        rpcn=brut["rpcn"],
-        port_rpcn=port,
         relais=_argv(brut["relais"], "relais"),
         refresh_cli=_argv(brut["refresh_cli"], "refresh_cli"),
         comptes=_absolu(brut["comptes"], "comptes"),

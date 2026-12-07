@@ -1278,10 +1278,31 @@ export const MA_SAUVEGARDE = {
   sansDate: "ta progression, sans date d'écriture lisible",
   /** La ligne reste à sa place, grisée, et dit pourquoi. */
   aucune: `pas encore de sauvegarde de ce jeu : « ${SAUVEGARDES.neuve} » la crée`,
-  /** Sous les choix, quand la liste ne répond pas (ou qu'un jeu sans clé ne
-   * s'y relie pas) : la ligne n'est pas proposée, et la fiche le dit au lieu
-   * de la retirer en silence. */
+  /** Pendant la lecture de la liste (jusqu'à cinq secondes), sous la fiche
+   * occupée : rien n'est encore su, rien n'est promis. */
+  lecture: "on regarde si tu as une sauvegarde de ce jeu",
+  /** Sous les choix, quand la liste ne répond pas, ou que le salon dit qu'il
+   * ne lit pas toutes tes sauvegardes (`?strict=1`) : la ligne n'est pas
+   * proposée, et la fiche le dit au lieu de la retirer en silence. */
   muettes: `Tes sauvegardes ne se lisent pas pour l'instant : « ${SAUVEGARDES.perso} » n'est pas proposée.`,
+  /** Sous les choix, pour un jeu que la salle publie sans son nom de fichier
+   * (un worker d'avant le 21 novembre 2026) : la liste a répondu, mais rien
+   * ne relie une sauvegarde à ce jeu. */
+  sansCle: `La salle ne donne pas le nom de fichier de ce jeu : « ${SAUVEGARDES.perso} » ne peut pas s'y relier.`,
+} as const;
+
+/** La note de « nouvelle partie » pour une identité connue (ADR D83). La
+ * partie neuve s'écrit à ton nom, et une sauvegarde d'avant passe dans
+ * l'historique (`personal::begin`) : elle n'est pas effacée. Jusqu'au
+ * 7 décembre 2026, la note disait « la précédente » même à qui n'en avait
+ * pas. */
+export const NOUVELLE_PARTIE = {
+  /** La liste dit une sauvegarde de ce jeu. */
+  gardee: `${SAUVEGARDES.neuve} pour ton compte ; la précédente reste conservée`,
+  /** La liste n'en dit aucune : il n'y a rien à garder. */
+  premiere: `${SAUVEGARDES.neuve} pour ton compte`,
+  /** La liste se lit encore, ne répond pas, ou ne se relie pas à ce jeu. */
+  peutEtre: `${SAUVEGARDES.neuve} pour ton compte ; si tu en avais une, elle reste conservée`,
 } as const;
 
 /** La bibliothèque : les rangées de l'écran éteint et la fiche d'un jeu

@@ -59,6 +59,18 @@ export function consoleName(code: string | undefined): string | null {
   return described(code)?.label ?? null;
 }
 
+/** Le dossier où le worker range la sauvegarde personnelle d'un jeu de cette
+ * console : celui de son moteur pour une console interne (la GameCube et la
+ * Wii partagent la racine de Dolphin, et deux fichiers qui se nettoient
+ * pareil y mènent au même dossier, `main.rs`), la console elle-même pour une
+ * console d'adaptateur, qui a sa racine. Le salon range ses sauvegardes de la
+ * même façon (`sauvegardes.Trouvee.famille`, `presence`). Un code inconnu
+ * reste lui-même. Une valeur qui se compare, jamais un texte de l'écran. */
+export function familleDeSauvegarde(code: string): string {
+  const une = described(code);
+  return une?.form.kind === "internal" ? une.engine : code;
+}
+
 /** Le moteur qui fait tourner la console, d'après le manifeste (`engine`):
  * « dolphin », « ryubing », « eden », « xenia », « pcsx2 », « rpcs3 »,
  * « shadps4 ». Nul pour un code inconnu. Lu

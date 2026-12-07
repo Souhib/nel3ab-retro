@@ -81,11 +81,19 @@ export type EntreeJeux = {
 
 /** Ce que la fiche d'un jeu sait de « ma sauvegarde » : rien sans identité,
  * la lecture en cours, ou ce que la liste du salon dit de CE jeu, relié par
- * sa clé (ADR D83). */
+ * sa clé et sa console (ADR D83). */
 export function personnellesDe(game: Game, e: EntreeJeux): Personnelles | null {
   if (e.login === null) return null;
   if (e.miennes === null) return { etat: "lecture" };
-  return personnellesDuJeu(e.miennes, game.key);
+  return personnellesDuJeu(e.miennes, game.key, game.console);
+}
+
+/** Ce que la fiche dit sous ses choix quand « ma sauvegarde » n'y est pas :
+ * la liste ne répond pas, ou ce jeu n'a pas de clé qui l'y relie. */
+function noteDeLaFiche(perso: Personnelles | null): string | undefined {
+  if (perso?.etat === "muettes") return MA_SAUVEGARDE.muettes;
+  if (perso?.etat === "sansCle") return MA_SAUVEGARDE.sansCle;
+  return undefined;
 }
 
 /** Les choix d'une fiche ne sont pas encore sûrs : /saves, l'identité ou
@@ -124,9 +132,10 @@ export function ficheDuJeu(game: Game, e: EntreeJeux): FicheDeLigne {
     agir: enCours?.index === game.index ? BIBLIO.relancer : FICHE.lancer,
     annuler: FICHE.revenir,
     choix,
-    // La liste ne répond pas : « ma sauvegarde » n'est pas proposée, et la
-    // fiche le dit, plutôt que de la retirer en silence.
-    note: saves && perso?.etat === "muettes" ? MA_SAUVEGARDE.muettes : undefined,
+    // La liste ne répond pas, ou ne peut rien dire de ce jeu : « ma
+    // sauvegarde » n'est pas proposée, et la fiche dit pourquoi, plutôt que
+    // de la retirer en silence.
+    note: saves ? noteDeLaFiche(perso) : undefined,
     contenu: <GameCard game={game} />,
     refus: !mine
       ? port !== null

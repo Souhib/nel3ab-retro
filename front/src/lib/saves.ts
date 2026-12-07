@@ -13,8 +13,9 @@
 
 import type { Emplacement } from "../client";
 import { moment } from "./bibliotheque";
+import { familleDeSauvegarde } from "./consoles";
 import type { Choix } from "./menu";
-import { MA_SAUVEGARDE } from "./mots";
+import { MA_SAUVEGARDE, NOUVELLE_PARTIE } from "./mots";
 
 /** Ce qu'un emplacement est, tel qu'il voyage sur le fil. */
 export type Slot = 0 | 1 | 2;
@@ -29,8 +30,10 @@ export const SLOTS: readonly { id: Slot; label: string; note: string }[] = [
     note: "tout ce que le jeu permet de débloquer, commun à la salle",
   },
   // « reprendre » ne disait pas à qui; « ma sauvegarde » le dit, et les autres
-  // lisent « la sauvegarde de … » (le salon, `handlers.annonce_de`).
-  { id: 2, label: "ma sauvegarde", note: "ta progression, dans cette salle comme dans une autre" },
+  // lisent « la sauvegarde de … » (le salon, `handlers.annonce_de`). Sa note
+  // suit la liste de tes sauvegardes (`launchPicks`, ADR D83) : celle-ci est
+  // ce qu'elle dit pendant qu'elle se lit, sans rien promettre.
+  { id: 2, label: "ma sauvegarde", note: MA_SAUVEGARDE.lecture },
 ] as const;
 
 /** L'emplacement personnel, qui n'existe que si le salon sait qui tu es.
@@ -122,19 +125,25 @@ export function padLabel(pad: number): string {
  * qu'un booléen soit câblé partout. */
 export type Personnelle = { derniereEcriture: string | null };
 
+/** Une sauvegarde de la liste, rangée sous une clé de jeu, avec le dossier
+ * où le worker la range (`familleDeSauvegarde` de sa console). */
+export type Rangee = Personnelle & { famille: string };
+
 /** La liste du salon, lue pour une identité (`GET /api/me/sauvegardes`),
- * rangée par clé de jeu. `muettes` : elle n'a pas répondu, ou pas une liste. */
+ * rangée par clé de jeu. `muettes` : elle n'a pas répondu, pas une liste, ou
+ * le salon dit qu'elle serait incomplète. */
 export type MesSauvegardes =
-  | { etat: "lues"; parCle: ReadonlyMap<string, readonly Personnelle[]> }
+  | { etat: "lues"; parCle: ReadonlyMap<string, readonly Rangee[]> }
   | { etat: "muettes" };
 
 /** Ce que la fiche d'un jeu sait de « ma sauvegarde », pour une identité
  * connue : la liste se lit encore (la fiche attend, grisée), elle est lue
- * (vide ou non), ou elle ne répond pas. */
+ * (vide ou non), elle ne répond pas, ou le jeu n'a pas de clé qui le relie. */
 export type Personnelles =
   | { etat: "lecture" }
   | { etat: "lues"; sauvegardes: readonly Personnelle[] }
-  | { etat: "muettes" };
+  | { etat: "muettes" }
+  | { etat: "sansCle" };
 
 /** Le temps laissé au salon pour répondre. Sans borne, une liste qui ne
  * répond jamais laissait la fiche grisée pour toujours : ne pas répondre à
@@ -145,17 +154,30 @@ export const LISTE_DELAI_MS = 5_000;
 /** Une entrée de la liste du salon, vérifiée champ par champ. Une forme
  * inattendue rejette la liste entière, plutôt que d'en garder la moitié et de
  * dire « pas de sauvegarde » d'un jeu qui en a une. */
-function emplacementLu(brut: unknown): (Pick<Emplacement, "cle" | "cles"> & Personnelle) | null {
+function emplacementLu(
+  brut: unknown,
+): (Pick<Emplacement, "cle" | "cles"> & { console: string } & Personnelle) | null {
   if (typeof brut !== "object" || brut === null) return null;
-  const { cle, cles, sauvegarde } = brut as Record<string, unknown>;
+  const { cle, cles, console, sauvegarde } = brut as Record<string, unknown>;
   if (cle !== undefined && cle !== null && typeof cle !== "string") return null;
   if (cles !== undefined && !(Array.isArray(cles) && cles.every((c) => typeof c === "string")))
     return null;
+  if (typeof console !== "object" || console === null) return null;
+  const code = (console as Record<string, unknown>).code;
+  if (typeof code !== "string") return null;
   if (typeof sauvegarde !== "object" || sauvegarde === null) return null;
   const quand = (sauvegarde as Record<string, unknown>).derniere_ecriture;
   if (quand !== null && typeof quand !== "string") return null;
-  return { cle, cles: cles as string[] | undefined, derniereEcriture: quand };
+  return { cle, cles: cles as string[] | undefined, console: code, derniereEcriture: quand };
 }
+
+/** La liste que lit la fiche : stricte. Le salon refuse (503) une liste
+ * qu'il sait incomplète, une console de la bibliothèque dont il ne lit pas
+ * la racine ou aucune bibliothèque lisible, au lieu de la taire : la fiche
+ * lirait sinon « aucune sauvegarde » d'un jeu qui en a une, et pousserait
+ * vers « nouvelle partie » (relecture du 7 décembre 2026, ADR D83). Un salon
+ * d'avant ignore le paramètre et répond comme avant. */
+export const MA_LISTE = "/api/me/sauvegardes?strict=1";
 
 /** Lit la liste du salon et la range par clé de jeu.
  *
@@ -164,9 +186,12 @@ function emplacementLu(brut: unknown): (Pick<Emplacement, "cle" | "cles"> & Pers
  * `cle`, qui compte seule alors. Une sauvegarde sans clé n'est reliée à
  * aucun jeu du catalogue (un jeu retiré de la bibliothèque) : le worker ne la
  * reprendrait pour aucun jeu de la salle, et elle ne compte pour aucun.
+ * Chacune garde le dossier de sa console (`familleDeSauvegarde`) : une clé
+ * seule relierait la sauvegarde GameCube d'un ancien « Game.iso » au disque
+ * PS2 du même nom.
  *
  * L'ordre du salon est gardé : la plus récemment écrite d'abord. */
-export async function readMine(url: string | URL = "/api/me/sauvegardes"): Promise<MesSauvegardes> {
+export async function readMine(url: string | URL = MA_LISTE): Promise<MesSauvegardes> {
   const arret = new AbortController();
   const borne = setTimeout(() => arret.abort(), LISTE_DELAI_MS);
   try {
@@ -174,14 +199,15 @@ export async function readMine(url: string | URL = "/api/me/sauvegardes"): Promi
     if (!response.ok) return { etat: "muettes" };
     const value: unknown = await response.json();
     if (!Array.isArray(value)) return { etat: "muettes" };
-    const parCle = new Map<string, Personnelle[]>();
+    const parCle = new Map<string, Rangee[]>();
     for (const brut of value) {
       const lu = emplacementLu(brut);
       if (lu === null) return { etat: "muettes" };
       const cles = lu.cles !== undefined ? lu.cles : lu.cle ? [lu.cle] : [];
+      const famille = familleDeSauvegarde(lu.console);
       for (const cle of new Set(cles)) {
         const deja = parCle.get(cle) ?? [];
-        deja.push({ derniereEcriture: lu.derniereEcriture });
+        deja.push({ derniereEcriture: lu.derniereEcriture, famille });
         parCle.set(cle, deja);
       }
     }
@@ -195,15 +221,24 @@ export async function readMine(url: string | URL = "/api/me/sauvegardes"): Promi
   }
 }
 
-/** Ce que la liste dit d'un jeu, par sa clé. Un jeu sans clé (un worker
- * d'avant le 21 novembre 2026) ne se relie à rien : la liste ne peut rien en
- * dire, ce qui se lit comme une liste muette pour lui. */
+/** Ce que la liste dit d'un jeu, par sa clé ET le dossier de sa console :
+ * la sauvegarde que le worker reprendrait pour ce jeu est rangée là, et nulle
+ * part ailleurs. Un jeu sans clé (un worker d'avant le 21 novembre 2026) ne
+ * se relie à rien, et la fiche le dit pour cette raison-là. */
 export function personnellesDuJeu(
   mes: MesSauvegardes,
   cle: string | null | undefined,
+  console: string | null | undefined,
 ): Personnelles {
-  if (mes.etat === "muettes" || !cle) return { etat: "muettes" };
-  return { etat: "lues", sauvegardes: mes.parCle.get(cle) ?? [] };
+  if (!cle) return { etat: "sansCle" };
+  if (mes.etat === "muettes") return { etat: "muettes" };
+  const famille = familleDeSauvegarde(console ?? "?");
+  return {
+    etat: "lues",
+    sauvegardes: (mes.parCle.get(cle) ?? [])
+      .filter((une) => une.famille === famille)
+      .map(({ derniereEcriture }) => ({ derniereEcriture })),
+  };
 }
 
 /** La note de « ma sauvegarde » : quand elle a été écrite, dit comme on le
@@ -245,26 +280,29 @@ export function launchPicks(
   return SLOTS.flatMap((choice): (Choix & { hint: string })[] => {
     if (choice.id === 1 && !unlocked) return [];
     const base = { id: String(choice.id), label: choice.label };
-    if (choice.id !== PERSONAL)
-      return [
-        {
-          ...base,
-          hint:
-            choice.id === 0 && personal !== null
-              ? "nouvelle partie pour ton compte ; la précédente reste conservée"
-              : choice.note,
-        },
-      ];
-    // « ma sauvegarde » (ADR D83) : sans identité, rien ; liste muette, rien
-    // (la fiche le dit sous ses choix) ; lue sans sauvegarde de ce jeu, la
-    // ligne grisée qui dit pourquoi ; avec, la ligne et sa date.
-    if (personal === null || personal.etat === "muettes") return [];
-    if (personal.etat === "lecture") return [{ ...base, hint: choice.note }];
+    if (choice.id === 0) return [{ ...base, hint: noteDeNouvellePartie(personal) }];
+    if (choice.id !== PERSONAL) return [{ ...base, hint: choice.note }];
+    // « ma sauvegarde » (ADR D83) : sans identité, rien ; liste muette ou jeu
+    // sans clé, rien (la fiche le dit sous ses choix) ; en lecture, la ligne
+    // qui ne promet rien ; lue sans sauvegarde de ce jeu, la ligne grisée qui
+    // dit pourquoi ; avec, la ligne et sa date.
+    if (personal === null || personal.etat === "muettes" || personal.etat === "sansCle") return [];
+    if (personal.etat === "lecture") return [{ ...base, hint: MA_SAUVEGARDE.lecture }];
     const [sienne] = personal.sauvegardes;
     return sienne === undefined
       ? [{ ...base, hint: MA_SAUVEGARDE.aucune, disabled: true }]
       : [{ ...base, hint: noteDeSauvegarde(sienne, maintenant) }];
   });
+}
+
+/** La note de « nouvelle partie » : sans identité, celle de la partie neuve
+ * commune ; avec, à ton nom, et « la précédente » seulement quand la liste
+ * en dit une. Sans liste lue pour ce jeu, la page ne sait pas : elle le dit
+ * au conditionnel. */
+function noteDeNouvellePartie(personal: Personnelles | null): string {
+  if (personal === null) return SLOTS[0].note;
+  if (personal.etat !== "lues") return NOUVELLE_PARTIE.peutEtre;
+  return personal.sauvegardes.length > 0 ? NOUVELLE_PARTIE.gardee : NOUVELLE_PARTIE.premiere;
 }
 
 /** L'emplacement qu'un identifiant de `launchPicks` désigne, ou rien. */

@@ -73,7 +73,12 @@ describe("la fiche d'un jeu", () => {
   /** La liste du salon : une sauvegarde de Mario (m.iso), écrite hier soir. */
   const MARIO_SEUL: MesSauvegardes = {
     etat: "lues",
-    parCle: new Map([["m.iso", [{ derniereEcriture: new Date(2026, 11, 6, 21).toISOString() }]]]),
+    parCle: new Map([
+      [
+        "m.iso",
+        [{ derniereEcriture: new Date(2026, 11, 6, 21).toISOString(), famille: "dolphin" }],
+      ],
+    ]),
   };
   const ALICE = { login: "alice@example.com" };
   const perso = (fiche: ReturnType<typeof ficheDuJeu>) => fiche.choix?.find((c) => c.id === "2");
@@ -112,6 +117,20 @@ describe("la fiche d'un jeu", () => {
     expect(lancerJeu).not.toHaveBeenCalled();
     fiche.onAgir("0");
     expect(lancerJeu).toHaveBeenCalledWith(ZELDA, 0);
+  });
+
+  it("un jeu sans clé : la fiche dit sa vraie raison, pas une liste muette", () => {
+    // Un worker d'avant le 21 novembre 2026 publie ses jeux sans clé : la
+    // liste a répondu, mais rien ne relie une sauvegarde à ce jeu.
+    const SANS_CLE: Game = { index: 5, name: "Vieux", console: "gc" };
+    const fiche = ficheDuJeu(SANS_CLE, entree({ ...ALICE, miennes: MARIO_SEUL }));
+    expect(fiche.choix?.map((c) => c.id)).toEqual(["0"]);
+    expect(fiche.note).toBe(MA_SAUVEGARDE.sansCle);
+    expect(fiche.note).not.toBe(MA_SAUVEGARDE.muettes);
+    // Le jumeau : le même jeu avec sa clé se relie, sans note.
+    expect(
+      ficheDuJeu({ ...SANS_CLE, key: "m.iso" }, entree({ ...ALICE, miennes: MARIO_SEUL })).note,
+    ).toBeUndefined();
   });
 
   it("la liste se lit : la fiche et la ligne du jeu attendent, rien ne part", () => {

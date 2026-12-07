@@ -13,9 +13,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import emplacements from "../test/emplacements-salon.json";
-import { MA_SAUVEGARDE } from "./mots";
+import { MA_SAUVEGARDE, NOUVELLE_PARTIE } from "./mots";
 import {
   LISTE_DELAI_MS,
+  MA_LISTE,
   PERSONAL,
   SLOTS,
   launchPicks,
@@ -166,14 +167,33 @@ describe("« ma sauvegarde » d'après la liste du salon (ADR D83)", () => {
     expect(launchPicks(vide, false, MAINTENANT)[0]?.disabled).toBeUndefined();
   });
 
-  it("liste muette : la ligne n'est pas proposée ; en lecture, elle attend sous la fiche grisée", () => {
+  it("liste muette ou jeu sans clé : la ligne n'est pas proposée ; en lecture, elle attend sans rien promettre", () => {
     expect(launchPicks({ etat: "muettes" }, true, MAINTENANT).map((p) => p.id)).toEqual(["0", "1"]);
-    // Le jumeau : pendant la lecture, la ligne est là, sans date ni refus.
+    expect(launchPicks({ etat: "sansCle" }, true, MAINTENANT).map((p) => p.id)).toEqual(["0", "1"]);
+    // Le jumeau : pendant la lecture, la ligne est là, sans date ni refus,
+    // et sans la promesse d'une progression qu'on ne sait pas encore
+    // (relecture du 7 décembre 2026).
     expect(ligne({ etat: "lecture" })).toEqual({
       id: "2",
       label: "ma sauvegarde",
-      hint: SLOTS[2].note,
+      hint: MA_SAUVEGARDE.lecture,
     });
+    expect(MA_SAUVEGARDE.lecture).toBe("on regarde si tu as une sauvegarde de ce jeu");
+  });
+
+  it("« nouvelle partie » ne dit « la précédente » que si la liste en dit une", () => {
+    const neuve = (perso: Personnelles | null) => launchPicks(perso, false, MAINTENANT)[0]?.hint;
+    expect(neuve(lue(hierSoir))).toBe(NOUVELLE_PARTIE.gardee);
+    expect(NOUVELLE_PARTIE.gardee).toBe(
+      "nouvelle partie pour ton compte ; la précédente reste conservée",
+    );
+    // Les jumeaux : aucune sauvegarde de ce jeu, rien à garder ; une liste
+    // qui ne dit rien de ce jeu, le conditionnel.
+    expect(neuve({ etat: "lues", sauvegardes: [] })).toBe(NOUVELLE_PARTIE.premiere);
+    for (const etat of ["lecture", "muettes", "sansCle"] as const)
+      expect(neuve({ etat }), etat).toBe(NOUVELLE_PARTIE.peutEtre);
+    expect(NOUVELLE_PARTIE.peutEtre).not.toMatch(/la précédente/);
+    expect(NOUVELLE_PARTIE.premiere).not.toMatch(/précédente|conservée/);
   });
 
   it("sans identité, rien ne change", () => {
@@ -194,31 +214,87 @@ describe("« ma sauvegarde » d'après la liste du salon (ADR D83)", () => {
     // (`control/tests/api/test_profil.py`, `test_la_page_lit_la_reponse_du_vrai_salon`).
     const fetcher = servir(emplacements);
     const mes = await readMine();
+    // La liste stricte : le salon refuse une liste qu'il sait incomplète.
+    expect(MA_LISTE).toBe("/api/me/sauvegardes?strict=1");
     expect(fetcher).toHaveBeenCalledWith(
-      "/api/me/sauvegardes",
+      "/api/me/sauvegardes?strict=1",
       expect.objectContaining({ cache: "no-store" }),
     );
     const date = "2026-12-06T20:00:00Z";
     // Un titre Switch en deux formats : le worker reprend le même dossier.
-    expect(personnellesDuJeu(mes, "Tennis.nsp")).toEqual(lue(date));
-    expect(personnellesDuJeu(mes, "Tennis.xci")).toEqual(lue(date));
+    expect(personnellesDuJeu(mes, "Tennis.nsp", "switch")).toEqual(lue(date));
+    expect(personnellesDuJeu(mes, "Tennis.xci", "switch")).toEqual(lue(date));
     // Le dossier existe, vide.
-    expect(personnellesDuJeu(mes, "Melee.iso")).toEqual(lue(null));
+    expect(personnellesDuJeu(mes, "Melee.iso", "gc")).toEqual(lue(null));
     // Le jumeau : un AUTRE jeu, alors que d'autres en ont une.
-    expect(personnellesDuJeu(mes, "Smash.xci")).toEqual({ etat: "lues", sauvegardes: [] });
+    expect(personnellesDuJeu(mes, "Smash.xci", "switch")).toEqual({
+      etat: "lues",
+      sauvegardes: [],
+    });
     // La sauvegarde non reliée ne compte pour aucun jeu.
     expect(mes.etat === "lues" && [...mes.parCle.keys()].sort()).toEqual([
+      "Game.iso",
+      "Mario Party.iso",
       "Melee.iso",
       "Tennis.nsp",
       "Tennis.xci",
+      "mario party.iso",
     ]);
+  });
+
+  it("relie par la clé ET la console : un « Game.iso » GameCube d'avant n'est pas le disque PS2", async () => {
+    // Le cas de la relecture du 7 décembre 2026 : le journal a vu « Game.iso »
+    // GameCube, le catalogue l'inscrit aujourd'hui PS2. La sauvegarde Dolphin
+    // porte « Game.iso » dans ses `cles` ; le worker la reprendrait pour un
+    // disque GameCube ou Wii de ce nom, jamais pour le disque PS2, et le salon
+    // refuserait la reprise PS2 (`presence` : absente).
+    servir(emplacements);
+    const mes = await readMine();
+    expect(personnellesDuJeu(mes, "Game.iso", "ps2")).toEqual({ etat: "lues", sauvegardes: [] });
+    // Le jumeau : la même clé sur une console Dolphin la retrouve.
+    expect(personnellesDuJeu(mes, "Game.iso", "gc")).toEqual(lue("2026-12-05T20:00:00Z"));
+  });
+
+  it("la GameCube et la Wii partagent le dossier Dolphin : une sauvegarde dite Wii vaut pour le disque GameCube", async () => {
+    // Deux fichiers qui se nettoient pareil mènent au même dossier ; le salon
+    // dit la console du dernier lu (Wii). Comparer les codes de console
+    // aurait dit « aucune » au disque GameCube, qui a cette sauvegarde.
+    servir(emplacements);
+    const mes = await readMine();
+    const date = "2026-12-04T20:00:00Z";
+    expect(personnellesDuJeu(mes, "Mario Party.iso", "gc")).toEqual(lue(date));
+    expect(personnellesDuJeu(mes, "mario party.iso", "wii")).toEqual(lue(date));
+    // Le jumeau : pas une console d'adaptateur, qui a sa propre racine.
+    expect(personnellesDuJeu(mes, "Tennis.xci", "switch2")).toEqual({
+      etat: "lues",
+      sauvegardes: [],
+    });
   });
 
   it("un salon d'avant, sans `cles`, relie par `cle` seule", async () => {
     servir(emplacements.map(({ cles: _cles, ...reste }) => reste));
     const mes = await readMine();
-    expect(personnellesDuJeu(mes, "Tennis.xci")).toEqual(lue("2026-12-06T20:00:00Z"));
-    expect(personnellesDuJeu(mes, "Tennis.nsp")).toEqual({ etat: "lues", sauvegardes: [] });
+    expect(personnellesDuJeu(mes, "Tennis.xci", "switch")).toEqual(lue("2026-12-06T20:00:00Z"));
+    expect(personnellesDuJeu(mes, "Tennis.nsp", "switch")).toEqual({
+      etat: "lues",
+      sauvegardes: [],
+    });
+  });
+
+  it("le salon dit qu'il ne lit pas une console : la liste est muette, pas vide", async () => {
+    // La réponse de la liste stricte quand le salon ne lit pas la racine
+    // Switch (`control/tests/api/test_profil.py`). Lue vide, elle aurait
+    // grisé « ma sauvegarde » d'un jeu Switch qui en a une.
+    servir(
+      {
+        detail:
+          "le salon ne lit pas le dossier des sauvegardes de: Switch. La liste dirait « aucune sauvegarde » de jeux qui en ont une",
+      },
+      503,
+    );
+    const mes = await readMine();
+    expect(mes).toEqual({ etat: "muettes" });
+    expect(personnellesDuJeu(mes, "Tennis.xci", "switch")).toEqual({ etat: "muettes" });
   });
 
   it("une liste qui ne répond pas, ou pas comme une liste, est muette en entier", async () => {
@@ -229,6 +305,12 @@ describe("« ma sauvegarde » d'après la liste du salon (ADR D83)", () => {
       [[...emplacements, { cle: 3, sauvegarde: { derniere_ecriture: null } }], 200],
       [[{ cle: "a.iso" }], 200],
       [[{ cle: "a.iso", cles: [1], sauvegarde: { derniere_ecriture: null } }], 200],
+      // Sans la console, la page ne sait pas à quel dossier la relier.
+      [[{ cle: "a.iso", cles: ["a.iso"], sauvegarde: { derniere_ecriture: null } }], 200],
+      [
+        [{ cle: "a.iso", console: { label: "GameCube" }, sauvegarde: { derniere_ecriture: null } }],
+        200,
+      ],
     ] as const) {
       servir(corps, status);
       expect(await readMine(), JSON.stringify(corps).slice(0, 60)).toEqual({ etat: "muettes" });
@@ -238,9 +320,14 @@ describe("« ma sauvegarde » d'après la liste du salon (ADR D83)", () => {
     expect(await readMine()).toEqual({ etat: "muettes" });
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("réseau")));
     expect(await readMine()).toEqual({ etat: "muettes" });
-    // Un jeu sans clé ne se relie à rien.
+  });
+
+  it("un jeu sans clé ne se relie à rien, et c'est sa raison, pas une liste muette", async () => {
     servir(emplacements);
-    expect(personnellesDuJeu(await readMine(), null)).toEqual({ etat: "muettes" });
+    const mes = await readMine();
+    expect(mes.etat).toBe("lues");
+    expect(personnellesDuJeu(mes, null, "gc")).toEqual({ etat: "sansCle" });
+    expect(personnellesDuJeu(mes, undefined, "switch")).toEqual({ etat: "sansCle" });
   });
 
   it("une liste qui ne répond pas à temps devient muette, pas avant", async () => {

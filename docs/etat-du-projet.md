@@ -6,6 +6,14 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 7 décembre, la nuit : notre version de Refresh en service depuis
+23h00 UTC.** (ADR D84.) Les classements de LittleBigPlanet (les plus aimés,
+les mieux notés, les plus joués, les étoiles de LBP1) suivent maintenant les
+chiffres de l'archive, plus vos propres parties. `verifier.py --chiffres` a dit
+`bon: true` à 23h07 UTC : cœurs et pouces égaux à l'archive pour les 2 534
+niveaux. Le texte d'accueil du serveur dit où se trouve le code de cette version,
+sans la ligne « Administrator ». Pas encore vu : les classements à l'écran.
+
 **Au 7 décembre, la nuit : la ligne de l'exploitant retirée du texte
 d'accueil de notre Refresh, sur la branche `chantier/refresh-archive`,
 toujours ni fusionnée ni en service.** (Carnet : « 7 décembre 2026, la

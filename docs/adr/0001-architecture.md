@@ -11435,6 +11435,22 @@ image's command line), and the restart (**sudo**); upstream's job
 recalculates every level back to its own counts (5 min 20 s on the database
 copy).
 
+**In service** since 2026-12-07, 23:00:10 UTC, on the owner's go
+(« Et je te donne mon go »). The counters file was written from the branch at
+21:22:25 UTC (2,534 levels, 729 LittleBigPlanet 1 star ratings, SHA-256
+`fb541278…`, statistics version −78376328); `main` was fast-forwarded to
+497bc20 and pushed (the remote names the same commit); `refreshGameServer.json`
+and `outils.json` were kept beside themselves as
+`*.avant-refresh-archive-2026-12-07`, removed and rewritten by `preparer`
+(its welcome text ends with the license line); the owner ran
+`sudo systemctl restart nel3ab-lbp`. Refresh started on
+`sha256:6effa4f8…` and logged « chiffres de l'archive pour 2534 niveaux »
+with the same SHA-256 and version. At 23:07:07 UTC, `verifier.py --chiffres`
+said `bon: true`: 2,534 levels present, roles at 0, hearts, yays and boos
+equal to the archive for every level and no gap in plays or unique plays;
+`deploy-check` green. Not seen yet: the rankings and the welcome text on a
+real screen.
+
 ### D85: An empty seat is an unplugged controller for RPCS3, shadPS4 and Xenia, read from the worker's `seats` file, 2026-12-07
 
 **Status.** Written on `chantier/manettes-branchees`: 71dc6cc for the code,

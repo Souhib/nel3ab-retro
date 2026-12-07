@@ -5302,8 +5302,10 @@ class AtelierEnLigne(unittest.TestCase):
         """B4 (labo final bis du 7 décembre 2026): le script de f1, tué par SIGKILL, a rendu
         le verrou du compte, et son moteur est resté connecté à RPCN dans l'espace de son
         porteur. g1, une autre salle de la même personne, part hors ligne (condition 5, même
-        raison), verrou rendu. Jumeaux: h1, la MÊME salle que f1 (`room_held` arrêtera son
-        orphelin), part en ligne; une autre personne, dans une autre salle, aussi."""
+        raison), verrou rendu. Jumeaux: h1, la MÊME salle que f1, part en ligne alors que le
+        porteur de f1 tourne encore (la décision passe avant `room_held`, qui l'arrêtera:
+        c'est le filtre sur la racine qui l'écarte); une autre personne, dans une autre
+        salle, aussi."""
         with tempfile.TemporaryDirectory() as temporaire:
             atelier = Atelier(Path(temporaire))
             atelier.compte("joueur-a", NPID_A, MDP_A)

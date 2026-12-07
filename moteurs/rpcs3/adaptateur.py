@@ -3422,8 +3422,12 @@ def dire_la_copie(copie: Copie | None, refus: Exception | None = None) -> None:
 #:    Terminate, et h1 s'est connectée normalement. Le verrou pris, la salle demande donc
 #:    aussi à Docker les porteurs qui portent l'étiquette de ce compte (ETIQUETTE_COMPTE,
 #:    posée par `serve` d'après `porteur_de`): le porteur d'une AUTRE salle la fait partir
-#:    hors ligne, verrou rendu, pour la même raison; le sien ne compte pas, puisque
-#:    `room_held` l'arrête avant le premier conteneur. C'est la seconde commande Docker de
+#:    hors ligne, verrou rendu, pour la même raison. Le sien ne compte pas: la décision
+#:    passe avant `room_held` (`principal` appelle `preparer` avant `serve`), donc ce
+#:    porteur tourne encore quand la salle le lit, et c'est le filtre sur la racine de la
+#:    salle (`porteurs_d_autres_salles`) qui l'écarte; `room_held` (`stop_orphans`)
+#:    l'arrête ensuite, avant le premier conteneur (labo final ter: le `docker ps` du compte
+#:    est parti 0,2 s avant `stop_orphans`, deux fois). C'est la seconde commande Docker de
 #:    la décision, et la dernière.
 #:
 #: Une condition manque: la salle part hors ligne, comme avant l'atelier. La section Net de

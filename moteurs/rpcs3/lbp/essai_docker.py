@@ -357,13 +357,18 @@ class FauxDocker:
                 if c["etat"] == "running" and argv[1] in c["adresses"]
             ]
             if attaches:
+                # Le texte de Docker 29.3, relevé au labo final ter du 7 décembre 2026: tous
+                # les points attachés, puis « exit status 1 » sur une ligne à lui.
+                points = ", ".join(
+                    f'name:"{nom}" id:"{hashlib.sha256(nom.encode()).hexdigest()[:12]}"'
+                    for nom in attaches
+                )
                 return (
                     1,
                     b"",
                     (
                         "Error response from daemon: error while removing network: network "
-                        f"{argv[1]} id {reseaux[argv[1]]['Id']} has active endpoints "
-                        f'(name:"{attaches[0]}")\n'
+                        f"{argv[1]} has active endpoints ({points})\nexit status 1\n"
                     ),
                 )
             del reseaux[argv[1]]

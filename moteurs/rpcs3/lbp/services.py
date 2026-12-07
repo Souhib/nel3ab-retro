@@ -1221,13 +1221,14 @@ def retirer_le_reseau_du_jeu(lancer: Executer) -> None:
     """`nel3ab-lbp-jeu` retiré une fois les services arrêtés, s'il existe.
 
     Docker refuse de retirer un réseau où un conteneur qui tourne est attaché: le porteur
-    d'une salle qui joue encore en ligne, ou, si `import-arreter` part pendant que l'unité
-    tourne, Refresh et RPCN (labo final bis du 7 décembre 2026, où le message accusait un
-    porteur). Ce refus est toléré, pas une faute de l'arrêt: la copie de la base et l'arrêt
-    des services comptent plus. Il est dit sur la sortie d'erreur, que le journal de
-    l'unité garde, avec les conteneurs que Docker dit attachés: tant que le réseau reste,
-    une salle LittleBigPlanet qui part passe la condition 4. Le départ suivant le recrée ou
-    le vérifie (`assurer_reseau`)."""
+    d'une salle qui joue encore en ligne. Ce refus est toléré, pas une faute de l'arrêt: la
+    copie de la base et l'arrêt des services comptent plus. Il est dit sur la sortie
+    d'erreur, en une ligne (Docker 29.3 met « exit status 1 » sur une ligne à lui), que le
+    journal de l'unité garde, avec les conteneurs que Docker dit attachés (labo final bis du
+    7 décembre 2026, où le message accusait un porteur): tant que le réseau reste, une salle
+    LittleBigPlanet qui part passe la condition 4. Le départ suivant le recrée ou le vérifie
+    (`assurer_reseau`). `import-arreter` ne l'appelle pas pendant que l'unité tourne: le
+    réseau est alors celui de l'unité."""
     try:
         if JEU.nom not in reseaux_existants(lancer):
             return
@@ -1241,7 +1242,8 @@ def retirer_le_reseau_du_jeu(lancer: Executer) -> None:
         return
     sys.stderr.write(
         f"{JEU.nom} reste: Docker refuse de le retirer ({fini.returncode}: "
-        f"{(fini.stderr or '').strip()}); {attaches_au_reseau(lancer, JEU.nom)}. Jusqu'à son "
+        f"{' '.join((fini.stderr or '').split())}); {attaches_au_reseau(lancer, JEU.nom)}. "
+        "Jusqu'à son "
         "retrait, une salle LittleBigPlanet qui part le trouve et passe la condition 4.\n"
     )
     sys.stderr.flush()
@@ -1377,7 +1379,13 @@ def import_arreter(
                 except (EchecError, OSError) as faute:
                     fautes.append(str(faute))
             # Comme après `arreter`: une salle qui part avant l'unité manque la condition 4.
-            retirer_le_reseau_du_jeu(lancer)
+            # Sauf quand l'unité tourne: le réseau est alors le sien, Refresh et RPCN y sont
+            # attachés, Docker refuserait son retrait, et le message dirait un état à réparer
+            # qui est l'état normal (labo final ter du 7 décembre 2026, 5.2).
+            if unite := tournent(conteneurs(lancer)):
+                dire({"reseau_garde": JEU.nom, "unite": unite})
+            else:
+                retirer_le_reseau_du_jeu(lancer)
     except RefusError as refus:
         dire({"echec": str(refus)})
         return ECHEC

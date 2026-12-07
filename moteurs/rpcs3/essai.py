@@ -5,6 +5,7 @@ Un module d'ESSAI: aucune salle ne le charge (moteurs/socle/test_regles.py).
 """
 
 import json
+import re
 import struct
 import subprocess
 import sys
@@ -280,7 +281,13 @@ class Dockerd:
         elif commande[0] == "ps":
             tous = "--all" in commande
             filtre = commande[commande.index("--filter") + 1] if "--filter" in commande else None
-            noms = []
+            # `--format`: le nom, ou une étiquette (vide si le conteneur ne la porte pas,
+            # comme le vrai); toute autre forme est une commande que ce dockerd ne connaît pas.
+            forme = commande[commande.index("--format") + 1] if "--format" in commande else None
+            etiquette = re.fullmatch(r'\{\{\.Label "([^"]+)"\}\}', forme or "")
+            if forme not in (None, "{{.Names}}") and etiquette is None:
+                raise AssertionError(f"forme de docker ps inconnue: {forme}")
+            lignes = []
             for nom, (etiquettes, _montages, en_marche, _rm) in self.conteneurs.items():
                 if not (en_marche or tous):
                     continue
@@ -288,8 +295,8 @@ class Dockerd:
                     cle, valeur = filtre.removeprefix("label=").split("=", 1)
                     if etiquettes.get(cle) != valeur:
                         continue
-                noms.append(nom)
-            sortie = "".join(f"{nom}\n" for nom in noms)
+                lignes.append(nom if etiquette is None else etiquettes.get(etiquette[1], ""))
+            sortie = "".join(f"{ligne}\n" for ligne in lignes)
         elif commande[0] == "inspect":
             for nom in commande[3:]:
                 if nom not in self.conteneurs:

@@ -99,6 +99,10 @@ class Scenario:
     environnement: Mapping[str, str] = field(default_factory=dict)
     #: False pour un script que le worker ne lance pas (la sonde de latence).
     par_le_worker: bool = True
+    #: Porteurs qu'une salle LittleBigPlanet en ligne a laissés en marche, son script tué
+    #: (B4): (nom, salle de leur étiquette relative à la racine jetable, valeur de leur
+    #: étiquette de compte `nel3ab.lbp.compte`).
+    porteurs: tuple[tuple[str, str, str], ...] = ()
     #: Les réseaux Docker que `docker network inspect` connaît: nom -> (interne, option
     #: de passerelle ou None). Les salles LittleBigPlanet en ligne (ADR D81).
     reseaux: Mapping[str, tuple[bool, str | None]] = field(default_factory=dict)
@@ -177,6 +181,10 @@ def lancer(
                     "ecrivains": [
                         [nom, str((racine / salle).resolve()), str((racine / source).resolve())]
                         for nom, salle, source in scenario.ecrivains
+                    ],
+                    "porteurs": [
+                        [nom, str((racine / salle).resolve()), compte]
+                        for nom, salle, compte in scenario.porteurs
                     ],
                     "identite": identite,
                     "reseaux": {

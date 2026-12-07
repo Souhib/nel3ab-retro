@@ -718,6 +718,9 @@ PORTEUR_LBP = "busybox@sha256:" + "dc2d74b2" * 8
 #: Le compte d'essai: aucun doré ne doit porter l'un ou l'autre (`test_adaptateur.py`).
 NPID_LBP = "Essai-Dore"
 MOT_DE_PASSE_LBP = "D0E5" * 16
+#: L'étiquette de ce compte sur un porteur (`adaptateur.etiquette_du_compte`, qu'un essai de
+#: l'adaptateur compare à celle-ci): les 16 premiers chiffres du sha256 du NPID préfixé.
+ETIQUETTE_LBP = hashlib.sha256(b"nel3ab-lbp-compte\0" + NPID_LBP.encode()).hexdigest()[:16]
 CORRECTIF_LBP = {
     "imported_patch.yml": b'Version: 1.2\nPPU-essai:\n  "Serveur local": {}\n',
     "patch_config.yml": b'PPU-essai:\n  "Serveur local":\n    Enabled: true\n',
@@ -1183,6 +1186,29 @@ SCENARIOS_PS3 = [
         preparer=ps3_lbp_d_hier_en_ligne,
         reseaux={RESEAU_LBP: (True, "isolated")},
         tenus=("lbp/comptes/joueur-ami.json",),
+    ),
+    # Le script d'une autre salle de la même personne, tué par SIGKILL, a rendu le verrou du
+    # compte et laissé son porteur en marche, son moteur connecté à RPCN (B4, labo final
+    # bis du 7 décembre 2026): hors ligne, sans porteur, le rpcn.yml d'hier part. Le jumeau:
+    # le porteur laissé est celui de CETTE salle, qui part en ligne après l'avoir arrêté
+    # (`stop_orphans`, sous `room_held`).
+    replace(
+        P3,
+        nom="ps3-lbp-compte-orphelin",
+        titre=LBP3,
+        emplacement="joueur-ami",
+        preparer=ps3_lbp_d_hier_en_ligne,
+        reseaux={RESEAU_LBP: (True, "isolated")},
+        porteurs=(("nel3ab-switch-room-switch-voisin-porteur", "salles/2", ETIQUETTE_LBP),),
+    ),
+    replace(
+        P3,
+        nom="ps3-lbp-orphelin-de-la-salle",
+        titre=LBP3,
+        emplacement="joueur-ami",
+        preparer=ps3_lbp_d_hier_en_ligne,
+        reseaux={RESEAU_LBP: (True, "isolated")},
+        porteurs=(("nel3ab-switch-room-switch-ancien-porteur", "salles/1", ETIQUETTE_LBP),),
     ),
     replace(
         P3,

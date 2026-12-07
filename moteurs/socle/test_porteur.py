@@ -286,6 +286,10 @@ class Reseau(unittest.TestCase):
             ("route sans masque", Porteur(RESEAU, IMAGE, "8.8.8.8")),
             ("route IPv6", Porteur(RESEAU, IMAGE, "2001:4860:4860::8888/128")),
             ("route avec une option", Porteur(RESEAU, IMAGE, "8.8.8.8/32 via 10.0.0.1")),
+            ("compte en clair", Porteur(RESEAU, IMAGE, compte="Essai-A")),
+            ("compte trop court", Porteur(RESEAU, IMAGE, compte="0123abcd")),
+            ("compte en majuscules", Porteur(RESEAU, IMAGE, compte="0123ABCD0123ABCD")),
+            ("compte avec une option", Porteur(RESEAU, IMAGE, compte="0123abcd0123abcd x=y")),
         ):
             with self.subTest(porteur=nom), tempfile.TemporaryDirectory() as temporaire:
                 docker = bon_reseau()
@@ -374,6 +378,31 @@ class Orphelins(unittest.TestCase):
             # Le jumeau: le porteur de la salle 2 n'a reçu aucune commande.
             self.assertTrue(voisin.en_marche)
             self.assertEqual([a for a in docker.appels if voisin.nom in a], [])
+
+
+class Compte(unittest.TestCase):
+    """B4 (labo final bis du 7 décembre 2026): le porteur d'un moteur en ligne porte
+    l'étiquette de son compte, que l'adaptateur d'une autre salle lit avant de partir en
+    ligne. Le jumeau: un porteur sans compte n'en porte aucune."""
+
+    def test_le_porteur_d_un_compte_porte_son_etiquette_et_les_autres_non(self):
+        valeur = "0123abcd4567ef89"
+        for compte, attendues in (
+            (valeur, {lancement.ROOM_LABEL, lancement.ETIQUETTE_COMPTE}),
+            (None, {lancement.ROOM_LABEL}),
+        ):
+            with self.subTest(compte=compte), tempfile.TemporaryDirectory() as temporaire:
+                ici = Salle(Path(temporaire))
+                docker = bon_reseau()
+                erreur, _ = ici.servir(docker, plan(PORTEUR._replace(compte=compte)))
+                self.assertIsNone(erreur)
+                (lance,) = [a for a in docker.commandes("run") if NOM_DU_PORTEUR in a]
+                etiquettes = dict(
+                    lance[n + 1].split("=", 1) for n, v in enumerate(lance) if v == "--label"
+                )
+                self.assertEqual(set(etiquettes), attendues)
+                if compte is not None:
+                    self.assertEqual(etiquettes[lancement.ETIQUETTE_COMPTE], valeur)
 
 
 class Commande(unittest.TestCase):

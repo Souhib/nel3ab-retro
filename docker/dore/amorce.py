@@ -181,12 +181,20 @@ class Docker:
                 '{"WAYLAND_DISPLAY": "wayland-1"}'
             )
         elif argv[:2] == ["docker", "ps"] and "--filter" in argv:
-            # Comme le vrai: seuls les conteneurs dont l'étiquette vaut le filtre.
-            filtre = argv[argv.index("--filter") + 1]
+            # Comme le vrai: seuls les conteneurs dont l'étiquette vaut le filtre, écrits
+            # par leur nom ou par une étiquette (vide s'ils ne la portent pas).
+            cle, valeur = argv[argv.index("--filter") + 1].removeprefix("label=").split("=", 1)
+            forme = argv[argv.index("--format") + 1]
+            if forme == "{{.Names}}":
+                ecrire = None
+            elif forme.startswith('{{.Label "') and forme.endswith('"}}'):
+                ecrire = forme.removeprefix('{{.Label "').removesuffix('"}}')
+            else:
+                raise AssertionError(f"forme de docker ps inconnue: {forme}")
             sortie = "".join(
-                f"{nom}\n"
-                for nom, salle in self.conteneurs()
-                if filtre == f"label=nel3ab.room-root={salle}"
+                f"{nom if ecrire is None else etiquettes.get(ecrire, '')}\n"
+                for nom, etiquettes in self.etiquettes()
+                if etiquettes.get(cle) == valeur
             )
         elif argv[:2] == ["docker", "ps"]:
             # Sans filtre: chaque conteneur qui tourne, ceux des autres salles compris.
@@ -232,10 +240,23 @@ class Docker:
 
     def conteneurs(self) -> list[tuple[str, str]]:
         """(nom, salle de son étiquette) de chaque conteneur que Docker connaît au départ:
-        les orphelins d'une salle, puis les moteurs qui écrivent un partage."""
+        les orphelins d'une salle, puis les moteurs qui écrivent un partage, puis les
+        porteurs laissés par une salle LittleBigPlanet en ligne."""
+        return [(nom, etiquettes["nel3ab.room-root"]) for nom, etiquettes in self.etiquettes()]
+
+    def etiquettes(self) -> list[tuple[str, dict[str, str]]]:
+        """(nom, étiquettes) des mêmes conteneurs: celle de la salle, et celle du compte
+        (`nel3ab.lbp.compte`) d'un porteur."""
         return [
-            *((nom, salle) for nom, salle in self.consigne["orphelins"]),
-            *((nom, salle) for nom, salle, _source in self.consigne["ecrivains"]),
+            *((nom, {"nel3ab.room-root": salle}) for nom, salle in self.consigne["orphelins"]),
+            *(
+                (nom, {"nel3ab.room-root": salle})
+                for nom, salle, _source in self.consigne["ecrivains"]
+            ),
+            *(
+                (nom, {"nel3ab.room-root": salle, "nel3ab.lbp.compte": compte})
+                for nom, salle, compte in self.consigne["porteurs"]
+            ),
         ]
 
     def popen(self, args, **arguments):

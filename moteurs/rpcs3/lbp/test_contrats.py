@@ -146,6 +146,8 @@ class Maison:
             titre=titre,
             emplacement=emplacement,
             tenus=contextlib.ExitStack() if tenus is None else tenus,
+            # Le dossier runtime de la salle; sa racine nomme la salle (`nel3ab.room-root`).
+            pads=self.dossier / "salles/1/room-switch-essai",
         )
 
     def atelier(self) -> adaptateur.Atelier:
@@ -553,6 +555,37 @@ class Chaine(test_modeles.Banc):
         # Le jumeau: les services repartis, la salle repart en ligne.
         self.assertEqual(self.maison.demarrer(), 0)
         self.assertTrue(self.decider(self.personne).en_ligne)
+
+    def porteur_laisse(self, decision, salle: str) -> None:
+        """Le porteur que `serve` a lancé pour cette décision, par la vraie commande du
+        socle, laissé en marche dans le faux docker: le script de sa salle a été tué (B4)."""
+        argv = lancement.commande_du_porteur(
+            adaptateur.porteur_de(decision),
+            f"{salle.replace('/', '-')}-porteur",
+            self.maison.dossier / salle,
+        )
+        self.maison.docker.etat["conteneurs"][argv[argv.index("--name") + 1]] = {
+            "etat": "running",
+            "etiquettes": dict(
+                argv[n + 1].split("=", 1) for n, v in enumerate(argv) if v == "--label"
+            ),
+            "argv": argv,
+            "adresses": {},
+            "volumes": {},
+            "journal": "",
+        }
+
+    def test_le_porteur_d_une_autre_salle_sous_ce_compte_fait_partir_hors_ligne(self):
+        """B4 (labo final bis du 7 décembre 2026), le compte écrit par la synchronisation:
+        le porteur qu'une autre salle de la personne a laissé fait partir hors ligne. Le
+        jumeau: celui de la même salle (`salles/1`, que `room_held` arrêtera) non."""
+        decision = self.decider(self.personne)
+        self.assertTrue(decision.en_ligne, decision.raison)
+        self.porteur_laisse(decision, "salles/1")
+        self.assertTrue(self.decider(self.personne).en_ligne)
+        self.porteur_laisse(decision, "salles/2")
+        decision = self.decider(self.personne)
+        self.assertEqual((decision.condition, decision.raison), (5, adaptateur.COMPTE_EN_PARTIE))
 
 
 class ImportCommeLOutil(unittest.TestCase):

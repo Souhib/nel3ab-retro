@@ -574,6 +574,8 @@ class Porteur(NamedTuple):
     image: str
     #: The route the engine looks for at start (a UDP connect(), no packet sent).
     route: str = "8.8.8.8/32"
+    #: The opaque value of ETIQUETTE_COMPTE: the online account this engine uses, or None.
+    compte: str | None = None
 
 
 class EngineLaunch(NamedTuple):

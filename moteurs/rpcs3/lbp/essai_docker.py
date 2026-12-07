@@ -211,6 +211,24 @@ class FauxDocker:
                 if c["etiquettes"].get("nel3ab.lbp") == role
             ]
             return 0, "".join(lignes).encode(), ""
+        if (
+            len(argv) == 5
+            and argv[:2] == ["ps", "--filter"]
+            and argv[2].startswith("label=")
+            and argv[3] == "--format"
+            and argv[4].startswith('{{.Label "')
+            and argv[4].endswith('"}}')
+        ):
+            # Sans `--all`: les conteneurs en marche (en pause compris), une étiquette par
+            # ligne, vide pour un conteneur qui ne la porte pas, comme le vrai.
+            cle, valeur = argv[2].removeprefix("label=").split("=", 1)
+            etiquette = argv[4].removeprefix('{{.Label "').removesuffix('"}}')
+            lignes = [
+                f"{c['etiquettes'].get(etiquette, '')}\n"
+                for c in self.etat["conteneurs"].values()
+                if c["etat"] in ("running", "paused") and c["etiquettes"].get(cle) == valeur
+            ]
+            return 0, "".join(lignes).encode(), ""
         if argv[:1] == ["network"]:
             return self.reseau(argv[1:])
         if argv[:1] == ["run"]:

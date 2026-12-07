@@ -266,6 +266,8 @@ class Porteur(NamedTuple):
     image: str
     #: The route the engine looks for at start (a UDP connect(), no packet sent).
     route: str = "8.8.8.8/32"
+    #: The opaque value of ETIQUETTE_COMPTE: the online account this engine uses, or None.
+    compte: str | None = None
 
 
 class EngineLaunch(NamedTuple):
@@ -308,7 +310,17 @@ class EngineLaunch(NamedTuple):
 #: finir le sommeil sur SIGTERM (un `sleep` en processus 1 l'ignore, et `stop_orphans`
 #: attendrait 40 s). `--pull=never`: une image absente refuse le départ au lieu d'aller la
 #: chercher sur Internet. Aucun des trois n'a tourné: le labo final les essaie.
+#:
+#: L'ÉTIQUETTE DU COMPTE. Le porteur d'un moteur en ligne porte aussi ETIQUETTE_COMPTE,
+#: une valeur opaque que l'adaptateur dérive du compte (`adaptateur.etiquette_du_compte`):
+#: ni pseudo, ni NPID, ni clé de personne en clair. Le porteur vit autant que le moteur,
+#: qui n'a d'espace réseau que le sien: tant qu'un porteur porte l'étiquette d'un compte,
+#: un moteur est peut-être connecté à RPCN sous ce compte, même si le script de sa salle
+#: est mort (labo final bis du 7 décembre 2026, B4). L'adaptateur le lit avant de partir
+#: en ligne (`adaptateur.tenir_le_compte`).
 PORTEUR = "-porteur"
+ETIQUETTE_COMPTE = "nel3ab.lbp.compte"
+VALEUR_DE_COMPTE = re.compile(r"[0-9a-f]{16}")
 #: L'option d'un réseau bridge dont la passerelle n'a aucune adresse côté hôte, et la
 #: valeur qui le dit: `docker network inspect` du labo (journaux/reseau-inspect.json).
 PASSERELLE = "com.docker.network.bridge.gateway_mode_ipv4"
@@ -339,6 +351,10 @@ def forme_du_porteur(porteur: Porteur) -> None:
         raise ValueError(
             f"porter route must be an IPv4 network like 8.8.8.8/32, not {porteur.route!r}"
         )
+    if porteur.compte is not None and not (
+        isinstance(porteur.compte, str) and VALEUR_DE_COMPTE.fullmatch(porteur.compte)
+    ):
+        raise ValueError("porter account label must be 16 lower case hex digits")
 
 
 def demander(*args: str) -> subprocess.CompletedProcess:
@@ -387,7 +403,9 @@ def verifier_le_porteur(porteur: Porteur) -> None:
 
 def commande_du_porteur(porteur: Porteur, nom: str, salle: Path) -> list[str]:
     """Le `docker run` du porteur: root dans son conteneur avec NET_ADMIN seul, sans
-    montage, sur son réseau, avec l'étiquette de la salle (labo: `service.py hote`)."""
+    montage, sur son réseau, avec l'étiquette de la salle (labo: `service.py hote`), et
+    celle du compte quand le moteur part en ligne."""
+    compte = [] if porteur.compte is None else ["--label", f"{ETIQUETTE_COMPTE}={porteur.compte}"]
     return [
         "docker",
         "run",
@@ -398,6 +416,7 @@ def commande_du_porteur(porteur: Porteur, nom: str, salle: Path) -> list[str]:
         nom,
         "--label",
         f"{ROOM_LABEL}={salle}",
+        *compte,
         "--network",
         porteur.reseau,
         "--cap-drop=ALL",

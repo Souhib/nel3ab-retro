@@ -318,6 +318,7 @@ from moteurs.socle.emplacement import (
 from moteurs.socle.emplacement import valide as emplacement_valide
 from moteurs.socle.lancement import (
     DEPOT,
+    ETIQUETTE_COMPTE,
     IMAGE_PAR_EMPREINTE,
     NOM_DE_RESEAU,
     ROOM_LABEL,
@@ -3392,7 +3393,7 @@ def dire_la_copie(copie: Copie | None, refus: Exception | None = None) -> None:
 #: L'ATELIER LITTLEBIGPLANET (ADR D81, décisions du propriétaire du 7 décembre 2026). Une
 #: salle LittleBigPlanet 1, 2 ou 3 d'une personne qui a un compte se connecte au serveur
 #: local (RPCN, Refresh) par un réseau Docker interne, par le porteur du socle
-#: (`Porteur`, lancé par `serve`). Elle est EN LIGNE si quatre conditions tiennent, dans
+#: (`Porteur`, lancé par `serve`). Elle est EN LIGNE si cinq conditions tiennent, dans
 #: cet ordre:
 #:
 #: 1. le titre est l'un de PROFILS_LBP, les trois LittleBigPlanet du propriétaire;
@@ -3403,14 +3404,27 @@ def dire_la_copie(copie: Copie | None, refus: Exception | None = None) -> None:
 #:    numéro de la sauvegarde jouée. `neuve` et `debloquee` restent hors ligne: le script
 #:    d'une salle ne sait pas qui les a lancées (décision 12);
 #: 4. le réseau existe, interne, à la passerelle isolée (`etat_du_reseau` du socle). C'est
-#:    la seule commande Docker de la décision, et la dernière: un départ refusé avant ne
-#:    lance rien;
+#:    la première commande Docker de la décision: un départ refusé avant ne lance rien;
 #: 5. aucune autre salle ne tient le compte de la personne (`tenir_le_compte`). RPCN
 #:    refuse un second login du même compte (LoginAlreadyLoggedIn), et si le joueur répond
 #:    « Yes » à « Do you want to go online? », RPCS3 meurt 0,7 s plus tard, 2 fois sur 2 au
 #:    labo final du 7 décembre 2026 (salles a2 et a3). La salle qui part en ligne tient donc
 #:    un verrou exclusif sur le fichier du compte toute sa vie, et une seconde salle de la
 #:    même personne (un autre LittleBigPlanet, ou une autre sauvegarde) part hors ligne.
+#:    Le verrou ne suffit pas: il va avec le descripteur du script de la salle, et le
+#:    noyau le rend quand ce script meurt, alors que le moteur, son porteur et ses manettes
+#:    vivent sous dockerd. Au labo final bis du 7 décembre 2026 (B4, 1 fois sur 1), le
+#:    script de f1 (LBP3) tué par SIGKILL a rendu le verrou tout de suite; son moteur est
+#:    resté connecté à RPCN (RequestTicket, SyncTrophies après le kill); g1, une autre salle
+#:    de la même personne (LBP1), a trouvé le verrou libre, RPCN a répondu
+#:    LoginAlreadyLoggedIn, et RPCS3 est mort sur « Yes » (Segfault, code 154). Le départ
+#:    suivant de la MÊME salle (h1) a arrêté ses orphelins (`stop_orphans`), RPCN a reçu
+#:    Terminate, et h1 s'est connectée normalement. Le verrou pris, la salle demande donc
+#:    aussi à Docker les porteurs qui portent l'étiquette de ce compte (ETIQUETTE_COMPTE,
+#:    posée par `serve` d'après `porteur_de`): le porteur d'une AUTRE salle la fait partir
+#:    hors ligne, verrou rendu, pour la même raison; le sien ne compte pas, puisque
+#:    `room_held` l'arrête avant le premier conteneur. C'est la seconde commande Docker de
+#:    la décision, et la dernière.
 #:
 #: Une condition manque: la salle part hors ligne, comme avant l'atelier. La section Net de
 #: config.yml n'est pas écrite, et rpcn.yml et le correctif qu'un départ précédent a
@@ -3502,6 +3516,7 @@ SANS_CLE_LBP = "ps3.json ne porte pas la clé lbp"
 SANS_PERSONNE = "la partie n'est à personne (neuve ou debloquee)"
 SANS_COMPTE = "cette personne n'a pas de compte"
 COMPTE_EN_PARTIE = "compte déjà en partie dans une autre salle"
+COMPTE_INCONNU = "docker ne dit pas si le compte est en partie dans une autre salle"
 
 
 class Atelier(NamedTuple):
@@ -3876,21 +3891,55 @@ def decider_l_atelier(contexte: Contexte) -> EnLigne | None:
     )
     if raison is not None:
         return EnLigne(4, raison, atelier, modele=modele, profil=etat)
-    if not tenir_le_compte(atelier, slot, compte, contexte.tenus):
-        return EnLigne(5, COMPTE_EN_PARTIE, atelier, modele=modele, profil=etat)
+    raison = tenir_le_compte(atelier, slot, compte, contexte.tenus, contexte.pads.parent)
+    if raison is not None:
+        return EnLigne(5, raison, atelier, modele=modele, profil=etat)
     return EnLigne(None, None, atelier, compte, correctif, modele, etat)
 
 
+def etiquette_du_compte(compte: Compte) -> str:
+    """La valeur de l'étiquette ETIQUETTE_COMPTE du porteur: les 16 premiers chiffres
+    hexadécimaux du sha256 du NPID préfixé. Le même compte donne la même valeur dans toutes
+    les salles; ni le NPID, ni la clé de la personne n'y sont en clair."""
+    return hashlib.sha256(b"nel3ab-lbp-compte\0" + compte.npid.encode()).hexdigest()[:16]
+
+
+def porteurs_d_autres_salles(compte: Compte, salle: Path) -> list[str] | None:
+    """Les salles, autres que `salle`, dont un porteur en marche (pause comprise: `docker
+    ps` sans `--all`) porte l'étiquette de ce compte; None si docker ne répond pas. Une
+    ligne vide est un porteur sans étiquette de salle: une autre salle, faute de mieux."""
+    reponse = executer(
+        [
+            "docker",
+            "ps",
+            "--filter",
+            f"label={ETIQUETTE_COMPTE}={etiquette_du_compte(compte)}",
+            "--format",
+            f'{{{{.Label "{ROOM_LABEL}"}}}}',
+        ]
+    )
+    if reponse.returncode != 0:
+        return None
+    return [ligne for ligne in reponse.stdout.splitlines() if ligne != str(salle)]
+
+
 def tenir_le_compte(
-    atelier: Atelier, slot: Path, compte: Compte, tenus: contextlib.ExitStack
-) -> bool:
+    atelier: Atelier, slot: Path, compte: Compte, tenus: contextlib.ExitStack, salle: Path
+) -> str | None:
     """Le compte de la personne, tenu pour toute la vie de la salle (condition 5): un verrou
     exclusif (flock) sur son fichier, pris sans attendre et rendu quand `principal` ferme
-    `tenus`, après l'arrêt des conteneurs et le retrait de rpcn.yml. Faux si une autre
-    salle le tient. Le verrou va avec le descripteur, ouvert fermé à l'exec: un programme
-    que la salle lance (le client docker du moteur vit toute la partie) ne le garde pas
-    après elle. Le fichier tenu est relu: il doit dire le compte déjà lu, sinon un fichier
-    remplacé entre-temps aurait son verrou à lui."""
+    `tenus`, après l'arrêt des conteneurs et le retrait de rpcn.yml. None quand il est tenu;
+    sinon la raison de partir hors ligne, verrou rendu. Le verrou va avec le descripteur,
+    ouvert fermé à l'exec: un programme que la salle lance (le client docker du moteur vit
+    toute la partie) ne le garde pas après elle. Le fichier tenu est relu: il doit dire le
+    compte déjà lu, sinon un fichier remplacé entre-temps aurait son verrou à lui.
+
+    Le verrou pris, le porteur d'une autre salle sous l'étiquette du compte (B4, voir les
+    cinq conditions) fait aussi partir hors ligne. Un docker qui ne répond pas aussi, avec
+    sa propre raison: comme pour la condition 4, hors ligne est l'état qui ne peut ni
+    connecter le compte deux fois ni faire mourir RPCS3, et la partie se joue; un refus
+    arrêterait une partie jouable, et si docker est vraiment tombé, la salle refusera de
+    toute façon à son premier `docker run`."""
     ouvert = ouvrir_le_compte(atelier, slot)
     if ouvert is None:
         raise ValueError(f"the account of {slot.name} disappeared while the room read it")
@@ -3900,15 +3949,19 @@ def tenir_le_compte(
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             os.close(fd)
-            return False
+            return COMPTE_EN_PARTIE
         if compte_du_descripteur(fd, lieu) != compte:
             raise ValueError(f"{lieu} changed while the room read it")
+        ailleurs = porteurs_d_autres_salles(compte, salle)
     except BaseException:
         with contextlib.suppress(OSError):
             os.close(fd)
         raise
+    if ailleurs is None or ailleurs:
+        os.close(fd)
+        return COMPTE_INCONNU if ailleurs is None else COMPTE_EN_PARTIE
     tenus.callback(os.close, fd)
-    return True
+    return None
 
 
 def creer_le_fichier(dossier: int, nom: str, octets: bytes) -> str:
@@ -4152,7 +4205,11 @@ def porteur_de(decision: EnLigne | None) -> Porteur | None:
     """Le porteur du plan: seulement en ligne."""
     if decision is None or not decision.en_ligne:
         return None
-    return Porteur(decision.atelier.reseau, decision.atelier.porteur)
+    return Porteur(
+        decision.atelier.reseau,
+        decision.atelier.porteur,
+        compte=etiquette_du_compte(decision.compte),
+    )
 
 
 def preparer(contexte: Contexte) -> EngineLaunch | Callable[[], EngineLaunch]:
@@ -4174,8 +4231,8 @@ def preparer(contexte: Contexte) -> EngineLaunch | Callable[[], EngineLaunch]:
     contenus = recu.contenus
     licences = lire_licences(config, {serie, *(contenu.titre for contenu in contenus)})
     # L'atelier LittleBigPlanet (ADR D81), le dernier des contrôles: sa lecture du réseau
-    # est la seule commande Docker avant les écritures, et un refus plus haut n'en lance
-    # aucune. None pour tout autre titre.
+    # et celle des porteurs du compte sont les seules commandes Docker avant les écritures,
+    # et un refus plus haut n'en lance aucune. None pour tout autre titre.
     atelier = decider_l_atelier(contexte)
     en_ligne = atelier is not None and atelier.en_ligne
     par_jeu = (*PAR_JEU, f"config_{serie}.yml")

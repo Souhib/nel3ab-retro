@@ -4930,6 +4930,27 @@ class Atelier:
     def inspections(self) -> list[list[str]]:
         return [a for a in self.docker.appels if a[1:3] == ["network", "inspect"]]
 
+    def porteurs_lus(self) -> list[list[str]]:
+        return [a for a in self.docker.appels if a[1:2] == ["ps"]]
+
+    def porteur_laisse(self, plan, nom: str, contexte) -> None:
+        """Le porteur que `serve` a lancé pour ce plan, par la vraie commande du socle,
+        laissé en marche sous dockerd: le script de la salle a été tué (B4)."""
+        self.docker.lancer_sans_attendre(
+            lancement.commande_du_porteur(plan.porteur, nom, contexte.pads.parent)
+        )
+
+    def compte_libre(self, emplacement: str) -> bool:
+        """Le verrou du compte se prend, sans attendre, par une autre description."""
+        fd = os.open(self.comptes / f"{emplacement}.json", os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(fd)
+        return True
+
 
 def salle_d_un_autre_jeu(contexte, titre: str, choix: str = "joueur-a"):
     """Une autre salle de la même racine: son disque, son emplacement, ses `tenus`."""
@@ -4940,6 +4961,31 @@ def salle_d_un_autre_jeu(contexte, titre: str, choix: str = "joueur-a"):
     autre = replace(contexte, titre=titre, rom=rom, emplacement=slot, tenus=contextlib.ExitStack())
     TENUS.callback(autre.tenus.close)
     return autre
+
+
+def salle_voisine(contexte, titre: str, choix: str = "joueur-a"):
+    """Une autre salle numérotée, à côté: sa racine à elle (`pads.parent`), son disque,
+    son emplacement, ses `tenus`."""
+    autre = salle_d_un_autre_jeu(contexte, titre, choix)
+    pads = contexte.pads.parent / "salles" / "2" / contexte.pads.name
+    pads.mkdir(parents=True, exist_ok=True)
+    return replace(autre, pads=pads)
+
+
+class DockerdMuet:
+    """Le dockerd de l'atelier, qui ne répond plus à `docker ps`."""
+
+    def __init__(self, docker) -> None:
+        self.docker = docker
+        self.appels = docker.appels
+
+    def __call__(self, argv, delai=None, **options):
+        if argv[1:2] == ["ps"]:
+            self.appels.append(list(argv))
+            return subprocess.CompletedProcess(
+                argv, 1, "", "Cannot connect to the Docker daemon at unix:///run/docker.sock\n"
+            )
+        return self.docker(argv, delai, **options)
 
 
 def ligne_lbp(journal: list[dict]) -> dict:
@@ -4962,7 +5008,7 @@ def poser_hier(contexte) -> None:
 
 
 class AtelierEnLigne(unittest.TestCase):
-    """Les quatre conditions (contrat du 7 décembre 2026, section 3.3)."""
+    """Les cinq conditions (contrat du 7 décembre 2026, section 3.3)."""
 
     def test_une_salle_en_ligne_ecrit_net_rpcn_et_le_correctif(self):
         with tempfile.TemporaryDirectory() as temporaire:
@@ -4989,10 +5035,26 @@ class AtelierEnLigne(unittest.TestCase):
             self.assertEqual(
                 (dossier / "patch_config.yml").read_bytes(), CORRECTIF_ESSAI["patch_config.yml"]
             )
-            self.assertEqual(plan.porteur, lancement.Porteur(RESEAU_LBP, PORTEUR_LBP))
+            etiquette = adaptateur.etiquette_du_compte(adaptateur.Compte(NPID_A, MDP_A))
+            self.assertEqual(
+                plan.porteur, lancement.Porteur(RESEAU_LBP, PORTEUR_LBP, compte=etiquette)
+            )
             self.assertEqual(commun.variables(plan)["NEL3AB_RPCS3_EN_LIGNE"], "1")
             self.assertEqual(ligne_lbp(journal), {"lbp_rpcs3": "en_ligne", "profil": "copie"})
             self.assertEqual(len(atelier.inspections()), 1)
+            self.assertEqual(
+                atelier.porteurs_lus(),
+                [
+                    [
+                        "docker",
+                        "ps",
+                        "--filter",
+                        f"label=nel3ab.lbp.compte={etiquette}",
+                        "--format",
+                        '{{.Label "nel3ab.room-root"}}',
+                    ]
+                ],
+            )
 
     def test_rpcn_yml_part_quand_la_salle_se_ferme_et_le_correctif_reste(self):
         """Le mot de passe dérivé ne reste dans l'emplacement que le temps de la partie:
@@ -5235,6 +5297,84 @@ class AtelierEnLigne(unittest.TestCase):
             troisieme = salle_d_un_autre_jeu(premiere, "bces00850")
             _plan, journal = atelier.preparer(troisieme)
             self.assertEqual(ligne_lbp(journal)["lbp_rpcs3"], "en_ligne")
+
+    def test_le_porteur_d_une_autre_salle_sous_ce_compte_fait_partir_hors_ligne(self):
+        """B4 (labo final bis du 7 décembre 2026): le script de f1, tué par SIGKILL, a rendu
+        le verrou du compte, et son moteur est resté connecté à RPCN dans l'espace de son
+        porteur. g1, une autre salle de la même personne, part hors ligne (condition 5, même
+        raison), verrou rendu. Jumeaux: h1, la MÊME salle que f1 (`room_held` arrêtera son
+        orphelin), part en ligne; une autre personne, dans une autre salle, aussi."""
+        with tempfile.TemporaryDirectory() as temporaire:
+            atelier = Atelier(Path(temporaire))
+            atelier.compte("joueur-a", NPID_A, MDP_A)
+            atelier.compte("joueur-b", NPID_B, MDP_B)
+            f1 = atelier.contexte(titre=LBP3)
+            plan, journal = atelier.preparer(f1)
+            self.assertEqual(ligne_lbp(journal)["lbp_rpcs3"], "en_ligne")
+            atelier.porteur_laisse(plan, "nel3ab-switch-room-switch-f1-porteur", f1)
+            f1.tenus.close()
+            self.assertTrue(atelier.compte_libre("joueur-a"))
+            g1 = salle_voisine(f1, "bces00611")
+            plan, journal = atelier.preparer(g1)
+            ligne = ligne_lbp(journal)
+            self.assertEqual(
+                (ligne["lbp_rpcs3"], ligne.get("condition"), ligne.get("raison")),
+                ("hors_ligne", 5, adaptateur.COMPTE_EN_PARTIE),
+            )
+            self.assertIsNone(plan.porteur)
+            self.assertFalse((config_rpcs3(g1) / "rpcn.yml").exists())
+            # g1 joue encore: le verrou qu'elle a pris pour lire Docker est déjà rendu.
+            self.assertTrue(atelier.compte_libre("joueur-a"))
+            self.assertNotIn(NPID_A, json.dumps(journal))
+            g1.tenus.close()
+            h1 = salle_d_un_autre_jeu(f1, "bces00850")
+            plan, journal = atelier.preparer(h1)
+            self.assertEqual(ligne_lbp(journal)["lbp_rpcs3"], "en_ligne")
+            self.assertIsNotNone(plan.porteur)
+            self.assertFalse(atelier.compte_libre("joueur-a"))
+            b = salle_voisine(f1, "bces00611", "joueur-b")
+            _plan, journal = atelier.preparer(b)
+            self.assertEqual(ligne_lbp(journal)["lbp_rpcs3"], "en_ligne")
+
+    def test_un_docker_muet_fait_partir_hors_ligne_verrou_rendu(self):
+        """`docker ps` en échec après le verrou: hors ligne, condition 5, sa propre raison,
+        et le verrou rendu. Le jumeau: le même départ avec un docker qui répond part en
+        ligne."""
+        for muet in (True, False):
+            with self.subTest(muet=muet), tempfile.TemporaryDirectory() as temporaire:
+                atelier = Atelier(Path(temporaire))
+                atelier.compte("joueur-a", NPID_A, MDP_A)
+                if muet:
+                    atelier.docker = DockerdMuet(atelier.docker)
+                contexte = atelier.contexte(titre=LBP3)
+                plan, journal = atelier.preparer(contexte)
+                ligne = ligne_lbp(journal)
+                if muet:
+                    self.assertEqual(
+                        (ligne["lbp_rpcs3"], ligne.get("condition"), ligne.get("raison")),
+                        ("hors_ligne", 5, adaptateur.COMPTE_INCONNU),
+                    )
+                    self.assertIsNone(plan.porteur)
+                    self.assertTrue(atelier.compte_libre("joueur-a"))
+                else:
+                    self.assertEqual(ligne["lbp_rpcs3"], "en_ligne")
+                    self.assertFalse(atelier.compte_libre("joueur-a"))
+                self.assertEqual(len(atelier.porteurs_lus()), 1)
+
+    def test_l_etiquette_du_compte_ne_dit_ni_le_npid_ni_la_personne(self):
+        """Seize chiffres hexadécimaux, les mêmes pour le même compte, autres pour un autre
+        compte; ni le NPID ni la clé de l'emplacement en clair. Le banc doré la connaît."""
+        a = adaptateur.etiquette_du_compte(adaptateur.Compte(NPID_A, MDP_A))
+        self.assertRegex(a, r"\A[0-9a-f]{16}\Z")
+        self.assertEqual(a, adaptateur.etiquette_du_compte(adaptateur.Compte(NPID_A, MDP_B)))
+        self.assertNotEqual(a, adaptateur.etiquette_du_compte(adaptateur.Compte(NPID_B, MDP_B)))
+        self.assertNotIn(NPID_A.lower(), a)
+        self.assertEqual(
+            adaptateur.etiquette_du_compte(
+                adaptateur.Compte(SCENARIOS.NPID_LBP, SCENARIOS.MOT_DE_PASSE_LBP)
+            ),
+            SCENARIOS.ETIQUETTE_LBP,
+        )
 
     def test_deux_personnes_dans_deux_salles_partent_toutes_deux_en_ligne(self):
         """Le jumeau: le verrou est celui du compte de la personne, pas un verrou de l'atelier."""

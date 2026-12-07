@@ -94,7 +94,49 @@ default: local
 # Chaque pilote prend un port libre que le système lui donne, ou celui de
 # `--port N` (5400 à 5999, `spikes/m3-browser-drive/port.mjs`) : deux
 # chantiers qui lancent leurs portes en même temps ne se heurtent plus.
-local: check gpu-test clip-audio-test switch-saves-test switch-capture-test xbox360-test playstation-test abri-test deploy-check focus-navigateur etats-navigateur parcours-navigateur salle-telephone manette-garde reglage-navigateur salon-navigateur cadre-navigateur planche-garde
+#
+# La porte allégée, le 7 décembre 2026 (ADR D82, décision du propriétaire).
+# La porte entière avait duré 50 min 17 s ce matin-là, dont environ
+# 44 min 45 s pour les neuf épreuves Chrome. Deux changements :
+#
+# 1. Les épreuves Chrome sont sautées quand la branche ne touche rien de ce
+#    qu'elles lisent, et la porte le dit (`tools/epreuves-navigateur.py`,
+#    essayé dans `outils-test`). Elles lisent la page, le salon, le worker,
+#    leurs pilotes et leurs recettes. Un chemin que la règle ne connaît pas
+#    les fait lancer. `N3_EPREUVES=toutes just` les force.
+# 2. Personne ne joue sur un téléphone ni sur une tablette, et les animations
+#    d'Aïn ne comptent plus. La porte lance les étapes de bureau, la page
+#    construite sous la politique du worker et « Aïn ne passe jamais sur
+#    l'image » (`navigateur-porte`). Les autres restent dans leurs pilotes :
+#    `just navigateur-hors-porte`. `manette-garde` (toute au doigt) et
+#    `planche-garde` (toute à Aïn) sortent de la porte entières.
+#
+# Sortie 3 de la règle : sautées ; toute autre sortie que 0 arrête la porte,
+# elle ne saute rien sur une règle qui a échoué.
+local: check gpu-test clip-audio-test switch-saves-test switch-capture-test xbox360-test playstation-test abri-test deploy-check
+    #!/usr/bin/env bash
+    set -uo pipefail
+    python3 tools/epreuves-navigateur.py
+    decision=$?
+    case "$decision" in
+        0) exec "{{just_executable()}}" --timestamp navigateur-porte ;;
+        3) exit 0 ;;
+        *) echo "la règle des épreuves Chrome a échoué (sortie $decision) : la porte s'arrête" >&2
+           exit 1 ;;
+    esac
+
+# Les épreuves Chrome de la porte (ADR D82) : chaque pilote ne lance que ses
+# étapes de bureau et celles qui gardent tous les joueurs (`--porte`,
+# `spikes/m3-browser-drive/porte.mjs`). C'est la liste que
+# `tools/epreuves-navigateur.py` lit : un changement de ces recettes, ou de
+# celles dont elles dépendent, fait lancer les épreuves.
+navigateur-porte: (focus-navigateur "--porte") (etats-navigateur "--porte") (parcours-navigateur "--porte") (salle-telephone "--porte") (reglage-navigateur "--porte") (salon-navigateur "--porte") (cadre-navigateur "--porte")
+
+# Ce que la porte ne lance plus : les étapes tenues en main ou au doigt, et
+# les scènes d'Aïn, de chaque pilote (`--hors-porte`), puis la garde de la
+# manette tactile et la planche d'Aïn entières. À lancer quand un changement
+# touche le téléphone, la tablette ou Aïn.
+navigateur-hors-porte: (focus-navigateur "--hors-porte") (etats-navigateur "--hors-porte") (parcours-navigateur "--hors-porte") (salle-telephone "--hors-porte") (reglage-navigateur "--hors-porte") (salon-navigateur "--hors-porte") (cadre-navigateur "--hors-porte") manette-garde planche-garde
 
 # La copie chiffrée des sauvegardes sur le NAS (docs/abri.md), éprouvée contre un
 # faux dossier personnel et un dépôt jetable: restauration à l'identique,
@@ -121,6 +163,10 @@ planche port="5391":
 # retirée, l'image glissée sous le logo, le compteur qui monte pendant la
 # scène). Rien de vivant: un Vite sans relais, sur un port libre ou sur
 # `--port`. 2 min 36 s mesurées le 23 novembre 2026.
+#
+# Dans `local` du 23 novembre au 7 décembre 2026 : le propriétaire l'en a
+# sortie, les animations d'Aïn ne comptent plus (ADR D82). Elle se lance par
+# son nom, ou par `navigateur-hors-porte`.
 #
 #   just planche-garde                          tout
 #   just planche-garde --mesures immobile       une mesure
@@ -545,8 +591,10 @@ padmap-visuel *args:
 # au-dessus du pavé ; chaque inscription tient 4,5:1 dans les deux régies,
 # nuit et jour, qui doivent donner deux panneaux différents.
 # Écrite après l'audit du 22 novembre 2026, où taper R sur un iPhone cachait
-# la manette. Hors de `check` parce qu'elle demande Chrome; dans `local`. Vite
-# sert la page sans relais vers la salle, sur un port libre.
+# la manette. Hors de `check` parce qu'elle demande Chrome. Dans `local` du
+# 22 novembre au 7 décembre 2026 ; sortie de la porte avec le doigt (ADR D82),
+# elle se lance par son nom ou par `navigateur-hors-porte`. Vite sert la page
+# sans relais vers la salle, sur un port libre.
 #
 #   just manette-garde                      captures dans /tmp/manette-garde
 #   just manette-garde <dossier> --port 5437
@@ -572,7 +620,9 @@ manette-garde *args:
 # configurateur Pro et la préparation en paysage, et la page construite servie
 # avec la politique du worker. Un faux salon (une socket qui répond à la
 # poignée de main d'engine.io) lui laisse envoyer une annonce. Hors de `check`
-# parce qu'elle demande Chrome; dans `local`. Vite sert la page sans relais,
+# parce qu'elle demande Chrome. Dans `local`, ses parties de bureau et
+# l'étape 19 seulement (`--porte`, ADR D82) ; les parties au doigt se lancent
+# sans option ou par `navigateur-hors-porte`. Vite sert la page sans relais,
 # avec une fausse session média (`salle-telephone.session.ts`), sur un port
 # libre.
 #
@@ -771,11 +821,20 @@ check: fmt-check lint test control salles-dore moteurs-test outils-test front re
 # ses refus et leurs jumeaux, et la couverture de `check` par les lignes
 # `RECETTES:` et `RECETTES_EN_TRANCHES:` de `ci.yml`. Elle demande `just`, que
 # la tâche `python` installe.
+#
+# La règle des épreuves Chrome de la porte locale (`tools/epreuves-navigateur.py`,
+# ADR D82) y entre le 7 décembre 2026 : de vrais dépôts git jetables, le vrai
+# `just`, et le salon assemblé sous une écoute de `open` (`uv run`), pour
+# prouver qu'aucun fichier qu'il lit n'est dans la liste sûre. Avec elle, le
+# choix des étapes de chaque pilote (`porte.mjs`), sous Node, que la tâche
+# `python` installe pour les pages du salon.
 outils-test:
     python3 tools/test_compilations_switch.py
     python3 tools/test_porte_ci.py
-    cd control && uv run ruff check --config pyproject.toml ../tools/compilations-switch.py ../tools/test_compilations_switch.py ../tools/porte-ci.py ../tools/test_porte_ci.py
-    cd control && uv run ruff format --check --config pyproject.toml ../tools/compilations-switch.py ../tools/test_compilations_switch.py ../tools/porte-ci.py ../tools/test_porte_ci.py
+    python3 tools/test_epreuves_navigateur.py
+    node --test spikes/m3-browser-drive/porte-test.mjs
+    cd control && uv run ruff check --config pyproject.toml ../tools/compilations-switch.py ../tools/test_compilations_switch.py ../tools/porte-ci.py ../tools/test_porte_ci.py ../tools/epreuves-navigateur.py ../tools/test_epreuves_navigateur.py
+    cd control && uv run ruff format --check --config pyproject.toml ../tools/compilations-switch.py ../tools/test_compilations_switch.py ../tools/porte-ci.py ../tools/test_porte_ci.py ../tools/epreuves-navigateur.py ../tools/test_epreuves_navigateur.py
 
 # Le socle des salles externes et ses modules de moteur (moteurs/README.md).
 #
@@ -1532,7 +1591,8 @@ cadre-navigateur-rouge *args:
 # (`etiquette`). La page COMMITTÉE, le banc des parcours, une manette Xbox
 # simulée ; rien de vivant, un port libre.
 #
-#   just reglage-navigateur                        les étapes de la porte
+#   just reglage-navigateur                        toutes les étapes
+#   just reglage-navigateur --porte                celles de la porte (ADR D82)
 #   just reglage-navigateur --etapes place-tenu    une étape
 #   just reglage-navigateur --port 5540            un autre port
 #   just reglage-navigateur --captures <dossier>   avec les captures

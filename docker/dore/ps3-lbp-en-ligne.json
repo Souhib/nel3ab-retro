@@ -20,6 +20,23 @@
    "options": {
     "capture_output": "True",
     "check": "False",
+    "text": "True",
+    "timeout": "None"
+   },
+   "argv": [
+    "docker",
+    "ps",
+    "--filter",
+    "label=nel3ab.lbp.compte=a711b91d67d07901",
+    "--format",
+    "{{.Label \"nel3ab.room-root\"}}"
+   ]
+  },
+  {
+   "appel": "run",
+   "options": {
+    "capture_output": "True",
+    "check": "False",
     "text": "True"
    },
    "argv": [
@@ -103,6 +120,8 @@
     "nel3ab-switch-room-switch-k3y9q2xw-porteur",
     "--label",
     "nel3ab.room-root=@TMP@/salles/1",
+    "--label",
+    "nel3ab.lbp.compte=a711b91d67d07901",
     "--network",
     "nel3ab-lbp-jeu",
     "--cap-drop=ALL",

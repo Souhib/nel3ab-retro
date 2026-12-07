@@ -130,6 +130,17 @@ head -c 300 /dev/urandom > "$c/BCES01663/PARAM.SFO"
 head -c 10000 /dev/urandom > "$c/BCES01663/USRDIR/EBOOT.BIN"
 truncate -s 100M "$c/BCES01663/USRDIR/output/dl"
 head -c 5000 /dev/urandom > "$c/BCES01663_USER1/USRDIR/littlefart5"
+# Le serveur LittleBigPlanet (décision 9, 7 décembre 2026): les fichiers vivants
+# de PostgreSQL restent sur la machine; la copie pg_dump, le magasin des niveaux et
+# les réglages de Refresh, ses voisins, partent.
+lbp="$etat_dir/lbp"
+mkdir -p "$lbp/postgres/pgdata/base/16384" "$lbp/sauvegarde" \
+    "$lbp/niveaux/dry23r5/5d/df" "$lbp/refresh"
+head -c 8192 /dev/urandom > "$lbp/postgres/pgdata/base/16384/2619"
+echo 17 > "$lbp/postgres/pgdata/PG_VERSION"
+{ printf 'PGDMP'; head -c 4000 /dev/urandom; } > "$lbp/sauvegarde/refresh-20261207T010000Z.dump"
+head -c 6000 /dev/urandom > "$lbp/niveaux/dry23r5/5d/df/5ddf8aed22e965fc01baedf388254e01ec98b4f7"
+echo '{"ReadOnlyMode": true}' > "$lbp/refresh/refreshGameServer.json"
 # Un tube que personne n'écrit: le lire bloquerait la copie pour toujours.
 mkfifo "$etat_dir/salles/1/rumble.fifo"
 
@@ -173,6 +184,9 @@ for f in .local/state/nel3ab/personal-saves/jeu-a/carte.gci \
          .local/state/nel3ab/ps3/bces00850/joueur-a/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1/USRDIR/littlefart3 \
          .local/state/nel3ab/ps3/bces00850/history/joueur-a-1796428800000000000/home/.config/rpcs3/dev_hdd0/game/BCES00850_USER1/USRDIR/littlefart3 \
          .local/state/nel3ab/ps3/bces01663/joueur-c/home/.config/rpcs3/dev_hdd0/game/BCES01663_USER1/USRDIR/littlefart5 \
+         .local/state/nel3ab/lbp/sauvegarde/refresh-20261207T010000Z.dump \
+         .local/state/nel3ab/lbp/niveaux/dry23r5/5d/df/5ddf8aed22e965fc01baedf388254e01ec98b4f7 \
+         .local/state/nel3ab/lbp/refresh/refreshGameServer.json \
          .local/share/nel3ab/switch/template/system/prod.keys.absent; do
     vrai "restauré à l'identique: $f" cmp -s "$HOME/$f" "$r/$f"
 done
@@ -200,9 +214,12 @@ for f in .local/state/nel3ab/salles/1/.cache/mesa_shader_cache/x \
          .local/state/nel3ab/ps3/bces00850/partage-rpcs3/prets.json \
          .local/state/nel3ab/ps3/bces00850/joueur-a/home/.cache/contenus-prives/recu.json \
          .local/state/nel3ab/ps3/bces00850/joueur-a/home/.cache/contenus-prives/journaux-contenus/2026-12-05T18-00-00Z-x.log \
-         .local/state/nel3ab/ps3/bces00850/partage-rpcs3/mis-de-cote/20261205T000000-1796428800000000000/BCES00850_USER1/USRDIR/bigfart1; do
+         .local/state/nel3ab/ps3/bces00850/partage-rpcs3/mis-de-cote/20261205T000000-1796428800000000000/BCES00850_USER1/USRDIR/bigfart1 \
+         .local/state/nel3ab/lbp/postgres/pgdata/base/16384/2619 \
+         .local/state/nel3ab/lbp/postgres/pgdata/PG_VERSION; do
     vrai "exclu: $f" [ ! -e "$r/$f" ]
 done
+vrai "exclu en entier: le dossier vivant de PostgreSQL" [ ! -e "$r/.local/state/nel3ab/lbp/postgres" ]
 for f in BCES01663/ICON0.PNG BCES01663/PARAM.SFO BCES01663/USRDIR/EBOOT.BIN \
          BCES01663/USRDIR/hash.dat BCES01663/USRDIR/output/brg_patch.map \
          BCES01663/USRDIR/output/dl; do

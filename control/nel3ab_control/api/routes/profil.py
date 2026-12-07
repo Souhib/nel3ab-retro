@@ -26,7 +26,7 @@ from nel3ab_control.catalogue import freshest
 from nel3ab_control.dependencies import CallerDep, PartiesDep, PeopleDep, SalonsDep, SettingsDep
 from nel3ab_control.parties import JeuJoue, Parties
 from nel3ab_control.personnes import empreinte
-from nel3ab_control.sauvegardes import mesurer, racines, trouver
+from nel3ab_control.sauvegardes import liste_incomplete, mesurer, racines, trouver
 from nel3ab_control.settings import Settings
 
 router = APIRouter(prefix="/api/me", tags=["profil"])
@@ -51,15 +51,28 @@ def _assembler(
     parties: Parties,
     ouvertes: dict[str, float],
     noms: dict[str, str] | None,
+    strict: bool = False,
 ) -> Carnet:
     """Tout ce que le carnet lit sur le disque, sur un fil.
 
     Les fichiers des autres aussi quand `noms` est donné, pour le carnet commun
     (D12): le contrôleur n'en rend que des pseudos. Seule la liste des parties
     les montre; les autres lectures ne les ouvrent pas.
+
+    `strict`: refuser, avant de rien mesurer, une liste que le salon sait
+    incomplète (`sauvegardes.liste_incomplete`, ADR D83).
     """
-    trouvees = trouver(login, settings.personal_save_root, racines(settings))
+    adaptateurs = racines(settings)
     catalogue = freshest(settings.salles_dir)
+    if strict and (
+        pourquoi := liste_incomplete(
+            [jeu.console for jeu in catalogue.games] if catalogue else None,
+            settings.personal_save_root,
+            adaptateurs,
+        )
+    ):
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=pourquoi)
+    trouvees = trouver(login, settings.personal_save_root, adaptateurs)
     jeux = (
         [
             JeuJoue(cle=jeu.key, console=jeu.console, titre=jeu.name, titre_id=jeu.title_id)
@@ -85,6 +98,7 @@ async def _carnet(
     parties: Parties,
     salons: Salons,
     people: PeopleController | None = None,
+    strict: bool = False,
 ) -> Carnet:
     # Les places ouvertes sont lues ICI, sur la boucle qui les tient, puis
     # passées au fil: il ne touche à rien de ce que la salle modifie. Celles de
@@ -97,7 +111,7 @@ async def _carnet(
         if people is not None
         else None
     )
-    return await to_thread.run_sync(_assembler, login, settings, parties, ouvertes, noms)
+    return await to_thread.run_sync(_assembler, login, settings, parties, ouvertes, noms, strict)
 
 
 @router.get("/profil", response_model=Profil)
@@ -151,9 +165,33 @@ async def read_my_plays(
         ) from error
 
 
-@router.get("/sauvegardes", response_model=list[Emplacement])
+@router.get(
+    "/sauvegardes",
+    response_model=list[Emplacement],
+    responses={
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "Avec `strict`: le salon ne lit pas la racine des sauvegardes "
+            "d'une console de la bibliothèque, ou ne lit aucune bibliothèque. Le détail "
+            "nomme la console."
+        }
+    },
+)
 async def read_my_saves(
-    caller: CallerDep, settings: SettingsDep, parties: PartiesDep, salons: SalonsDep
+    caller: CallerDep,
+    settings: SettingsDep,
+    parties: PartiesDep,
+    salons: SalonsDep,
+    strict: Annotated[
+        bool,
+        Query(
+            description=(
+                "Refuser une liste que le salon sait incomplète, plutôt que de taire une "
+                "console. La fiche d'un jeu le demande: elle lit « aucune sauvegarde » "
+                "comme un fait (ADR D83). Le carnet ne le demande pas: il montre ce "
+                "qu'il trouve."
+            )
+        ),
+    ] = False,
 ) -> list[Emplacement]:
     """Mes sauvegardes personnelles, par jeu et par console.
 
@@ -162,7 +200,7 @@ async def read_my_saves(
     commune: ni l'une ni l'autre n'apparaît ici.
     """
     login, _ = _qui(caller)
-    return (await _carnet(login, settings, parties, salons)).emplacements()
+    return (await _carnet(login, settings, parties, salons, strict=strict)).emplacements()
 
 
 #: La page, garnie une fois au démarrage: polices, régie, et le thème rétro

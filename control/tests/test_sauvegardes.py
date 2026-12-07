@@ -207,3 +207,30 @@ def test_un_lien_a_la_place_de_la_sauvegarde_n_en_est_pas_une(tmp_path: Path) ->
     assert presence("alice@example.com", "gc", "Melee.iso", None, tmp_path / "personal", {}) == (
         "absente"
     )
+
+
+@pytest.mark.parametrize("famille", ["gc", "switch"])
+def test_un_lien_a_la_place_du_dossier_du_jeu_n_en_est_pas_un(tmp_path: Path, famille: str) -> None:
+    """Le lien posé sur le dossier du JEU (`<racine>/<clé>`), pas sur celui de
+    la personne: un `lstat` du dossier personnel traverserait le lien sans le
+    voir, et la partie d'ailleurs passerait pour la sienne. Le jumeau
+    ordinaire, le même dossier sans lien, est présent."""
+    nom = dossier_personnel("alice@example.com")
+    assert nom is not None
+    dolphin, etat = tmp_path / "personal", tmp_path / "switch"
+    jeu = dolphin / "melee-iso" if famille == "gc" else etat / "0100bde00862a000"
+    ailleurs = tmp_path / "ailleurs"
+    (ailleurs / nom).mkdir(parents=True)
+    jeu.parent.mkdir(parents=True)
+    jeu.symlink_to(ailleurs, target_is_directory=True)
+
+    def lire() -> str:
+        return presence(
+            "alice@example.com", famille, "Melee.iso", "0100bde00862a000", dolphin, {"switch": etat}
+        )
+
+    assert lire() == "absente"
+
+    jeu.unlink()
+    (jeu / nom).mkdir(parents=True)
+    assert lire() == "presente"

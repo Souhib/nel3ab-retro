@@ -1340,9 +1340,29 @@ export type ReadMyPlaysResponse = ReadMyPlaysResponses[keyof ReadMyPlaysResponse
 export type ReadMySavesData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Strict
+         *
+         * Refuser une liste que le salon sait incomplète, plutôt que de taire une console. La fiche d'un jeu le demande: elle lit « aucune sauvegarde » comme un fait (ADR D83). Le carnet ne le demande pas: il montre ce qu'il trouve.
+         */
+        strict?: boolean;
+    };
     url: '/api/me/sauvegardes';
 };
+
+export type ReadMySavesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+    /**
+     * Avec `strict`: le salon ne lit pas la racine des sauvegardes d'une console de la bibliothèque, ou ne lit aucune bibliothèque. Le détail nomme la console.
+     */
+    503: unknown;
+};
+
+export type ReadMySavesError = ReadMySavesErrors[keyof ReadMySavesErrors];
 
 export type ReadMySavesResponses = {
     /**

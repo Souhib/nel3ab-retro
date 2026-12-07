@@ -273,17 +273,44 @@
         "summary": "Read My Saves",
         "description": "Mes sauvegardes personnelles, par jeu et par console.\n\nCelles qui sont à moi parce que j'ai lancé le jeu. Une partie jouée chez\nquelqu'un d'autre s'écrit dans SA sauvegarde, et « tout débloqué » est\ncommune: ni l'une ni l'autre n'apparaît ici.",
         "operationId": "read_my_saves",
+        "parameters": [
+          {
+            "name": "strict",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Refuser une liste que le salon sait incomplète, plutôt que de taire une console. La fiche d'un jeu le demande: elle lit « aucune sauvegarde » comme un fait (ADR D83). Le carnet ne le demande pas: il montre ce qu'il trouve.",
+              "default": false,
+              "title": "Strict"
+            },
+            "description": "Refuser une liste que le salon sait incomplète, plutôt que de taire une console. La fiche d'un jeu le demande: elle lit « aucune sauvegarde » comme un fait (ADR D83). Le carnet ne le demande pas: il montre ce qu'il trouve."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/Emplacement"
                   },
-                  "type": "array",
                   "title": "Response Read My Saves"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Avec `strict`: le salon ne lit pas la racine des sauvegardes d'une console de la bibliothèque, ou ne lit aucune bibliothèque. Le détail nomme la console."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }

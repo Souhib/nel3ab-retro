@@ -56,7 +56,7 @@ import json
 import os
 import re
 import stat
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -198,6 +198,81 @@ def trouver(login: str, dolphin: Path, adaptateurs: Mapping[str, Path | None]) -
             ):
                 trouvees.append(Trouvee(famille, titre, dossier))
     return trouvees
+
+
+def _ouvrable(racine: Path) -> bool:
+    """Le salon peut lister ce dossier, ou il n'existe pas encore.
+
+    Un dossier absent est une console où personne n'a encore de sauvegarde:
+    l'adaptateur le crée au premier lancement. Un dossier qui existe et ne
+    s'ouvre pas (droits, un fichier à sa place) est une lecture que `trouver`
+    sauterait sans le dire.
+    """
+    try:
+        with os.scandir(racine):
+            return True
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+
+
+def racines_illisibles(
+    consoles: Iterable[str],
+    dolphin: Path,
+    adaptateurs: Mapping[str, Path | None],
+    manifeste: Manifeste = CONSOLES,
+) -> list[str]:
+    """Les consoles de `consoles` dont le salon ne lit pas la racine des sauvegardes.
+
+    `trouver` saute en silence une racine d'adaptateur qu'il n'a pas (sa
+    configuration manque, ne se lit pas ou nomme un `state` relatif) et une
+    racine qui ne s'ouvre pas. Le carnet le supporte: il montre ce qu'il
+    trouve. La fiche d'un jeu, elle, lirait « aucune sauvegarde » d'un jeu qui
+    en a une, et pousserait vers « nouvelle partie », qui range la vraie dans
+    `history` (ADR D83). Les codes sont rendus dans l'ordre du manifeste; une
+    console inconnue (« ? ») n'a pas de choix de sauvegarde et ne compte pas.
+    """
+    voulues = set(consoles)
+    illisibles: list[str] = []
+    for console in manifeste.consoles:
+        if console.code not in voulues:
+            continue
+        racine = dolphin if console.config_env is None else adaptateurs.get(console.code)
+        if racine is None or not _ouvrable(racine):
+            illisibles.append(console.code)
+    return illisibles
+
+
+def liste_incomplete(
+    bibliotheque: Iterable[str] | None,
+    dolphin: Path,
+    adaptateurs: Mapping[str, Path | None],
+    manifeste: Manifeste = CONSOLES,
+) -> str | None:
+    """Pourquoi la liste des sauvegardes ne peut pas répondre pour une fiche, ou rien.
+
+    `bibliotheque`: les consoles des jeux du catalogue le plus frais, ou rien
+    quand aucune salle n'a écrit de catalogue lisible. Sans catalogue, le
+    salon ne relie au mieux que les jeux de son journal: les autres
+    sauvegardes ne seraient reliées à aucun jeu, et chaque fiche dirait
+    « aucune sauvegarde » d'un jeu qui en a une (le point 5 de l'ADR D83).
+    """
+    if bibliotheque is None:
+        return (
+            "le salon ne lit aucune bibliothèque des salles: il ne peut relier "
+            "aucune sauvegarde à son jeu"
+        )
+    illisibles = racines_illisibles(bibliotheque, dolphin, adaptateurs, manifeste)
+    if not illisibles:
+        return None
+    noms = ", ".join(
+        decrite.label if (decrite := manifeste.console(code)) else code for code in illisibles
+    )
+    return (
+        f"le salon ne lit pas le dossier des sauvegardes de: {noms}. La liste dirait "
+        "« aucune sauvegarde » de jeux qui en ont une"
+    )
 
 
 #: Ce que le salon sait d'une sauvegarde personnelle avant de la reprendre.

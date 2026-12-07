@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CloseSalleData, CloseSalleErrors, CloseSalleResponses, DepositArtData, DepositArtErrors, DepositArtResponses, KeepBindingsData, KeepBindingsErrors, KeepBindingsResponses, OpenSalleData, OpenSalleErrors, OpenSalleResponses, PublishRoomBindingsData, PublishRoomBindingsErrors, PublishRoomBindingsResponses, ReadArtData, ReadArtErrors, ReadArtResponses, ReadBindingsData, ReadBindingsResponses, ReadCatalogueData, ReadCatalogueErrors, ReadCatalogueResponses, ReadMeData, ReadMeResponses, ReadMyConnectionData, ReadMyConnectionResponses, ReadMyGamesData, ReadMyGamesResponses, ReadMyPlaysData, ReadMyPlaysErrors, ReadMyPlaysResponses, ReadMyProfileData, ReadMyProfileResponses, ReadMySavesData, ReadMySavesResponses, ReadRoomBindingsData, ReadRoomBindingsResponses, ReadRoomData, ReadRoomResponses, ReadSallesData, ReadSallesResponses, RemoveArtData, RemoveArtErrors, RemoveArtResponses, RenameMeData, RenameMeErrors, RenameMeResponses } from './types.gen';
+import type { CloseSalleData, CloseSalleErrors, CloseSalleResponses, DepositArtData, DepositArtErrors, DepositArtResponses, KeepBindingsData, KeepBindingsErrors, KeepBindingsResponses, OpenSalleData, OpenSalleErrors, OpenSalleResponses, PublishRoomBindingsData, PublishRoomBindingsErrors, PublishRoomBindingsResponses, ReadArtData, ReadArtErrors, ReadArtResponses, ReadBindingsData, ReadBindingsResponses, ReadCatalogueData, ReadCatalogueErrors, ReadCatalogueResponses, ReadMeData, ReadMeResponses, ReadMyConnectionData, ReadMyConnectionResponses, ReadMyGamesData, ReadMyGamesResponses, ReadMyPlaysData, ReadMyPlaysErrors, ReadMyPlaysResponses, ReadMyProfileData, ReadMyProfileResponses, ReadMySavesData, ReadMySavesErrors, ReadMySavesResponses, ReadRoomBindingsData, ReadRoomBindingsResponses, ReadRoomData, ReadRoomResponses, ReadSallesData, ReadSallesResponses, RemoveArtData, RemoveArtErrors, RemoveArtResponses, RenameMeData, RenameMeErrors, RenameMeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -113,7 +113,7 @@ export const readMyPlays = <ThrowOnError extends boolean = false>(options?: Opti
  * quelqu'un d'autre s'écrit dans SA sauvegarde, et « tout débloqué » est
  * commune: ni l'une ni l'autre n'apparaît ici.
  */
-export const readMySaves = <ThrowOnError extends boolean = false>(options?: Options<ReadMySavesData, ThrowOnError>): RequestResult<ReadMySavesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ReadMySavesResponses, unknown, ThrowOnError>({ url: '/api/me/sauvegardes', ...options });
+export const readMySaves = <ThrowOnError extends boolean = false>(options?: Options<ReadMySavesData, ThrowOnError>): RequestResult<ReadMySavesResponses, ReadMySavesErrors, ThrowOnError> => (options?.client ?? client).get<ReadMySavesResponses, ReadMySavesErrors, ThrowOnError>({ url: '/api/me/sauvegardes', ...options });
 
 /**
  * Read Room

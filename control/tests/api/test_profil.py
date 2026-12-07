@@ -96,7 +96,9 @@ def test_aucune_lecture_ne_prend_d_adresse_en_parametre(app: FastAPI) -> None:
     for route in ROUTES:
         parametres = chemins[route]["get"].get("parameters", [])
         noms = {parametre["name"] for parametre in parametres}
-        assert noms <= {"avant", "limite"}, (route, noms)
+        # `strict` (la liste des sauvegardes, ADR D83) est un booléen: il
+        # change ce que le salon accepte de taire, jamais à qui la liste est.
+        assert noms <= {"avant", "limite", "strict"}, (route, noms)
     assert "/profil" not in chemins
 
 
@@ -1352,7 +1354,7 @@ EMPLACEMENTS_PAGE = Path(__file__).parents[3] / "front/src/test/emplacements-sal
 
 
 async def test_la_page_lit_la_reponse_du_vrai_salon(
-    client: httpx.AsyncClient, settings: Settings
+    client: httpx.AsyncClient, settings: Settings, parties: Parties
 ) -> None:
     alice = "alice@example.com"
     catalogue_de(
@@ -1362,7 +1364,28 @@ async def test_la_page_lit_la_reponse_du_vrai_salon(
         # Un autre jeu, sans sauvegarde: le jumeau que la page doit voir vide.
         ("Super Smash Bros. Ultimate", "switch", "Smash.xci", "01006a800016e000"),
         ("Super Smash Bros. Melee", "gc", "Melee.iso", None),
+        # Aujourd'hui un disque PS2; le journal d'Alice l'a vu GameCube.
+        ("Game", "ps2", "Game.iso", "slus_200.01"),
+        # Deux fichiers qui se nettoient pareil, l'un GameCube, l'autre Wii:
+        # un seul dossier Dolphin, dit Wii (le dernier lu).
+        ("Mario Party 4", "gc", "Mario Party.iso", None),
+        ("Mario Party 4", "wii", "mario party.iso", None),
     )
+    # Le lancement GameCube d'un « Game.iso » d'avant, et sa sauvegarde
+    # Dolphin, écrite le 5 décembre 2026 à 20 h (UTC). La page ne doit pas la
+    # proposer au disque PS2 du même nom (relecture du 7 décembre 2026).
+    place(
+        parties,
+        alice,
+        "c" * 16,
+        SOIR,
+        60,
+        jeu={"cle": "Game.iso", "console": "gc", "titre": "Game"},
+    )
+    ancienne = sauvegarde(settings, alice, "game-iso")
+    os.utime(ancienne / "01-GM4E-MarioKart.gci", (1_796_500_800, 1_796_500_800))
+    party = sauvegarde(settings, alice, "mario-party-iso")
+    os.utime(party / "01-GM4E-MarioKart.gci", (1_796_414_400, 1_796_414_400))
     # Tennis: une partie écrite le 6 décembre 2026 à 20 h (UTC).
     partie = switch(settings, alice, "0100bde00862a000") / "data/bis/user/save/1/0"
     partie.mkdir(parents=True)
@@ -1381,10 +1404,12 @@ async def test_la_page_lit_la_reponse_du_vrai_salon(
 
     vues = (await client.get("/api/me/sauvegardes", headers=ALICE)).json()
 
-    assert [(vue["cle"], vue["cles"]) for vue in vues] == [
-        ("Tennis.xci", ["Tennis.nsp", "Tennis.xci"]),
-        (None, []),
-        ("Melee.iso", ["Melee.iso"]),
+    assert [(vue["console"]["code"], vue["cle"], vue["cles"]) for vue in vues] == [
+        ("switch", "Tennis.xci", ["Tennis.nsp", "Tennis.xci"]),
+        ("gc", "Game.iso", ["Game.iso"]),
+        ("wii", "mario party.iso", ["Mario Party.iso", "mario party.iso"]),
+        ("switch", None, []),
+        ("gc", "Melee.iso", ["Melee.iso"]),
     ]
     if os.environ.get("N3_EMPLACEMENTS_ECRIRE") == "1":
         EMPLACEMENTS_PAGE.write_text(
@@ -1394,3 +1419,127 @@ async def test_la_page_lit_la_reponse_du_vrai_salon(
         "la page lit une réponse que le salon n'écrit plus: "
         "N3_EMPLACEMENTS_ECRIRE=1 uv run pytest -k vrai_salon"
     )
+
+
+# ---- La liste stricte de la fiche d'un jeu (ADR D83, relecture du 7 décembre 2026) ----
+
+
+def _config_switch_illisible(settings: Settings, racine: Path, comment: str) -> None:
+    """La configuration Switch du SALON, telle qu'il ne la lit pas, alors que le
+    worker lit la sienne et a écrit la partie sous `racine`."""
+    if comment == "absente":
+        return
+    if comment == "pas du JSON":
+        settings.switch_config.write_text("{state: ")
+    elif comment == "state relatif":
+        settings.switch_config.write_text(json.dumps({"state": "etat-switch"}))
+    elif comment == "un fichier à la place de la racine":
+        # La configuration du salon nomme un autre chemin que celle du worker,
+        # et un fichier s'y trouve: la racine ne s'ouvre pas.
+        ailleurs = racine.parent / "etat-switch-du-salon"
+        ailleurs.write_text("pas un dossier")
+        settings.switch_config.write_text(json.dumps({"state": str(ailleurs)}))
+    else:
+        raise AssertionError(comment)
+
+
+@pytest.mark.parametrize(
+    "comment", ["absente", "pas du JSON", "state relatif", "un fichier à la place de la racine"]
+)
+async def test_la_liste_stricte_refuse_une_console_que_le_salon_ne_lit_pas(
+    client: httpx.AsyncClient, settings: Settings, comment: str
+) -> None:
+    """Le défaut de la relecture: une partie Switch sur le disque, et un salon
+    qui ne lit pas la racine Switch. `trouver` la saute en silence: la liste
+    répond sans elle, la fiche lisait « pas encore de sauvegarde de ce jeu »
+    et poussait vers « nouvelle partie », qui range la vraie dans l'historique.
+    Demandée stricte, la liste refuse et nomme la console; la fiche dit alors
+    que tes sauvegardes ne se lisent pas, sans griser ni conseiller."""
+    catalogue_de(settings, ("Mario Tennis Aces", "switch", "Tennis.xci", "0100bde00862a000"))
+    partie = switch(settings, "alice@example.com", "0100bde00862a000") / "data/bis/user"
+    partie.mkdir(parents=True)
+    racine = settings.personal_save_root.parent / "etat-switch"
+    settings.switch_config.unlink()
+    _config_switch_illisible(settings, racine, comment)
+
+    stricte = await client.get("/api/me/sauvegardes", params={"strict": 1}, headers=ALICE)
+
+    assert stricte.status_code == 503, stricte.text
+    assert stricte.json()["detail"] == (
+        "le salon ne lit pas le dossier des sauvegardes de: Switch. La liste dirait "
+        "« aucune sauvegarde » de jeux qui en ont une"
+    )
+    # Le carnet ne change pas: sans `strict`, il montre ce qu'il trouve.
+    carnet = await client.get("/api/me/sauvegardes", headers=ALICE)
+    assert (carnet.status_code, carnet.json()) == (200, [])
+
+
+async def test_la_liste_stricte_repond_quand_le_salon_lit_la_racine(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """Le jumeau: la même partie, la racine lue. La liste stricte la donne,
+    reliée au jeu: la fiche propose « ma sauvegarde »."""
+    catalogue_de(settings, ("Mario Tennis Aces", "switch", "Tennis.xci", "0100bde00862a000"))
+    (switch(settings, "alice@example.com", "0100bde00862a000") / "data/bis/user").mkdir(
+        parents=True
+    )
+
+    stricte = await client.get("/api/me/sauvegardes", params={"strict": 1}, headers=ALICE)
+
+    assert stricte.status_code == 200, stricte.text
+    assert [(vue["console"]["code"], vue["cles"]) for vue in stricte.json()] == [
+        ("switch", ["Tennis.xci"])
+    ]
+
+
+async def test_la_liste_stricte_ne_juge_que_les_consoles_de_la_bibliotheque(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """Le jumeau du périmètre: aucune configuration d'adaptateur n'existe ici,
+    mais la bibliothèque n'a qu'un jeu GameCube. Aucune fiche ne lira une
+    console qu'elle n'a pas: la liste stricte répond, et une racine Dolphin
+    encore absente (personne n'a joué) est une racine sans sauvegarde."""
+    catalogue_de(settings, ("Melee", "gc", "Melee.iso", None))
+    assert not settings.personal_save_root.exists()
+
+    stricte = await client.get("/api/me/sauvegardes", params={"strict": 1}, headers=ALICE)
+
+    assert (stricte.status_code, stricte.json()) == (200, [])
+
+
+async def test_la_liste_stricte_refuse_une_racine_dolphin_qui_ne_s_ouvre_pas(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """Un fichier à la place de la racine Dolphin: `trouver` n'y lit rien, sans
+    le dire. Les deux consoles qu'elle sert, si la bibliothèque les a, sont
+    nommées."""
+    catalogue_de(
+        settings, ("Melee", "gc", "Melee.iso", None), ("Mario Kart", "wii", "MKW.iso", None)
+    )
+    settings.personal_save_root.parent.mkdir(parents=True, exist_ok=True)
+    settings.personal_save_root.write_text("pas un dossier")
+
+    stricte = await client.get("/api/me/sauvegardes", params={"strict": 1}, headers=ALICE)
+
+    assert stricte.status_code == 503, stricte.text
+    assert "de: GameCube, Wii." in stricte.json()["detail"]
+
+
+async def test_la_liste_stricte_refuse_sans_bibliotheque(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """Sans catalogue lisible, le salon ne relie une sauvegarde à son jeu que
+    par le journal: une partie d'un jeu qu'il n'y trouve pas serait « pas
+    reliée », et la fiche de ce jeu dirait « aucune sauvegarde ». La liste
+    stricte le refuse; le jumeau, avec le catalogue, est l'essai d'au-dessus."""
+    sauvegarde(settings, "alice@example.com", "melee-iso")
+
+    stricte = await client.get("/api/me/sauvegardes", params={"strict": 1}, headers=ALICE)
+
+    assert stricte.status_code == 503, stricte.text
+    assert stricte.json()["detail"] == (
+        "le salon ne lit aucune bibliothèque des salles: il ne peut relier aucune sauvegarde "
+        "à son jeu"
+    )
+    carnet = await client.get("/api/me/sauvegardes", headers=ALICE)
+    assert [vue["relie"] for vue in carnet.json()] == [False]

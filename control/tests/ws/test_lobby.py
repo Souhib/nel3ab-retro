@@ -1616,65 +1616,38 @@ REPRISES = [
 ]
 
 
-@pytest.mark.parametrize(("console", "key", "titre", "dossier", "identite", "attendu"), REPRISES)
-async def test_ma_sauvegarde_sans_sauvegarde_est_refusee_par_le_salon(
+def _catalogue_de_la_salle(settings: Settings, roms: list[dict[str, str | None]]) -> None:
+    """Le catalogue que la salle 1 a écrit: (nom, console, clé, titre) par jeu."""
+    (settings.salles_dir / "1").mkdir(parents=True, exist_ok=True)
+    (settings.salles_dir / "1" / "catalogue.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "scanned_ms": 1,
+                "roms": [{"maker": None, "about": None, "art": False, **rom} for rom in roms],
+            }
+        )
+    )
+
+
+async def _reprendre(
     served: tuple[str, RoomController],
     monkeypatch: pytest.MonkeyPatch,
     console: str,
     key: str | None,
-    titre: str | None,
-    dossier: str | None,
     identite: bool,
     attendu: str,
 ) -> None:
-    """Une page d'avant le 7 décembre 2026 proposait « ma sauvegarde » à toute
-    identité. Choisie sans sauvegarde, le worker créait un dossier vide: une
-    partie neuve, sans le dire. Le salon refuse maintenant ce lancement, avec la
-    raison que la page affiche, par la vraie socket et le vrai port de contrôle.
-    """
+    """« ma sauvegarde » demandée par une page, par la vraie socket et le vrai
+    port de contrôle, puis ce qui doit arriver: « lance » (le worker reçoit le
+    code 2), « refus » ou « refus-compte » (rien n'atteint le worker, et
+    « nouvelle partie » part ensuite depuis la même page)."""
     from nel3ab_control.api.ws import handlers
-    from nel3ab_control.personnes import dossier_personnel
 
     url, rooms = served
     login = "alice@example.com"
     claim = "d" * 32 + "-1"
     launches: list[str] = []
-    settings = rooms.settings
-    nom = dossier_personnel(login)
-    assert nom is not None
-    if console == "switch":
-        racine = settings.personal_save_root.parent / "etat-switch"
-        settings.switch_config.write_text(json.dumps({"state": str(racine)}))
-        (settings.salles_dir / "1").mkdir(parents=True, exist_ok=True)
-        (settings.salles_dir / "1" / "catalogue.json").write_text(
-            json.dumps(
-                {
-                    "version": 1,
-                    "scanned_ms": 1,
-                    "roms": [
-                        {
-                            "name": "Mario Tennis Aces",
-                            "maker": None,
-                            "about": None,
-                            "art": False,
-                            "console": "switch",
-                            "key": "Tennis.xci",
-                            "title_id": titre,
-                        }
-                    ],
-                }
-            )
-        )
-    else:
-        racine = settings.personal_save_root
-    if dossier is not None:
-        jeu_du_disque, _, qui = dossier.partition("@")
-        # Le dossier d'un autre, à côté: jamais le sien.
-        autre = dossier_personnel(f"{qui or 'benoit'}x@example.com")
-        assert autre is not None
-        (racine / jeu_du_disque / autre).mkdir(parents=True)
-        if not qui:
-            (racine / jeu_du_disque / nom).mkdir()
 
     async def worker(stream: SocketStream) -> None:
         async with stream:
@@ -1747,6 +1720,93 @@ async def test_ma_sauvegarde_sans_sauvegarde_est_refusee_par_le_salon(
                 finally:
                     await player.disconnect()
                     group.cancel_scope.cancel()
+
+
+@pytest.mark.parametrize(("console", "key", "titre", "dossier", "identite", "attendu"), REPRISES)
+async def test_ma_sauvegarde_sans_sauvegarde_est_refusee_par_le_salon(
+    served: tuple[str, RoomController],
+    monkeypatch: pytest.MonkeyPatch,
+    console: str,
+    key: str | None,
+    titre: str | None,
+    dossier: str | None,
+    identite: bool,
+    attendu: str,
+) -> None:
+    """Une page d'avant le 7 décembre 2026 proposait « ma sauvegarde » à toute
+    identité. Choisie sans sauvegarde, le worker créait un dossier vide: une
+    partie neuve, sans le dire. Le salon refuse maintenant ce lancement, avec la
+    raison que la page affiche, par la vraie socket et le vrai port de contrôle.
+    """
+    from nel3ab_control.personnes import dossier_personnel
+
+    settings = served[1].settings
+    nom = dossier_personnel("alice@example.com")
+    assert nom is not None
+    if console == "switch":
+        racine = settings.personal_save_root.parent / "etat-switch"
+        settings.switch_config.write_text(json.dumps({"state": str(racine)}))
+        _catalogue_de_la_salle(
+            settings,
+            [
+                {
+                    "name": "Mario Tennis Aces",
+                    "console": "switch",
+                    "key": "Tennis.xci",
+                    "title_id": titre,
+                }
+            ],
+        )
+    else:
+        racine = settings.personal_save_root
+    if dossier is not None:
+        jeu_du_disque, _, qui = dossier.partition("@")
+        # Le dossier d'un autre, à côté: jamais le sien.
+        autre = dossier_personnel(f"{qui or 'benoit'}x@example.com")
+        assert autre is not None
+        (racine / jeu_du_disque / autre).mkdir(parents=True)
+        if not qui:
+            (racine / jeu_du_disque / nom).mkdir()
+
+    await _reprendre(served, monkeypatch, console, key, identite, attendu)
+
+
+async def test_le_titre_de_la_reprise_vient_de_la_console_du_jeu(
+    served: tuple[str, RoomController], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le titre qui compose le chemin de la reprise est celui du jeu de la
+    page, par sa clé ET sa console (`reprise_refusee`).
+
+    Un catalogue ne porte jamais deux fois la même clé (`catalogue.read_one`
+    l'écarte), mais le salon lit le plus frais, qui peut venir d'une autre
+    salle que celle de la page: balayée après qu'un fichier est passé du
+    dossier Switch au dossier Switch 2, elle le dit Switch 2. La salle de la
+    page, démarrée avant, le dit encore Switch, et son worker reprendrait le
+    titre Switch qu'il a lu. Les deux consoles portent seize chiffres: lu par
+    la clé seule, le titre Switch 2 composait un chemin Switch où la personne
+    n'a rien, et le salon refusait une vraie reprise. Lu par la clé et la
+    console, le salon ne sait pas le titre, et laisse passer."""
+    from nel3ab_control.personnes import dossier_personnel
+
+    settings = served[1].settings
+    nom = dossier_personnel("alice@example.com")
+    assert nom is not None
+    racine = settings.personal_save_root.parent / "etat-switch"
+    settings.switch_config.write_text(json.dumps({"state": str(racine)}))
+    (racine / "0100bde00862a000" / nom).mkdir(parents=True)
+    _catalogue_de_la_salle(
+        settings,
+        [
+            {
+                "name": "Tennis",
+                "console": "switch2",
+                "key": "Tennis.xci",
+                "title_id": "0100aaaaaaaaa000",
+            }
+        ],
+    )
+
+    await _reprendre(served, monkeypatch, "switch", "Tennis.xci", True, "lance")
 
 
 @pytest.mark.parametrize(

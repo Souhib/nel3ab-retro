@@ -817,6 +817,22 @@ class Sauvegarder(Essai):
         self.assertEqual(copie.read_bytes()[:5], b"PGDMP")
         self.assertEqual(stat.S_IMODE(copie.stat().st_mode), 0o600)
 
+    def test_la_copie_neuve_reste_meme_quand_d_autres_portent_un_nom_plus_recent(self):
+        """Une horloge reculée par NTP, ou des copies posées à la main: cinq copies au nom
+        plus récent que la neuve. La neuve reste, avec les quatre plus récentes des autres."""
+        sauvegarde = self.r.etat / "sauvegarde"
+        futures = [f"refresh-20261207T1{h}0000Z.dump" for h in range(5)]
+        for nom in futures:
+            (sauvegarde / nom).write_bytes(b"PGDMP future")
+        docker = faux_docker()
+        self.assertEqual(self.demarrer(docker), 0)
+        avant_l_heure = 1_796_635_800.0  # 2026-12-07T09:30:00Z
+        self.assertEqual(services.sauvegarder(self.r, docker, lambda: avant_l_heure), 0)
+        neuve = "refresh-20261207T093000Z.dump"
+        self.assertEqual(sorted(p.name for p in sauvegarde.iterdir()), [neuve, *futures[1:]])
+        self.assertEqual((sauvegarde / neuve).read_bytes()[:5], b"PGDMP")
+        self.assertIn(f'"copie": "{sauvegarde / neuve}"', self.sortie.getvalue())
+
     def test_jumeaux_une_copie_ratee_ou_sans_postgres_ne_laisse_rien_et_echoue(self):
         sauvegarde = self.r.etat / "sauvegarde"
         for nom, docker in (

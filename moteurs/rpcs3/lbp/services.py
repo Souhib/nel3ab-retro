@@ -790,10 +790,17 @@ def copier_la_base(r: Racines, lancer: Executer, quand: float) -> Path:
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(dossier / provisoire)
-    copies = sorted(
-        p.name for p in dossier.iterdir() if COPIE.fullmatch(p.name) and not p.is_symlink()
+    # La rétention: la copie qui vient d'être écrite, et les COPIES_GARDEES - 1 autres au nom
+    # le plus récent. Trier toutes les copies par leur nom pouvait effacer la neuve, si des
+    # noms plus récents qu'elle existaient (une horloge reculée par NTP, une copie posée à
+    # la main): la fonction rendait alors le chemin d'un fichier effacé (relecture du
+    # 7 décembre 2026).
+    autres = sorted(
+        p.name
+        for p in dossier.iterdir()
+        if COPIE.fullmatch(p.name) and not p.is_symlink() and p.name != final
     )
-    for ancienne in copies[:-COPIES_GARDEES]:
+    for ancienne in autres[: max(0, len(autres) - (COPIES_GARDEES - 1))]:
         os.unlink(dossier / ancienne)
     return dossier / final
 

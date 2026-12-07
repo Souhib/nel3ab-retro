@@ -14,6 +14,8 @@ import subprocess
 from pathlib import Path
 
 DEPOT = Path(__file__).parents[2]
+#: Une unité du dépôt rendue optionnelle dans la copie de la liste, pour éprouver le mécanisme:
+#: celle des services LittleBigPlanet, qui y était jusqu'à son installation (7 décembre 2026).
 OPTIONNELLE = "nel3ab-lbp.service"
 
 
@@ -39,6 +41,12 @@ def machine(tmp_path: Path) -> tuple[Path, Path]:
     return depot, racine
 
 
+def rendre_optionnelle(depot: Path, nom: str) -> None:
+    """Ajoute `nom` à la copie de la liste, sans toucher celle du dépôt."""
+    liste = depot / "deploy/unites-optionnelles"
+    liste.write_text(liste.read_text(encoding="utf-8") + f"{nom}\n", encoding="utf-8")
+
+
 def controler(depot: Path, racine: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 - bash et une copie d'un script du dépôt
         ["/usr/bin/env", "bash", str(depot / "deploy/unites-installees.sh")],
@@ -58,6 +66,7 @@ def test_tout_installe_a_l_identique_est_vert(tmp_path: Path) -> None:
 
 def test_une_optionnelle_absente_est_dite_sans_rougir(tmp_path: Path) -> None:
     depot, racine = machine(tmp_path)
+    rendre_optionnelle(depot, OPTIONNELLE)
     installe(racine, OPTIONNELLE).unlink()
     fini = controler(depot, racine)
     assert fini.returncode == 0, fini.stdout
@@ -65,9 +74,11 @@ def test_une_optionnelle_absente_est_dite_sans_rougir(tmp_path: Path) -> None:
 
 
 def test_une_unite_ordinaire_absente_reste_rouge(tmp_path: Path) -> None:
-    """Le jumeau: la liste n'excuse que ses noms."""
+    """Le jumeau: la liste n'excuse que ses noms. L'unité LittleBigPlanet, sortie de la liste
+    une fois installée, est redevenue ordinaire."""
     depot, racine = machine(tmp_path)
     ordinaires = (
+        OPTIONNELLE,
         "nel3ab-worker@.service",
         "nel3ab-abri.timer",
         "Caddyfile",
@@ -85,6 +96,7 @@ def test_une_unite_ordinaire_absente_reste_rouge(tmp_path: Path) -> None:
 
 def test_une_optionnelle_installee_et_differente_est_rouge(tmp_path: Path) -> None:
     depot, racine = machine(tmp_path)
+    rendre_optionnelle(depot, OPTIONNELLE)
     copie = installe(racine, OPTIONNELLE)
     texte = copie.read_text(encoding="utf-8")
     copie.write_text(texte.replace("TimeoutStopSec=600", "TimeoutStopSec=60"), encoding="utf-8")
@@ -103,10 +115,12 @@ def test_un_nom_de_la_liste_sans_fichier_au_depot_est_rouge(tmp_path: Path) -> N
     assert fini.stdout == "  optionnelle sans fichier au dépôt: nel3ab-retire.service\n"
 
 
-def test_la_liste_du_depot_ne_nomme_que_l_unite_lbp() -> None:
+def test_la_liste_du_depot_ne_nomme_aucune_unite() -> None:
+    """Un nom sort de la liste quand il est installé: nel3ab-lbp.service l'a été le
+    7 décembre 2026. Un nom qui entre y vient avec sa raison, et cet essai change avec lui."""
     lignes = (DEPOT / "deploy/unites-optionnelles").read_text(encoding="utf-8").splitlines()
     noms = [ligne.split("#", 1)[0].strip() for ligne in lignes]
-    assert [nom for nom in noms if nom] == [OPTIONNELLE]
+    assert [nom for nom in noms if nom] == []
     assert (DEPOT / "deploy" / OPTIONNELLE).is_file()
 
 

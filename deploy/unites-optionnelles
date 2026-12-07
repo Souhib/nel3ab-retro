@@ -13,6 +13,5 @@
 #
 # Un nom par ligne; `#` commence un commentaire.
 
-# Le serveur LittleBigPlanet: installé après le labo final et le go du
-# propriétaire (moteurs/rpcs3/lbp/services.py, et l'en-tête de l'unité).
-nel3ab-lbp.service
+# Aucun nom aujourd'hui. nel3ab-lbp.service y était du 7 décembre 2026 jusqu'à
+# son installation, le même jour à 09:40 UTC, après le go du propriétaire.

@@ -1227,7 +1227,7 @@ y reste quand personne n'est assis. Aucune autre règle pour la place 1.
 À lire après une partie : `manettes-branchees.jsonl` dans l'emplacement, et
 pour la PS3 les lignes « Evdev device N connected » ou « disconnected » de
 `home/.cache/rpcs3/RPCS3.log`. Le retour arrière est un `git revert` des
-huit commits du chantier (`git log --oneline 60f43c3..chantier/manettes-branchees`) :
+neuf commits du chantier (`git log --oneline 60f43c3..chantier/manettes-branchees`) :
 aucun état à défaire.
 
 ## Ce qu'une partie laisse dans son emplacement

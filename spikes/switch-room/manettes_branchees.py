@@ -105,9 +105,12 @@ DELAI_EN_PLACE = 10.0
 #: vraie console. Mesures: au lancement d'un jeu, le worker repart et les pages déjà là
 #: reprennent leur place de 0,10 à 1,43 s après son départ (journal du worker de la
 #: salle 1, 20 novembre au 7 décembre 2026); le suiveur se met en place 1,6 à 3,5 s après
-#: le départ du worker (labo de la branche, d1 à d6). Cinq secondes couvrent une page
-#: trois fois plus lente que la plus lente vue, et finissent bien avant que Cuphead
-#: n'ouvre sa première manette (scePadOpen, 11,3 s après la mise en place, c1). Ce que ça
+#: le départ du worker (labo de la branche, d1 à d6). Cinq secondes couvrent une page qui
+#: revient jusqu'à 6,6 s au moins après le départ du worker, plus de quatre fois la plus
+#: lente vue, et finissent bien avant que Cuphead n'ouvre sa première manette
+#: (scePadOpen, 11,3 s après la mise en place, c1). Labo de l'ordre (7 décembre 2026,
+#: nel3ab-labo/manettes-branchees/labo-ordre): une place 1 arrivée 1,2 s après la mise en
+#: place, derrière la place 2, était le joueur 2 sans la fenêtre, le joueur 1 avec. Ce que ça
 #: coûte: une place plus haute retirée puis reposée dans les premières secondes, pendant
 #: les logos; quand Sonic lit ses manettes pour la première fois n'est pas mesuré.
 DEPART_S = 5.0

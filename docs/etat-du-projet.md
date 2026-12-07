@@ -121,8 +121,8 @@ autre jeu qui change de programme, la vibration après un rebranchement
 jusqu'au téléphone, le passage à la place 1 dans une vraie page.
 
 **Au 7 décembre, le soir : les manettes branchées, sur la branche
-`chantier/manettes-branchees` (huit commits depuis 60f43c3, le dernier de
-code 62e2c9b), relue, éprouvée par trois labos, ni fusionnée ni en service.**
+`chantier/manettes-branchees` (neuf commits depuis 60f43c3, le dernier
+qui change le comportement 62e2c9b), relue, éprouvée par trois labos, ni fusionnée ni en service.**
 (Carnet : « 7 décembre 2026, l'après-midi : une manette par joueur assis, pas
 quatre » et « 7 décembre 2026, le soir : la relecture des manettes branchées,
 et le joueur 1 au départ ». ADR D85.) Une place libre est une manette

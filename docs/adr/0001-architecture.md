@@ -10804,7 +10804,8 @@ line holds D84 for the same reason as D83 above, and leaves at the merge.
 549c266 for the golden files, e1bd2c6 and 07b4665 for the documents; then,
 after the review of the same evening, 5f7b249 (the review's weak points),
 48b40c3 (the PS3 golden files) and 62e2c9b (the players' order at start),
-with the documents in the commit that follows them. Tried by three labs on
+with the documents in the two commits that follow them (the second also
+corrects a comment of the follower). Tried by three labs on
 frozen copies: the implementation lab (549c266), the branch lab (07b4665,
 real worker and real pages) and the order lab (48b40c3 against 62e2c9b).
 Not merged, not in service: the order of going live is at the end.
@@ -10878,8 +10879,9 @@ engines and images, no production room running):
    engine lacks. It reads `/pads/seats` every 100 ms, strictly (numbers 1 to
    4, distinct, at least one, 64 bytes at most), and `/pads/devices.json`
    (four distinct `/dev/input/eventN`). It returns to the launcher once in
-   place (exit 0, or 1 with its reason), and its child follows the game until
-   the launcher's process, which `exec` keeps for the engine, ends.
+   place (exit 0, printing its child's pid and start time, or 1 with its
+   reason), and its child follows the game until the launcher's process,
+   which `exec` keeps for the engine, ends.
 2. **RPCS3 (`noeuds`): the node's mode.** `rpcs3.sh` starts it after
    yesterday's log is put away. It leaves the four nodes readable until the
    four « Evdev device N connected » that follow an « Input: Using input
@@ -10933,11 +10935,12 @@ engines and images, no production room running):
    and replace the higher seats' links after its own; in every pass, links
    leave first and arrive by rising seat, the order SDL reads from inotify.
    After those 5 s nothing moves: a pad that arrives mid-game takes the first
-   free slot, like a real console. Five seconds cover a page three times
-   slower than the slowest seen (at a game change the worker restarts, and
-   pages already in the room take their seat back 0.10 to 1.43 s after its
-   start, worker journal of room 1, 2026-11-20 to 12-07; the follower is in
-   place 1.6 to 3.5 s after the worker's start, branch lab d1 to d6), and end
+   free slot, like a real console. Five seconds cover a page coming back at
+   least 6.6 s after the worker's start, over four times the slowest seen (at
+   a game change the worker restarts, and pages already in the room take
+   their seat back 0.10 to 1.43 s after its start, worker journal of room 1,
+   2026-11-20 to 12-07; the follower is in place 1.6 to 3.5 s after the
+   worker's start, branch lab d1 to d6), and end
    well before Cuphead opens its first pad (`scePadOpen`, 11.3 s after the
    follower, branch lab c1). The cost: a higher seat removed and replaced
    during the logos. When Sonic first reads its pads is not measured.
@@ -11291,7 +11294,7 @@ choose; this branch keeps `manettes_par_liens` for both consoles:
    joining and leaving; read `manettes-branchees.jsonl` and RPCS3.log in the
    slot. Then Cuphead and Sonic, each with a player leaving for more than
    5 s.
-4. Rollback: `git revert` of the work site's eight commits (`git log
+4. Rollback: `git revert` of the work site's nine commits (`git log
    --oneline 60f43c3..chantier/manettes-branchees`); no state to undo. The
    PS3 slots' `config.yml` is rewritten at each start.
 5. Before Xbox 360 evenings: the owner's choice among the three options in

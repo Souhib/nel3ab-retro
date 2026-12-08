@@ -91,5 +91,130 @@
       "dossier": null,
       "empreinte": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     }
-  ]
+  ],
+  "numerotes": {
+    "note": "Le n°1 garde le dossier de `vecteurs`. Le n°n, de 2 à 99, ajoute `-s<n>` sans zéro devant. Lus par saves.rs, test_personnes.py et test_emplacement.py. Un dossier nul: aucun dossier, et le worker refuse.",
+    "dossiers": [
+      {
+        "login": "souhib@example.com",
+        "numero": 1,
+        "dossier": "joueur-souhib-example-com-b2bc049f29d07e45c04b3aa21b12a5614796b19f59b68528367019150f8f2e8c"
+      },
+      {
+        "login": "souhib@example.com",
+        "numero": 2,
+        "dossier": "joueur-souhib-example-com-b2bc049f29d07e45c04b3aa21b12a5614796b19f59b68528367019150f8f2e8c-s2"
+      },
+      {
+        "login": "souhib@example.com",
+        "numero": 9,
+        "dossier": "joueur-souhib-example-com-b2bc049f29d07e45c04b3aa21b12a5614796b19f59b68528367019150f8f2e8c-s9"
+      },
+      {
+        "login": "souhib@example.com",
+        "numero": 10,
+        "dossier": "joueur-souhib-example-com-b2bc049f29d07e45c04b3aa21b12a5614796b19f59b68528367019150f8f2e8c-s10"
+      },
+      {
+        "login": "souhib@example.com",
+        "numero": 42,
+        "dossier": "joueur-souhib-example-com-b2bc049f29d07e45c04b3aa21b12a5614796b19f59b68528367019150f8f2e8c-s42"
+      },
+      {
+        "login": "souhib@example.com",
+        "numero": 99,
+        "dossier": "joueur-souhib-example-com-b2bc049f29d07e45c04b3aa21b12a5614796b19f59b68528367019150f8f2e8c-s99"
+      },
+      {
+        "login": "x",
+        "numero": 1,
+        "dossier": "joueur-x-2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+      },
+      {
+        "login": "x",
+        "numero": 2,
+        "dossier": "joueur-x-2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881-s2"
+      },
+      {
+        "login": "x",
+        "numero": 9,
+        "dossier": "joueur-x-2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881-s9"
+      },
+      {
+        "login": "x",
+        "numero": 10,
+        "dossier": "joueur-x-2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881-s10"
+      },
+      {
+        "login": "x",
+        "numero": 42,
+        "dossier": "joueur-x-2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881-s42"
+      },
+      {
+        "login": "x",
+        "numero": 99,
+        "dossier": "joueur-x-2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881-s99"
+      },
+      {
+        "login": "prenom.nom.tres.long.adresse@exemple-tres-long.fr",
+        "numero": 1,
+        "dossier": "joueur-prenom-nom-tres-long-adr-46064205dd6a8cbe9b3ffc3f8e5d0f5f26db1ebe972faae5986cb7658c227415"
+      },
+      {
+        "login": "prenom.nom.tres.long.adresse@exemple-tres-long.fr",
+        "numero": 2,
+        "dossier": "joueur-prenom-nom-tres-long-adr-46064205dd6a8cbe9b3ffc3f8e5d0f5f26db1ebe972faae5986cb7658c227415-s2"
+      },
+      {
+        "login": "prenom.nom.tres.long.adresse@exemple-tres-long.fr",
+        "numero": 9,
+        "dossier": "joueur-prenom-nom-tres-long-adr-46064205dd6a8cbe9b3ffc3f8e5d0f5f26db1ebe972faae5986cb7658c227415-s9"
+      },
+      {
+        "login": "prenom.nom.tres.long.adresse@exemple-tres-long.fr",
+        "numero": 10,
+        "dossier": "joueur-prenom-nom-tres-long-adr-46064205dd6a8cbe9b3ffc3f8e5d0f5f26db1ebe972faae5986cb7658c227415-s10"
+      },
+      {
+        "login": "prenom.nom.tres.long.adresse@exemple-tres-long.fr",
+        "numero": 42,
+        "dossier": "joueur-prenom-nom-tres-long-adr-46064205dd6a8cbe9b3ffc3f8e5d0f5f26db1ebe972faae5986cb7658c227415-s42"
+      },
+      {
+        "login": "prenom.nom.tres.long.adresse@exemple-tres-long.fr",
+        "numero": 99,
+        "dossier": "joueur-prenom-nom-tres-long-adr-46064205dd6a8cbe9b3ffc3f8e5d0f5f26db1ebe972faae5986cb7658c227415-s99"
+      },
+      {
+        "login": "...",
+        "numero": 2,
+        "dossier": null
+      },
+      {
+        "login": "",
+        "numero": 2,
+        "dossier": null
+      },
+      {
+        "login": "   ",
+        "numero": 2,
+        "dossier": null
+      }
+    ],
+    "pas_un_numero": [
+      "-s0",
+      "-s1",
+      "-s01",
+      "-s02",
+      "-s100",
+      "-s",
+      "-S2",
+      "-s+2",
+      "-s 2",
+      "-2",
+      "-s2x",
+      "-s2-s3",
+      "-s٢"
+    ]
+  }
 }

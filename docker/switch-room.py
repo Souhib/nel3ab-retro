@@ -365,28 +365,86 @@ CONTENUS_MAX = 1 << 20
 REFUS_TITRE = "l'hôte ne suit aucun lien du dossier du titre"
 
 
+def ouvrir_liste(fd_dossier: int, nom: str, lieu: Path, refus: str) -> int | None:
+    """`nom` ouvert en lecture depuis `fd_dossier`, ou None s'il n'existe pas.
+
+    Sans suivre de lien (refusé avec `refus`) et sans attendre un tube
+    (O_NONBLOCK): autre chose qu'un fichier ordinaire refuse la salle.
+    """
+    drapeaux = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        fd = os.open(nom, drapeaux, dir_fd=fd_dossier)
+    except FileNotFoundError:
+        return None
+    except OSError as erreur:
+        if erreur.errno != errno.ELOOP:
+            raise
+        raise OSError(erreur.errno, refus, str(lieu)) from erreur
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError(errno.EINVAL, "pas un fichier ordinaire", str(lieu))
+    return fd
+
+
+def lire_borne(fd: int, lieu: Path) -> bytes:
+    """Le contenu d'une liste ouverte, CONTENUS_MAX octets au plus; au-delà, la salle refuse."""
+    with os.fdopen(fd, "rb") as flux:
+        contenu = flux.read(CONTENUS_MAX + 1)
+    if len(contenu) > CONTENUS_MAX:
+        raise ValueError(f"{lieu} dépasse {CONTENUS_MAX} octets")
+    return contenu
+
+
 def lire_liste(fd_titre: int, nom: str, lieu: Path) -> bytes | None:
     """`nom` du dossier du titre, ou None s'il n'existe pas.
 
     Sans suivre de lien et sans attendre un tube (O_NONBLOCK): seul un fichier
     ordinaire de CONTENUS_MAX octets au plus est lu, le reste refuse la salle.
     """
-    drapeaux = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    fd = ouvrir_liste(fd_titre, nom, lieu, REFUS_TITRE)
+    return None if fd is None else lire_borne(fd, lieu)
+
+
+def copie_de_liste(slot: Path, nom: str) -> int | None:
+    """La copie `nom` d'une liste dans l'emplacement, ouverte en lecture, ou None.
+
+    Le chemin `data/games/<titre>` est descendu niveau par niveau avec
+    O_NOFOLLOW, sans rien créer: un niveau absent veut dire aucune copie, un
+    lien sur le chemin ou à la place de la copie refuse la salle (ADR D36), et
+    autre chose qu'un fichier ordinaire aussi. Le conteneur écrit ce dossier:
+    jusqu'au 8 décembre 2026, `update_mount` y lisait les listes par leur
+    chemin, et suivait un lien laissé à leur place.
+    """
+    drapeaux = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
     try:
-        fd = os.open(nom, drapeaux, dir_fd=fd_titre)
+        fd = os.open(slot, drapeaux)
     except FileNotFoundError:
         return None
-    except OSError as erreur:
-        if erreur.errno != errno.ELOOP:
-            raise
-        raise OSError(erreur.errno, REFUS_TITRE, str(lieu)) from erreur
-    with os.fdopen(fd, "rb") as flux:
-        if not stat.S_ISREG(os.fstat(flux.fileno()).st_mode):
-            raise OSError(errno.EINVAL, "pas un fichier ordinaire", str(lieu))
-        contenu = flux.read(CONTENUS_MAX + 1)
-    if len(contenu) > CONTENUS_MAX:
-        raise ValueError(f"{lieu} dépasse {CONTENUS_MAX} octets")
-    return contenu
+    courant = slot
+    for partie in ("data", "games", slot.parent.name):
+        courant = courant / partie
+        try:
+            suivant = os.open(partie, drapeaux, dir_fd=fd)
+        except FileNotFoundError:
+            os.close(fd)
+            return None
+        except OSError as erreur:
+            # Un lien vers un dossier donne ENOTDIR sous O_DIRECTORY, et non
+            # ELOOP (Linux 7.0, mesuré le 8 décembre 2026): le refus le nomme
+            # quand même, un fichier ordinaire à cette place garde son erreur.
+            try:
+                lien = stat.S_ISLNK(os.stat(partie, dir_fd=fd, follow_symlinks=False).st_mode)
+            finally:
+                os.close(fd)
+            if not lien:
+                raise
+            raise OSError(errno.ELOOP, REFUS, str(courant)) from erreur
+        os.close(fd)
+        fd = suivant
+    try:
+        return ouvrir_liste(fd, nom, courant / nom, REFUS)
+    finally:
+        os.close(fd)
 
 
 def contenus_du_titre(slot: Path) -> list[str]:
@@ -401,12 +459,20 @@ def contenus_du_titre(slot: Path) -> list[str]:
     emplacement, présent ou futur, à son départ suivant, et une copie que le
     moteur aurait changée ne survit pas à la partie.
 
-    Une liste absente du titre laisse l'emplacement tel quel: un titre dont les
-    listes ne sont pas encore remontées garde celles de `neuve` et `debloquee`.
+    Une liste absente du titre laisse la copie de l'emplacement telle quelle:
+    un titre dont les listes ne sont pas encore remontées garde celles de
+    `neuve` et `debloquee`. Ce n'est pas muet: la salle nomme au journal chaque
+    copie gardée sans liste du titre (`listes_gardees_sans_titre`). Pour retirer
+    les contenus de chaque emplacement, le titre tient une liste vide (`[]`),
+    et pour la mise à jour, aucune choisie (docs/switch-room.md).
+
     Aucun lien n'est suivi (ADR D36): ni dans le dossier du titre, ni sur le
-    chemin de la copie. Tout est lu avant la première écriture, donc un refus
-    n'écrit rien. `update_mount` vérifie ensuite que chaque fichier listé existe.
-    Rend les noms posés.
+    chemin de la copie. Les listes du titre ET le chemin de chaque copie sont
+    lus avant la première écriture: un refus, d'un côté comme de l'autre, ne
+    pose aucune liste (relecture du 8 décembre 2026; avant, un lien à la place
+    de la copie de `dlc.json` laissait celle de `updates.json` déjà posée).
+    Chaque écriture refuse encore un lien elle-même. `update_mount` vérifie
+    ensuite que chaque fichier listé existe. Rend les noms posés.
     """
     titre = slot.parent
     fd = descendre(titre, ())
@@ -414,6 +480,12 @@ def contenus_du_titre(slot: Path) -> list[str]:
         lues = {nom: lire_liste(fd, nom, titre / nom) for nom in CONTENUS}
     finally:
         os.close(fd)
+    copies = {}
+    for nom in CONTENUS:
+        ouverte = copie_de_liste(slot, nom)
+        copies[nom] = ouverte is not None
+        if ouverte is not None:
+            os.close(ouverte)
     posees = []
     for nom, contenu in lues.items():
         if contenu is None:
@@ -421,6 +493,10 @@ def contenus_du_titre(slot: Path) -> list[str]:
         with ouvrir_sans_lien(slot, "data", "games", titre.name, nom, mode="wb") as flux:
             flux.write(contenu)
         posees.append(nom)
+    gardees = [nom for nom in CONTENUS if lues[nom] is None and copies[nom]]
+    if gardees:
+        sys.stderr.write(json.dumps({"listes_gardees_sans_titre": gardees}) + "\n")
+        sys.stderr.flush()
     return posees
 
 
@@ -429,15 +505,20 @@ def update_mount(config: dict, slot: Path) -> list[str]:
 
     Ryubing skips a missing add-on with a warning: Smash would start without
     the fighters bought for it. Add-ons live in the same private folder.
+
+    The slot's two lists are read through `copie_de_liste`, never through a
+    link: the container writes this folder (ADR D36).
     """
-    games = slot / "data/games" / slot.parent.name
+    lues = {}
+    for nom in CONTENUS:
+        fd = copie_de_liste(slot, nom)
+        lieu = slot / "data/games" / slot.parent.name / nom
+        lues[nom] = None if fd is None else json.loads(lire_borne(fd, lieu))
     wanted = []
-    metadata = games / "updates.json"
-    if metadata.exists() and (selected := json.loads(metadata.read_text()).get("selected")):
+    if lues["updates.json"] is not None and (selected := lues["updates.json"].get("selected")):
         wanted.append(selected)
-    listing = games / "dlc.json"
-    if listing.exists():
-        wanted += [container["path"] for container in json.loads(listing.read_text())]
+    if lues["dlc.json"] is not None:
+        wanted += [container["path"] for container in lues["dlc.json"]]
     if not wanted:
         return []
     prefix = Path("/run-data/updates")

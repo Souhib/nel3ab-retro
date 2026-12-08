@@ -395,6 +395,50 @@ class TitleContents(unittest.TestCase):
             self.assertEqual(self.start(root, "neuve"), {"updates.json": self.UPDATES})
             self.assertEqual(self.start(root, "joueur-ami-0123"), {})
 
+    def test_a_slot_list_kept_without_its_title_s_list_is_said(self):
+        # Review of 8 December 2026: removing a title's list leaves each slot's
+        # copy, which keeps a title whose lists were not raised yet working.
+        # The room says so at every start, by name. The twin: a title that
+        # holds the list replaces the copy, and nothing is said.
+        for at_title in (False, True):
+            with self.subTest(at_title=at_title), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                title = root / "state" / self.TITLE
+                games = title / "neuve/data/games" / self.TITLE
+                games.mkdir(parents=True)
+                (games / "dlc.json").write_bytes(self.DLC)
+                if at_title:
+                    (title / "dlc.json").write_bytes(b"[]")
+                said = io.StringIO()
+                with contextlib.redirect_stderr(said):
+                    seen = self.start(root, "neuve")
+                if at_title:
+                    self.assertEqual(seen, {"dlc.json": b"[]"})
+                    self.assertEqual(said.getvalue(), "")
+                else:
+                    self.assertEqual(seen, {"dlc.json": self.DLC})
+                    self.assertEqual(
+                        [json.loads(line) for line in said.getvalue().splitlines()],
+                        [{"listes_gardees_sans_titre": ["dlc.json"]}],
+                    )
+
+    def test_empty_lists_at_the_title_take_the_contents_out_of_every_slot(self):
+        # What docs/switch-room.md tells the owner to write: `[]` for the
+        # add-ons, no selected update. Each slot's copy follows at its next
+        # start, and the room then mounts nothing for them.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            title = root / "state" / self.TITLE
+            games = title / "neuve/data/games" / self.TITLE
+            games.mkdir(parents=True)
+            (games / "updates.json").write_bytes(self.UPDATES)
+            (games / "dlc.json").write_bytes(self.DLC)
+            none = b'{"selected": "", "paths": []}'
+            (title / "updates.json").write_bytes(none)
+            (title / "dlc.json").write_bytes(b"[]")
+            self.assertEqual(self.start(root, "neuve"), {"updates.json": none, "dlc.json": b"[]"})
+            self.assertEqual(module.update_mount({}, title / "neuve"), [])
+
     def test_a_list_that_is_not_a_small_regular_file_refuses_the_start(self):
         for label in ("folder", "pipe", "too big"):
             with self.subTest(label), tempfile.TemporaryDirectory() as temp:

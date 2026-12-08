@@ -201,8 +201,11 @@ class SwitchSlot(unittest.TestCase):
                     switch.contenus_du_titre(slot)
                 self.assertEqual(host.tree(), before)
                 self.assertEqual(witness.read_text(), KEEP)
-                if linked == "title":
-                    self.assertFalse((games / "updates.json").exists())
+                # Every path is read before the first write: a refusal on the
+                # slot's side posts no list either (review of 8 December 2026;
+                # the slot copy's link used to come after `updates.json`).
+                if linked != "slot games":
+                    self.assertFalse((games / "updates.json").exists(), linked)
 
     def test_the_twin_ordinary_lists_reach_the_slot(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -214,6 +217,54 @@ class SwitchSlot(unittest.TestCase):
             self.assertEqual(switch.contenus_du_titre(slot), ["dlc.json"])
             self.assertEqual((games / "dlc.json").read_text(), "[]")
             self.assertFalse((games / "updates.json").exists())
+
+    def test_the_slot_s_lists_are_never_read_through_a_link_to_mount_updates(self):
+        # Review of 8 December 2026, older than the title's lists: `update_mount`
+        # read the slot's lists by their path. For a title without lists, the
+        # room never rewrites its slot's `dlc.json`, and a link left there led
+        # the host to read and trust a host file. The host file here names an
+        # update that exists, so following the link would mount it.
+        for linked in ("dlc.json", "updates.json", "games"):
+            with self.subTest(link=linked), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                host, slot = Host(root), self.slot(root)
+                updates = root / "updates"
+                updates.mkdir()
+                (updates / "a.nsp").write_bytes(b"update")
+                (slot / "data/games").mkdir(parents=True)
+                games = slot / "data/games" / SWITCH_TITLE
+                if linked == "games":
+                    (host.folder / "dlc.json").write_text('[{"path": "/run-data/updates/a.nsp"}]')
+                    games.symlink_to(host.folder)
+                else:
+                    games.mkdir()
+                    body = (
+                        '[{"path": "/run-data/updates/a.nsp"}]'
+                        if linked == "dlc.json"
+                        else '{"selected": "/run-data/updates/a.nsp"}'
+                    )
+                    (host.folder / linked).write_text(body)
+                    (games / linked).symlink_to(host.folder / linked)
+                before = host.tree()
+                with self.assertRaises(OSError) as refused:
+                    switch.update_mount({"updates": str(updates)}, slot)
+                self.assertIn(switch.REFUS, str(refused.exception))
+                self.assertEqual(host.tree(), before)
+
+    def test_the_twin_ordinary_slot_lists_mount_their_updates(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            slot = self.slot(root)
+            updates = root / "updates"
+            updates.mkdir()
+            (updates / "a.nsp").write_bytes(b"update")
+            games = slot / "data/games" / SWITCH_TITLE
+            games.mkdir(parents=True)
+            (games / "dlc.json").write_text('[{"path": "/run-data/updates/a.nsp"}]')
+            self.assertEqual(
+                switch.update_mount({"updates": str(updates)}, slot),
+                ["-v", f"{updates.resolve()}:/run-data/updates:ro"],
+            )
 
     def test_a_cache_reached_through_a_link_never_seeds_the_shared_cache(self):
         with tempfile.TemporaryDirectory() as temp:

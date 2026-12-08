@@ -12,6 +12,7 @@ import errno
 import importlib
 import json
 import os
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from nel3ab_control.sauvegardes import (
     PLAFOND,
     DossierIllisible,
     NouvellePartieRefusee,
+    empreintes_du_gabarit,
     numero_de_nouvelle_partie,
     numeros_vus,
     presence,
@@ -593,3 +595,25 @@ def test_trouver_strict_refuse_un_dossier_de_jeu_illisible_et_le_carnet_le_saute
     assert [(une.jeu, une.numero) for une in trouver(ALICE, dolphin, {"switch": etat})] == [
         (autre.name, 2)
     ]
+
+
+def test_les_empreintes_du_gabarit_ne_suivent_pas_un_lien(tmp_path: Path) -> None:
+    """Un lien posé à la place de `bis` dans le gabarit n'est pas suivi: aucune
+    empreinte, et chaque fichier de l'emplacement date la sauvegarde, comme
+    avant. Le jumeau: le même contenu dans un vrai dossier donne ses
+    empreintes. Une console sans gabarit n'en a aucune."""
+    ailleurs = tmp_path / "ailleurs"
+    (ailleurs / "user").mkdir(parents=True)
+    (ailleurs / "user" / "imkvdb.arc").write_bytes(b"index")
+    gabarit = tmp_path / "gabarit"
+    gabarit.mkdir()
+    (gabarit / "bis").symlink_to(ailleurs, target_is_directory=True)
+    assert empreintes_du_gabarit("switch", gabarit) == {}
+    (gabarit / "bis").unlink()
+    shutil.copytree(ailleurs, gabarit / "bis")
+    info = (gabarit / "bis/user/imkvdb.arc").stat()
+    assert empreintes_du_gabarit("switch", gabarit) == {
+        Path("imkvdb.arc"): (info.st_size, info.st_mtime_ns)
+    }
+    assert empreintes_du_gabarit("x360", gabarit) == {}
+    assert empreintes_du_gabarit("switch", None) == {}

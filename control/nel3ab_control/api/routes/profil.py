@@ -54,6 +54,8 @@ from nel3ab_control.sauvegardes import (
     DossierIllisible,
     Trouvee,
     dossier_illisible,
+    empreintes_du_gabarit,
+    gabarits,
     liste_incomplete,
     mesurer,
     racines,
@@ -145,6 +147,15 @@ def _assembler(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=pourquoi
         ) from illisible
+    # Les fichiers que le gabarit de chaque console pose (constat 4 du labo
+    # Switch, 8 décembre 2026), lus une fois par liste et seulement pour une
+    # famille qui a une sauvegarde à mesurer.
+    familles = {trouvee.famille for trouvee in trouvees}
+    empreintes = {
+        famille: empreintes_du_gabarit(famille, chemin)
+        for famille, chemin in gabarits(settings).items()
+        if famille in familles
+    }
     jeux = (
         [
             JeuJoue(cle=jeu.key, console=jeu.console, titre=jeu.name, titre_id=jeu.title_id)
@@ -157,7 +168,9 @@ def _assembler(
         moi=empreinte(login),
         lignes=parties.lire(login),
         ouvertes=ouvertes,
-        sauvegardes=[(trouvee, mesurer(trouvee)) for trouvee in trouvees],
+        sauvegardes=[
+            (trouvee, mesurer(trouvee, empreintes.get(trouvee.famille))) for trouvee in trouvees
+        ],
         catalogue=jeux,
         autres=parties.tous() if noms is not None else None,
         noms=noms,

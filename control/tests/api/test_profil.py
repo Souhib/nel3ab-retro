@@ -14,6 +14,7 @@ import stat
 import unicodedata
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import ModuleType
 
 import anyio
 import httpx
@@ -2386,3 +2387,115 @@ async def test_les_jumeaux_du_nom_par_defaut_normalise(
     reponse = await renommer(client, deux["id"], nom)
 
     assert (reponse.status_code, reponse.json()["nom"]) == (200, garde), reponse.text
+
+
+# ---- Un emplacement né du gabarit (labo Switch du 8 décembre 2026, constat 4) ----
+
+#: Le script de la salle Switch, chargé comme ses propres essais le chargent:
+#: c'est sa vraie fonction `initialise` qui pose l'emplacement.
+_SALLE_SWITCH = Path(__file__).resolve().parents[3] / "docker/switch-room.py"
+#: La date des fichiers du gabarit de production: le 8 septembre 2026.
+_GABARIT_LE = 1_788_904_049
+
+
+def _salle_switch() -> ModuleType:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("salle_switch_essai", _SALLE_SWITCH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _gabarit(settings: Settings, tmp_path: Path) -> Path:
+    """Un gabarit Switch à l'image du vrai: des métadonnées et une banque de
+    partie sous `bis/user`, un fichier hors de la partie, tous datés du
+    8 septembre. La configuration du salon le nomme, comme celle du worker."""
+    gabarit = tmp_path / "gabarit"
+    for relatif, octets in (
+        ("bis/user/saveMeta/0000000000000002/00000000.meta", b"m" * 64),
+        ("bis/user/save/0000000000000002/0/userdata.dat", b"partie du gabarit"),
+        ("bis/user/imkvdb.arc", b"index"),
+        ("Config.json", b"{}"),
+    ):
+        fichier = gabarit / relatif
+        fichier.parent.mkdir(parents=True, exist_ok=True)
+        fichier.write_bytes(octets)
+        os.utime(fichier, (_GABARIT_LE, _GABARIT_LE))
+    racine = settings.personal_save_root.parent / "etat-switch"
+    settings.switch_config.write_text(json.dumps({"state": str(racine), "template": str(gabarit)}))
+    return gabarit
+
+
+@pytest.mark.parametrize(
+    "cas", ["jamais-ecrite", "ecrite-par-le-jeu", "fichier-du-gabarit-reecrit", "sans-gabarit"]
+)
+async def test_un_emplacement_ne_du_gabarit_et_jamais_ecrit_est_encore_vide(
+    client: httpx.AsyncClient, settings: Settings, tmp_path: Path, cas: str
+) -> None:
+    """L'emplacement de Bo, né du gabarit puis planté avant le moteur, se
+    disait « écrite le 8 septembre »: `copytree` garde les dates du gabarit.
+    Les fichiers encore tels que le gabarit les a posés (chemin, taille, date
+    à la nanoseconde) ne datent plus la sauvegarde. Les jumeaux: un fichier
+    écrit par le jeu, un fichier du gabarit que le jeu réécrit à la même
+    taille, et une configuration qui ne nomme aucun gabarit (la date d'avant)."""
+    catalogue_de(settings, ("Mario Kart 8 Deluxe", "switch", "MK8.nsp", "0100152000022000"))
+    # `switch` écrit la configuration sans gabarit: le gabarit la récrit après.
+    emplacement = switch(settings, "alice@example.com", "0100152000022000")
+    gabarit = _gabarit(settings, tmp_path)
+    if cas == "sans-gabarit":
+        settings.switch_config.write_text(json.dumps({"state": str(emplacement.parent.parent)}))
+    _salle_switch().initialise(gabarit, emplacement)
+    partie = emplacement / "data/bis/user"
+    assert (partie / "imkvdb.arc").stat().st_mtime == _GABARIT_LE, "précondition: copytree"
+    if cas == "ecrite-par-le-jeu":
+        ecrit = partie / "save/0000000000000002/0/userdata.dat"
+        ecrit.write_bytes(b"le Mii")
+        os.utime(ecrit, (1_796_500_000, 1_796_500_000))
+    elif cas == "fichier-du-gabarit-reecrit":
+        reecrit = partie / "imkvdb.arc"
+        reecrit.write_bytes(b"INDEX")
+        os.utime(reecrit, (1_796_600_000, 1_796_600_000))
+
+    (vue,) = await liste(client, numeros="1")
+
+    attendu = {
+        "jamais-ecrite": None,
+        "ecrite-par-le-jeu": datetime.fromtimestamp(1_796_500_000, tz=UTC),
+        "fichier-du-gabarit-reecrit": datetime.fromtimestamp(1_796_600_000, tz=UTC),
+        "sans-gabarit": datetime.fromtimestamp(_GABARIT_LE, tz=UTC),
+    }[cas]
+    lue = vue["sauvegarde"]["derniere_ecriture"]
+    assert (datetime.fromisoformat(lue) if lue else None) == attendu, vue
+    # La taille compte toujours les fichiers du gabarit: ils sont sur le disque.
+    assert vue["sauvegarde"]["octets"] >= 64 + len(b"index")
+
+
+async def test_une_partie_restauree_garde_la_date_du_jeu(
+    client: httpx.AsyncClient, settings: Settings, tmp_path: Path
+) -> None:
+    """Le jumeau de la règle choisie: une restauration (`switch-saves.py
+    restore`) copie une partie avec ses dates. Ses fichiers sont tous plus
+    anciens que leur `st_ctime`, mais pas ceux du gabarit: la date reste celle
+    que le jeu a écrite, et la sauvegarde ne se dit pas vide."""
+    catalogue_de(settings, ("Mario Kart 8 Deluxe", "switch", "MK8.nsp", "0100152000022000"))
+    emplacement = switch(settings, "alice@example.com", "0100152000022000")
+    gabarit = _gabarit(settings, tmp_path)
+    _salle_switch().initialise(gabarit, emplacement)
+    partie = emplacement / "data/bis/user"
+    ecrit = partie / "save/0000000000000002/0/userdata.dat"
+    ecrit.write_bytes(b"le Mii")
+    os.utime(ecrit, (1_796_500_000, 1_796_500_000))
+    copie = tmp_path / "copie"
+    shutil.copytree(partie, copie)
+    shutil.rmtree(partie)
+    shutil.copytree(copie, partie)
+    assert ecrit.stat().st_ctime > ecrit.stat().st_mtime, "précondition: restaurée"
+
+    (vue,) = await liste(client, numeros="1")
+
+    lue = vue["sauvegarde"]["derniere_ecriture"]
+    assert lue is not None and datetime.fromisoformat(lue) == datetime.fromtimestamp(
+        1_796_500_000, tz=UTC
+    )

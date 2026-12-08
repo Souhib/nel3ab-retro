@@ -135,6 +135,20 @@ def racine_adaptateur(config: Path) -> Path | None:
     un chemin absolu. Rien plutôt qu'une erreur: une Switch non configurée est
     une machine sans sauvegarde Switch.
     """
+    return _chemin_de_configuration(config, "state")
+
+
+def gabarit_adaptateur(config: Path) -> Path | None:
+    """Le dossier `template` d'une configuration d'adaptateur, ou rien.
+
+    Lu comme `state`. Seule la Switch en a un aujourd'hui: `initialise` de
+    `docker/switch-room.py` le copie dans chaque emplacement neuf.
+    """
+    return _chemin_de_configuration(config, "template")
+
+
+def _chemin_de_configuration(config: Path, cle: str) -> Path | None:
+    """Un chemin absolu que nomme une configuration d'adaptateur, ou rien."""
     try:
         if not stat.S_ISREG(os.lstat(config).st_mode):
             return None
@@ -148,11 +162,11 @@ def racine_adaptateur(config: Path) -> Path | None:
         lu = json.loads(brut)
     except ValueError:
         return None
-    etat = lu.get("state") if isinstance(lu, dict) else None
-    if not isinstance(etat, str):
+    valeur = lu.get(cle) if isinstance(lu, dict) else None
+    if not isinstance(valeur, str):
         return None
-    racine = Path(etat)
-    return racine if racine.is_absolute() else None
+    chemin = Path(valeur)
+    return chemin if chemin.is_absolute() else None
 
 
 def _dossier(chemin: Path) -> bool:
@@ -214,6 +228,76 @@ def racines(settings: Settings, manifeste: Manifeste = CONSOLES) -> dict[str, Pa
         for console in manifeste.consoles
         if console.config_env is not None
     }
+
+
+#: Où le gabarit d'une console se pose dans un emplacement neuf, quand elle en
+#: a un. Switch: `initialise` (`docker/switch-room.py`) copie le gabarit en
+#: `data/` par `copytree`, qui garde les dates des fichiers du gabarit.
+GABARIT = {"switch": Path("data")}
+
+#: Ce qui reconnaît un fichier venu du gabarit: son chemin sous la partie, sa
+#: taille, et sa date d'écriture à la nanoseconde.
+Empreintes = Mapping[Path, tuple[int, int]]
+
+
+def gabarits(settings: Settings, manifeste: Manifeste = CONSOLES) -> dict[str, Path | None]:
+    """Le gabarit de chaque console qui en pose un (`GABARIT`), par son code."""
+    return {
+        console.code: gabarit_adaptateur(settings.configuration_adaptateur(console.config_env))
+        for console in manifeste.consoles
+        if console.config_env is not None and console.code in GABARIT
+    }
+
+
+def empreintes_du_gabarit(famille: str, gabarit: Path | None) -> dict[Path, tuple[int, int]]:
+    """Les fichiers de la partie tels que le gabarit les pose: chemin, taille, date.
+
+    Le constat 4 du labo Switch (8 décembre 2026): un emplacement né du gabarit
+    et jamais écrit par le jeu se disait « écrite le 8 septembre », la date des
+    fichiers du gabarit, et se rangeait parmi les sauvegardes écrites. Un
+    fichier de l'emplacement qui a le même chemin, la même taille et la même
+    date à la nanoseconde que celui du gabarit vient du gabarit: le jeu ne l'a
+    pas réécrit. Par `lstat`, sans suivre de lien, au plus `ENTREES_MAX`
+    entrées. Rien quand la console n'a pas de gabarit ou qu'il ne se lit pas:
+    chaque fichier compte alors, comme avant.
+
+    Pourquoi pas « plus ancien que la naissance de l'emplacement »: Python ne
+    lit pas la date de naissance d'un fichier sous Linux, et `st_ctime` bouge à
+    chaque changement d'un dossier. Une restauration (`switch-saves.py
+    restore`) copie aussi les dates: tous les fichiers d'une partie restaurée
+    seraient plus anciens que leur `st_ctime`, et elle se dirait vide.
+    """
+    if gabarit is None or famille not in GABARIT:
+        return {}
+    try:
+        sous = PARTIE[famille].relative_to(GABARIT[famille])
+    except ValueError:
+        return {}
+    racine = gabarit
+    for etage in sous.parts:
+        racine = racine / etage
+        if not _dossier(racine):
+            return {}
+    vues = 0
+    empreintes: dict[Path, tuple[int, int]] = {}
+    pile = [racine]
+    while pile:
+        courant = pile.pop()
+        try:
+            with os.scandir(courant) as entrees:
+                for entree in entrees:
+                    vues += 1
+                    if vues > ENTREES_MAX:
+                        return empreintes
+                    info = entree.stat(follow_symlinks=False)
+                    if stat.S_ISDIR(info.st_mode):
+                        pile.append(Path(entree.path))
+                    elif stat.S_ISREG(info.st_mode):
+                        relatif = Path(entree.path).relative_to(racine)
+                        empreintes[relatif] = (info.st_size, info.st_mtime_ns)
+        except OSError:
+            continue
+    return empreintes
 
 
 def _siennes(login: str, base: str, jeu: Path) -> list[tuple[int, Path]]:
@@ -529,8 +613,14 @@ def numero_de_nouvelle_partie(login: str, jeu: Path | None) -> int:
     return numero
 
 
-def mesurer(trouvee: Trouvee) -> Mesure:
-    """Taille, dernière écriture, versions et copies, par `lstat` seulement."""
+def mesurer(trouvee: Trouvee, gabarit: Empreintes | None = None) -> Mesure:
+    """Taille, dernière écriture, versions et copies, par `lstat` seulement.
+
+    `gabarit`: les fichiers que le gabarit de sa console pose
+    (`empreintes_du_gabarit`). Un fichier encore tel que le gabarit l'a posé
+    compte dans la taille, pas dans la dernière écriture: un emplacement que
+    le jeu n'a jamais écrit est « encore vide ».
+    """
     octets = fichiers = vues = 0
     derniere: float | None = None
     partielle = False
@@ -561,6 +651,11 @@ def mesurer(trouvee: Trouvee) -> Mesure:
                     elif stat.S_ISREG(info.st_mode):
                         fichiers += 1
                         octets += info.st_size
+                        if gabarit and gabarit.get(Path(entree.path).relative_to(debut)) == (
+                            info.st_size,
+                            info.st_mtime_ns,
+                        ):
+                            continue
                         derniere = (
                             info.st_mtime if derniere is None else max(derniere, info.st_mtime)
                         )

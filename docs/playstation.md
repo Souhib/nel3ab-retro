@@ -1348,8 +1348,9 @@ Une sauvegarde neuve de LittleBigPlanet 2 jouée dans une deuxième salle, en
 disposition C, pèse 1,24 Go sur le disque (labo PS3 du 8 décembre 2026,
 1 240 133 632 octets) : RPCS3 installe `NPEA00243` du disque, 1,1 Go, dans
 l'emplacement neuf à son premier départ, qui atteint alors RPCN en 2 min 33 s.
-La même sauvegarde jouée dans la salle qui écrit le partage pesait 23 Mo après
-sa première partie. Une seule mesure, sur LittleBigPlanet 2 seulement.
+Les 1,24 Go sont ceux de la sauvegarde 1 de Bo après une reprise. La sauvegarde
+2 d'Ana, jouée dans la salle qui écrit le partage, pesait 23 Mo après sa
+première partie. Les deux relevés portent sur LittleBigPlanet 2.
 
 ## Ce qu'une partie laisse dans son emplacement
 

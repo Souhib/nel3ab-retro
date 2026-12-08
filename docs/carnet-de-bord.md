@@ -41901,8 +41901,9 @@ Ils ont aussi trouvé quatre choses que personne n'attendait.
   la salle le lisait dès qu'il existait. Sur une machine chargée, elle a lu
   le fichier vide et s'est arrêtée sur une erreur de lecture JSON, avant même
   de lancer le jeu.
-- Après un refus du worker, la page de qui lance restait sur « … démarre »,
-  puis finissait par « Aucune image en 6 min ».
+- Après un refus du worker, la page de qui lance disait encore « … démarre »
+  à 18 s dans un essai et à 41 s dans l'autre. Le labo a vu « Aucune image
+  en 6 min 06 » après le plantage de RPCS3.
 - Un emplacement Switch né du gabarit et jamais écrit par le jeu se disait
   « écrite le 8 septembre » : la copie du gabarit garde les dates de ses
   fichiers.
@@ -41912,10 +41913,11 @@ presque tout la copie du gabarit ; la partie elle-même pèse moins d'un Mo.
 Copier le gabarit prend de 0,28 à 0,30 s, mesuré sept fois quand il venait
 d'être lu, donc encore en mémoire (cache chaud). Vider ce cache demande les
 droits de root : la copie à froid n'est pas mesurée. Une sauvegarde neuve de
-LittleBigPlanet 2 jouée dans une deuxième salle pèse 1,24 Go, parce que
-RPCS3 y réinstalle 1,1 Go du disque à son premier départ ; jouée dans la
-salle qui écrit le partage, elle pesait 23 Mo. La machine portait les trois
-labos à la fois : ce sont des ordres de grandeur, pas des comparaisons.
+LittleBigPlanet 2 jouée dans une deuxième salle, la n°1 de Bo, pèse 1,24 Go
+après une reprise. RPCS3 y réinstalle 1,1 Go du disque à son premier départ.
+La n°2 d'Ana, dans la salle qui écrit le partage, pesait 23 Mo après sa
+première partie. La machine portait les trois labos à la fois. Chaque
+chiffre décrit l'emplacement mesuré.
 
 **Les corrections**, sur deux branches parties de 305c24c, chacune avec son
 essai rouge d'abord, son jumeau et ses mutants vus rouges.
@@ -42004,8 +42006,7 @@ rien non plus. La n°1 échouait comme la n°2. Le même essai sur `main`, sans
 les sauvegardes multiples, échouait pareil : le défaut datait du 21 novembre
 (50597e6), quand les sauvegardes personnelles de Dolphin ont quitté les
 salles pour suivre la personne d'une salle à l'autre. La production n'avait
-aucun dossier Wii personnel : personne n'avait encore joué à un jeu Wii avec
-une identité, et aucune partie n'a été perdue.
+aucun dossier de sauvegarde Wii personnelle au moment du relevé.
 
 **La cause.** La Wii garde ses parties dans sa NAND, sa mémoire interne, que
 Dolphin imite avec un dossier. Un jeu Wii n'écrit pas sa partie directement
@@ -42056,9 +42057,8 @@ retrouve le sien à la reprise. Mario Party 9 : « Creating save data » au
 premier départ, « Loading save data » à la reprise, pour chacune. Le
 GameCube et la partie commune écrivent comme avant. Le worker d'avant,
 relancé en jumeau, montre l'erreur à nouveau. Un seul défaut réintroduit est
-vu rouge dans le labo et pas par un essai : la ligne qui passe le réglage à
-Dolphin, retirée. Aucun essai Rust ne fait tourner la partie du worker qui
-lance Docker.
+vu rouge dans ce labo seulement : la ligne qui passe le réglage à Dolphin,
+retirée. La seconde relecture a ajouté un essai du lancement par le worker.
 
 **Ce qui change pour un joueur, et ce qui n'est pas prouvé.** Chaque partie
 d'une sauvegarde Wii personnelle part d'une console neuve. Elle ne voit ni
@@ -42067,6 +42067,24 @@ trouve la sauvegarde d'un autre), ni les Mii de la salle, dont aucune salle
 de production n'a. Pendant une partie, et après un worker tué net, son
 emplacement porte encore la NAND de Dolphin, et la fiche la compte comme
 écrite ; la partie suivante de cette sauvegarde la range.
+
+### 8 décembre 2026, le soir : refuser une partie quand sa sauvegarde ne peut pas s'ouvrir
+
+Lors de la seconde relecture, le worker a reçu le chemin d'une NAND
+personnelle contenant le signe `=`. Le réglage de Dolphin l'a refusé. Le
+worker a quand même lancé le jeu, qui pouvait alors écrire dans la partie
+commune de la salle. Lors du labo du matin, retirer le réglage exprès avait
+déjà produit une écriture dans « nouvelle partie » à la place du n°3.
+
+Si le worker ne peut pas préparer la sauvegarde personnelle, la salle
+retourne à son menu et libère la sauvegarde. Un fichier qui désigne la
+sauvegarde mais ne se lit pas provoque le même retour au menu. Les anciennes
+salles dépourvues de ce fichier gardent le comportement prévu pour elles.
+Un essai passe par le vrai lancement du worker et relève ce qu'il transmet
+au programme qu'il démarre. Il vérifie une création et une reprise du n°2,
+puis le refus du chemin inutilisable. Un autre essai démarre le lanceur de
+manettes avec quatre périphériques simulés. Il vérifie que le fichier
+apparaît entier avant que le lanceur accepte la moindre commande.
 
 ## 12. Glossaire complet
 

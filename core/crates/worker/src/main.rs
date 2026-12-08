@@ -452,13 +452,17 @@ fn chosen_person(session_dir: &Path) -> Option<String> {
 ///
 /// Absent, c'est `0`, le défaut d'avant les numéros: une partie neuve, ou le
 /// n°1 de qui a lancé. Présent, il se lit comme le champ de la ligne de
-/// lancement, sans retirer de blanc: le worker l'écrit sans. Ce que
-/// [`kept`] ne lit pas (un lien, un tube, un fichier trop gros) compte pour
-/// absent, comme pour chaque choix retenu, et comme `Together::undo` le remet.
+/// lancement, sans retirer de blanc: le worker l'écrit sans. Un nom présent
+/// que [`kept`] ne peut pas lire fait refuser le démarrage.
 fn chosen_save(session_dir: &Path, person: Option<&str>) -> Result<ChosenSave, &'static str> {
     let choice = match kept(session_dir, SAVE_CHOICE) {
-        None => SaveChoice::New(SaveNumber::FIRST),
         Some(text) => SaveChoice::parse(&text).map_err(|_| "chosen-save est abîmé")?,
+        None => match std::fs::symlink_metadata(session_dir.join(SAVE_CHOICE)) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                SaveChoice::New(SaveNumber::FIRST)
+            }
+            _ => return Err("chosen-save est illisible"),
+        },
     };
     let folder =
         saves::folder_for(choice, person).ok_or("un numéro de sauvegarde sans personne")?;
@@ -496,14 +500,14 @@ fn say_why_not(begun: &nel3ab_emulator::personal::Begun, choice: SaveChoice) {
 /// mettait `/tmp` et les données du titre sur deux montages, et aucune partie
 /// Wii personnelle ne s'écrivait (EXDEV, 8 décembre 2026).
 ///
-/// Un échec est tracé et n'arrête pas la salle: on jouera alors sur ce que
-/// Dolphin trouve, ce qui est moins bien mais reste une salle qui marche.
+/// Un échec remonte à la salle. Une partie personnelle ne peut pas démarrer
+/// sans ce réglage ou sans sa carte: Dolphin pourrait écrire ailleurs.
 fn prepare_saves(
     session_dir: &Path,
     rom: &Path,
     disc: &nel3ab_emulator::Disc,
     save: &ChosenSave,
-) -> Option<nel3ab_emulator::ConfigOverride> {
+) -> Result<Option<nel3ab_emulator::ConfigOverride>, nel3ab_emulator::EmulatorError> {
     let file = rom
         .file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
@@ -525,7 +529,7 @@ fn prepare_saves(
     // jeu Wii, la NAND entière la suit: le titre n'y sert pas, donc un disque
     // muet y a aussi sa partie.
     let personal = save.folder.starts_with("joueur-");
-    let posed = match (disc.console, disc.title.as_deref(), personal) {
+    let nand = match (disc.console, disc.title.as_deref(), personal) {
         (nel3ab_emulator::Console::Wii, _, true) => {
             nel3ab_emulator::nand::root_override(&dir).map(Some)
         }
@@ -533,23 +537,15 @@ fn prepare_saves(
             saves::point_nand_at(session_dir, title, &dir).map(|()| None)
         }
         _ => saves::point_card_at(session_dir, &dir).map(|()| None),
-    };
-    match posed {
-        Ok(nand) => {
-            tracing::info!(
-                slot = save.folder,
-                choice = %save.choice,
-                path = %dir.display(),
-                nand = nand.is_some(),
-                "les sauvegardes de ce jeu sont en place"
-            );
-            nand
-        }
-        Err(error) => {
-            tracing::warn!(%error, "les sauvegardes n'ont pas pu être préparées");
-            None
-        }
-    }
+    }?;
+    tracing::info!(
+        slot = save.folder,
+        choice = %save.choice,
+        path = %dir.display(),
+        nand = nand.is_some(),
+        "les sauvegardes de ce jeu sont en place"
+    );
+    Ok(nand)
 }
 
 /// What a byte count over a period is worth on a link, in megabits per second.
@@ -1468,7 +1464,7 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
         return Ok(server.room_closing());
     }
     nel3ab_emulator::personal::clear_mount(&settings.session_dir)?;
-    let _personal_save = if save.folder.starts_with("joueur-") {
+    let personal_save = if save.folder.starts_with("joueur-") {
         let file = rom
             .file_name()
             .context("ROM filename missing")?
@@ -1501,7 +1497,28 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
     } else {
         None
     };
-    let nand = prepare_saves(&settings.session_dir, &rom, &disc, &save);
+    let nand = match prepare_saves(&settings.session_dir, &rom, &disc, &save) {
+        Ok(nand) => nand,
+        Err(error) if personal_save.is_some() => {
+            tracing::warn!(
+                %error,
+                "la sauvegarde personnelle n'a pas pu être préparée: la salle reste sur son menu"
+            );
+            nel3ab_emulator::playback::Playback::Idle.store(&settings.session_dir)?;
+            nel3ab_emulator::personal::clear_mount(&settings.session_dir)?;
+            drop(personal_save);
+            return Ok(servir_sans_jeu(
+                &server,
+                stopping,
+                &library,
+                &settings.session_dir,
+            ));
+        }
+        Err(error) => {
+            tracing::warn!(%error, "les sauvegardes n'ont pas pu être préparées");
+            None
+        }
+    };
 
     // La NAND est balayée AVANT de démarrer l'émulateur.
     //
@@ -3237,6 +3254,187 @@ mod tests {
             == nel3ab_emulator::playback::Playback::Idle
     }
 
+    fn executable(dir: &Path, name: &str, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    }
+
+    fn wii_room(root: &Path, session: &str) -> super::Settings {
+        let games = root.join("games");
+        let session_dir = root.join(session);
+        std::fs::create_dir(&games).unwrap();
+        std::fs::create_dir(&session_dir).unwrap();
+        let rom = games.join("Kart.rvz");
+        std::fs::write(&rom, []).unwrap();
+        super::Settings {
+            rom,
+            rom_dirs: vec![games],
+            dolphin: executable(
+                root,
+                "dolphin",
+                "printf '%s\\n' \"$@\" > \"$4/dolphin-args\"\nexit 31",
+            ),
+            dolphin_tool: executable(
+                root,
+                "dolphin-tool",
+                "test \"$1\" = header || exit 1\nprintf 'Title ID: 00010004524d4350\\n'",
+            ),
+            art_dir: root.join("art"),
+            library_file: session_dir.join("catalogue.json"),
+            personal_save_root: root.join("personal"),
+            switch_lock: root.join("switch.lock"),
+            session_dir,
+            bind: "127.0.0.1:0".parse().unwrap(),
+            control_bind: "127.0.0.1:0".parse().unwrap(),
+            render_node: root.join("no-gpu"),
+            players: super::PlayerSlot::new(1).unwrap(),
+            banc_clip: None,
+        }
+    }
+
+    fn run_wii_room(settings: &super::Settings, stop_on_menu: bool) -> super::Result<bool> {
+        use nel3ab_emulator::playback::Playback;
+
+        let stopping = Arc::new(AtomicBool::new(false));
+        let (finished, wait) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            let stop = &stopping;
+            scope.spawn(move || {
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                while std::time::Instant::now() < deadline {
+                    if stop_on_menu
+                        && Playback::read(&settings.session_dir).ok() == Some(Playback::Idle)
+                    {
+                        break;
+                    }
+                    if wait
+                        .recv_timeout(Duration::from_millis(10))
+                        .is_err_and(|error| {
+                            error == std::sync::mpsc::RecvTimeoutError::Disconnected
+                        })
+                    {
+                        return;
+                    }
+                }
+                stop.store(true, Ordering::Relaxed);
+            });
+            let result = super::run(settings, &stopping);
+            drop(finished);
+            result
+        })
+    }
+
+    /// Le vrai démarrage lit l'ordre du salon et passe la bonne NAND au
+    /// processus Dolphin. Le double ne fait que noter ses arguments et sortir.
+    #[test]
+    fn a_numbered_open_order_runs_dolphin_with_that_saves_nand() {
+        for field in ["0-2", "2-2"] {
+            let root = tempfile::tempdir().unwrap();
+            let settings = wii_room(root.path(), "session");
+            let session = &settings.session_dir;
+            let person = "ana@labo.invalid";
+            let key = nel3ab_emulator::saves::key("Kart.rvz");
+            let game = settings.personal_save_root.join(&key);
+            let first = nel3ab_emulator::saves::folder_for(RESUME_FIRST, Some(person)).unwrap();
+            let second =
+                nel3ab_emulator::saves::folder_for(numbered(true, 2), Some(person)).unwrap();
+            std::fs::create_dir_all(game.join(&first)).unwrap();
+            std::fs::write(game.join(&first).join("progress"), "save 1").unwrap();
+            if field == "2-2" {
+                std::fs::create_dir_all(game.join(&second)).unwrap();
+                std::fs::write(game.join(&second).join("progress"), "save 2").unwrap();
+            }
+            nel3ab_emulator::playback::Playback::Idle
+                .store(session)
+                .unwrap();
+            std::fs::write(
+                session.join(nel3ab_emulator::OPEN_ORDER),
+                format!("nel3ab-ouvrir 1\nKart.rvz\n{field}\n{person}\n"),
+            )
+            .unwrap();
+
+            let error = run_wii_room(&settings, false).unwrap_err();
+
+            assert!(
+                matches!(
+                    error.downcast_ref::<nel3ab_emulator::EmulatorError>(),
+                    Some(nel3ab_emulator::EmulatorError::ExitedDuringStartup { status })
+                        if status.code() == Some(31)
+                ),
+                "{error:#}"
+            );
+            assert!(!session.join(nel3ab_emulator::OPEN_ORDER).exists());
+            assert_eq!(
+                super::kept(session, super::SAVE_CHOICE).as_deref(),
+                Some(field)
+            );
+            let args = std::fs::read_to_string(session.join("dolphin-args")).unwrap();
+            let expected = format!(
+                "Dolphin.General.NANDRootPath={}",
+                session
+                    .join("saves")
+                    .join(&key)
+                    .join(&second)
+                    .join("Wii")
+                    .display()
+            );
+            let nands: Vec<_> = args
+                .lines()
+                .filter(|arg| arg.starts_with("Dolphin.General.NANDRootPath="))
+                .collect();
+            assert_eq!(nands, [expected.as_str()]);
+            assert!(args.contains(&format!("--config\n{expected}\n")));
+            assert!(game.join(&second).is_dir());
+            assert_eq!(
+                std::fs::read_to_string(game.join(first).join("progress")).unwrap(),
+                "save 1"
+            );
+            if field == "2-2" {
+                assert_eq!(
+                    std::fs::read_to_string(game.join(second).join("progress")).unwrap(),
+                    "save 2"
+                );
+            }
+        }
+    }
+
+    /// Un chemin que Dolphin ne peut recevoir laisse la Wii sur son menu,
+    /// même quand sa NAND de salle pointe déjà sur la partie commune.
+    #[test]
+    fn a_personal_wii_save_with_an_invalid_nand_does_not_run_dolphin() {
+        use nel3ab_emulator::playback::Playback;
+
+        let root = tempfile::tempdir().unwrap();
+        let settings = wii_room(root.path(), "salle=1");
+        let session = &settings.session_dir;
+        let key = nel3ab_emulator::saves::key("Kart.rvz");
+        let shared = session.join("saves").join(key).join("neuve");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(shared.join("progress"), "partie commune").unwrap();
+        nel3ab_emulator::saves::point_nand_at(session, "00010004524d4350", &shared).unwrap();
+        std::fs::write(session.join(super::CHOICE), "Kart.rvz").unwrap();
+        std::fs::write(session.join(super::SAVE_CHOICE), "0-2").unwrap();
+        std::fs::write(session.join(super::SAVE_PERSON), "ana@labo.invalid").unwrap();
+        Playback::Playing.store(session).unwrap();
+        let result = run_wii_room(&settings, true);
+
+        assert!(result.is_ok(), "le worker a quitté son menu: {result:?}");
+        assert_eq!(Playback::read(session).unwrap(), Playback::Idle);
+        assert!(
+            !session.join("dolphin-args").exists(),
+            "Dolphin a été lancé"
+        );
+        assert!(!session.join(nel3ab_emulator::personal::MOUNT).exists());
+        assert_eq!(
+            std::fs::read_to_string(shared.join("progress")).unwrap(),
+            "partie commune"
+        );
+    }
+
     /// Une sauvegarde Wii personnelle reçoit sa NAND dans son emplacement, et
     /// la NAND de la salle n'y mène plus (labo Dolphin du 8 décembre 2026, §3).
     ///
@@ -3267,7 +3465,8 @@ mod tests {
                 choice: second,
                 folder: folder.clone(),
             },
-        );
+        )
+        .unwrap();
 
         assert_eq!(
             nand.map(|over| over.to_argument()),
@@ -3289,7 +3488,8 @@ mod tests {
                 choice: NEW_FIRST,
                 folder: "neuve".to_owned(),
             },
-        );
+        )
+        .unwrap();
         assert!(neuve.is_none());
         assert_eq!(
             std::fs::read_link(&data).unwrap(),
@@ -3307,7 +3507,8 @@ mod tests {
                 choice: second,
                 folder: folder.clone(),
             },
-        );
+        )
+        .unwrap();
         assert!(gamecube.is_none());
         assert_eq!(
             std::fs::read_link(session.path().join("GC/EUR/Card A")).unwrap(),
@@ -3338,6 +3539,44 @@ mod tests {
             assert_eq!(started.save, None, "{text:?}");
             assert!(on_the_menu(&dir), "{text:?}: le menu n'est pas retenu");
         }
+    }
+
+    #[test]
+    fn an_unreadable_chosen_save_does_not_open_save_one() {
+        for kind in ["link", "fifo", "too large", "non UTF-8"] {
+            let dir = playing_melee_with("2-3", Some("ana@labo.invalid"));
+            let save = dir.path().join(super::SAVE_CHOICE);
+            std::fs::remove_file(&save).unwrap();
+            match kind {
+                "link" => {
+                    let target = dir.path().join("other-slot");
+                    std::fs::write(&target, "2-3").unwrap();
+                    std::os::unix::fs::symlink(target, save).unwrap();
+                }
+                "fifo" => {
+                    assert!(
+                        std::process::Command::new("mkfifo")
+                            .arg(save)
+                            .status()
+                            .unwrap()
+                            .success()
+                    );
+                }
+                "too large" => std::fs::write(save, vec![b'2'; super::KEPT_MAX + 1]).unwrap(),
+                _ => std::fs::write(save, [0xff]).unwrap(),
+            }
+
+            let started = start(&dir);
+            assert!(started.idle, "{kind}: un choix illisible a lancé un jeu");
+            assert_eq!(started.save, None, "{kind}");
+            assert!(on_the_menu(&dir), "{kind}: le menu n'est pas retenu");
+        }
+
+        let legacy = playing_melee_with("0", Some("ana@labo.invalid"));
+        std::fs::remove_file(legacy.path().join(super::SAVE_CHOICE)).unwrap();
+        let started = start(&legacy);
+        assert!(!started.idle);
+        assert_eq!(started.save.unwrap().choice, NEW_FIRST);
     }
 
     /// Les jumeaux: chaque champ accepté ouvre son dossier, et un fichier

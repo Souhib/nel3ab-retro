@@ -12648,9 +12648,10 @@ comparisons).
 - A new LittleBigPlanet 2 save in layout C (D77): 1.24 GB on disk
   (1,240,133,632 bytes at the lab's end), mostly `dev_hdd0/game/NPEA00243`,
   1.1 GB that RPCS3 installs from the disc into the new slot at its first
-  start; that first start reached RPCN after 2 min 33 s. The same save 2 in
-  the room that writes the share weighed 23 MB after its first game. One
-  measurement, LittleBigPlanet 2 only.
+  start; that first start reached RPCN after 2 min 33 s. The 1.24 GB
+  reading was Bo's save 1 after a resumption. Ana's save 2, in the room
+  that writes the share, weighed 23 MB after its first game. Both readings
+  are for LittleBigPlanet 2.
 
 **Corrected** on two branches from 305c24c, each fix with its failing test
 first, its twin and its mutants seen red.
@@ -12666,9 +12667,10 @@ first, its twin and its mutants seen red.
   code of 305c24c the new test fails with the lab's very trace,
   `JSONDecodeError: Expecting value: line 1 column 1 (char 0)`. Sixteen
   mutants: N1 to N8 for the NAND (N8 red in the lab only), W1 to W3, R1,
-  R2, D1, S1 and S2 for `devices.json`, all red. `just switch-controls-test` ran the real helper
-  with this `pads.py`: `devices.json` was a regular file of root in mode
-  644, with no leftover.
+  R2, D1, S1 and S2 for `devices.json`, all red. In
+  `just switch-controls-test`, the helper with real virtual pads left a
+  regular, root-owned `devices.json` in mode 644 and no provisional file.
+  The second review tested the rename itself through the helper's entry point.
 - `chantier/sm-corrections-salon`, the lobby. Defect 1: only an absent
   folder is empty; any other error raises `DossierIllisible`, so `begin`
   and the launch answer `DOSSIER_INCONNU`, the strict list answers 503
@@ -12749,9 +12751,9 @@ inactive); Jellyfin from 0.00 to 2.99 % of a core during the gate, up to
 20.09 % during the red controls, not touched; load average up to 7.39, CPU
 pressure avg10 up to 29.6 %. The red controls are not timing proofs.
 
-**What remains.**
+**What remained before the second review.**
 
-- Defect 8: the worker's numbered open order still has no test of its own;
+- Defect 8: the worker's numbered open order had no test of its own;
   no page calls that route yet.
 - Defect 12, as recorded.
 - The reason of a worker's refusal (the person's lock, a missing save, the
@@ -12787,3 +12789,31 @@ fields (`lancement.numero`, `numero_prepare`, `demarrage_rate`, the launch
 identifier of `booting`) are absent from a lobby of before, and the new page
 then does what it did: save 1 when the list does not number, and the loading
 screen of before.
+
+#### D86, second review, 2026-12-08: a personal Dolphin save cannot fall back to the room's save
+
+The review of 43618d1 reproduced a personal Wii launch in a session path
+containing `=`. The worker refused the value because Dolphin would cut
+the path at that character. It logged the failed preparation and still
+launched Dolphin, which could use the room's NAND. In the earlier lab,
+removing the argument also sent the personal save's write to the room's
+shared slot. A failure to prepare a personal Dolphin save now keeps the
+room on its menu, clears the mount
+receipt and releases the person's lock before waiting. A shared save keeps
+its previous handling. The worker also refuses a present but unreadable
+`chosen-save`; a missing file still uses the default for older sessions.
+
+The tests follow the worker's launch path through a process that records
+Dolphin's arguments. Opening on `0-2` and `2-2` passes the second save's
+exact NAND path. An invalid NAND path keeps the room on its menu with the
+common save intact. The two real Wii games that proved saving and resuming ran in
+the earlier lab. The helper's entry point is also tested with simulated
+input devices, checking the complete list at the rename and before
+serving commands.
+
+The whole local gate passed from 21:17:15 to 21:52:59 UTC (35 min 44 s),
+with 186 Chrome steps. Removing the NAND argument or dropping the number
+from an open order each failed the new worker test. Restoring the direct
+write of `devices.json` in the helper's entry point failed the atomic
+publication test. The tests of the bad NAND path and unreadable save
+choice also failed before their respective corrections.

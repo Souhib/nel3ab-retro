@@ -28,8 +28,9 @@ pub struct Personal {
 /// Released: a save Dolphin played is tidied first, while its lock is still
 /// held (the fields, the lock among them, drop after this body).
 ///
-/// The worker declares the save before Dolphin's session, so the session
-/// stops its container first and nothing writes the NAND while it is tidied.
+/// The worker drops Dolphin's session before tidying the save. The session
+/// stops the container on a normal shutdown. If the Docker client has to be
+/// killed, the container may outlive it.
 impl Drop for Personal {
     fn drop(&mut self) {
         if !self.dolphin {

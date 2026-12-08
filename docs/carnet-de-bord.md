@@ -41629,6 +41629,18 @@ dossier `games` passe).
 **Le pronom du propriétaire.** Deux phrases de la branche disaient « il »
 pour le propriétaire. Elles disent maintenant ce qui se fait sans pronom.
 
+**La porte.** Entière, `just --timestamp`, sur le commit de la doc 24ef58b :
+verte du premier coup en 34 min 44 s, de 01h32 à 02h07 UTC le 8 décembre,
+dont 29 min 54 s pour les épreuves Chrome, lancées parce que la branche
+touche la page, le worker et un pilote. 112 étapes passées, aucune en
+défaut, l'étape `relance-nouvelle-partie` comprise (16,1 s). `salles-dore`,
+`moteurs-test` (730 essais) et `just docs` sont verts. Les contrôles rouges
+des pilotes touchés ont rougi comme attendu : les parcours à leurs
+24 passages (2 min 41 s), la page de 567d602 comprise, les réglages à 6
+(1 min) et le cadre à 14 (8 min 50 s), ces deux-là parce qu'ils lisent le
+même banc simulé. Aucune salle de production ne tournait avant chaque travail
+lourd ; Jellyfin n'a pas été relevé.
+
 **Pas corrigé, et dit ici.** Pour une page de banc (`banc` dans sa
 connexion), le salon n'écrit pas l'identité au journal des parties, et
 `Room.lancement` dit alors « neuve » alors que le worker a reçu l'adresse :

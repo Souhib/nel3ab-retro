@@ -34,7 +34,9 @@ titre pour les six titres ; tant que ce n'est pas fait, la salle laisse chaque
 emplacement tel qu'il est et le dit au journal) ; reconstruire le worker, qui
 porte la page et prend effet à la salle suivante. Le salon ne change pas. La
 porte entière était verte la nuit du 7 au 8 (35 min 16 s, de 23h57 à 00h33
-UTC) ; celle d'après la relecture est dite dans le carnet. Pas encore vu : une
+UTC), et de nouveau après la relecture (34 min 44 s, de 01h32 à 02h07 UTC le
+8), avec les contrôles rouges des parcours, des réglages et du cadre. Pas
+encore vu : une
 vraie salle sur un emplacement personnel après la remontée, et une relance Wii
 dans une vraie soirée.
 

@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CHARGEMENT } from "../lib/mots";
 import type { Arbitre } from "../lib/scenes-salle";
 import { Booting } from "./Booting";
 import { ContexteArbitre } from "./Cadre";
@@ -62,6 +63,45 @@ describe("les gestes du chargement, par rôle (C7a)", () => {
     );
     expect(boutons()).toEqual(["Signaler"]);
     expect(screen.getByText("Sami peut le relancer ou choisir un autre jeu.")).toBeVisible();
+  });
+
+  // Labos du 8 décembre 2026 : après un refus du worker (le verrou de la
+  // personne, une Switch déjà prise) ou un plantage avant le moteur, l'écran
+  // restait sur « … démarre », puis « Aucune image en 6 min ». Le salon dit
+  // que la salle est revenue sur son menu (`demarrage_rate`) : l'écran le dit
+  // tout de suite, et propose de choisir un jeu.
+  it("quand le salon dit la salle revenue sur son menu, l'écran le dit et propose de choisir", () => {
+    const choisir = vi.fn();
+    const { unmount } = render(
+      <Booting
+        game="Mario Kart"
+        step="waiting"
+        revenu
+        choisit
+        onAutre={choisir}
+        signaler={signaler}
+      />,
+    );
+    // Sans attendre la lenteur ni le plafond : dès la première seconde.
+    expect(screen.getByText(CHARGEMENT.revenu)).toBeVisible();
+    expect(screen.queryByText(/Aucune image/)).toBeNull();
+    expect(boutons()).toEqual([CHARGEMENT.choisir, "Signaler"]);
+    expect(document.getElementById("booting")?.dataset.attente).toBe("echec");
+    act(() => screen.getByRole("button", { name: CHARGEMENT.choisir }).click());
+    expect(choisir).toHaveBeenCalledOnce();
+    unmount();
+    render(
+      <Booting game="Mario Kart" step="waiting" revenu quiChoisit="Sami" signaler={signaler} />,
+    );
+    expect(screen.getByText(CHARGEMENT.revenu)).toBeVisible();
+    expect(boutons()).toEqual(["Signaler"]);
+    expect(screen.getByText("Sami peut le relancer ou choisir un autre jeu.")).toBeVisible();
+  });
+
+  it("le jumeau : sans le mot du salon, la même attente reste paisible", () => {
+    render(<Booting game="Mario Kart" step="waiting" choisit onAutre={vi.fn()} />);
+    expect(screen.queryByText(CHARGEMENT.revenu)).toBeNull();
+    expect(boutons()).toEqual([]);
   });
 
   it("n'a plus de bouton de menu : « Menu du jeu » de la colonne l'ouvre à côté (C2)", () => {

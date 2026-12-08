@@ -135,6 +135,20 @@ def racine_adaptateur(config: Path) -> Path | None:
     un chemin absolu. Rien plutôt qu'une erreur: une Switch non configurée est
     une machine sans sauvegarde Switch.
     """
+    return _chemin_de_configuration(config, "state")
+
+
+def gabarit_adaptateur(config: Path) -> Path | None:
+    """Le dossier `template` d'une configuration d'adaptateur, ou rien.
+
+    Lu comme `state`. Seule la Switch en a un aujourd'hui: `initialise` de
+    `docker/switch-room.py` le copie dans chaque emplacement neuf.
+    """
+    return _chemin_de_configuration(config, "template")
+
+
+def _chemin_de_configuration(config: Path, cle: str) -> Path | None:
+    """Un chemin absolu que nomme une configuration d'adaptateur, ou rien."""
     try:
         if not stat.S_ISREG(os.lstat(config).st_mode):
             return None
@@ -148,11 +162,11 @@ def racine_adaptateur(config: Path) -> Path | None:
         lu = json.loads(brut)
     except ValueError:
         return None
-    etat = lu.get("state") if isinstance(lu, dict) else None
-    if not isinstance(etat, str):
+    valeur = lu.get(cle) if isinstance(lu, dict) else None
+    if not isinstance(valeur, str):
         return None
-    racine = Path(etat)
-    return racine if racine.is_absolute() else None
+    chemin = Path(valeur)
+    return chemin if chemin.is_absolute() else None
 
 
 def _dossier(chemin: Path) -> bool:
@@ -170,6 +184,38 @@ def _enfants(racine: Path) -> list[str]:
         return []
 
 
+class DossierIllisible(Exception):  # noqa: N818 - un dossier qui ne se lit pas, pas une panne du salon
+    """Un dossier de jeu, ou son `history`, qui existe et ne se liste pas.
+
+    `famille` est celle de `Trouvee` quand l'appelant la connaît: « dolphin »
+    ou le code d'une console d'adaptateur. Jamais un chemin: le journal du
+    salon et la réponse d'un 503 ne nomment que des consoles.
+    """
+
+    def __init__(self, famille: str = "") -> None:
+        super().__init__(famille)
+        self.famille = famille
+
+
+def _enfants_stricts(dossier: Path) -> list[str]:
+    """Les noms d'un dossier, ou rien s'il n'existe pas; lève pour toute autre erreur.
+
+    `_enfants` prend une erreur pour un dossier vide. Pour compter les
+    sauvegardes d'une personne, c'est faux: un dossier de jeu qui existe et
+    ne se liste pas (droit de lecture absent, EIO, EMFILE) donnait zéro
+    sauvegarde et zéro numéro, et « nouvelle partie » envoyait `0`, qui range
+    le n°1 dans `history` (relecture du 8 décembre 2026, défaut 1). Seule
+    l'absence (ENOENT, un dossier retiré entre son `lstat` et sa lecture) est
+    un dossier sans rien.
+    """
+    try:
+        return sorted(os.listdir(dossier))
+    except FileNotFoundError:
+        return []
+    except OSError as erreur:
+        raise DossierIllisible from erreur
+
+
 def racines(settings: Settings, manifeste: Manifeste = CONSOLES) -> dict[str, Path | None]:
     """Le dossier `state` de chaque console servie par un adaptateur, par son code.
 
@@ -184,6 +230,76 @@ def racines(settings: Settings, manifeste: Manifeste = CONSOLES) -> dict[str, Pa
     }
 
 
+#: Où le gabarit d'une console se pose dans un emplacement neuf, quand elle en
+#: a un. Switch: `initialise` (`docker/switch-room.py`) copie le gabarit en
+#: `data/` par `copytree`, qui garde les dates des fichiers du gabarit.
+GABARIT = {"switch": Path("data")}
+
+#: Ce qui reconnaît un fichier venu du gabarit: son chemin sous la partie, sa
+#: taille, et sa date d'écriture à la nanoseconde.
+Empreintes = Mapping[Path, tuple[int, int]]
+
+
+def gabarits(settings: Settings, manifeste: Manifeste = CONSOLES) -> dict[str, Path | None]:
+    """Le gabarit de chaque console qui en pose un (`GABARIT`), par son code."""
+    return {
+        console.code: gabarit_adaptateur(settings.configuration_adaptateur(console.config_env))
+        for console in manifeste.consoles
+        if console.config_env is not None and console.code in GABARIT
+    }
+
+
+def empreintes_du_gabarit(famille: str, gabarit: Path | None) -> dict[Path, tuple[int, int]]:
+    """Les fichiers de la partie tels que le gabarit les pose: chemin, taille, date.
+
+    Le constat 4 du labo Switch (8 décembre 2026): un emplacement né du gabarit
+    et jamais écrit par le jeu se disait « écrite le 8 septembre », la date des
+    fichiers du gabarit, et se rangeait parmi les sauvegardes écrites. Un
+    fichier de l'emplacement qui a le même chemin, la même taille et la même
+    date à la nanoseconde que celui du gabarit vient du gabarit: le jeu ne l'a
+    pas réécrit. Par `lstat`, sans suivre de lien, au plus `ENTREES_MAX`
+    entrées. Rien quand la console n'a pas de gabarit ou qu'il ne se lit pas:
+    chaque fichier compte alors, comme avant.
+
+    Pourquoi pas « plus ancien que la naissance de l'emplacement »: Python ne
+    lit pas la date de naissance d'un fichier sous Linux, et `st_ctime` bouge à
+    chaque changement d'un dossier. Une restauration (`switch-saves.py
+    restore`) copie aussi les dates: tous les fichiers d'une partie restaurée
+    seraient plus anciens que leur `st_ctime`, et elle se dirait vide.
+    """
+    if gabarit is None or famille not in GABARIT:
+        return {}
+    try:
+        sous = PARTIE[famille].relative_to(GABARIT[famille])
+    except ValueError:
+        return {}
+    racine = gabarit
+    for etage in sous.parts:
+        racine = racine / etage
+        if not _dossier(racine):
+            return {}
+    vues = 0
+    empreintes: dict[Path, tuple[int, int]] = {}
+    pile = [racine]
+    while pile:
+        courant = pile.pop()
+        try:
+            with os.scandir(courant) as entrees:
+                for entree in entrees:
+                    vues += 1
+                    if vues > ENTREES_MAX:
+                        return empreintes
+                    info = entree.stat(follow_symlinks=False)
+                    if stat.S_ISDIR(info.st_mode):
+                        pile.append(Path(entree.path))
+                    elif stat.S_ISREG(info.st_mode):
+                        relatif = Path(entree.path).relative_to(racine)
+                        empreintes[relatif] = (info.st_size, info.st_mtime_ns)
+        except OSError:
+            continue
+    return empreintes
+
+
 def _siennes(login: str, base: str, jeu: Path) -> list[tuple[int, Path]]:
     """Les sauvegardes vivantes de cette personne dans ce dossier de jeu, par numéro.
 
@@ -192,9 +308,10 @@ def _siennes(login: str, base: str, jeu: Path) -> list[tuple[int, Path]]:
     n'écrit jamais (`-s1`, `-s100`...) et le dossier d'une autre personne sont
     ignorés. `base` est le dossier n°1 de la personne, calculé une fois par
     l'appelant: chaque nom qui ne commence pas par lui est écarté sans calcul.
+    Lève `DossierIllisible` quand le dossier du jeu ne se liste pas.
     """
     trouvees: list[tuple[int, Path]] = []
-    for nom in _enfants(jeu):
+    for nom in _enfants_stricts(jeu):
         if not nom.startswith(base):
             continue
         numero = numero_du_dossier(login, nom)
@@ -203,31 +320,48 @@ def _siennes(login: str, base: str, jeu: Path) -> list[tuple[int, Path]]:
     return trouvees
 
 
-def trouver(login: str, dolphin: Path, adaptateurs: Mapping[str, Path | None]) -> list[Trouvee]:
+def trouver(
+    login: str, dolphin: Path, adaptateurs: Mapping[str, Path | None], strict: bool = False
+) -> list[Trouvee]:
     """Les sauvegardes personnelles de cette adresse, sous Dolphin et chaque racine d'adaptateur.
 
     `adaptateurs` est ce que rend `racines`. Sous chacune, seul compte un dossier
     qui a la forme du titre de SA console: un titre Switch posé sous la racine
     Xbox 360 n'est pas une partie Xbox 360. Dans chaque dossier de jeu, chaque
     sauvegarde de la personne, du n°1 au n°99 (`_siennes`).
+
+    Un dossier de jeu qui existe et ne se liste pas cache toutes les
+    sauvegardes de ce jeu. `strict` (la fiche d'un jeu, ADR D83) lève alors
+    `DossierIllisible` avec sa famille: la fiche lirait « aucune sauvegarde »
+    d'un jeu qui en a. Sans lui (le carnet), ce jeu est sauté et les autres
+    restent: le carnet montre ce qu'il trouve, comme pour une racine. Les
+    racines elles-mêmes sont jugées avant, par `liste_incomplete`.
     """
     base = dossier_personnel(login)
     if base is None:
         return []
-    trouvees: list[Trouvee] = []
-    for jeu in _enfants(dolphin):
-        if jeu.startswith(".") or not _dossier(dolphin / jeu):
-            continue
-        for numero, dossier in _siennes(login, base, dolphin / jeu):
-            trouvees.append(Trouvee("dolphin", jeu, dossier, numero))
+    jeux = [
+        ("dolphin", jeu, dolphin / jeu)
+        for jeu in _enfants(dolphin)
+        if not jeu.startswith(".") and _dossier(dolphin / jeu)
+    ]
     for famille, racine in adaptateurs.items():
         if racine is None:
             continue
-        for titre in _enfants(racine):
-            if not titre_valide(famille, titre, minuscules=True) or not _dossier(racine / titre):
-                continue
-            for numero, dossier in _siennes(login, base, racine / titre):
-                trouvees.append(Trouvee(famille, titre, dossier, numero))
+        jeux.extend(
+            (famille, titre, racine / titre)
+            for titre in _enfants(racine)
+            if titre_valide(famille, titre, minuscules=True) and _dossier(racine / titre)
+        )
+    trouvees: list[Trouvee] = []
+    for famille, nom, jeu in jeux:
+        try:
+            siennes = _siennes(login, base, jeu)
+        except DossierIllisible as illisible:
+            if strict:
+                raise DossierIllisible(famille) from illisible
+            continue
+        trouvees.extend(Trouvee(famille, nom, dossier, numero) for numero, dossier in siennes)
     return trouvees
 
 
@@ -303,6 +437,22 @@ def liste_incomplete(
     return (
         f"le salon ne lit pas le dossier des sauvegardes de: {noms}. La liste dirait "
         "« aucune sauvegarde » de jeux qui en ont une"
+    )
+
+
+def dossier_illisible(famille: str, manifeste: Manifeste = CONSOLES) -> str:
+    """Pourquoi la liste stricte refuse quand le dossier d'un jeu ne se liste pas.
+
+    La famille « dolphin » sert la GameCube et la Wii, que le dossier seul ne
+    distingue pas. Aucun chemin, aucun titre: le détail va au journal du salon.
+    """
+    if famille == "dolphin":
+        nom = "GameCube ou Wii"
+    else:
+        nom = decrite.label if (decrite := manifeste.console(famille)) else famille
+    return (
+        f"le salon ne lit pas le dossier d'un jeu de: {nom}. La liste dirait "
+        "« aucune sauvegarde » d'un jeu qui en a une"
     )
 
 
@@ -382,7 +532,8 @@ PLAFOND = 5
 def vivantes(login: str, jeu: Path) -> list[int]:
     """Les numéros des sauvegardes vivantes de cette personne dans ce dossier de jeu.
 
-    Celles que `trouver` listerait: de vrais dossiers, au nom du worker.
+    Celles que `trouver` listerait: de vrais dossiers, au nom du worker. Lève
+    `DossierIllisible` quand le dossier du jeu existe et ne se liste pas.
     """
     base = dossier_personnel(login)
     if base is None or not _dossier(jeu):
@@ -397,21 +548,23 @@ def numeros_vus(login: str, jeu: Path) -> set[int]:
     partie à un numéro, et un nom choisi resterait collé au numéro réutilisé.
     Compte donc un nom à la forme d'une sauvegarde même s'il n'est pas un vrai
     dossier (un fichier, un lien): il ne fait que sauter un numéro, jamais en
-    reprendre un. `history` est lue seulement si c'est un vrai dossier.
+    reprendre un. `history` est lue seulement si c'est un vrai dossier. Lève
+    `DossierIllisible` quand le dossier du jeu ou son `history` existe et ne
+    se liste pas: un numéro rangé qu'on ne voit pas resservirait.
     """
     base = dossier_personnel(login)
     if base is None or not _dossier(jeu):
         return set()
     vus = {
         numero
-        for nom in _enfants(jeu)
+        for nom in _enfants_stricts(jeu)
         if nom.startswith(base) and (numero := numero_du_dossier(login, nom)) is not None
     }
     historique = jeu / "history"
     if _dossier(historique):
         vus.update(
             numero
-            for nom in _enfants(historique)
+            for nom in _enfants_stricts(historique)
             if nom.startswith(base) and (numero := numero_d_archive(login, nom)) is not None
         )
     return vus
@@ -434,11 +587,11 @@ class NouvellePartieRefusee(Exception):  # noqa: N818 - un refus avec sa raison,
 def numero_de_nouvelle_partie(login: str, jeu: Path | None) -> int:
     """Le numéro qu'une « nouvelle partie » de cette personne prend dans ce jeu.
 
-    Dans l'ordre de contrats.md §3.4: le dossier du jeu doit se composer (sinon
-    `dossier_inconnu`: envoyer `0` rangerait le n°1 dans `history`, ce que la
-    réponse 1 du propriétaire exclut), le plafond (`plafond`), puis 1 + le plus
-    grand numéro déjà vu, vivant ou rangé (1 quand rien n'existe), au plus 99
-    (`numeros_epuises`). L'appelant tient le verrou de la personne
+    Dans l'ordre de contrats.md §3.4: le dossier du jeu doit se composer et se
+    lire (sinon `dossier_inconnu`: envoyer `0` rangerait le n°1 dans `history`,
+    ce que la réponse 1 du propriétaire exclut), le plafond (`plafond`), puis
+    1 + le plus grand numéro déjà vu, vivant ou rangé (1 quand rien n'existe),
+    au plus 99 (`numeros_epuises`). L'appelant tient le verrou de la personne
     (`Salons.verrou`): deux salles ne choisissent pas le même numéro.
 
     Une personne sans clé n'a pas de dossier: le worker jouera la partie neuve
@@ -448,16 +601,26 @@ def numero_de_nouvelle_partie(login: str, jeu: Path | None) -> int:
         return 1
     if jeu is None:
         raise NouvellePartieRefusee("dossier_inconnu")
-    if len(vivantes(login, jeu)) >= PLAFOND:
-        raise NouvellePartieRefusee("plafond")
-    numero = max(numeros_vus(login, jeu), default=0) + 1
+    try:
+        if len(vivantes(login, jeu)) >= PLAFOND:
+            raise NouvellePartieRefusee("plafond")
+        vus = numeros_vus(login, jeu)
+    except DossierIllisible as illisible:
+        raise NouvellePartieRefusee("dossier_inconnu") from illisible
+    numero = max(vus, default=0) + 1
     if numero > NUMERO_MAX:
         raise NouvellePartieRefusee("numeros_epuises")
     return numero
 
 
-def mesurer(trouvee: Trouvee) -> Mesure:
-    """Taille, dernière écriture, versions et copies, par `lstat` seulement."""
+def mesurer(trouvee: Trouvee, gabarit: Empreintes | None = None) -> Mesure:
+    """Taille, dernière écriture, versions et copies, par `lstat` seulement.
+
+    `gabarit`: les fichiers que le gabarit de sa console pose
+    (`empreintes_du_gabarit`). Un fichier encore tel que le gabarit l'a posé
+    compte dans la taille, pas dans la dernière écriture: un emplacement que
+    le jeu n'a jamais écrit est « encore vide ».
+    """
     octets = fichiers = vues = 0
     derniere: float | None = None
     partielle = False
@@ -488,6 +651,11 @@ def mesurer(trouvee: Trouvee) -> Mesure:
                     elif stat.S_ISREG(info.st_mode):
                         fichiers += 1
                         octets += info.st_size
+                        if gabarit and gabarit.get(Path(entree.path).relative_to(debut)) == (
+                            info.st_size,
+                            info.st_mtime_ns,
+                        ):
+                            continue
                         derniere = (
                             info.st_mtime if derniere is None else max(derniere, info.st_mtime)
                         )

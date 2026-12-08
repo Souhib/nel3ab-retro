@@ -8,8 +8,12 @@ jusqu'au 22 novembre 2026, et rien ne le disait.
 """
 
 import dataclasses
+import errno
 import importlib
 import json
+import os
+import shutil
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -19,7 +23,9 @@ from nel3ab_control.personnes import dossier_personnel
 from nel3ab_control.sauvegardes import (
     PARTIE,
     PLAFOND,
+    DossierIllisible,
     NouvellePartieRefusee,
+    empreintes_du_gabarit,
     numero_de_nouvelle_partie,
     numeros_vus,
     presence,
@@ -442,3 +448,172 @@ def test_la_reprise_d_un_numero_suit_son_dossier(tmp_path: Path) -> None:
     # Les jumeaux: le n°1 et le n°2 ne sont pas là.
     assert presence(ALICE, "gc", "Melee.iso", None, dolphin, {}) == "absente"
     assert presence(ALICE, "gc", "Melee.iso", None, dolphin, {}, numero=2) == "absente"
+
+
+# ---- Un dossier qui ne se liste pas (relecture du 8 décembre 2026, défaut 1) ----
+
+
+def _illisible(dossier: Path) -> Path:
+    """Le dossier en mode 0311: on le traverse, on ne le liste pas. La
+    précondition est affirmée, sans branche: sous root, le mode ne refuserait
+    rien, et l'essai ne prouverait rien."""
+    dossier.chmod(0o311)
+    with pytest.raises(PermissionError):
+        os.listdir(dossier)
+    return dossier
+
+
+@pytest.fixture
+def remettre(tmp_path: Path) -> Iterator[None]:
+    """Rend chaque dossier lisible à la fin, pour que pytest puisse l'effacer."""
+    yield
+    for racine, dossiers, _fichiers in os.walk(tmp_path):
+        for nom in dossiers:
+            (Path(racine) / nom).chmod(0o755)
+    tmp_path.chmod(0o755)
+
+
+@pytest.mark.parametrize("lisible", [True, False], ids=["lisible", "illisible"])
+@pytest.mark.usefixtures("remettre")
+def test_un_dossier_de_jeu_qui_ne_se_liste_pas_refuse_la_nouvelle_partie(
+    tmp_path: Path, lisible: bool
+) -> None:
+    """La reproduction de la relecture: le n°1 vivant, le dossier du jeu
+    traversable mais illisible. Le salon voyait zéro sauvegarde et zéro
+    numéro, et envoyait `0`: le worker rangeait le n°1 dans `history`, ce que
+    la réponse 1 exclut. Il refuse (`dossier_inconnu`). Le jumeau: le même
+    dossier lisible donne le n°2."""
+    jeu = tmp_path / "melee-iso"
+    _sienne(jeu, 1)
+    if lisible:
+        assert numero_de_nouvelle_partie(ALICE, jeu) == 2
+        return
+    _illisible(jeu)
+    with pytest.raises(NouvellePartieRefusee) as refus:
+        numero_de_nouvelle_partie(ALICE, jeu)
+    assert refus.value.raison == "dossier_inconnu"
+
+
+@pytest.mark.parametrize("lisible", [True, False], ids=["lisible", "illisible"])
+@pytest.mark.usefixtures("remettre")
+def test_un_dossier_de_jeu_illisible_ne_fait_pas_sauter_le_plafond(
+    tmp_path: Path, lisible: bool
+) -> None:
+    """Cinq vivantes et une archive du n°6: lisible, le plafond refuse;
+    illisible, le salon partait sur `0-7`, une sixième vivante."""
+    jeu = tmp_path / "melee-iso"
+    for numero in range(1, 6):
+        _sienne(jeu, numero)
+    un = dossier_personnel(ALICE)
+    (jeu / "history" / f"{un}-s6-1").mkdir(parents=True)
+    if not lisible:
+        _illisible(jeu)
+    with pytest.raises(NouvellePartieRefusee) as refus:
+        numero_de_nouvelle_partie(ALICE, jeu)
+    assert refus.value.raison == ("plafond" if lisible else "dossier_inconnu")
+
+
+@pytest.mark.parametrize("lisible", [True, False], ids=["lisible", "illisible"])
+@pytest.mark.usefixtures("remettre")
+def test_un_historique_illisible_ne_fait_pas_reprendre_un_numero(
+    tmp_path: Path, lisible: bool
+) -> None:
+    """Le n°1 vivant, le n°4 rangé dans un `history` illisible: le salon
+    aurait repris le n°2 alors que le n°4 a déjà servi... et le prochain
+    « 5 » aussi. Il refuse. Le jumeau: lisible, le n°5."""
+    jeu = tmp_path / "melee-iso"
+    _sienne(jeu, 1)
+    un = dossier_personnel(ALICE)
+    (jeu / "history" / f"{un}-s4-1").mkdir(parents=True)
+    if lisible:
+        assert numero_de_nouvelle_partie(ALICE, jeu) == 5
+        return
+    _illisible(jeu / "history")
+    with pytest.raises(NouvellePartieRefusee) as refus:
+        numero_de_nouvelle_partie(ALICE, jeu)
+    assert refus.value.raison == "dossier_inconnu"
+
+
+@pytest.mark.parametrize(
+    ("erreur", "attendu"),
+    [
+        pytest.param(errno.EIO, "dossier_inconnu", id="EIO"),
+        pytest.param(errno.EMFILE, "dossier_inconnu", id="EMFILE"),
+        pytest.param(errno.ENOENT, 1, id="ENOENT"),
+    ],
+)
+def test_seule_l_absence_d_un_dossier_compte_comme_vide(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, erreur: int, attendu: object
+) -> None:
+    """Toute autre erreur que l'absence refuse: une panne de disque (EIO), trop
+    de fichiers ouverts (EMFILE). Le jumeau: le dossier disparu entre son
+    `lstat` et sa lecture (ENOENT) est un jeu sans sauvegarde, le n°1."""
+    jeu = tmp_path / "melee-iso"
+    _sienne(jeu, 1)
+    vrai = os.listdir
+
+    def listdir(chemin: Path) -> list[str]:
+        if Path(chemin) == jeu:
+            raise OSError(erreur, os.strerror(erreur), str(chemin))
+        return vrai(chemin)
+
+    monkeypatch.setattr(os, "listdir", listdir)
+    if attendu == "dossier_inconnu":
+        with pytest.raises(NouvellePartieRefusee) as refus:
+            numero_de_nouvelle_partie(ALICE, jeu)
+        assert refus.value.raison == attendu
+    else:
+        assert numero_de_nouvelle_partie(ALICE, jeu) == attendu
+
+
+@pytest.mark.parametrize("famille", ["dolphin", "switch"])
+@pytest.mark.usefixtures("remettre")
+def test_trouver_strict_refuse_un_dossier_de_jeu_illisible_et_le_carnet_le_saute(
+    tmp_path: Path, famille: str
+) -> None:
+    """`trouver` listait chaque dossier de jeu et prenait un refus pour un
+    dossier vide: le n°1 d'un jeu illisible disparaissait de la fiche, qui
+    lisait « aucune sauvegarde ». Strict, il lève et nomme la famille; le
+    carnet saute ce jeu et garde les autres. Le jumeau: le même jeu lisible
+    est listé par les deux."""
+    dolphin, etat = tmp_path / "personal", tmp_path / "switch"
+    jeu = dolphin / "melee-iso" if famille == "dolphin" else etat / "0100bde00862a000"
+    autre = dolphin / "kart-iso" if famille == "dolphin" else etat / "0100152000022000"
+    _sienne(jeu, 1)
+    _sienne(autre, 2)
+    etat.mkdir(exist_ok=True)
+    dolphin.mkdir(exist_ok=True)
+    tous = sorted(
+        (une.jeu, une.numero) for une in trouver(ALICE, dolphin, {"switch": etat}, strict=True)
+    )
+    assert tous == sorted([(jeu.name, 1), (autre.name, 2)])
+
+    _illisible(jeu)
+    with pytest.raises(DossierIllisible) as illisible:
+        trouver(ALICE, dolphin, {"switch": etat}, strict=True)
+    assert illisible.value.famille == famille
+    assert [(une.jeu, une.numero) for une in trouver(ALICE, dolphin, {"switch": etat})] == [
+        (autre.name, 2)
+    ]
+
+
+def test_les_empreintes_du_gabarit_ne_suivent_pas_un_lien(tmp_path: Path) -> None:
+    """Un lien posé à la place de `bis` dans le gabarit n'est pas suivi: aucune
+    empreinte, et chaque fichier de l'emplacement date la sauvegarde, comme
+    avant. Le jumeau: le même contenu dans un vrai dossier donne ses
+    empreintes. Une console sans gabarit n'en a aucune."""
+    ailleurs = tmp_path / "ailleurs"
+    (ailleurs / "user").mkdir(parents=True)
+    (ailleurs / "user" / "imkvdb.arc").write_bytes(b"index")
+    gabarit = tmp_path / "gabarit"
+    gabarit.mkdir()
+    (gabarit / "bis").symlink_to(ailleurs, target_is_directory=True)
+    assert empreintes_du_gabarit("switch", gabarit) == {}
+    (gabarit / "bis").unlink()
+    shutil.copytree(ailleurs, gabarit / "bis")
+    info = (gabarit / "bis/user/imkvdb.arc").stat()
+    assert empreintes_du_gabarit("switch", gabarit) == {
+        Path("imkvdb.arc"): (info.st_size, info.st_mtime_ns)
+    }
+    assert empreintes_du_gabarit("x360", gabarit) == {}
+    assert empreintes_du_gabarit("switch", None) == {}

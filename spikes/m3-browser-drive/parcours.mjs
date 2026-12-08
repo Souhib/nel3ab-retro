@@ -2350,14 +2350,19 @@ const ETAPES = {
 
   /** Sauvegardes multiples (contrats §5.1, §3.5) : après le lancement d'une
    * sauvegarde numérotée, changer d'appareil Wii reprend CETTE sauvegarde.
-   * Le salon dit son numéro à la page de qui lance (`saveNumero`) : après une
+   * Le salon dit son numéro dans la salle qu'il publie à la page de qui a
+   * lancé, et à elle seule (`lancement.numero`, relecture du 8 décembre
+   * 2026, défaut 2) : la page le relit après un rechargement. Après une
    * « nouvelle partie » n°3 ou la reprise du n°2, la relance envoie
-   * `{save: 2, numero}` ; après la première sauvegarde (n°1), `{save: 2}`
-   * sans numéro. Une page qui n'a reçu aucune annonce (rechargée) face à un
-   * salon qui numérote ne sait pas laquelle : elle refuse et renvoie à la
-   * bibliothèque, au lieu de reprendre le n°1. Le cas du salon d'avant
-   * (aucun numéro, relance 2) est `relance-nouvelle-partie`. Rouge sur la
-   * page de 11c44e2, qui relance `{save: 2}` quoi que dise le salon. */
+   * `{save: 2, numero}` ; après le n°1, `{save: 2}` sans numéro ; et cela
+   * aussi quand la liste n'a pas encore répondu, qu'elle est muette, ou que
+   * la route n'a pas d'identité (les trois cas de la relecture : la page
+   * d'intégration 305c24c y relançait le n°1). Les jumeaux : sans numéro
+   * lisible d'un salon qui numérote, ou face à un salon d'avant dont la
+   * liste numérote, la page refuse et renvoie à la bibliothèque. Le cas du
+   * salon d'avant sans liste numérotée (relance 2) est
+   * `relance-nouvelle-partie`. Rouge sur la page de 11c44e2, qui relance
+   * `{save: 2}` quoi que dise le salon. */
   async "relance-numerotee"() {
     const AMI = { name: "Ami", id: "a", moi: true, seat: null, seat_pending: false };
     const SAUVEGARDES = [
@@ -2365,38 +2370,63 @@ const ETAPES = {
       { jeu: 2, numero: 2, nom: "Avec Bo", ecrite: "2026-12-07T08:00:00Z" },
       { jeu: 2, numero: 1 },
     ];
+    const lancement = (numero) => ({
+      par: AMI,
+      sauvegarde: "lanceur",
+      ...(numero === undefined ? {} : { numero }),
+    });
     const CAS = [
-      { nom: "1, sa nouvelle partie n°3", annonce: { save: "nouvelle partie", saveSlot: 0, saveNumero: 3 }, attendu: { save: 2, numero: 3 } },
-      { nom: "2, sa première sauvegarde (n°1)", annonce: { save: "nouvelle partie", saveSlot: 0, saveNumero: 1 }, attendu: { save: 2 } },
-      { nom: "3, la reprise de son n°2", annonce: { save: "la sauvegarde d'Ami", saveSlot: 2, saveNumero: 2 }, attendu: { save: 2, numero: 2 } },
-      { nom: "4, rechargée, sans annonce", annonce: null, attendu: null },
+      { nom: "1, sa nouvelle partie n°3, page rechargée", numero: 3, attendu: { save: 2, numero: 3 } },
+      { nom: "2, sa première sauvegarde (n°1)", numero: 1, attendu: { save: 2 } },
+      { nom: "3, la reprise de son n°2", numero: 2, attendu: { save: 2, numero: 2 } },
+      {
+        nom: "4, la liste pas encore lue",
+        numero: 3,
+        salle: { sauvegardesDelaiMs: 4000 },
+        avantLaListe: true,
+        attendu: { save: 2, numero: 3 },
+      },
+      { nom: "5, la liste muette", numero: 3, salle: { sauvegardes: "muettes" }, attendu: { save: 2, numero: 3 } },
+      {
+        nom: "6, la route sans identité",
+        numero: 3,
+        salle: { identite: false },
+        sansListe: true,
+        attendu: { save: 2, numero: 3 },
+      },
+      { nom: "7, un salon qui numérote sans numéro lisible", numero: null, attendu: null },
+      { nom: "8, un salon d'avant face à une liste qui numérote", numero: undefined, attendu: null },
     ];
     const defauts = [];
     for (const cas of CAS) {
       const page = await nouvelle(PC, {
-        salle: { jeu: 2, chef: "moi", sauvegardes: SAUVEGARDES, lancement: { par: AMI, sauvegarde: "lanceur" } },
+        salle: {
+          jeu: 2,
+          chef: "moi",
+          sauvegardes: SAUVEGARDES,
+          lancement: lancement(cas.numero),
+          ...(cas.salle ?? {}),
+        },
         stockage: { "nel3ab:name": "Ami", "nel3ab:pad": "1" },
       });
       await entrer(page);
       await imageEnPlace(page);
-      if (cas.annonce) {
-        banc.annoncer({ game: "Mario Kart Wii", starter: MOI, pads: { [MOI]: 1 }, ...cas.annonce });
-        if (!(await jusqua(() => page.$("#booting").then(Boolean), 3000)))
-          throw new Precondition(`${cas.nom} : l'annonce ne montre pas l'écran de chargement`);
-        banc.redemarrer();
-        if (!(await jusqua(() => page.$("#booting").then((b) => !b), 15000)))
-          throw new Precondition(`${cas.nom} : l'écran de chargement ne s'en va pas après le redémarrage`);
-        await imageEnPlace(page);
-      }
       const listes = banc.journal.listes;
       await menu(page, "manettes");
-      // La liste se relit à l'ouverture du menu : la page sait alors que le
-      // salon numérote.
-      if (!(await jusqua(() => banc.journal.listes > listes, 3000)))
-        throw new Precondition(`${cas.nom} : l'ouverture du menu ne relit pas la liste`);
-      await sleep(300);
+      if (cas.sansListe) {
+        // Sans identité sur la route, la page ne lit pas la liste : rien ne
+        // dit si le salon numérote.
+        await sleep(500);
+        if (banc.journal.listes > listes) throw new Precondition(`${cas.nom} : la page lit la liste sans identité`);
+      } else {
+        // La liste se relit à l'ouverture du menu.
+        if (!(await jusqua(() => banc.journal.listes > listes, 3000)))
+          throw new Precondition(`${cas.nom} : l'ouverture du menu ne relit pas la liste`);
+        if (!cas.avantLaListe) await sleep(300);
+      }
       const coche = await page.evaluate(() => document.querySelector("#pick-pad-1")?.checked ?? null);
       if (coche !== true) throw new Precondition(`${cas.nom} : la Wiimote n'est pas l'appareil coché (${coche})`);
+      const lues = banc.journal.listes;
       const avant = banc.journal.evenements.length;
       await cliquer(page, "label:has(#pick-pad-0)");
       const begin = () =>
@@ -2406,6 +2436,8 @@ const ETAPES = {
           .find((q) => Array.isArray(q) && q[0] === "preparation" && q[1]?.action === "begin");
       const refus = () => page.evaluate(() => document.querySelector(".n3-preparation-error")?.textContent ?? "");
       await jusqua(async () => begin() !== undefined || (await refus()) !== "", 4000);
+      if (cas.avantLaListe && banc.journal.listes !== lues)
+        throw new Precondition(`${cas.nom} : une autre lecture de la liste est partie pendant le geste`);
       const envoye = begin()?.[1];
       if (cas.attendu === null) {
         if (envoye) defauts.push(`${cas.nom} : la page relance ${JSON.stringify(envoye)} sans savoir laquelle`);
@@ -2422,6 +2454,93 @@ const ETAPES = {
       }
       await page.close();
     }
+    if (defauts.length > 0) throw new Defaut(defauts.join(" ; "));
+  },
+
+  /** D86, trou connu : la ligne de la préparation disait « Sauvegarde : ma
+   * sauvegarde » sur toutes les pages, et ne nommait pas une sauvegarde
+   * numérotée. La page de qui prépare lit le nom de la sauvegarde que le
+   * salon ne lui dit qu'à elle (`numero_prepare`), les autres « la
+   * sauvegarde de … ». Les jumeaux : la même préparation sans numéro (un
+   * salon d'avant) garde « ma sauvegarde » ; une nouvelle partie garde son
+   * mot. Rouge sur la page d'intégration 305c24c. */
+  async "preparation-numerotee"() {
+    const SAUVEGARDES = [
+      { jeu: 2, numero: 3, nom: "Run 100 %", ecrite: "2026-12-07T20:00:00Z" },
+      { jeu: 2, numero: 1 },
+    ];
+    const reprise = (starter) => ({ ...preparation(2, [1, 0], false), save: 2, starter });
+    const CAS = [
+      { nom: "qui prépare, son n°3", salle: { preparation: reprise(MOI), numeroPrepare: 3 }, attendu: "Wii · Sauvegarde : Run 100 %" },
+      { nom: "qui prépare, son n°1", salle: { preparation: reprise(MOI), numeroPrepare: 1 }, attendu: "Wii · Sauvegarde : Sauvegarde 1" },
+      { nom: "un autre", salle: { preparation: reprise(BO), chef: "bo" }, attendu: "Wii · Sauvegarde : la sauvegarde de Bo" },
+      { nom: "qui prépare, salon d'avant", salle: { preparation: reprise(MOI) }, attendu: "Wii · Sauvegarde : ma sauvegarde" },
+      { nom: "une nouvelle partie", salle: { preparation: preparation(2, [1, 0], false) }, attendu: "Wii · Sauvegarde : nouvelle partie" },
+    ];
+    const defauts = [];
+    for (const cas of CAS) {
+      const page = await nouvelle(PC, {
+        salle: { jeu: 2, bo: true, chef: "moi", sauvegardes: SAUVEGARDES, ...cas.salle },
+      });
+      await entrer(page);
+      if (!(await jusqua(() => page.$("#preparation").then(Boolean), 8000)))
+        throw new Precondition(`${cas.nom} : la préparation ne se montre pas`);
+      // La ligne se nomme quand la liste a répondu : la page la lit à
+      // l'arrivée et à chaque ouverture.
+      const ligne = () => page.evaluate(() => document.querySelector("#preparation .n3-prep-jeu span")?.textContent ?? "");
+      if (!(await jusqua(async () => (await ligne()) === cas.attendu, 4000)))
+        defauts.push(`${cas.nom} : la ligne dit « ${await ligne()} », pas « ${cas.attendu} »`);
+      if (cas.nom === "un autre" && /Run|Sauvegarde 3/.test(await texte(page, "#preparation")))
+        defauts.push("la page d'un autre nomme la sauvegarde de qui prépare");
+      await page.close();
+    }
+    if (defauts.length > 0) throw new Defaut(defauts.join(" ; "));
+  },
+
+  /** Labos du 8 décembre 2026 : après un refus du worker (verrou de la
+   * personne, Switch prise) ou un plantage avant le moteur, l'écran de
+   * chargement restait sur « … démarre », puis « Aucune image en 6 min ».
+   * Le salon publie le lancement que le worker n'a pas démarré
+   * (`demarrage_rate`, l'identifiant que l'annonce a porté) : l'écran le dit
+   * tout de suite, et « Choisir un jeu » ouvre les jeux. Le jumeau : un
+   * autre identifiant (un lancement d'avant) ne change rien. Rouge sur la
+   * page d'intégration 305c24c. */
+  async "chargement-revenu"() {
+    const page = await nouvelle(PC, { salle: { jeu: null, chef: "moi" } });
+    await entrer(page);
+    banc.annoncer({ game: "Mario Kart Wii", save: "nouvelle partie", saveSlot: 0, starter: MOI, lancement: "a1b2c3d4e5f6" });
+    if (!(await jusqua(() => page.$("#booting").then(Boolean), 3000)))
+      throw new Precondition("l'annonce ne montre pas l'écran de chargement");
+    const ecran = () => texte(page, "#booting");
+    banc.regler({ demarrageRate: "ffffffffffff" });
+    await sleep(1500);
+    if ((await ecran()).includes("revenue sur son menu"))
+      throw new Defaut("l'échec d'un autre lancement s'affiche sur celui-ci");
+    if (!(await page.$("#booting"))) throw new Precondition("l'écran de chargement est parti sans image");
+    banc.regler({ demarrageRate: "a1b2c3d4e5f6" });
+    const defauts = [];
+    if (!(await jusqua(async () => (await ecran()).includes("Le jeu n'a pas démarré : la salle est revenue sur son menu."), 4000)))
+      defauts.push(`l'écran ne dit pas la salle revenue sur son menu (« ${await ecran()} »)`);
+    const bouton = await page.$("#bootingAutre");
+    if (!bouton) defauts.push("aucun geste pour choisir un jeu");
+    else {
+      const nom = await page.evaluate((b) => b.textContent.trim(), bouton);
+      if (nom !== "Choisir un jeu") defauts.push(`le geste dit « ${nom} »`);
+      await cliquer(page, "#bootingAutre");
+      if (!(await jusqua(() => page.$("#booting").then((b) => !b), 3000)))
+        defauts.push("« Choisir un jeu » laisse l'écran de chargement");
+      else {
+        // Le menu, ouvert sur sa rubrique Jeux, comme « Choisir un autre jeu »
+        // (`etats.mjs`, `chargement-cale`).
+        const ouvert = await page
+          .waitForSelector("#menu [role=tab][aria-selected=true]", { timeout: 3000 })
+          .then(() => page.$eval("#menu [role=tab][aria-selected=true]", (el) => el.id))
+          .catch(() => null);
+        if (ouvert !== "ray-jeux") defauts.push(`« Choisir un jeu » ouvre ${ouvert ?? "rien"}, pas les jeux`);
+      }
+    }
+    await capture(page, "chargement-revenu");
+    await page.close();
     if (defauts.length > 0) throw new Defaut(defauts.join(" ; "));
   },
 
@@ -2720,6 +2839,8 @@ const SORTES = {
   "fiche-numerotee": "bureau",
   "fiche-nom-32": "bureau",
   "relance-numerotee": "bureau",
+  "preparation-numerotee": "bureau",
+  "chargement-revenu": "bureau",
   "arrivee-sans-chargement": "bureau",
   // Au doigt, 44 px.
   "cibles-tactiles": "tenu",

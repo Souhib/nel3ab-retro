@@ -59,6 +59,13 @@ class Lancement:
     numero: int | None = None
     #: Quand le worker a pris ce lancement, sur l'horloge de la tablée.
     depuis: float = 0.0
+    #: L'empreinte de la personne dont le worker écrit la sauvegarde, ou rien
+    #: (« tout débloqué », la partie neuve commune, un chemin qui ne nomme
+    #: personne). En mémoire seulement, pour « déjà en jeu »: le worker prend
+    #: le verrou de cette personne. Ce n'est pas `par`: une page de banc lance
+    #: sous l'identité du proxy sans écrire au journal des parties (`_joueur`),
+    #: et le refus doit la voir quand même (labo Switch du 8 décembre 2026).
+    personne: str | None = None
 
     def ligne(self) -> dict[str, str | None]:
         return {"empreinte": self.par, "pseudo": self.pseudo}
@@ -232,6 +239,7 @@ class Tablee:
         jeu: JeuJoue,
         emplacement: int | None,
         numero: int | None = None,
+        personne: str | None = None,
     ) -> None:
         """Quelqu'un a lancé ce jeu, et le worker a pris l'ordre.
 
@@ -242,9 +250,16 @@ class Tablee:
         débuts de place qui suivent le portent quand la partie s'écrit dans SA
         sauvegarde. Rien, ou une sauvegarde qui n'est pas la sienne: le n°1,
         comme une ligne d'avant les numéros.
+
+        `personne` est l'identité que le worker a reçue sur la ligne, `login`
+        par défaut. Elle diffère pour une page de banc: `login` vaut rien (rien
+        au journal), et la partie s'écrit pourtant dans la sauvegarde de la
+        personne du proxy.
         """
         sauvegarde = sauvegarde_de(emplacement, login)
         numero = (numero or 1) if sauvegarde is Sauvegarde.LANCEUR else None
+        personne = login if personne is None else personne
+        verrou = sauvegarde_de(emplacement, personne) is Sauvegarde.LANCEUR
         self._generation += 1
         lancement = Lancement(
             par=empreinte(login) if login else None,
@@ -255,6 +270,7 @@ class Tablee:
             vus=self._changements,
             numero=numero,
             depuis=self._horloge(),
+            personne=empreinte(personne) if personne and verrou else None,
         )
         self._lancements[jeu.identite()] = lancement
         self._dernier = lancement

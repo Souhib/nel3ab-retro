@@ -14,6 +14,7 @@ import stat
 import unicodedata
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import ModuleType
 
 import anyio
 import httpx
@@ -2237,3 +2238,264 @@ async def test_renommer_hors_d_une_page_du_salon_est_refuse(
         )
         assert reponse.status_code == 403, reponse.text
     assert not settings.noms_sauvegardes_file.exists()
+
+
+# ---- Un dossier de jeu qui ne se liste pas (relecture du 8 décembre 2026, défaut 1) ----
+
+
+@pytest.mark.parametrize("famille", ["dolphin", "switch"])
+async def test_la_liste_stricte_refuse_un_dossier_de_jeu_que_le_salon_ne_liste_pas(
+    client: httpx.AsyncClient,
+    settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+    famille: str,
+) -> None:
+    """Le dossier du jeu traversable mais illisible (0311): `trouver` y lisait
+    zéro sauvegarde, et la fiche disait « aucune sauvegarde » d'un jeu qui a
+    son n°1, alors que 74ec223 le trouvait par son nom. La liste stricte
+    refuse (503) et nomme la console; le carnet saute ce jeu et garde
+    l'autre. Le jumeau: le même dossier lisible, les deux listes le donnent.
+    Le journal du salon ne nomme ni la personne ni un chemin."""
+    alice = "alice@example.com"
+    if famille == "dolphin":
+        catalogue_de(
+            settings, ("Melee", "gc", "Melee.iso", None), ("Mario Kart", "gc", "Kart.iso", None)
+        )
+        jeu = sauvegarde(settings, alice, "melee-iso").parent
+        sauvegarde(settings, alice, "kart-iso")
+        console, autre, detail = "gc", ["Kart.iso"], "GameCube ou Wii"
+    else:
+        catalogue_de(
+            settings,
+            ("Mario Tennis Aces", "switch", "Tennis.xci", "0100bde00862a000"),
+            ("Mario Kart 8 Deluxe", "switch", "MK8.nsp", "0100152000022000"),
+        )
+        (switch(settings, alice, "0100bde00862a000") / "data/bis/user").mkdir(parents=True)
+        (switch(settings, alice, "0100152000022000") / "data/bis/user").mkdir(parents=True)
+        jeu = switch(settings, alice, "0100bde00862a000").parent
+        console, autre, detail = "switch", ["MK8.nsp"], "Switch"
+    attendu = sorted(
+        [(console, autre), (console, ["Melee.iso"] if famille == "dolphin" else ["Tennis.xci"])]
+    )
+
+    lisible = await client.get("/api/me/sauvegardes", params={"strict": 1}, headers=ALICE)
+    code, vues = _resume(lisible)
+    assert isinstance(vues, list), vues
+    assert (code, sorted(vues)) == (200, attendu)
+
+    jeu.chmod(0o311)
+    try:
+        with pytest.raises(PermissionError):
+            os.listdir(jeu)
+        with caplog.at_level(logging.WARNING, logger="nel3ab_control"):
+            stricte = await client.get("/api/me/sauvegardes", params={"strict": 1}, headers=ALICE)
+        carnet = await client.get("/api/me/sauvegardes", headers=ALICE)
+    finally:
+        jeu.chmod(0o755)
+
+    assert stricte.status_code == 503, stricte.text
+    assert stricte.json()["detail"] == (
+        f"le salon ne lit pas le dossier d'un jeu de: {detail}. La liste dirait "
+        "« aucune sauvegarde » d'un jeu qui en a une"
+    )
+    assert _resume(carnet) == (200, [(console, autre)])
+    ecrit = " ".join(une.getMessage() for une in caplog.records)
+    assert "liste stricte des sauvegardes refusée (503)" in ecrit
+    nom = dossier_personnel(alice)
+    assert nom is not None
+    for personnel in ("alice", "@", nom, "joueur-", empreinte(alice), str(jeu)):
+        assert personnel not in ecrit, personnel
+
+
+# ---- Renommer (relecture du 8 décembre 2026, défauts 5 et 6) ----
+
+
+async def test_renommer_sans_rien_changer_ou_en_changeant_sa_casse_est_garde(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """La boîte du carnet s'ouvre remplie du nom actuel: Entrée renvoie le même
+    nom, et la sauvegarde ne doit pas se compter parmi ses propres voisines
+    (défaut 5, mutant B4 vert). Changer la casse de son propre nom aussi. Le
+    jumeau: le même nom pour une AUTRE sauvegarde du jeu reste `pris`."""
+    alice = ALICE["Tailscale-User-Login"]
+    numerotee(settings, alice, "melee-iso", 1, 1_796_000_000)
+    numerotee(settings, alice, "melee-iso", 2, 1_796_500_000)
+    (deux, un) = await liste(client, numeros="1")
+    assert (await renommer(client, deux["id"], "Run")).status_code == 200
+
+    for nom in ("Run", "RUN", "run"):
+        reponse = await renommer(client, deux["id"], nom)
+        assert (reponse.status_code, reponse.json()["nom"]) == (200, nom), reponse.text
+    pris = await renommer(client, un["id"], "Run")
+    assert (pris.status_code, pris.json()) == (409, {"detail": {"code": "pris"}})
+
+
+@pytest.mark.parametrize(
+    "nom",
+    [
+        "Sauvegarde\u00a04",
+        "Sauvegarde\u20074",
+        "Sauvegarde  4",
+        "Sauvegarde\u3000\u3000 4",
+        "Sauvegarde \uff14",
+        "\uff33\uff21\uff35\uff36\uff25\uff27\uff21\uff32\uff24\uff25 4",
+        "Sauvegarde \u0664",
+        "Sauvegarde 42",
+        "Sauvegarde 99",
+        "sauvegarde\u00a0\uff19\uff19",
+    ],
+)
+async def test_un_nom_qui_imite_un_nom_par_defaut_est_reserve(
+    client: httpx.AsyncClient, settings: Settings, nom: str
+) -> None:
+    """La règle 6 comparait après NFC et `casefold` seulement: « Sauvegarde 4 »
+    écrit avec une espace insécable, U+2007, deux espaces ou un chiffre
+    pleine chasse passait, et le n°4 né plus tard aurait eu le même nom affiché
+    (défaut 6). Les numéros jusqu'à 99, pas seulement 1 à 9 (mutant B5)."""
+    alice = ALICE["Tailscale-User-Login"]
+    numerotee(settings, alice, "melee-iso", 2, 1_796_000_000)
+    (deux,) = await liste(client, numeros="1")
+
+    reponse = await renommer(client, deux["id"], nom)
+
+    assert (reponse.status_code, reponse.json()) == (422, {"detail": {"code": "reserve"}})
+    assert not settings.noms_sauvegardes_file.exists()
+
+
+@pytest.mark.parametrize(
+    ("nom", "garde"),
+    [
+        pytest.param("Sauvegarde\u00a02", None, id="son-propre-nom-insecable"),
+        pytest.param("SAUVEGARDE \uff12", None, id="son-propre-nom-pleine-chasse"),
+        pytest.param("Sauvegarde 100", "Sauvegarde 100", id="cent"),
+        pytest.param("Sauvegarde\u00a0100", "Sauvegarde\u00a0100", id="cent-insecable"),
+        pytest.param("Sauvegarde 4b", "Sauvegarde 4b", id="pas-un-numero"),
+        pytest.param("Sauvegarde 04", "Sauvegarde 04", id="zero-devant"),
+    ],
+)
+async def test_les_jumeaux_du_nom_par_defaut_normalise(
+    client: httpx.AsyncClient, settings: Settings, nom: str, garde: str | None
+) -> None:
+    """Les jumeaux: son propre nom par défaut, même écrit autrement, retire le
+    nom (règle 5); « Sauvegarde 100 », « 4b » ou « 04 » ne sont le nom par
+    défaut d'aucun numéro et se gardent tels qu'écrits."""
+    alice = ALICE["Tailscale-User-Login"]
+    numerotee(settings, alice, "melee-iso", 2, 1_796_000_000)
+    (deux,) = await liste(client, numeros="1")
+    assert (await renommer(client, deux["id"], "Run")).status_code == 200
+
+    reponse = await renommer(client, deux["id"], nom)
+
+    assert (reponse.status_code, reponse.json()["nom"]) == (200, garde), reponse.text
+
+
+# ---- Un emplacement né du gabarit (labo Switch du 8 décembre 2026, constat 4) ----
+
+#: Le script de la salle Switch, chargé comme ses propres essais le chargent:
+#: c'est sa vraie fonction `initialise` qui pose l'emplacement.
+_SALLE_SWITCH = Path(__file__).resolve().parents[3] / "docker/switch-room.py"
+#: La date des fichiers du gabarit de production: le 8 septembre 2026.
+_GABARIT_LE = 1_788_904_049
+
+
+def _salle_switch() -> ModuleType:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("salle_switch_essai", _SALLE_SWITCH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _gabarit(settings: Settings, tmp_path: Path) -> Path:
+    """Un gabarit Switch à l'image du vrai: des métadonnées et une banque de
+    partie sous `bis/user`, un fichier hors de la partie, tous datés du
+    8 septembre. La configuration du salon le nomme, comme celle du worker."""
+    gabarit = tmp_path / "gabarit"
+    for relatif, octets in (
+        ("bis/user/saveMeta/0000000000000002/00000000.meta", b"m" * 64),
+        ("bis/user/save/0000000000000002/0/userdata.dat", b"partie du gabarit"),
+        ("bis/user/imkvdb.arc", b"index"),
+        ("Config.json", b"{}"),
+    ):
+        fichier = gabarit / relatif
+        fichier.parent.mkdir(parents=True, exist_ok=True)
+        fichier.write_bytes(octets)
+        os.utime(fichier, (_GABARIT_LE, _GABARIT_LE))
+    racine = settings.personal_save_root.parent / "etat-switch"
+    settings.switch_config.write_text(json.dumps({"state": str(racine), "template": str(gabarit)}))
+    return gabarit
+
+
+@pytest.mark.parametrize(
+    "cas", ["jamais-ecrite", "ecrite-par-le-jeu", "fichier-du-gabarit-reecrit", "sans-gabarit"]
+)
+async def test_un_emplacement_ne_du_gabarit_et_jamais_ecrit_est_encore_vide(
+    client: httpx.AsyncClient, settings: Settings, tmp_path: Path, cas: str
+) -> None:
+    """L'emplacement de Bo, né du gabarit puis planté avant le moteur, se
+    disait « écrite le 8 septembre »: `copytree` garde les dates du gabarit.
+    Les fichiers encore tels que le gabarit les a posés (chemin, taille, date
+    à la nanoseconde) ne datent plus la sauvegarde. Les jumeaux: un fichier
+    écrit par le jeu, un fichier du gabarit que le jeu réécrit à la même
+    taille, et une configuration qui ne nomme aucun gabarit (la date d'avant)."""
+    catalogue_de(settings, ("Mario Kart 8 Deluxe", "switch", "MK8.nsp", "0100152000022000"))
+    # `switch` écrit la configuration sans gabarit: le gabarit la récrit après.
+    emplacement = switch(settings, "alice@example.com", "0100152000022000")
+    gabarit = _gabarit(settings, tmp_path)
+    if cas == "sans-gabarit":
+        settings.switch_config.write_text(json.dumps({"state": str(emplacement.parent.parent)}))
+    _salle_switch().initialise(gabarit, emplacement)
+    partie = emplacement / "data/bis/user"
+    assert (partie / "imkvdb.arc").stat().st_mtime == _GABARIT_LE, "précondition: copytree"
+    if cas == "ecrite-par-le-jeu":
+        ecrit = partie / "save/0000000000000002/0/userdata.dat"
+        ecrit.write_bytes(b"le Mii")
+        os.utime(ecrit, (1_796_500_000, 1_796_500_000))
+    elif cas == "fichier-du-gabarit-reecrit":
+        reecrit = partie / "imkvdb.arc"
+        reecrit.write_bytes(b"INDEX")
+        os.utime(reecrit, (1_796_600_000, 1_796_600_000))
+
+    (vue,) = await liste(client, numeros="1")
+
+    attendu = {
+        "jamais-ecrite": None,
+        "ecrite-par-le-jeu": datetime.fromtimestamp(1_796_500_000, tz=UTC),
+        "fichier-du-gabarit-reecrit": datetime.fromtimestamp(1_796_600_000, tz=UTC),
+        "sans-gabarit": datetime.fromtimestamp(_GABARIT_LE, tz=UTC),
+    }[cas]
+    lue = vue["sauvegarde"]["derniere_ecriture"]
+    assert (datetime.fromisoformat(lue) if lue else None) == attendu, vue
+    # La taille compte toujours les fichiers du gabarit: ils sont sur le disque.
+    assert vue["sauvegarde"]["octets"] >= 64 + len(b"index")
+
+
+async def test_une_partie_restauree_garde_la_date_du_jeu(
+    client: httpx.AsyncClient, settings: Settings, tmp_path: Path
+) -> None:
+    """Le jumeau de la règle choisie: une restauration (`switch-saves.py
+    restore`) copie une partie avec ses dates. Ses fichiers sont tous plus
+    anciens que leur `st_ctime`, mais pas ceux du gabarit: la date reste celle
+    que le jeu a écrite, et la sauvegarde ne se dit pas vide."""
+    catalogue_de(settings, ("Mario Kart 8 Deluxe", "switch", "MK8.nsp", "0100152000022000"))
+    emplacement = switch(settings, "alice@example.com", "0100152000022000")
+    gabarit = _gabarit(settings, tmp_path)
+    _salle_switch().initialise(gabarit, emplacement)
+    partie = emplacement / "data/bis/user"
+    ecrit = partie / "save/0000000000000002/0/userdata.dat"
+    ecrit.write_bytes(b"le Mii")
+    os.utime(ecrit, (1_796_500_000, 1_796_500_000))
+    copie = tmp_path / "copie"
+    shutil.copytree(partie, copie)
+    shutil.rmtree(partie)
+    shutil.copytree(copie, partie)
+    assert ecrit.stat().st_ctime > ecrit.stat().st_mtime, "précondition: restaurée"
+
+    (vue,) = await liste(client, numeros="1")
+
+    lue = vue["sauvegarde"]["derniere_ecriture"]
+    assert lue is not None and datetime.fromisoformat(lue) == datetime.fromtimestamp(
+        1_796_500_000, tz=UTC
+    )

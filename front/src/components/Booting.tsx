@@ -61,6 +61,7 @@ export function Booting({
   sauvegarde = null,
   step,
   stalled = false,
+  revenu = false,
   habitude,
   choisit = false,
   quiChoisit = null,
@@ -82,6 +83,11 @@ export function Booting({
   step: Step;
   /** Vrai quand la page a cessé d'attendre: plus rien n'arrivera tout seul. */
   stalled?: boolean;
+  /** Vrai quand le salon dit que la salle est revenue sur son menu sans
+   * démarrer CE lancement (`Room.demarrage_rate`, labos du 8 décembre 2026) :
+   * un refus du worker ou un plantage avant la première image. L'écran le
+   * dit tout de suite, au lieu de compter jusqu'à « Aucune image ». */
+  revenu?: boolean;
   /** Cette page choisit le jeu : elle peut arrêter le lancement ou en
    * choisir un autre (C7a). */
   choisit?: boolean;
@@ -111,7 +117,9 @@ export function Booting({
     return () => window.clearInterval(battement);
   }, [game]);
   const mesuree = habitudeMesuree(habitude);
-  const attente = attenteDemarrage(waited, stalled, seuilLong(habitude));
+  /** Calé : la page a cessé d'attendre, ou le salon sait que rien ne viendra. */
+  const cale = stalled || revenu;
+  const attente = attenteDemarrage(waited, cale, seuilLong(habitude));
   const perdu = attente !== undefined;
 
   /* Aïn cherche le jeu (C11), une fois par jeu demandé : en entier au premier
@@ -262,14 +270,16 @@ export function Booting({
             toucher sont indiscernables d'une panne. */}
         {perdu ? (
           <p className="n3-charge-phrase">
-            {stalled
-              ? CHARGEMENT.aucuneImage(dureeSansImage(waited))
-              : mesuree
-                ? CHARGEMENT.plusLong
-                : CHARGEMENT.encore(waited)}
+            {revenu
+              ? CHARGEMENT.revenu
+              : stalled
+                ? CHARGEMENT.aucuneImage(dureeSansImage(waited))
+                : mesuree
+                  ? CHARGEMENT.plusLong
+                  : CHARGEMENT.encore(waited)}
           </p>
         ) : null}
-        {stalled && !choisit ? (
+        {cale && !choisit ? (
           <p className="n3-charge-phrase">{CHARGEMENT.relancePar(quiChoisit)}</p>
         ) : null}
         {/* Plus de bouton de menu ici (C2, 24 novembre 2026) : « Menu du jeu »
@@ -294,7 +304,11 @@ export function Booting({
                   onClick={geste === "arreter" ? onArreter : onAutre}
                 >
                   <i className="rt-ombre" aria-hidden="true" />
-                  {geste === "arreter" ? CHARGEMENT.arreter : CHARGEMENT.autre}
+                  {geste === "arreter"
+                    ? CHARGEMENT.arreter
+                    : revenu
+                      ? CHARGEMENT.choisir
+                      : CHARGEMENT.autre}
                 </button>
               ) : null,
             )}

@@ -58,9 +58,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # ces détails, jamais retirée de la liste ni remontée en erreur.
         app.state.salles = SallesController(settings, client=client, lire_places=read_seats)
         app.state.people = PeopleController(settings.state_file)
-        # Les noms des sauvegardes: rien n'est lu ici, le fichier se lit à
-        # chaque liste et s'écrit à chaque renommage (contrats.md §3.9).
+        # Les noms des sauvegardes: le fichier se lit à chaque liste et
+        # s'écrit à chaque renommage (contrats.md §3.9). Ici, seulement les
+        # provisoires qu'une écriture tuée a laissés à côté de lui.
         app.state.noms = NomsSauvegardes(settings.noms_sauvegardes_file)
+        app.state.noms.nettoyer()
         app.state.bindings = BindingsController(settings.bindings_file)
         app.state.room_bindings = RoomBindingsController(settings.room_bindings_file)
         # Les envois de jeux. Rien n'est lu ni créé ici: la quarantaine s'ouvre

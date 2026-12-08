@@ -102,8 +102,19 @@ const DEPART = {
    * 2026, relance Wii). */
   identiteSocket: true,
   /** Le lancement du jeu en cours tel que le salon le dit à cette page
-   * (`Room.lancement`, `{ par, sauvegarde }`), ou `null`. */
+   * (`Room.lancement`, `{ par, sauvegarde }`, et `numero` d'un salon qui le
+   * dit à la page de qui a lancé), ou `null`. */
   lancement: null,
+  /** Le numéro que la préparation reprend, que le salon ne dit qu'à la page
+   * de qui la prépare (`Room.numero_prepare`, 8 décembre 2026), ou `null`
+   * pour ne pas l'écrire (un salon d'avant). */
+  numeroPrepare: null,
+  /** L'identifiant du lancement que le worker n'a pas démarré
+   * (`Room.demarrage_rate`, 8 décembre 2026), ou `null` pour ne pas l'écrire. */
+  demarrageRate: null,
+  /** Combien de millisecondes la liste des sauvegardes met à répondre : une
+   * page peut agir avant (relecture du 8 décembre 2026, défaut 2). */
+  sauvegardesDelaiMs: 0,
 };
 
 export async function demarrerParcours({ port: demande, page, flux }) {
@@ -168,6 +179,8 @@ export async function demarrerParcours({ port: demande, page, flux }) {
       preparation: state.preparation,
       ...(state.partie ? { partie: state.partie } : {}),
       ...(state.lancement ? { lancement: state.lancement } : {}),
+      ...(state.numeroPrepare === null ? {} : { numero_prepare: state.numeroPrepare }),
+      ...(state.demarrageRate === null ? {} : { demarrage_rate: state.demarrageRate }),
     };
   };
 
@@ -224,8 +237,11 @@ export async function demarrerParcours({ port: demande, page, flux }) {
             )
           : json(res, []);
       const numeros = url.searchParams.get("numeros") === "1";
-      return json(
-        res,
+      const repondre = (corps) =>
+        state.sauvegardesDelaiMs > 0
+          ? setTimeout(() => json(res, corps), state.sauvegardesDelaiMs)
+          : json(res, corps);
+      return repondre(
         state.sauvegardes
           .filter((une) => typeof une === "number" || numeros || une.numero === 1)
           .map((une) =>

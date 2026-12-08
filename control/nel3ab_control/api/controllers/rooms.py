@@ -7,6 +7,7 @@ The two can disagree for a second after a reconnection, and the page believes th
 worker.
 """
 
+import secrets
 import time
 from collections.abc import Container
 from datetime import UTC, datetime
@@ -91,6 +92,11 @@ class RoomController:
         #: Les jalons de la DERNIÈRE réponse, et seulement d'elle: rien quand le
         #: worker n'a pas répondu. Voir `PartieVue`.
         self._partie: PartieVue | None = None
+        #: L'identifiant du dernier lancement accepté (`lance`), et celui du
+        #: lancement que le nouveau worker n'a pas démarré, publié aux pages
+        #: (`Room.demarrage_rate`) jusqu'au lancement suivant.
+        self._lancement_id: str | None = None
+        self._rate: str | None = None
         #: Session -> le nom sous lequel elle s'est assise, pour l'afficher.
         self._named: dict[str, str] = {}
         #: La dernière place annoncée au worker, pour ne pas le rappeler pour
@@ -167,6 +173,11 @@ class RoomController:
         return changed
 
     @property
+    def demarrage_rate(self) -> str | None:
+        """L'identifiant du lancement que le worker n'a pas démarré, ou rien (`library`)."""
+        return self._rate
+
+    @property
     def settings(self) -> Settings:
         """Les réglages, pour qui doit joindre le worker."""
         return self._settings
@@ -218,12 +229,17 @@ class RoomController:
             players if isinstance(players, int) and 1 <= players <= PADS_MAX else PADS_MAX
         )
         # Le chrono des démarrages (D05): la première image du jeu attendu.
-        self.demarrages.vu(
+        # « ailleurs »: le nouveau worker, parti après l'accord du lancement,
+        # sert son menu ou un autre jeu. Les pages qui attendent ce lancement
+        # l'apprennent par `Room.demarrage_rate` (labos du 8 décembre 2026).
+        issue = self.demarrages.vu(
             self.numero,
             running.key if running else None,
             _instant_ms(payload.get("depuis_ms")),
             _instant_ms(payload.get("image_ms")),
         )
+        if issue == "ailleurs":
+            self._rate = self._lancement_id
         games = [
             game.model_copy(update={"demarrage": habitude})
             if (habitude := self.demarrages.habituel(game.key))
@@ -242,15 +258,24 @@ class RoomController:
         jeu: JeuJoue,
         emplacement: int | None,
         numero: int | None = None,
-    ) -> None:
+        personne: str | None = None,
+    ) -> str:
         """Le worker vient d'accepter ce lancement: au journal des parties, et au chrono.
 
         Une seule entrée pour les deux chemins de lancement du salon, pour
         qu'aucun n'oublie de démarrer la mesure du démarrage (D05). `numero`:
-        celui de la sauvegarde de qui lance (`Tablee.lance`).
+        celui de la sauvegarde de qui lance; `personne`: l'identité reçue par
+        le worker, quand elle n'est pas `login` (`Tablee.lance`).
+
+        Rend l'identifiant de CE lancement, que l'annonce `booting` porte: la
+        salle le publie (`demarrage_rate`) si le nouveau worker revient sur son
+        menu sans le démarrer, et une page ne confond pas deux lancements.
         """
-        self.tablee.lance(login, pseudo, jeu, emplacement, numero)
+        self.tablee.lance(login, pseudo, jeu, emplacement, numero, personne)
         self.demarrages.lance(self.numero, jeu.cle, jeu.console)
+        self._lancement_id = secrets.token_hex(6)
+        self._rate = None
+        return self._lancement_id
 
     def dernier_jeu(self, library: list[Game]) -> DernierJeu | None:
         """Le dernier jeu lancé dans CETTE salle, d'après son dossier.
@@ -271,7 +296,7 @@ class RoomController:
         lancement = self.tablee.lancement_courant()
         if lancement is None:
             return None
-        return LancementVu(
+        vu = LancementVu(
             par=Person(
                 name=lancement.pseudo or "quelqu'un",
                 id=people.repere(lancement.login) if people and lancement.login else None,
@@ -280,6 +305,10 @@ class RoomController:
             ),
             sauvegarde=lancement.sauvegarde.value,
         )
+        # Le numéro reste privé ici: `Room.vue_par` le pose pour la page de
+        # qui a lancé, et pour elle seule (réponse 6 du propriétaire).
+        vu._numero = lancement.numero
+        return vu
 
     def known_game(self) -> str | None:
         """Le jeu qui tourne, d'après la DERNIÈRE réponse du worker.
@@ -586,7 +615,7 @@ class RoomController:
             ),
         ):
             self.preparation = None
-        return Room(
+        room = Room(
             preparation=self.preparation,
             name=self._settings.room_name,
             game=running,
@@ -620,7 +649,16 @@ class RoomController:
             ],
             ask_lasts=ASK_LASTS,
             media_url=self._settings.worker_public_url,
+            demarrage_rate=self._rate,
         )
+        # Le numéro que la préparation reprend, pour la seule page de qui la
+        # prépare (`Room.vue_par`): ni la préparation ni la salle publiées ne
+        # le portent (contrats.md §3.6).
+        prepare = self.preparation
+        if prepare is not None and prepare.save == 2 and prepare.par and people:
+            repere = people.repere(prepare.par)
+            room._preparation_de = (repere, prepare.numero) if repere else None
+        return room
 
 
 def _dernier(retenu: JeuRetenu | None, library: list[Game]) -> DernierJeu | None:

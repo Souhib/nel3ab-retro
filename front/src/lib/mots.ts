@@ -1381,6 +1381,11 @@ export const PREPARATION = {
   quelquun: "Quelqu'un",
   /** La ligne du jeu, sous le titre. */
   sauvegarde: (slot: string) => `Sauvegarde : ${slot}`,
+  /** « ma sauvegarde » de qui lance, sur la page des autres : sans nom ni
+   * numéro (réponse 6 du propriétaire des sauvegardes multiples). Sans le nom
+   * de qui lance, la phrase ne l'invente pas. */
+  saSauvegarde: (nom: string | null) =>
+    nom ? `la sauvegarde ${de(nom)}` : "la sauvegarde de qui lance",
   avecQuoi: "Avec quoi joues-tu ?",
   appareil: (nom: string) => `Ton appareil : ${nom}`,
   essayer: "Essayer mes touches",
@@ -1414,6 +1419,12 @@ export const CHARGEMENT = {
   encore: (s: number) => `Le jeu démarre encore, depuis ${s} s.`,
   /** Calé : aucune image depuis le lancement (C4). */
   aucuneImage: (duree: string) => `Aucune image en ${duree}.`,
+  /** Le salon dit que le nouveau worker sert son menu sans avoir démarré ce
+   * jeu (`demarrage_rate`, labos du 8 décembre 2026) : un refus du worker ou
+   * un plantage avant la première image. Le salon ne sait pas lequel. */
+  revenu: "Le jeu n'a pas démarré : la salle est revenue sur son menu.",
+  /** Le geste de qui choisit, la salle revenue sur son menu. */
+  choisir: "Choisir un jeu",
   /** À qui ne choisit pas le jeu, quand il n'a pas démarré (C7a). */
   relancePar: (nom: string | null) =>
     `${nom ?? "Qui choisit le jeu"} peut le relancer ou choisir un autre jeu.`,

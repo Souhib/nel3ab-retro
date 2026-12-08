@@ -535,6 +535,12 @@ export type LancementVu = {
      * « lanceur »: la sauvegarde personnelle de qui a lancé; « commune »: tout débloqué, à tout le monde; « neuve »: la partie neuve partagée (lancement sans identité); « inconnue »: lancé par un chemin qui ne dit pas la sauvegarde.
      */
     sauvegarde: 'lanceur' | 'commune' | 'neuve' | 'inconnue';
+    /**
+     * Numero
+     *
+     * Le numéro de la sauvegarde où le jeu écrit, de 1 à 99, quand c'est « lanceur ». Seulement sur la page de qui a lancé (`par.moi`): les autres ne voient ni le nom ni le numéro d'une sauvegarde (réponse 6 du propriétaire). Une page rechargée y relit la sauvegarde qu'une relance doit reprendre. Rien partout ailleurs.
+     */
+    numero?: number | null;
 };
 
 /**
@@ -1002,6 +1008,18 @@ export type Room = {
      * Where the browser opens its own video, sound and pad sockets. Empty means the page's own origin.
      */
     media_url: string;
+    /**
+     * Demarrage Rate
+     *
+     * L'identifiant du dernier lancement (`lancement` de l'annonce `booting`) que le worker n'a pas démarré: son nouveau processus, parti après l'accord, sert son menu ou un autre jeu (un refus du worker, ou un plantage avant la première image). La page qui attend ce lancement le dit et propose de choisir un jeu. Ne dit pas pourquoi: le worker ne publie pas la raison. Rien jusqu'à un tel échec, et de nouveau rien au lancement suivant.
+     */
+    demarrage_rate?: string | null;
+    /**
+     * Numero Prepare
+     *
+     * Le numéro de la sauvegarde que la préparation ouverte reprend (« ma sauvegarde », `save` 2), seulement sur la page de qui la prépare: elle y nomme sa sauvegarde. Rien pour les autres pages, pour une nouvelle partie (le salon choisit son numéro au lancement) et sans préparation. La préparation elle-même ne le porte jamais.
+     */
+    numero_prepare?: number | null;
 };
 
 /**
@@ -1430,7 +1448,7 @@ export type ReadMySavesErrors = {
      */
     422: HttpValidationError;
     /**
-     * Avec `strict`: le salon ne lit pas la racine des sauvegardes d'une console de la bibliothèque, ou ne lit aucune bibliothèque. Le détail nomme la console.
+     * Avec `strict`: le salon ne lit pas la racine des sauvegardes d'une console de la bibliothèque, ne lit aucune bibliothèque, ou ne liste pas le dossier d'un jeu. Le détail nomme la console.
      */
     503: unknown;
 };

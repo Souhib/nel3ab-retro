@@ -9,6 +9,8 @@ quel que soit le masque du processus.
 
 import json
 import os
+import signal
+import subprocess
 import sys
 import threading
 from collections.abc import Iterator
@@ -17,6 +19,7 @@ from pathlib import Path
 import anyio
 import httpx
 import pytest
+from anyio import to_thread
 from asgi_lifespan import LifespanManager
 
 from nel3ab_control import noms_sauvegardes
@@ -177,3 +180,113 @@ async def test_deux_renommages_simultanes_gardent_les_deux_noms(tmp_path: Path) 
             groupe.start_soon(nommer, numero)
 
     assert noms.de(qui) == {f"dolphin/melee-iso/{n}": f"Nom {n}" for n in range(1, 11)}
+
+
+# ---- Une écriture interrompue (relecture du 8 décembre 2026, défaut 7) ----
+
+
+def _provisoires(dossier: Path) -> list[str]:
+    return sorted(nom.name for nom in dossier.iterdir() if nom.name.startswith(".noms.json."))
+
+
+@pytest.mark.parametrize(
+    ("appel", "erreur"),
+    [
+        pytest.param("write", KeyboardInterrupt, id="write-interrompu"),
+        pytest.param("fsync", OSError, id="fsync-en-erreur"),
+        pytest.param("replace", OSError, id="replace-en-erreur"),
+    ],
+)
+def test_une_ecriture_interrompue_ne_laisse_ni_provisoire_ni_fichier_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, appel: str, erreur: type[BaseException]
+) -> None:
+    """Après la création du provisoire: une interruption (Ctrl+C, l'arrêt du
+    salon) ou une erreur du disque retire le provisoire, et le fichier d'avant
+    reste. Seul l'échec à la création était essayé (mutant B6 vert)."""
+    fichier = tmp_path / "noms.json"
+    noms_sauvegardes.ecrire(fichier, {"a" * 64: {"dolphin/melee-iso/2": "Avant"}})
+    avant = fichier.read_bytes()
+    vrai = getattr(os, appel)
+    vus: list[str] = []
+
+    def casse(*args: object, **kwargs: object) -> object:
+        vus.append(appel)
+        # La précondition: le provisoire existe au moment de l'interruption.
+        assert _provisoires(tmp_path) != []
+        raise erreur("interrompu")
+
+    monkeypatch.setattr(os, appel, casse)
+    with pytest.raises(erreur):
+        noms_sauvegardes.ecrire(fichier, {"a" * 64: {"dolphin/melee-iso/2": "Après"}})
+    monkeypatch.setattr(os, appel, vrai)
+    assert vus == [appel]
+    assert _provisoires(tmp_path) == []
+    assert fichier.read_bytes() == avant
+
+
+#: L'enfant qui écrit le fichier des noms et que l'essai tue entre la
+#: création du provisoire et `os.replace`, comme un SIGKILL du salon.
+ENFANT = """
+import os, sys, time
+from pathlib import Path
+from nel3ab_control import noms_sauvegardes
+
+def attendre(*_args):
+    print("pret", flush=True)
+    time.sleep(60)
+
+os.replace = attendre
+noms_sauvegardes.ecrire(Path(sys.argv[1]), {"a" * 64: {"dolphin/melee-iso/2": "Tué"}})
+"""
+
+
+def _tuer_pendant_l_ecriture(script: Path, fichier: Path) -> None:
+    """Lance l'enfant, attend qu'il tienne son provisoire, et le tue (SIGKILL)."""
+    enfant = subprocess.Popen(  # noqa: S603 - l'interpréteur de l'essai, un script de l'essai
+        [sys.executable, str(script), str(fichier)],
+        stdout=subprocess.PIPE,
+        cwd=Path(__file__).resolve().parents[1],
+    )
+    try:
+        assert enfant.stdout is not None
+        assert enfant.stdout.readline() == b"pret\n"
+    finally:
+        enfant.send_signal(signal.SIGKILL)
+        enfant.wait(10)
+
+
+async def test_un_provisoire_laisse_par_un_salon_tue_est_retire_au_depart(
+    tmp_path: Path,
+) -> None:
+    """Un SIGKILL entre la création du provisoire et `os.replace` le laissait
+    pour toujours: rien ne le retirait. Le salon le retire à son départ.
+    Les jumeaux restent: un fichier qui n'a pas la forme du provisoire, un
+    dossier et un lien qui l'ont."""
+    etat = tmp_path / "etat"
+    etat.mkdir()
+    fichier = etat / "sauvegardes-noms.json"
+    script = tmp_path / "enfant.py"
+    script.write_text(ENFANT, encoding="utf-8")
+    await to_thread.run_sync(_tuer_pendant_l_ecriture, script, fichier)
+    laisses = [nom.name for nom in etat.iterdir() if nom.name.startswith(".sauvegardes-noms.json.")]
+    assert len(laisses) == 1, laisses
+    (etat / ".sauvegardes-noms.json.bak").write_text("garde")
+    (etat / ".sauvegardes-noms.json.0123456789ab").mkdir()
+    ailleurs = tmp_path / "ailleurs"
+    ailleurs.write_text("cible")
+    (etat / ".sauvegardes-noms.json.ba9876543210").symlink_to(ailleurs)
+
+    settings = Settings(
+        state_file=tmp_path / "people.json",
+        journal_dir=tmp_path / "sessions",
+        noms_sauvegardes_file=fichier,
+    )
+    async with LifespanManager(create_app(settings)):
+        pass
+
+    assert sorted(nom.name for nom in etat.iterdir()) == [
+        ".sauvegardes-noms.json.0123456789ab",
+        ".sauvegardes-noms.json.ba9876543210",
+        ".sauvegardes-noms.json.bak",
+    ]
+    assert ailleurs.read_text() == "cible"

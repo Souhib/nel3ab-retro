@@ -7,7 +7,7 @@ from fastapi import APIRouter, Body, HTTPException, status
 
 from nel3ab_control.api.controllers.salles import PresencesDuSalon, SurUnJeu
 from nel3ab_control.api.schemas.salle import OuvrirSalle, Salle
-from nel3ab_control.api.ws.handlers import REFUS_NOUVELLE
+from nel3ab_control.api.ws.handlers import DEJA_EN_JEU, REFUS_NOUVELLE, deja_en_jeu_par_cle
 from nel3ab_control.dependencies import CallerDep, PeopleDep, SallesDep, SalonsDep, SettingsDep
 from nel3ab_control.parties import JeuJoue
 from nel3ab_control.personnes import empreinte
@@ -41,6 +41,7 @@ async def open_salle(
     caller: CallerDep,
     people: PeopleDep,
     salons: SalonsDep,
+    settings: SettingsDep,
     demande: Annotated[OuvrirSalle | None, Body()] = None,
 ) -> Salle:
     """Ouvre la salle demandée, ou le premier emplacement libre, ou refuse.
@@ -74,6 +75,17 @@ async def open_salle(
     # Le verrou de la personne, comme un lancement de la socket: le numéro
     # d'une partie neuve se choisit sous lui (contrats.md §3.4, §3.8).
     async with salons.verrou(empreinte(login)) if sur else nullcontext():
+        # La même personne joue déjà ce jeu ailleurs, sur une de ses
+        # sauvegardes: le refus de `begin`, avec sa phrase. Sans lui, le verrou
+        # du worker laissait la salle ouverte sur son menu sans un mot.
+        if sur and (
+            ailleurs := await deja_en_jeu_par_cle(
+                salons, (demande.numero if demande else None) or 0, settings, login, sur.cle
+            )
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=DEJA_EN_JEU.format(n=ailleurs)
+            )
         try:
             ouverte = await salles.ouvrir(demande.numero if demande else None, sur)
         except NouvellePartieRefusee as refus:

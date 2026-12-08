@@ -23,9 +23,21 @@ les relisent; changer l'un des deux calculs fait échouer l'un des deux essais.
   plus les séparateurs `\\x1c` à `\\x1f`, que Rust garde;
 - une adresse sans aucune lettre ni chiffre n'a pas de dossier personnel: le
   worker retombe alors sur la partie neuve commune.
+
+# Les sauvegardes numérotées (contrats.md §1, 8 décembre 2026)
+
+Une personne peut avoir plusieurs sauvegardes d'un même jeu. Le n°1 garde le
+nom d'aujourd'hui, `joueur-<clé>`, à l'octet près: rien ne bouge sur le disque.
+Les n°2 à 99 s'appellent `joueur-<clé>-s<n>`, à côté, sans zéro devant. Les
+mêmes vecteurs les épinglent (`numerotes`). Une clé réelle finit par 64 chiffres
+hexadécimaux et `s` n'en est pas un: le suffixe ne se confond jamais avec elle.
+Les archives que le worker range dans `history` s'écrivent
+`<dossier>-<chiffres>`: `joueur-<clé>-<chiffres>` est une version du n°1,
+`joueur-<clé>-s<n>-<chiffres>` une version du n°n.
 """
 
 import hashlib
+import re
 
 #: Ce que `key` rend quand il ne reste rien de lisible, comme en Rust.
 SANS_NOM = "sans-nom"
@@ -106,7 +118,73 @@ def cle_personne(login: str) -> str | None:
     return f"{lisible[:PREFIXE]}-{empreinte(login)}"
 
 
-def dossier_personnel(login: str) -> str | None:
-    """Le nom du dossier personnel, `joueur-<clé>`, ou rien sans clé."""
+#: Les numéros qu'une sauvegarde peut porter. Deux chiffres au plus: une
+#: archive en porte dix-neuf (des nanosecondes), et personne ne commence 98
+#: parties d'un même jeu (proposition §3.2).
+NUMERO_MIN = 1
+NUMERO_MAX = 99
+
+#: Le suffixe d'un n°2 à 99, et lui seul: des chiffres ASCII (`[0-9]`, jamais
+#: `\d`, qui prendrait « ٢ »), sans zéro devant ni signe.
+_SUFFIXE = re.compile(r"-s([2-9]|[1-9][0-9])")
+
+#: Le reste d'un nom d'archive après le dossier n°1 de la personne: le suffixe
+#: d'un numéro s'il y en a un, puis les chiffres que `personal::begin` ajoute.
+_ARCHIVE = re.compile(r"(?:-s([2-9]|[1-9][0-9]))?-([0-9]+)")
+
+
+def numero_valide(numero: object) -> bool:
+    """Un entier de 1 à 99, et pas un booléen (`True` vaut 1 pour Python)."""
+    return type(numero) is int and NUMERO_MIN <= numero <= NUMERO_MAX
+
+
+def dossier_personnel(login: str, numero: int = 1) -> str | None:
+    """Le nom du dossier personnel, ou rien sans clé.
+
+    `joueur-<clé>` pour le n°1, `joueur-<clé>-s<n>` pour le n°2 à 99. Un numéro
+    hors de 1 à 99 lève `ValueError`: il ne s'écrit pas (règle 3 de CLAUDE.md,
+    comme le type du worker). Sans clé, aucun numéro n'a de dossier: le worker
+    refuse un numéro de 2 à 99 sans personne, et retombe sur la partie neuve
+    commune pour le n°1.
+    """
+    if not numero_valide(numero):
+        raise ValueError(f"numéro de sauvegarde hors de 1 à 99: {numero!r}")
     trouve = cle_personne(login)
-    return None if trouve is None else f"joueur-{trouve}"
+    if trouve is None:
+        return None
+    return f"joueur-{trouve}" if numero == 1 else f"joueur-{trouve}-s{numero}"
+
+
+def numero_du_dossier(login: str, nom: str) -> int | None:
+    """Le numéro de la sauvegarde de cette personne que ce nom de dossier désigne, ou rien.
+
+    Rien pour le dossier d'une autre personne, pour un nom que le worker
+    n'écrit jamais (`-s1`, `-s01`, `-s100`, `-S2`, `-s2-s3`...), et pour une
+    personne sans clé. Lit le nom seulement: c'est à l'appelant de vérifier
+    qu'il désigne un vrai dossier.
+    """
+    base = dossier_personnel(login)
+    if base is None or not nom.startswith(base):
+        return None
+    reste = nom[len(base) :]
+    if reste == "":
+        return 1
+    trouve = _SUFFIXE.fullmatch(reste)
+    return int(trouve.group(1)) if trouve else None
+
+
+def numero_d_archive(login: str, nom: str) -> int | None:
+    """Le numéro dont ce nom, rangé dans `history`, est une version, ou rien.
+
+    `joueur-<clé>-<chiffres>` vaut 1, `joueur-<clé>-s<n>-<chiffres>` vaut n;
+    tout autre nom ne compte pas. Ancré sur le nom exact du n°1 de la
+    personne, comme `_versions` du carnet: l'archive d'une autre personne ne
+    compte jamais.
+    """
+    base = dossier_personnel(login)
+    if base is None or not nom.startswith(base):
+        return None
+    trouve = _ARCHIVE.fullmatch(nom[len(base) :])
+    if trouve is None:
+        return None
+    return int(trouve.group(1)) if trouve.group(1) else 1

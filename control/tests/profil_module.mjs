@@ -9,14 +9,23 @@
 // forme des premiers essais du carnet commun). Avec, rend la vue entière:
 // groupes par soirée, lignes, phrase du haut, bouton plein, scènes d'Aïn,
 // stockage après ouverture, et les PUT de /api/me.
+//
+// `renommer` (contrats.md §5.5): `{ id, nom, reponse: { status, corps }, echap }`
+// clique « Renommer » de la sauvegarde `id`, écrit `nom` et garde (ou appuie
+// sur Échap), le salon répondant `reponse` au PUT /api/me/sauvegardes/nom. La
+// vue dit alors les sauvegardes par jeu, les corps envoyés, la boîte et le focus.
 import { createRequire } from "node:module";
 import { text } from "node:stream/consumers";
 
 const require = createRequire(new URL("../../front/package.json", import.meta.url));
 const { JSDOM } = require("jsdom");
 
-const { page, reponses, stockage = {}, nom = null, complet = false } = JSON.parse(await text(process.stdin));
+const { page, reponses, stockage = {}, nom = null, complet = false, renommer = null } = JSON.parse(
+  await text(process.stdin),
+);
 const puts = [];
+const renommages = [];
+const lectures = [];
 const dom = new JSDOM(page, {
   url: "http://salon.test/profil",
   runScripts: "dangerously",
@@ -25,7 +34,14 @@ const dom = new JSDOM(page, {
     window.HTMLCanvasElement.prototype.getContext = () => null;
     for (const [cle, valeur] of Object.entries(stockage)) window.localStorage.setItem(cle, valeur);
     window.fetch = async (adresse, options = {}) => {
-      const chemin = new URL(adresse, "http://salon.test/").pathname;
+      const url = new URL(adresse, "http://salon.test/");
+      const chemin = url.pathname;
+      lectures.push(`${options.method ?? "GET"} ${chemin}${url.search}`);
+      if (chemin === "/api/me/sauvegardes/nom" && options.method === "PUT") {
+        renommages.push(JSON.parse(options.body));
+        const { status = 200, corps = {} } = renommer?.reponse ?? {};
+        return { ok: status < 300, status, json: async () => corps };
+      }
       if (chemin === "/api/me" && options.method === "PUT") {
         const corps = JSON.parse(options.body);
         puts.push(corps);
@@ -67,6 +83,36 @@ if (nom !== null) {
   document.getElementById("nom-forme").requestSubmit();
   await new Promise((fin) => setTimeout(fin, 40));
 }
+let ouverte = null;
+if (renommer !== null) {
+  const ligne = [...document.querySelectorAll("li.sauvegarde")].find((li) => li.dataset.id === renommer.id);
+  ligne.querySelector("button.renommer").click();
+  ouverte = {
+    champ: document.getElementById("renommer-champ").value,
+    aide: document.getElementById("renommer-aide").textContent,
+    focus: document.activeElement?.id ?? null,
+  };
+  if (renommer.echap) {
+    document.getElementById("renommer-annuler").click();
+  } else {
+    document.getElementById("renommer-champ").value = renommer.nom;
+    document.getElementById("renommer-forme").requestSubmit();
+  }
+  await new Promise((fin) => setTimeout(fin, 40));
+}
+const sauvegardes = [...document.querySelectorAll("#sauvegardes > li")].map((jeu) => ({
+  titre: jeu.querySelector(".titre-jeu")?.textContent ?? null,
+  texte: jeu.textContent,
+  lignes: [...jeu.querySelectorAll("li.sauvegarde")].map((li) => ({
+    id: li.dataset.id,
+    nom: li.querySelector(".nom-sauvegarde").textContent,
+    detail: li.querySelector(".detail-sauvegarde").textContent,
+    bouton: li.querySelector("button.renommer").textContent,
+    aria: li.querySelector("button.renommer").getAttribute("aria-label"),
+    balises: li.querySelectorAll(".nom-sauvegarde *").length,
+  })),
+}));
+const actif = document.activeElement;
 process.stdout.write(JSON.stringify({
   lignes,
   groupes: [...document.querySelectorAll("#parties tbody")].map((g) => ({
@@ -80,4 +126,13 @@ process.stdout.write(JSON.stringify({
   puts,
   etiquette: document.getElementById("etiquette").textContent,
   boiteOuverte: document.getElementById("nom").hasAttribute("open"),
+  sauvegardes,
+  lectures,
+  renommages,
+  ouverte,
+  renommeeOuverte: document.getElementById("renommer").hasAttribute("open"),
+  erreurRenommer: document.getElementById("renommer").querySelector("#renommer-erreur").hidden
+    ? null
+    : document.getElementById("renommer-erreur").textContent,
+  focus: actif?.closest?.("li.sauvegarde")?.dataset.id ?? actif?.id ?? null,
 }));

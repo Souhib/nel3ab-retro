@@ -14,6 +14,7 @@ bibliothèque, qui ne veulent rien dire pour la salle d'à côté.
 """
 
 import httpx
+from anyio import Lock
 
 from nel3ab_control.api.controllers.rooms import RoomController
 from nel3ab_control.api.controllers.salles import SALLES, SalleInconnue, adresse, controle
@@ -37,6 +38,8 @@ class Salons:
         #: à la même vitesse dans la salle 1 et dans la salle 3.
         self.demarrages = Demarrages(settings.demarrages_file)
         self._par_numero: dict[int, RoomController] = {}
+        #: Un verrou par personne, commun aux salles. Voir `verrou`.
+        self._verrous: dict[str, Lock] = {}
 
     def pour(self, numero: int) -> RoomController:
         """Le contrôleur de cette salle.
@@ -99,3 +102,18 @@ class Salons:
         seconde, pour rien.
         """
         return sorted(self._par_numero.items())
+
+    def verrou(self, empreinte: str) -> Lock:
+        """Le verrou de cette personne, le même pour toutes les salles (contrats.md §3.4).
+
+        Tenu par un lancement de la vérification « déjà en jeu » jusqu'à
+        `RoomController.lance`, en passant par le choix du numéro et l'ordre au
+        worker. Sans lui, deux salles d'une même personne choisiraient le même
+        numéro au même instant: chacune lit le disque avant que l'autre l'ait
+        dit au salon. Par empreinte, jamais par pseudo: deux personnes au même
+        pseudo ne s'attendent pas. Un verrou par personne venue: quelques
+        dizaines d'objets pour la vie du salon.
+        """
+        if empreinte not in self._verrous:
+            self._verrous[empreinte] = Lock()
+        return self._verrous[empreinte]

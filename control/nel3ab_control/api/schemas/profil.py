@@ -169,7 +169,13 @@ class PageParties(BaseModel):
 
 
 class Emplacement(BaseModel):
-    """Une sauvegarde personnelle trouvée sur le disque: une carte mémoire."""
+    """Une sauvegarde personnelle trouvée sur le disque: une carte mémoire.
+
+    Une personne peut en avoir plusieurs d'un même jeu depuis le 8 décembre 2026
+    (contrats.md §3.1): chacune a son numéro, son nom et son identifiant. `cle`,
+    `cles`, `relie`, `titre` et `console` sont ceux du dossier du jeu, les mêmes
+    pour chaque numéro.
+    """
 
     titre: str = Field(
         description="Le titre du jeu, ou ce que le disque en dit quand il n'est pas relié."
@@ -196,4 +202,56 @@ class Emplacement(BaseModel):
             "pas relié au catalogue."
         ),
     )
+    numero: int = Field(
+        ge=1,
+        le=99,
+        description=(
+            "Son numéro, de 1 à 99. Le n°1 est la sauvegarde d'avant le 8 décembre "
+            "2026; « nouvelle partie » crée le suivant, et un numéro ne sert qu'une fois."
+        ),
+    )
+    nom: str | None = Field(
+        description=(
+            "Le nom que la personne lui a donné dans son carnet, ou rien. Du texte, "
+            "jamais du HTML. Personne d'autre ne le voit."
+        )
+    )
+    nom_par_defaut: str = Field(
+        description=(
+            "« Sauvegarde n », le nom d'une sauvegarde sans nom, écrit par le salon. "
+            "Une page affiche `nom`, sinon celui-ci, et ne le compose jamais elle-même."
+        )
+    )
+    id: str = Field(
+        pattern=r"^[0-9a-f]{16}$",
+        description=(
+            "Un identifiant opaque, stable pour cette sauvegarde, différent d'une "
+            "personne à l'autre. Une page ne le compose ni ne le lit: elle le renvoie "
+            "pour renommer (`PUT /api/me/sauvegardes/nom`). Il ne porte aucun nom de "
+            "dossier."
+        ),
+    )
     sauvegarde: ResumeSauvegarde
+
+
+class RenommerSauvegarde(BaseModel):
+    """Le nom d'une sauvegarde, donné dans le carnet (contrats.md §3.2)."""
+
+    id: str = Field(
+        pattern=r"^[0-9a-f]{16}$",
+        description="L'identifiant de la sauvegarde, tel que la liste l'a rendu.",
+    )
+    nom: str | None = Field(
+        description=(
+            "Le nom voulu. Rien, vide, ou égal à son propre nom par défaut: la "
+            "sauvegarde reprend « Sauvegarde n ». Jugé par le salon seul."
+        )
+    )
+
+
+class RefusDeNom(BaseModel):
+    """Pourquoi un renommage n'a pas été gardé, en un code que la page traduit."""
+
+    code: Literal[
+        "inconnue", "pris", "trop_long", "caractere", "reserve", "fichier_illisible", "ecriture"
+    ]

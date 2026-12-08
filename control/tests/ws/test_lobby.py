@@ -1572,9 +1572,13 @@ async def test_lancer_sur_sa_propre_sauvegarde_annonce_le_bon_emplacement(
                         "preparation", {"id": identifiant, "action": "launch"}
                     ) == {"ok": True}
 
-                    # Le worker a bien reçu l'emplacement 2.
+                    # Le worker a bien reçu l'emplacement demandé. Depuis le
+                    # 8 décembre 2026, une « nouvelle partie » d'une personne qui
+                    # a déjà sa sauvegarde n°1 (posée plus haut) en crée une de
+                    # plus, la n°2: `0-2`, et plus `0`, qui rangeait le n°1
+                    # (réponse 1 du propriétaire, contrats.md §3.4).
                     assert len(launches) == 1, launches
-                    assert shlex.split(launches[0])[4] == str(slot), launches
+                    assert shlex.split(launches[0])[4] == ("0-2" if slot == 0 else "2"), launches
                     assert shlex.split(launches[0])[-1] == login, launches
 
                     # Et le JUMEAU, celui qui manquait: ceux qui regardent

@@ -81,6 +81,10 @@ def isolate_personal_state(
     # partie dans `parties/`, gardé sans limite. Un essai qui construit sa boucle
     # avec `Settings()` l'écrirait sinon pour toujours dans le vrai dossier.
     monkeypatch.setenv("NEL3AB_BOITE_NOIRE_DIR", str(racine / "boite-noire"))
+    # Et les noms des sauvegardes (contrats.md §3.9, 8 décembre 2026): un essai
+    # de renommage qui construit ses réglages sans les nommer renommerait sinon
+    # la sauvegarde de quelqu'un pour de bon, et en lirait les noms des autres.
+    monkeypatch.setenv("NEL3AB_NOMS_SAUVEGARDES_FILE", str(racine / "sauvegardes-noms.json"))
 
 
 @pytest.fixture(autouse=True)
@@ -135,6 +139,7 @@ def settings(tmp_path: Path) -> Settings:
         # l'essai les lise dans `settings` plutôt que dans l'environnement.
         parties_dir=tmp_path / "parties",
         personal_save_root=tmp_path / "personal-saves",
+        noms_sauvegardes_file=tmp_path / "sauvegardes-noms.json",
         switch_config=tmp_path / "switch.json",
         switch2_config=tmp_path / "switch2.json",
         xbox360_config=tmp_path / "xbox360.json",

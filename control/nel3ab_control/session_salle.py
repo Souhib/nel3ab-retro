@@ -25,6 +25,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from nel3ab_control.choix import Choix
 from nel3ab_control.worker import valid_key
 
 #: Ouvrir un dossier sans suivre de lien.
@@ -281,15 +282,25 @@ class OrdreOuverture:
     """
 
     cle: str
-    #: 0 partie neuve, 2 « ma sauvegarde »: les codes de la ligne de lancement.
-    sauvegarde: int
+    #: Le choix de sauvegarde, écrit à la troisième ligne comme sur la ligne de
+    #: lancement: `0`, `2`, `0-<n>` ou `2-<n>` (contrats.md §2.2).
+    sauvegarde: Choix
     #: L'identité de qui ouvre, pour l'emplacement personnel; vide pour personne.
     personne: str
+
+    def __post_init__(self) -> None:
+        """Un numéro de 2 à 99 sans personne ne s'écrit pas: le worker le refuse
+        (§2.3), et la salle resterait sur son menu après une réponse qui
+        annonçait le jeu."""
+        if not isinstance(self.sauvegarde, Choix):
+            raise TypeError("le choix de sauvegarde d'un ordre est un `Choix`")
+        if (self.sauvegarde.numero or 1) > 1 and not self.personne:
+            raise ValueError("une sauvegarde numérotée demande une personne")
 
     def texte(self) -> bytes:
         """Les octets exacts que `OpenOrder::parse` lit, épinglés des deux côtés."""
         return (
-            f"nel3ab-ouvrir 1\n{self.cle}\n{self.sauvegarde}\n{self.personne or '-'}\n"
+            f"nel3ab-ouvrir 1\n{self.cle}\n{self.sauvegarde.texte()}\n{self.personne or '-'}\n"
         ).encode()
 
 

@@ -1,13 +1,17 @@
 """Les salles de la machine: les lister, en ouvrir une, la fermer. No logic here."""
 
+from contextlib import nullcontext
 from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException, status
 
 from nel3ab_control.api.controllers.salles import PresencesDuSalon, SurUnJeu
 from nel3ab_control.api.schemas.salle import OuvrirSalle, Salle
+from nel3ab_control.api.ws.handlers import REFUS_NOUVELLE
 from nel3ab_control.dependencies import CallerDep, PeopleDep, SallesDep, SalonsDep, SettingsDep
 from nel3ab_control.parties import JeuJoue
+from nel3ab_control.personnes import empreinte
+from nel3ab_control.sauvegardes import NouvellePartieRefusee
 
 router = APIRouter(prefix="/api", tags=["salles"])
 
@@ -58,20 +62,34 @@ async def open_salle(
         )
     login, affiche = caller
     sur = (
-        SurUnJeu(cle=demande.cle, sauvegarde=demande.sauvegarde, login=login)
+        SurUnJeu(
+            cle=demande.cle,
+            sauvegarde=demande.sauvegarde,
+            login=login,
+            numero=demande.numero_sauvegarde or 1,
+        )
         if demande and demande.cle is not None and demande.sauvegarde is not None
         else None
     )
-    ouverte = await salles.ouvrir(demande.numero if demande else None, sur)
-    if sur and ouverte.cle and ouverte.jeu:
-        # Au journal des parties et au chrono des démarrages, APRÈS l'accord de
-        # systemd, par la même entrée que les deux lancements de la socket.
-        salons.pour(ouverte.numero).lance(
-            login,
-            people.name_for(login, affiche),
-            JeuJoue(cle=ouverte.cle, console=ouverte.console or "?", titre=ouverte.jeu),
-            sur.sauvegarde,
-        )
+    # Le verrou de la personne, comme un lancement de la socket: le numéro
+    # d'une partie neuve se choisit sous lui (contrats.md §3.4, §3.8).
+    async with salons.verrou(empreinte(login)) if sur else nullcontext():
+        try:
+            ouverte = await salles.ouvrir(demande.numero if demande else None, sur)
+        except NouvellePartieRefusee as refus:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=REFUS_NOUVELLE[refus.raison]
+            ) from refus
+        if sur and ouverte.cle and ouverte.jeu:
+            # Au journal des parties et au chrono des démarrages, APRÈS l'accord de
+            # systemd, par la même entrée que les deux lancements de la socket.
+            salons.pour(ouverte.numero).lance(
+                login,
+                people.name_for(login, affiche),
+                JeuJoue(cle=ouverte.cle, console=ouverte.console or "?", titre=ouverte.jeu),
+                sur.sauvegarde,
+                ouverte.numero_sauvegarde,
+            )
     return ouverte
 
 

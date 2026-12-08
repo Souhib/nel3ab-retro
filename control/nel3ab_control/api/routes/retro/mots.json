@@ -180,7 +180,7 @@
  "carnet.enCours": "en cours",
  "carnet.dureeInconnue": "durée inconnue",
  "carnet.toi": "toi",
- "carnet.aucuneSauvegarde": "Aucune sauvegarde à toi pour l'instant. Lance un jeu sur « ma sauvegarde » et elle apparaîtra ici.",
+ "carnet.aucuneSauvegarde": "Aucune sauvegarde à toi pour l'instant. Lance un jeu sur « nouvelle partie » et elle apparaîtra ici.",
  "carnet.ecrite": "écrite le {jour} à {heure}",
  "carnet.encoreVide": "encore vide",
  "carnet.aucuneVersion": "Aucune version précédente gardée",
@@ -201,5 +201,17 @@
  "carnet.sansIdentite": "nel3ab ne sait pas qui tu es sur cet appareil.",
  "carnet.jouerQuandMeme": "Tu peux quand même jouer : entre dans une salle, et donne ton nom à l'entrée.",
  "carnet.neSOuvrePas": "Le carnet ne s'ouvre pas.",
- "carnet.rechargeDansUnInstant": "Pas de réponse. Recharge la page dans un instant."
+ "carnet.rechargeDansUnInstant": "Pas de réponse. Recharge la page dans un instant.",
+ "carnet.sauvegardeN": "Sauvegarde {n}",
+ "carnet.renommer": "Renommer",
+ "carnet.renommerQuoi": "Renommer « {nom} »",
+ "carnet.nomSauvegardeTitre": "Renommer une sauvegarde",
+ "carnet.nomSauvegardeChamp": "Son nom, que toi seul vois",
+ "carnet.nomSauvegardeAide": "Laisse vide pour reprendre « {defaut} ».",
+ "carnet.nomTropLong": "32 caractères au plus.",
+ "carnet.nomCaractere": "Ce nom contient un caractère qui ne s'affiche pas. Retire-le.",
+ "carnet.nomPris": "Une autre de tes sauvegardes de ce jeu porte déjà ce nom.",
+ "carnet.nomReserve": "« Sauvegarde » suivi d'un numéro est le nom d'une sauvegarde sans nom. Choisis-en un autre.",
+ "carnet.nomPerdu": "Cette sauvegarde n'est plus là. Recharge la page.",
+ "carnet.nomsIllisibles": "Les noms de tes sauvegardes ne se lisent pas pour l'instant. Réessaie plus tard."
 }

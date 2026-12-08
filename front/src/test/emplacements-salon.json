@@ -11,6 +11,33 @@
     "relie": true,
     "cle": "Tennis.xci",
     "cles": ["Tennis.nsp", "Tennis.xci"],
+    "numero": 3,
+    "nom": "Run 100 %",
+    "nom_par_defaut": "Sauvegarde 3",
+    "id": "e45e1e658dee1b53",
+    "sauvegarde": {
+      "derniere_ecriture": "2026-12-07T20:00:00Z",
+      "octets": 30,
+      "versions": 0,
+      "copies": 0
+    }
+  },
+  {
+    "titre": "Mario Tennis Aces",
+    "console": {
+      "code": "switch",
+      "label": "Switch",
+      "media": "card",
+      "experimental": false,
+      "rang": 2
+    },
+    "relie": true,
+    "cle": "Tennis.xci",
+    "cles": ["Tennis.nsp", "Tennis.xci"],
+    "numero": 1,
+    "nom": null,
+    "nom_par_defaut": "Sauvegarde 1",
+    "id": "4a951763b515b7dd",
     "sauvegarde": {
       "derniere_ecriture": "2026-12-06T20:00:00Z",
       "octets": 10,
@@ -30,6 +57,10 @@
     "relie": true,
     "cle": "Game.iso",
     "cles": ["Game.iso"],
+    "numero": 1,
+    "nom": null,
+    "nom_par_defaut": "Sauvegarde 1",
+    "id": "f72c8800deacbe8a",
     "sauvegarde": {
       "derniere_ecriture": "2026-12-05T20:00:00Z",
       "octets": 11,
@@ -49,9 +80,36 @@
     "relie": true,
     "cle": "mario party.iso",
     "cles": ["Mario Party.iso", "mario party.iso"],
+    "numero": 1,
+    "nom": null,
+    "nom_par_defaut": "Sauvegarde 1",
+    "id": "9f41a85a45a8d9f3",
     "sauvegarde": {
       "derniere_ecriture": "2026-12-04T20:00:00Z",
       "octets": 11,
+      "versions": 0,
+      "copies": 0
+    }
+  },
+  {
+    "titre": "Super Smash Bros. Melee",
+    "console": {
+      "code": "gc",
+      "label": "GameCube",
+      "media": "disc",
+      "experimental": false,
+      "rang": 0
+    },
+    "relie": true,
+    "cle": "Melee.iso",
+    "cles": ["Melee.iso"],
+    "numero": 2,
+    "nom": null,
+    "nom_par_defaut": "Sauvegarde 2",
+    "id": "f02ef6d57475c138",
+    "sauvegarde": {
+      "derniere_ecriture": "2026-12-03T20:00:00Z",
+      "octets": 20,
       "versions": 0,
       "copies": 0
     }
@@ -68,6 +126,10 @@
     "relie": false,
     "cle": null,
     "cles": [],
+    "numero": 1,
+    "nom": null,
+    "nom_par_defaut": "Sauvegarde 1",
+    "id": "634217291aebf641",
     "sauvegarde": {
       "derniere_ecriture": "2025-11-13T02:13:20Z",
       "octets": 1,
@@ -87,6 +149,10 @@
     "relie": true,
     "cle": "Melee.iso",
     "cles": ["Melee.iso"],
+    "numero": 1,
+    "nom": null,
+    "nom_par_defaut": "Sauvegarde 1",
+    "id": "824420326d1df0ea",
     "sauvegarde": {
       "derniere_ecriture": null,
       "octets": 0,

@@ -61,11 +61,27 @@ class Preparation(BaseModel):
     #: publiée ni décrite au contrat: la page compte son propre délai, qui part
     #: forcément après celui-ci, donc elle ne propose jamais trop tôt.
     _ouverte: float = PrivateAttr(default_factory=monotonic)
+    #: Le numéro de la sauvegarde que `save: 2` reprend, de 1 à 99. Privé comme
+    #: `_ouverte`: la préparation part vers toute la salle, et les autres ne
+    #: voient ni le nom ni le numéro d'une sauvegarde (contrats.md §3.6). Une
+    #: « nouvelle partie » n'en a pas ici: le salon le choisit au lancement.
+    _numero: int = PrivateAttr(default=1)
 
     @property
     def ouverte_a(self) -> float:
         """L'instant d'ouverture, pour qui veut compter le délai."""
         return self._ouverte
+
+    @property
+    def numero(self) -> int:
+        """Le numéro de la sauvegarde reprise, pour le lancement seulement."""
+        return self._numero
+
+    def reprend(self, numero: int) -> None:
+        """La sauvegarde n°`numero` de qui lance, avec `save: 2` seulement."""
+        if self.save != 2 or type(numero) is not int or not 1 <= numero <= 99:
+            raise ValueError("Le jeu ou la sauvegarde est invalide.")
+        self._numero = numero
 
     def names(self, game: "GameLike") -> bool:
         """Ce jeu est-il celui qu'on prépare ? Par sa clé quand on la connaît."""

@@ -1,8 +1,10 @@
 """Le carnet de jeu: ce que j'ai joué, où, chez qui, et mes sauvegardes. No logic here.
 
-Quatre lectures et une page. Toutes partent de l'identité que le proxy garantit
-(`CallerDep`) et d'elle seule: aucune ne prend d'adresse en paramètre, donc
-personne ne peut demander le carnet d'un autre. Sans identité, 401.
+Quatre lectures, une écriture et une page. Toutes partent de l'identité que le
+proxy garantit (`CallerDep`) et d'elle seule: aucune ne prend d'adresse en
+paramètre, donc personne ne peut demander le carnet d'un autre. Sans identité, 401.
+L'écriture, renommer une sauvegarde, n'a qu'un `id` opaque pour désigner la
+sauvegarde: il ne se trouve que parmi celles de la personne qui demande.
 
 Le travail de lecture (journal, dossiers de sauvegarde, catalogue) passe sur un
 fil: il lit des fichiers, et une lecture de disque sur la boucle retarderait
@@ -18,16 +20,37 @@ from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
 
 from nel3ab_control.api.controllers.people import PeopleController
-from nel3ab_control.api.controllers.profil import Carnet
+from nel3ab_control.api.controllers.profil import Carnet, Nommage
 from nel3ab_control.api.controllers.salons import Salons
 from nel3ab_control.api.routes import retro
 from nel3ab_control.api.routes.accueil import faces, regie
-from nel3ab_control.api.schemas.profil import Emplacement, JeuProfil, PageParties, Profil
+from nel3ab_control.api.schemas.profil import (
+    Emplacement,
+    JeuProfil,
+    PageParties,
+    Profil,
+    RefusDeNom,
+    RenommerSauvegarde,
+)
 from nel3ab_control.catalogue import freshest
-from nel3ab_control.dependencies import CallerDep, PartiesDep, PeopleDep, SalonsDep, SettingsDep
+from nel3ab_control.dependencies import (
+    CallerDep,
+    NomsDep,
+    PartiesDep,
+    PeopleDep,
+    SalonsDep,
+    SettingsDep,
+)
+from nel3ab_control.noms_sauvegardes import (
+    FichierIllisible,
+    NomRefuse,
+    NomsSauvegardes,
+    cle_du_nom,
+)
 from nel3ab_control.parties import JeuJoue, Parties
 from nel3ab_control.personnes import empreinte
-from nel3ab_control.sauvegardes import liste_incomplete, mesurer, racines, trouver
+from nel3ab_control.reperes import Reperes
+from nel3ab_control.sauvegardes import Trouvee, liste_incomplete, mesurer, racines, trouver
 from nel3ab_control.settings import Settings
 
 LOG = logging.getLogger(__name__)
@@ -48,6 +71,24 @@ def _qui(caller: tuple[str, str] | None) -> tuple[str, str]:
     return caller
 
 
+def nom_par_defaut(numero: int) -> str:
+    """« Sauvegarde n »: le nom d'une sauvegarde sans nom, un mot du salon (§5.3)."""
+    return retro.mot("carnet.sauvegardeN", n=str(numero))
+
+
+def _nommage(login: str, reperes: Reperes | None, noms: NomsSauvegardes | None) -> Nommage | None:
+    """Les noms de cette personne et la marque de ses sauvegardes. Sur un fil:
+    le fichier des noms se lit sur le disque."""
+    if reperes is None or noms is None:
+        return None
+    qui = empreinte(login)
+    return Nommage(
+        noms=noms.de(qui),
+        defaut=nom_par_defaut,
+        marque=lambda une: reperes.sauvegarde(qui, une.famille, une.jeu, une.numero),
+    )
+
+
 def _assembler(
     login: str,
     settings: Settings,
@@ -55,6 +96,8 @@ def _assembler(
     ouvertes: dict[str, float],
     noms: dict[str, str] | None,
     strict: bool = False,
+    reperes: Reperes | None = None,
+    noms_sauvegardes: NomsSauvegardes | None = None,
 ) -> Carnet:
     """Tout ce que le carnet lit sur le disque, sur un fil.
 
@@ -100,6 +143,7 @@ def _assembler(
         catalogue=jeux,
         autres=parties.tous() if noms is not None else None,
         noms=noms,
+        nommage=_nommage(login, reperes, noms_sauvegardes),
     )
 
 
@@ -110,6 +154,7 @@ async def _carnet(
     salons: Salons,
     people: PeopleController | None = None,
     strict: bool = False,
+    noms_sauvegardes: tuple[Reperes, NomsSauvegardes] | None = None,
 ) -> Carnet:
     # Les places ouvertes sont lues ICI, sur la boucle qui les tient, puis
     # passées au fil: il ne touche à rien de ce que la salle modifie. Celles de
@@ -122,7 +167,10 @@ async def _carnet(
         if people is not None
         else None
     )
-    return await to_thread.run_sync(_assembler, login, settings, parties, ouvertes, noms, strict)
+    reperes, fichier = noms_sauvegardes or (None, None)
+    return await to_thread.run_sync(
+        _assembler, login, settings, parties, ouvertes, noms, strict, reperes, fichier
+    )
 
 
 @router.get("/profil", response_model=Profil)
@@ -192,6 +240,8 @@ async def read_my_saves(
     settings: SettingsDep,
     parties: PartiesDep,
     salons: SalonsDep,
+    people: PeopleDep,
+    noms: NomsDep,
     strict: Annotated[
         bool,
         Query(
@@ -203,6 +253,17 @@ async def read_my_saves(
             )
         ),
     ] = False,
+    numeros: Annotated[
+        bool,
+        Query(
+            description=(
+                "Rendre chaque sauvegarde, du n°1 au n°99. Sans lui, les seules "
+                "sauvegardes n°1: une page d'avant le 8 décembre 2026 lit une "
+                "sauvegarde par jeu et la reprend par le code 2, donc le n°1 "
+                "(contrats.md §3.1)."
+            )
+        ),
+    ] = False,
 ) -> list[Emplacement]:
     """Mes sauvegardes personnelles, par jeu et par console.
 
@@ -211,7 +272,114 @@ async def read_my_saves(
     commune: ni l'une ni l'autre n'apparaît ici.
     """
     login, _ = _qui(caller)
-    return (await _carnet(login, settings, parties, salons, strict=strict)).emplacements()
+    carnet = await _carnet(
+        login, settings, parties, salons, strict=strict, noms_sauvegardes=(people.reperes, noms)
+    )
+    return carnet.emplacements(numeros)
+
+
+def _refus(statut: int, code: str) -> HTTPException:
+    """Un refus que la page traduit en ses mots: un code, jamais une phrase."""
+    return HTTPException(status_code=statut, detail={"code": code})
+
+
+def _sauvegarde_de(
+    login: str, settings: Settings, reperes: Reperes, ident: str
+) -> tuple[Trouvee, list[Trouvee]] | None:
+    """La sauvegarde de CETTE personne qui porte cet identifiant, et ses voisines
+    vivantes du même jeu; rien quand aucune ne le porte. Sur un fil."""
+    qui = empreinte(login)
+    siennes = trouver(login, settings.personal_save_root, racines(settings))
+    for une in siennes:
+        if reperes.sauvegarde(qui, une.famille, une.jeu, une.numero) == ident:
+            voisines = [
+                autre
+                for autre in siennes
+                if (autre.famille, autre.jeu) == (une.famille, une.jeu) and autre != une
+            ]
+            return une, voisines
+    return None
+
+
+@router.put(
+    "/sauvegardes/nom",
+    response_model=Emplacement,
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "model": RefusDeNom,
+            "description": "`inconnue`: aucune de TES sauvegardes ne porte cet `id`.",
+        },
+        status.HTTP_409_CONFLICT: {
+            "model": RefusDeNom,
+            "description": "`pris`: une autre de tes sauvegardes vivantes de ce jeu porte ce nom.",
+        },
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "model": RefusDeNom,
+            "description": "`trop_long`, `caractere` ou `reserve` (contrats.md §3.9).",
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": RefusDeNom,
+            "description": (
+                "`fichier_illisible`: le fichier des noms existe et ne se lit pas, et "
+                "la route ne le réécrit pas; `ecriture`: il n'a pas pu être écrit."
+            ),
+        },
+    },
+)
+async def rename_my_save(
+    caller: CallerDep,
+    settings: SettingsDep,
+    parties: PartiesDep,
+    salons: SalonsDep,
+    people: PeopleDep,
+    noms: NomsDep,
+    demande: RenommerSauvegarde,
+) -> Emplacement:
+    """Donne un nom à une de mes sauvegardes, ou lui rend son nom par défaut.
+
+    Dans le carnet seulement (réponse 3 du propriétaire): la salle ne renomme
+    pas. Le nom ne part vers aucune autre page ni aucun journal. Rend
+    l'entrée de la liste, mise à jour.
+    """
+    login, _ = _qui(caller)
+    trouvee = await to_thread.run_sync(_sauvegarde_de, login, settings, people.reperes, demande.id)
+    # Celle d'une autre personne répond comme une qui n'existe pas: la même
+    # réponse, pour ne rien laisser deviner.
+    if trouvee is None:
+        raise _refus(status.HTTP_404_NOT_FOUND, "inconnue")
+    une, voisines = trouvee
+    try:
+        await noms.changer(
+            empreinte(login),
+            cle_du_nom(une.famille, une.jeu, une.numero),
+            demande.nom,
+            une.numero,
+            nom_par_defaut,
+            [cle_du_nom(v.famille, v.jeu, v.numero) for v in voisines],
+        )
+    except NomRefuse as refus:
+        statut = (
+            status.HTTP_409_CONFLICT
+            if refus.code == "pris"
+            else status.HTTP_422_UNPROCESSABLE_CONTENT
+        )
+        raise _refus(statut, refus.code) from refus
+    except FichierIllisible as illisible:
+        LOG.warning("renommage refusé, le fichier des noms ne se lit pas: %s", illisible.raison)
+        raise _refus(status.HTTP_503_SERVICE_UNAVAILABLE, "fichier_illisible") from illisible
+    except OSError as erreur:
+        # Ni nom ni chemin: `strerror` dit la panne (disque plein, lecture seule).
+        LOG.warning("renommage refusé, le fichier des noms ne s'écrit pas: %s", erreur.strerror)
+        raise _refus(status.HTTP_503_SERVICE_UNAVAILABLE, "ecriture") from erreur
+    carnet = await _carnet(
+        login, settings, parties, salons, noms_sauvegardes=(people.reperes, noms)
+    )
+    entree = next((e for e in carnet.emplacements() if e.id == demande.id), None)
+    if entree is None:
+        # Rangée entre le renommage et la relecture: le nom est gardé, mais la
+        # sauvegarde n'est plus là pour le montrer.
+        raise _refus(status.HTTP_404_NOT_FOUND, "inconnue")
+    return entree
 
 
 #: La page, garnie une fois au démarrage: polices, régie, et le thème rétro

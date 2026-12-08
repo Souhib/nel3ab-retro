@@ -71,6 +71,7 @@ def test_personal_state_is_isolated() -> None:
         reglages.imports_dir,
         reglages.salles_dir,
         reglages.demarrages_file,
+        reglages.noms_sauvegardes_file,
     ):
         assert not dossier.is_relative_to(vrai), dossier
     # La configuration de CHAQUE adaptateur du manifeste, pas une liste écrite
@@ -455,3 +456,54 @@ def test_toutes_rend_les_places_et_les_regards_de_tout_le_monde_sans_adresse(
     # Le jumeau: ce qui est fini n'y est plus.
     salle.release("v", Fin.DECONNECTEE)
     assert len(salle.tablee.toutes()) == 1
+
+
+# ---- Le numéro de la sauvegarde du lanceur (contrats.md §3.7, 8 décembre 2026) ----
+
+
+def test_le_numero_de_la_sauvegarde_du_lanceur_va_au_journal(
+    salle: RoomController, parties: Parties
+) -> None:
+    """Benoît lance sa sauvegarde n°3: sa ligne `lancement` et le début de place
+    d'Alice portent `numero`. Le jumeau: « tout débloqué » n'en porte aucun,
+    même si un numéro est passé. Aucun nom de sauvegarde dans aucune ligne."""
+    salle.tablee.lance(BENOIT, "Benoît", MARIO, 2, 3)
+    salle.tablee.jeu(MARIO)
+    salle.claim(1, "a", "Alice", login=ALICE)
+    salle.tablee.lance(ALICE, "Alice", SMASH, 1, 4)
+    salle.tablee.jeu(SMASH)
+
+    (lancement,) = [ligne for ligne in lignes(parties, BENOIT) if ligne["quoi"] == "lancement"]
+    assert (lancement["sauvegarde"], lancement["numero"]) == ("lanceur", 3)
+    debuts = [ligne for ligne in lignes(parties, ALICE) if ligne["quoi"] == "place_debut"]
+    assert (debuts[0]["sauvegarde"], debuts[0]["numero"]) == ("lanceur", 3)
+    assert debuts[1]["sauvegarde"] == "commune"
+    assert "numero" not in debuts[1]
+    (commune,) = [ligne for ligne in lignes(parties, ALICE) if ligne["quoi"] == "lancement"]
+    assert "numero" not in commune
+    assert "nom" not in json.dumps(lignes(parties, ALICE) + lignes(parties, BENOIT))
+
+
+def test_un_lancement_en_route_compte_jusqu_au_changement_de_jeu_ou_a_son_delai(
+    salle: RoomController, horloge: Horloge
+) -> None:
+    """`lancement_actif`: le lancement que le worker a pris compte avant que la
+    bibliothèque montre son jeu, puis devient `lancement_courant`. Les jumeaux:
+    la salle revenue sur son menu sans lui, et `EN_ROUTE` écoulé."""
+    from nel3ab_control.api.controllers.tablee import EN_ROUTE
+
+    salle.tablee.jeu(SMASH)
+    salle.tablee.lance(ALICE, "Alice", MARIO, 0, 2)
+    assert salle.tablee.lancement_courant() is None
+    en_route = salle.tablee.lancement_actif()
+    assert en_route is not None and (en_route.jeu, en_route.numero) == (MARIO, 2)
+    salle.tablee.jeu(MARIO)
+    assert salle.tablee.lancement_actif() == salle.tablee.lancement_courant() == en_route
+
+    salle.tablee.lance(ALICE, "Alice", SMASH, 0, 3)
+    salle.tablee.jeu(None)
+    assert salle.tablee.lancement_actif() is None, "revenue sur son menu sans le jeu"
+
+    salle.tablee.lance(ALICE, "Alice", SMASH, 0, 4)
+    horloge.maintenant += EN_ROUTE + 1
+    assert salle.tablee.lancement_actif() is None

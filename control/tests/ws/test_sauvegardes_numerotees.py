@@ -1,0 +1,501 @@
+"""Les sauvegardes numérotées par la vraie socket, jusqu'au vrai port de contrôle.
+
+Contrats.md §3.3 à §3.6 et §6.1 (8 décembre 2026): `begin` reçoit `numero`,
+`lancer` choisit le numéro d'une « nouvelle partie » sous le verrou de la
+personne, `booting` dit `saveNumero` à la seule page de qui lance, et la
+préparation publiée ne porte jamais le numéro. Chaque salle a son faux worker
+sur un port jetable, qui note chaque ligne `launch` qu'il reçoit: c'est ce que
+le worker aurait fait, et la seule preuve qu'un refus n'a rien envoyé.
+"""
+
+import asyncio
+import json
+import shlex
+import socket
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import anyio
+import httpx
+import pytest
+import socketio
+import uvicorn
+from anyio.abc import SocketAttribute, SocketStream
+
+from nel3ab_control.api.controllers.rooms import RoomController
+from nel3ab_control.api.ws import handlers
+from nel3ab_control.app import create_app
+from nel3ab_control.personnes import dossier_personnel
+from nel3ab_control.settings import Settings
+
+ANA = {"Tailscale-User-Login": "ana@labo.invalid", "Tailscale-User-Name": "Ana"}
+BO = {"Tailscale-User-Login": "bo@labo.invalid", "Tailscale-User-Name": "Bo"}
+MELEE = {"name": "Super Smash Bros Melee", "console": "gc", "art": False, "key": "Melee.iso"}
+KART = {"name": "Mario Kart", "console": "gc", "art": False, "key": "Kart.iso"}
+TENNIS = {"name": "Mario Tennis Aces", "console": "switch", "art": False, "key": "Tennis.xci"}
+
+
+def _port_libre() -> int:
+    with socket.socket() as sonde:
+        sonde.bind(("127.0.0.1", 0))
+        return int(sonde.getsockname()[1])
+
+
+@dataclass
+class FauxWorker:
+    """Le port de contrôle d'une salle: qui tient les places, et ce qui a été lancé."""
+
+    places: list[str] = field(default_factory=lambda: ["-", "-", "-", "-"])
+    lancements: list[str] = field(default_factory=list)
+    #: Combien de secondes il met à accepter un lancement: assez pour que deux
+    #: lancements simultanés se croisent quand rien ne les sépare.
+    delai: float = 0.0
+
+    async def __call__(self, flux: SocketStream) -> None:
+        async with flux:
+            ligne = b""
+            while b"\n" not in ligne:
+                morceau = await flux.receive(4096)
+                if not morceau:
+                    return
+                ligne += morceau
+            ordre = ligne.decode().strip()
+            if ordre == "seats":
+                await flux.send((" ".join(self.places) + "\n").encode())
+            elif ordre.startswith("decides"):
+                await flux.send(b"yes\n")
+            elif ordre.startswith("launch"):
+                await anyio.sleep(self.delai)
+                self.lancements.append(ordre)
+                await flux.send(b"ok\n")
+            else:
+                await flux.send(b"ok\n")
+
+    def champs(self) -> list[str]:
+        """Le cinquième champ de chaque ligne `launch` reçue: le choix de sauvegarde."""
+        return [shlex.split(ligne)[4] for ligne in self.lancements]
+
+
+@dataclass
+class Salon:
+    url: str
+    settings: Settings
+    salles: dict[int, RoomController]
+    workers: dict[int, FauxWorker]
+    jeux: list[dict]
+
+
+@pytest.fixture
+async def salon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Salon]:
+    """Un salon sur un vrai port, deux salles, chacune avec son faux worker."""
+    monkeypatch.setattr(handlers, "ROOM_EVERY", 0)
+    settings = Settings(
+        worker_url="http://worker.test",
+        state_file=tmp_path / "people.json",
+        journal_dir=tmp_path / "sessions",
+        salles_dir=tmp_path / "salles",
+    )
+    jeux = [MELEE, KART]
+
+    def bibliotheque(_demande: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"current": None, "roms": jeux})
+
+    app = create_app(settings)
+    port = _port_libre()
+    serveur = uvicorn.Server(
+        uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="on")
+    )
+    tache = asyncio.create_task(serveur.serve())
+    for _ in range(100):
+        await asyncio.sleep(0.05)
+        if serveur.started:
+            break
+    assert serveur.started, "le salon d'essai n'a pas démarré"
+    client = httpx.AsyncClient(transport=httpx.MockTransport(bibliotheque))
+    app.state.client = client
+    workers = {1: FauxWorker(), 2: FauxWorker()}
+    salles: dict[int, RoomController] = {}
+    # Des tâches et non un groupe: la fixture rend la main entre son début et sa
+    # fin, et un groupe d'anyio se ferme dans la tâche qui l'a ouvert.
+    ecoutes = []
+    for numero, faux in workers.items():
+        ecoute = await anyio.create_tcp_listener(local_host="127.0.0.1", local_port=0)
+        adresse = ecoute.extra(SocketAttribute.local_address)[1]  # noqa: S610
+        ecoutes.append((ecoute, asyncio.create_task(ecoute.serve(faux))))
+        propres = settings.model_copy(update={"worker_control": f"127.0.0.1:{adresse}"})
+        salles[numero] = RoomController(propres, client, numero, app.state.parties)
+        app.state.salons.poser(numero, salles[numero])
+    try:
+        yield Salon(f"http://127.0.0.1:{port}", settings, salles, workers, jeux)
+    finally:
+        for ecoute, servie in ecoutes:
+            servie.cancel()
+            await ecoute.aclose()
+        serveur.should_exit = True
+        await tache
+        await client.aclose()
+
+
+@dataclass
+class Page:
+    client: socketio.AsyncClient
+    booting: list[dict] = field(default_factory=list)
+    rooms: list[dict] = field(default_factory=list)
+
+
+async def page(
+    salon: Salon, salle: int, qui: dict[str, str] | None, place: int | None = None
+) -> Page:
+    """Une page dans cette salle, assise à `place` si elle est donnée."""
+    vue = Page(socketio.AsyncClient())
+    vue.client.on("booting", vue.booting.append)
+    vue.client.on("room", vue.rooms.append)
+    nom = (qui or {}).get("Tailscale-User-Name", "Anonyme")
+    await vue.client.connect(salon.url, headers=qui or {}, auth={"name": nom, "salle": salle})
+    if place is not None:
+        claim = f"{'abcd'[place - 1] * 32}-{salle}{place}"
+        salon.workers[salle].places[place - 1] = claim
+        await vue.client.call("seat", {"port": place, "claim": claim})
+    return vue
+
+
+def sauvegarde(salon: Salon, qui: dict[str, str], numero: int, jeu: str = "melee-iso") -> Path:
+    """Une sauvegarde Dolphin vivante de cette personne, au nom du worker."""
+    nom = dossier_personnel(qui["Tailscale-User-Login"], numero)
+    assert nom is not None
+    dossier = salon.settings.personal_save_root / jeu / nom
+    dossier.mkdir(parents=True)
+    return dossier
+
+
+async def lancer(vue: Page, **demande: object) -> dict:
+    """`begin` direct: seul à jouer, sur un jeu à un seul appareil, le jeu part."""
+    return await vue.client.call(
+        "preparation", {"action": "begin", "key": "Melee.iso", "direct": True, **demande}
+    )
+
+
+async def fermer(*pages: Page) -> None:
+    for vue in pages:
+        await vue.client.disconnect()
+
+
+# ---- begin: le numéro d'une reprise (§3.3) ----
+
+
+@pytest.mark.parametrize(
+    "demande",
+    [
+        {"save": 2, "numero": 1},
+        {"save": 2, "numero": 0},
+        {"save": 2, "numero": 100},
+        {"save": 2, "numero": True},
+        {"save": 2, "numero": "3"},
+        {"save": 2, "numero": None},
+        {"save": 0, "numero": 3},
+        {"save": 1, "numero": 3},
+    ],
+    ids=str,
+)
+async def test_un_numero_mal_forme_est_refuse_par_begin(salon: Salon, demande: dict) -> None:
+    """`numero` est un entier de 2 à 99, avec `save: 2` seulement: le n°1 n'a
+    qu'une écriture, sans `numero`. Le jumeau, `save: 2, numero: 3` d'une
+    sauvegarde qui existe, est dans l'essai de la reprise."""
+    sauvegarde(salon, ANA, 3)
+    ana = await page(salon, 1, ANA, place=1)
+    try:
+        assert await lancer(ana, **demande) == {"error": "Le jeu ou la sauvegarde est invalide."}
+        assert salon.workers[1].lancements == []
+    finally:
+        await fermer(ana)
+
+
+async def test_reprendre_un_numero_absent_est_refuse_et_un_present_part(salon: Salon) -> None:
+    """Le worker refuserait de créer un n°3 absent, et la salle resterait sur
+    son menu sans rien dire: le salon le dit avant. Le jumeau, sur la même
+    page: le n°3 posé, la reprise part avec `2-3`."""
+    sauvegarde(salon, ANA, 1)
+    ana = await page(salon, 1, ANA, place=1)
+    try:
+        assert await lancer(ana, save=2, numero=3) == {"error": handlers.REPRISE_INTROUVABLE}
+        assert salon.workers[1].lancements == []
+        sauvegarde(salon, ANA, 3)
+        assert await lancer(ana, save=2, numero=3) == {"ok": True, "lance": True}
+        assert salon.workers[1].champs() == ["2-3"]
+        assert shlex.split(salon.workers[1].lancements[0])[-1] == ANA["Tailscale-User-Login"]
+    finally:
+        await fermer(ana)
+
+
+# ---- lancer: le numéro d'une nouvelle partie (§3.4, §4) ----
+
+
+async def test_une_nouvelle_partie_prend_le_numero_suivant_jamais_un_numero_range(
+    salon: Salon,
+) -> None:
+    """Le n°1 vivant, le n°2 rangé dans `history`: la suivante est la n°3."""
+    sauvegarde(salon, ANA, 1)
+    nom = dossier_personnel(ANA["Tailscale-User-Login"], 2)
+    (salon.settings.personal_save_root / "melee-iso" / "history" / f"{nom}-17").mkdir(parents=True)
+    ana = await page(salon, 1, ANA, place=1)
+    try:
+        assert await lancer(ana, save=0) == {"ok": True, "lance": True}
+        assert salon.workers[1].champs() == ["0-3"]
+    finally:
+        await fermer(ana)
+
+
+async def test_la_premiere_nouvelle_partie_et_celle_sans_identite_partent_en_zero(
+    salon: Salon,
+) -> None:
+    """Rien encore: `0`, et le worker crée le n°1. Sans identité: `0`, la
+    partie neuve commune, comme aujourd'hui."""
+    ana = await page(salon, 1, ANA, place=1)
+    anonyme = await page(salon, 2, None, place=1)
+    try:
+        assert await lancer(ana, save=0) == {"ok": True, "lance": True}
+        assert await lancer(anonyme, save=0) == {"ok": True, "lance": True}
+        assert salon.workers[1].champs() == ["0"]
+        assert salon.workers[2].champs() == ["0"]
+        assert shlex.split(salon.workers[2].lancements[0])[-1] == "-"
+    finally:
+        await fermer(ana, anonyme)
+
+
+@pytest.mark.parametrize("vivantes", [4, 5])
+async def test_le_plafond_refuse_la_sixieme_des_begin(salon: Salon, vivantes: int) -> None:
+    """Cinq sauvegardes vivantes: « nouvelle partie » est refusée avec sa
+    raison, et rien n'atteint le worker. Le jumeau: à quatre, la cinquième part.
+    Les archives ne comptent pas."""
+    for numero in range(1, vivantes + 1):
+        sauvegarde(salon, ANA, numero)
+    nom = dossier_personnel(ANA["Tailscale-User-Login"], 9)
+    (salon.settings.personal_save_root / "melee-iso" / "history" / f"{nom}-1").mkdir(parents=True)
+    ana = await page(salon, 1, ANA, place=1)
+    try:
+        reponse = await lancer(ana, save=0)
+        if vivantes == 5:
+            assert reponse == {"error": handlers.PLAFOND}
+            assert salon.workers[1].lancements == []
+        else:
+            assert reponse == {"ok": True, "lance": True}
+            assert salon.workers[1].champs() == ["0-10"]
+    finally:
+        await fermer(ana)
+
+
+async def test_le_plafond_se_recompte_au_lancement(salon: Salon) -> None:
+    """Quatre au `begin`, une cinquième créée pendant que la préparation reste
+    ouverte (une autre salle, à la main): « Lancer » est refusé, la préparation
+    reste ouverte, rien n'est parti. Le jumeau: le cinquième dossier retiré, le
+    même « Lancer » part."""
+    for numero in range(1, 5):
+        sauvegarde(salon, ANA, numero)
+    ana = await page(salon, 1, ANA, place=1)
+    try:
+        assert await ana.client.call(
+            "preparation", {"action": "begin", "key": "Melee.iso", "save": 0}
+        ) == {"ok": True}
+        preparation = salon.salles[1].preparation
+        assert preparation is not None
+        cinquieme = sauvegarde(salon, ANA, 5)
+        lancement = {"action": "launch", "id": preparation.id, "pad": 0}
+        assert await ana.client.call("preparation", lancement) == {"error": handlers.PLAFOND}
+        assert salon.workers[1].lancements == []
+        assert salon.salles[1].preparation is not None
+        cinquieme.rmdir()
+        assert await ana.client.call("preparation", lancement) == {"ok": True}
+        assert salon.workers[1].champs() == ["0-5"]
+    finally:
+        await fermer(ana)
+
+
+async def test_une_nouvelle_partie_dont_le_salon_ne_lit_pas_le_dossier_ne_part_pas(
+    salon: Salon,
+) -> None:
+    """Un jeu Switch que le catalogue ne titre pas: le salon ne compose pas son
+    dossier, et refuse au lieu d'envoyer `0`, qui rangerait le n°1 dans
+    `history`. Le jumeau: le titre au catalogue, la partie part en `0`."""
+    racine = salon.settings.personal_save_root.parent / "etat-switch"
+    salon.settings.switch_config.write_text(json.dumps({"state": str(racine)}))
+    salon.jeux[:] = [TENNIS]
+    catalogue = salon.settings.salles_dir / "1" / "catalogue.json"
+    catalogue.parent.mkdir(parents=True)
+
+    def titrer(titre: str | None) -> None:
+        rom = {**TENNIS, "maker": None, "about": None, "title_id": titre}
+        catalogue.write_text(json.dumps({"version": 1, "scanned_ms": 1, "roms": [rom]}))
+
+    titrer(None)
+    ana = await page(salon, 1, ANA, place=1)
+    try:
+        refus = await lancer(ana, save=0, key="Tennis.xci")
+        assert refus == {"error": handlers.DOSSIER_INCONNU}
+        assert salon.workers[1].lancements == []
+        salon.salles[1].preparation = None
+        titrer("0100bde00862a000")
+        assert await lancer(ana, save=0, key="Tennis.xci") == {"ok": True, "lance": True}
+        assert salon.workers[1].champs() == ["0"]
+    finally:
+        await fermer(ana)
+
+
+# ---- booting et la préparation publiée (§3.5, §3.6) ----
+
+
+@pytest.mark.parametrize(("demande", "attendu"), [({"save": 2, "numero": 3}, 3), ({"save": 0}, 4)])
+async def test_le_numero_ne_va_qu_a_la_page_de_qui_lance(
+    salon: Salon, demande: dict, attendu: int
+) -> None:
+    """La page d'Ana reçoit `saveNumero`; celle de Bo, dans la même salle, le
+    message d'avant: ni numéro ni nom (réponse 6 du propriétaire). Une nouvelle
+    partie dit le numéro que le salon vient de choisir."""
+    for numero in (1, 3):
+        sauvegarde(salon, ANA, numero)
+    ana = await page(salon, 1, ANA, place=1)
+    bo = await page(salon, 1, BO)
+    try:
+        assert await lancer(ana, **demande) == {"ok": True, "lance": True}
+        for _ in range(50):
+            if ana.booting and bo.booting:
+                break
+            await asyncio.sleep(0.05)
+        (pour_ana,) = ana.booting
+        (pour_bo,) = bo.booting
+        assert pour_ana["saveNumero"] == attendu
+        assert "saveNumero" not in pour_bo
+        assert {k: v for k, v in pour_ana.items() if k != "saveNumero"} == pour_bo
+        assert pour_bo["save"] == (
+            "la sauvegarde d'Ana" if demande["save"] == 2 else "nouvelle partie"
+        )
+    finally:
+        await fermer(ana, bo)
+
+
+async def test_sans_sauvegarde_personnelle_aucun_numero_ne_part(salon: Salon) -> None:
+    """Le jumeau: une page sans identité lance la partie neuve commune, et sa
+    propre annonce ne porte pas de numéro."""
+    anonyme = await page(salon, 1, None, place=1)
+    try:
+        assert await lancer(anonyme, save=0) == {"ok": True, "lance": True}
+        for _ in range(50):
+            if anonyme.booting:
+                break
+            await asyncio.sleep(0.05)
+        (annonce,) = anonyme.booting
+        assert "saveNumero" not in annonce
+    finally:
+        await fermer(anonyme)
+
+
+async def test_la_preparation_publiee_ne_dit_pas_le_numero(salon: Salon) -> None:
+    """Ana prépare la reprise de son n°3, puis de son n°1: la page de Bo reçoit
+    la même préparation, à son identifiant près. Le numéro reste dans le salon,
+    et c'est bien lui qui part au lancement."""
+    for numero in (1, 3):
+        sauvegarde(salon, ANA, numero)
+    ana = await page(salon, 1, ANA, place=1)
+    bo = await page(salon, 1, BO)
+    vues: list[dict] = []
+    try:
+        for demande in ({"numero": 3}, {}):
+            bo.rooms.clear()
+            assert await ana.client.call(
+                "preparation", {"action": "begin", "key": "Melee.iso", "save": 2, **demande}
+            ) == {"ok": True}
+            for _ in range(50):
+                if any(room.get("preparation") for room in bo.rooms):
+                    break
+                await asyncio.sleep(0.05)
+            vue = next(room["preparation"] for room in reversed(bo.rooms) if room["preparation"])
+            assert "numero" not in json.dumps(vue)
+            vues.append({k: v for k, v in vue.items() if k != "id"})
+            preparation = salon.salles[1].preparation
+            assert preparation is not None
+            if demande:
+                assert preparation.numero == 3, "précondition: le salon garde le numéro"
+                lancement = {"action": "launch", "id": preparation.id, "pad": 0}
+                assert await ana.client.call("preparation", lancement) == {"ok": True}
+                assert salon.workers[1].champs() == ["2-3"]
+            else:
+                await ana.client.call("preparation", {"action": "cancel", "id": preparation.id})
+        assert vues[0] == vues[1]
+    finally:
+        await fermer(ana, bo)
+
+
+# ---- Une sauvegarde d'un jeu à la fois, par personne (§6.1, question 2) ----
+
+
+async def test_la_meme_personne_ne_lance_pas_le_meme_jeu_dans_une_autre_salle(
+    salon: Salon,
+) -> None:
+    """Ana lance Melee dans la salle 1: dans la salle 2, Melee lui est refusé
+    avec la salle où elle joue. Les jumeaux: Bo y lance Melee en même temps,
+    et Ana y lance un autre jeu."""
+    sauvegarde(salon, ANA, 1)
+    ana1 = await page(salon, 1, ANA, place=1)
+    ana2 = await page(salon, 2, ANA, place=1)
+    try:
+        assert await lancer(ana1, save=2) == {"ok": True, "lance": True}
+        refus = await lancer(ana2, save=0)
+        assert refus == {"error": handlers.DEJA_EN_JEU.format(n=1)}
+        refus = await lancer(ana2, save=2)
+        assert refus == {"error": handlers.DEJA_EN_JEU.format(n=1)}
+        assert salon.workers[2].lancements == []
+        assert await lancer(ana2, save=0, key="Kart.iso") == {"ok": True, "lance": True}
+        assert salon.workers[2].champs() == ["0"]
+    finally:
+        await fermer(ana1, ana2)
+    salon.workers[2].places = ["-", "-", "-", "-"]
+    bo = await page(salon, 2, BO, place=2)
+    try:
+        assert await lancer(bo, save=0) == {"ok": True, "lance": True}
+        assert salon.workers[2].champs() == ["0", "0"]
+    finally:
+        await fermer(bo)
+
+
+async def test_deux_lancements_simultanes_ne_prennent_pas_le_meme_numero(salon: Salon) -> None:
+    """Ana lance « nouvelle partie » sur Melee dans deux salles au même instant.
+    Chaque worker met un quart de seconde à répondre: sans le verrou de la
+    personne, les deux lisent le disque avant que l'autre ait parlé, et les
+    deux envoient `0-2`. Avec, l'un part et l'autre est refusé."""
+    sauvegarde(salon, ANA, 1)
+    for faux in salon.workers.values():
+        faux.delai = 0.25
+    ana1 = await page(salon, 1, ANA, place=1)
+    ana2 = await page(salon, 2, ANA, place=1)
+    try:
+        reponses = await asyncio.gather(lancer(ana1, save=0), lancer(ana2, save=0))
+        champs = salon.workers[1].champs() + salon.workers[2].champs()
+        assert len(champs) == len(set(champs)), champs
+        assert champs == ["0-2"]
+        gagnante = 1 if salon.workers[1].lancements else 2
+        refusee = 3 - gagnante
+        assert reponses[gagnante - 1] == {"ok": True, "lance": True}
+        assert reponses[refusee - 1] == {"error": handlers.DEJA_EN_JEU.format(n=gagnante)}
+    finally:
+        await fermer(ana1, ana2)
+
+
+async def test_un_lancement_en_route_compte_jusqu_a_son_delai(salon: Salon) -> None:
+    """Le lancement d'Ana en salle 1 est en route tant que la bibliothèque ne
+    montre pas son jeu, et au plus `EN_ROUTE` secondes: une salle 1 dont le
+    worker ne revient pas ne lui bloque pas Melee pour toujours."""
+    from nel3ab_control.api.controllers import tablee
+
+    sauvegarde(salon, ANA, 1)
+    ana1 = await page(salon, 1, ANA, place=1)
+    ana2 = await page(salon, 2, ANA, place=1)
+    try:
+        assert await lancer(ana1, save=2) == {"ok": True, "lance": True}
+        assert salon.salles[1].tablee.lancement_actif() is not None
+        horloge = salon.salles[1].tablee._horloge
+        salon.salles[1].tablee._horloge = lambda: horloge() + tablee.EN_ROUTE + 1
+        assert salon.salles[1].tablee.lancement_actif() is None
+        assert await lancer(ana2, save=2) == {"ok": True, "lance": True}
+        assert salon.workers[2].champs() == ["2"]
+    finally:
+        await fermer(ana1, ana2)

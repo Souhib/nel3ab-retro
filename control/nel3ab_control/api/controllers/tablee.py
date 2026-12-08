@@ -53,9 +53,27 @@ class Lancement:
     login: str | None = None
     #: Combien de changements de jeu la salle avait vus à ce lancement.
     vus: int = 0
+    #: Le numéro de la sauvegarde du lanceur, quand c'est elle (contrats.md §3.7).
+    #: Écrit au journal des parties, jamais publié: les autres ne voient ni le
+    #: nom ni le numéro d'une sauvegarde (réponse 6 du propriétaire).
+    numero: int | None = None
+    #: Quand le worker a pris ce lancement, sur l'horloge de la tablée.
+    depuis: float = 0.0
 
     def ligne(self) -> dict[str, str | None]:
         return {"empreinte": self.par, "pseudo": self.pseudo}
+
+
+#: Combien de secondes un lancement que le worker a pris compte encore comme
+#: « en route » tant que la bibliothèque de la salle ne montre pas son jeu.
+#:
+#: Le worker sort pour changer de jeu, systemd le relance deux secondes plus
+#: tard (`RestartSec=2`), et le salon relit sa bibliothèque à chaque
+#: diffusion: le nouveau jeu s'y lit en quelques secondes. Une minute laisse
+#: une large marge sans qu'un worker mort bloque pour toujours le même jeu à
+#: la même personne dans une autre salle. Un choix, pas une mesure: le verrou
+#: du worker reste la règle (contrats.md §6.1), le salon n'en dit que la raison.
+EN_ROUTE = 60.0
 
 
 @dataclass(frozen=True)
@@ -103,6 +121,8 @@ class Tablee:
         #: Compte les changements de jeu VUS dans la bibliothèque, quel que soit
         #: le chemin qui les a faits. Voir `lancement_courant`.
         self._changements = 0
+        #: Le dernier lancement, quel que soit son jeu. Voir `lancement_actif`.
+        self._dernier: Lancement | None = None
 
     @property
     def parties(self) -> Parties:
@@ -205,23 +225,39 @@ class Tablee:
                 ouvert.login, None, courant, ouvert.pseudo, regard=True
             )
 
-    def lance(self, login: str | None, pseudo: str, jeu: JeuJoue, emplacement: int | None) -> None:
+    def lance(
+        self,
+        login: str | None,
+        pseudo: str,
+        jeu: JeuJoue,
+        emplacement: int | None,
+        numero: int | None = None,
+    ) -> None:
         """Quelqu'un a lancé ce jeu, et le worker a pris l'ordre.
 
         `emplacement` est le code de la préparation, ou rien pour un lancement
         qui ne passe pas par elle et ne nomme donc personne au worker. La ligne
-        `lancement` va au fichier de qui lance, s'il a une identité.
+        `lancement` va au fichier de qui lance, s'il a une identité. `numero`
+        est celui de la sauvegarde de qui lance: la ligne `lancement` et les
+        débuts de place qui suivent le portent quand la partie s'écrit dans SA
+        sauvegarde. Rien, ou une sauvegarde qui n'est pas la sienne: le n°1,
+        comme une ligne d'avant les numéros.
         """
         sauvegarde = sauvegarde_de(emplacement, login)
+        numero = (numero or 1) if sauvegarde is Sauvegarde.LANCEUR else None
         self._generation += 1
-        self._lancements[jeu.identite()] = Lancement(
+        lancement = Lancement(
             par=empreinte(login) if login else None,
             pseudo=pseudo,
             jeu=jeu,
             sauvegarde=sauvegarde,
             login=login,
             vus=self._changements,
+            numero=numero,
+            depuis=self._horloge(),
         )
+        self._lancements[jeu.identite()] = lancement
+        self._dernier = lancement
         if login is not None:
             self._parties.ecrire(
                 login,
@@ -230,6 +266,7 @@ class Tablee:
                 jeu=jeu.ligne(),
                 emplacement=EMPLACEMENTS[emplacement] if emplacement is not None else None,
                 sauvegarde=sauvegarde.value,
+                **({"numero": numero} if numero is not None else {}),
             )
 
     def lancement_courant(self) -> Lancement | None:
@@ -248,6 +285,29 @@ class Tablee:
         if lancement is None or self._changements - lancement.vus > 1:
             return None
         return lancement
+
+    def lancement_actif(self) -> Lancement | None:
+        """Le lancement qui tient, ou va tenir, le jeu de cette salle.
+
+        `lancement_courant`, ou le dernier lancement que le worker a pris quand
+        la bibliothèque ne montre pas encore son jeu: le worker redémarre. Sans
+        ce second cas, une autre salle de la même personne lancerait le même jeu
+        dans les secondes qui suivent sans que le salon le voie, et choisirait
+        le même numéro (contrats.md §3.4, §6.1). Un lancement en route le reste
+        au plus `EN_ROUTE` secondes, et jusqu'au premier changement de jeu vu
+        après lui.
+        """
+        courant = self.lancement_courant()
+        if courant is not None:
+            return courant
+        dernier = self._dernier
+        if (
+            dernier is None
+            or dernier.vus != self._changements
+            or self._horloge() - dernier.depuis > EN_ROUTE
+        ):
+            return None
+        return dernier
 
     def arrete(self) -> None:
         """Le jeu a été fermé: les prises que le worker reprend ont perdu leur jeu."""
@@ -323,6 +383,7 @@ class Tablee:
             lance=lancement.ligne() if lancement else None,
             sauvegarde=(lancement.sauvegarde if lancement else Sauvegarde.INCONNUE).value,
             pseudo=pseudo,
+            **({"numero": lancement.numero} if lancement and lancement.numero else {}),
         )
         return ouverte
 

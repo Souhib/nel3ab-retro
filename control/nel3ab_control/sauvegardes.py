@@ -19,6 +19,12 @@ centaines de dossiers d'essai Switch 2 qu'il contient (408 le 20 novembre
 Le nom `joueur-…` est recalculé par `personnes.dossier_personnel`, tenu par les
 vecteurs communs avec le Rust. Un ancien nom sans empreinte ne correspond jamais.
 
+Depuis le 8 décembre 2026 (contrats.md §1, §3.1), une personne peut avoir
+plusieurs sauvegardes d'un jeu: `joueur-<clé>` (le n°1) et `joueur-<clé>-s<n>`
+(n de 2 à 99), côte à côte dans le dossier du jeu. `trouver` liste donc chaque
+dossier de jeu au lieu d'y chercher un seul nom, et ne garde que les vrais
+dossiers de la personne qui demande (`personnes.numero_du_dossier`).
+
 # Ce qui est lu
 
 Des métadonnées par `lstat`, jamais un contenu: des tubes nommés vivent dans les
@@ -63,7 +69,13 @@ from pathlib import Path
 from typing import Literal
 
 from nel3ab_control.consoles import CONSOLES, Manifeste, titre_valide
-from nel3ab_control.personnes import cle, dossier_personnel
+from nel3ab_control.personnes import (
+    NUMERO_MAX,
+    cle,
+    dossier_personnel,
+    numero_d_archive,
+    numero_du_dossier,
+)
 from nel3ab_control.settings import Settings
 
 #: Le plus d'entrées qu'un emplacement peut faire parcourir. Mesuré le 20 et le
@@ -101,6 +113,9 @@ class Trouvee:
     #: une console d'adaptateur.
     jeu: str
     dossier: Path
+    #: Le numéro de la sauvegarde, de 1 à 99: 1 pour `joueur-<clé>`, n pour
+    #: `joueur-<clé>-s<n>`.
+    numero: int = 1
 
 
 @dataclass(frozen=True)
@@ -169,34 +184,50 @@ def racines(settings: Settings, manifeste: Manifeste = CONSOLES) -> dict[str, Pa
     }
 
 
+def _siennes(login: str, base: str, jeu: Path) -> list[tuple[int, Path]]:
+    """Les sauvegardes vivantes de cette personne dans ce dossier de jeu, par numéro.
+
+    Un vrai dossier, lu par `lstat`, au nom que le worker écrit pour CE numéro:
+    un lien, un fichier, `history`, `.personal-locks`, un nom que le worker
+    n'écrit jamais (`-s1`, `-s100`...) et le dossier d'une autre personne sont
+    ignorés. `base` est le dossier n°1 de la personne, calculé une fois par
+    l'appelant: chaque nom qui ne commence pas par lui est écarté sans calcul.
+    """
+    trouvees: list[tuple[int, Path]] = []
+    for nom in _enfants(jeu):
+        if not nom.startswith(base):
+            continue
+        numero = numero_du_dossier(login, nom)
+        if numero is not None and _dossier(jeu / nom):
+            trouvees.append((numero, jeu / nom))
+    return trouvees
+
+
 def trouver(login: str, dolphin: Path, adaptateurs: Mapping[str, Path | None]) -> list[Trouvee]:
     """Les sauvegardes personnelles de cette adresse, sous Dolphin et chaque racine d'adaptateur.
 
     `adaptateurs` est ce que rend `racines`. Sous chacune, seul compte un dossier
     qui a la forme du titre de SA console: un titre Switch posé sous la racine
-    Xbox 360 n'est pas une partie Xbox 360.
+    Xbox 360 n'est pas une partie Xbox 360. Dans chaque dossier de jeu, chaque
+    sauvegarde de la personne, du n°1 au n°99 (`_siennes`).
     """
-    nom = dossier_personnel(login)
-    if nom is None:
+    base = dossier_personnel(login)
+    if base is None:
         return []
     trouvees: list[Trouvee] = []
     for jeu in _enfants(dolphin):
-        if jeu.startswith("."):
+        if jeu.startswith(".") or not _dossier(dolphin / jeu):
             continue
-        dossier = dolphin / jeu / nom
-        if _dossier(dolphin / jeu) and _dossier(dossier):
-            trouvees.append(Trouvee("dolphin", jeu, dossier))
+        for numero, dossier in _siennes(login, base, dolphin / jeu):
+            trouvees.append(Trouvee("dolphin", jeu, dossier, numero))
     for famille, racine in adaptateurs.items():
         if racine is None:
             continue
         for titre in _enfants(racine):
-            dossier = racine / titre / nom
-            if (
-                titre_valide(famille, titre, minuscules=True)
-                and _dossier(racine / titre)
-                and _dossier(dossier)
-            ):
-                trouvees.append(Trouvee(famille, titre, dossier))
+            if not titre_valide(famille, titre, minuscules=True) or not _dossier(racine / titre):
+                continue
+            for numero, dossier in _siennes(login, base, racine / titre):
+                trouvees.append(Trouvee(famille, titre, dossier, numero))
     return trouvees
 
 
@@ -279,6 +310,37 @@ def liste_incomplete(
 Presence = Literal["presente", "absente", "inconnue"]
 
 
+def dossier_du_jeu(
+    console: str,
+    cle_du_jeu: str | None,
+    titre: str | None,
+    dolphin: Path,
+    adaptateurs: Mapping[str, Path | None],
+    manifeste: Manifeste = CONSOLES,
+) -> Path | None:
+    """Le dossier du jeu où le worker range les sauvegardes de chacun, ou rien.
+
+    Celui que le worker compose au lancement (`main.rs`):
+
+    - GameCube et Wii: `<racine Dolphin>/<clé nettoyée du fichier>`;
+    - une console d'adaptateur: `<state de sa configuration>/<titre>`.
+
+    Rien quand le salon ne peut pas le composer: clé ou titre absent, console
+    sans racine, console inconnue (la lecture « inconnue » d'ADR D83). Deux
+    disques GameCube et Wii qui se nettoient pareil donnent le même dossier:
+    c'est le même jeu pour le worker.
+    """
+    decrite = manifeste.console(console)
+    if decrite is None:
+        return None
+    if decrite.config_env is None:
+        return dolphin / cle(cle_du_jeu) if cle_du_jeu else None
+    racine = adaptateurs.get(console)
+    if racine is None or titre is None or not titre_valide(console, titre, minuscules=True):
+        return None
+    return racine / titre
+
+
 def presence(
     login: str | None,
     console: str,
@@ -287,37 +349,111 @@ def presence(
     dolphin: Path,
     adaptateurs: Mapping[str, Path | None],
     manifeste: Manifeste = CONSOLES,
+    numero: int = 1,
 ) -> Presence:
-    """Le dossier où le worker reprendrait la sauvegarde de cette personne existe-t-il ?
+    """Le dossier où le worker reprendrait la sauvegarde n°`numero` de cette personne existe-t-il ?
 
-    Le chemin est celui que le worker compose au lancement (`main.rs`), et non
-    celui que le carnet relie par le catalogue: deux lectures de répertoire au
-    plus, sans parcourir les autres jeux ni rien mesurer.
-
-    - GameCube et Wii: `<racine Dolphin>/<clé nettoyée du fichier>/joueur-…`;
-    - une console d'adaptateur: `<state de sa configuration>/<titre>/joueur-…`.
+    Le chemin est celui que le worker compose au lancement (`dossier_du_jeu`),
+    et non celui que le carnet relie par le catalogue: deux lectures de
+    répertoire au plus, sans parcourir les autres jeux ni rien mesurer.
 
     « absente » quand l'adresse n'a pas de dossier personnel du tout: le worker
     jouerait alors la partie neuve commune. « inconnue » quand le salon ne peut
-    pas composer le chemin (clé ou titre absent, console sans racine, console
-    inconnue): il ne sait pas, et ne doit pas faire comme s'il savait (ADR D83).
+    pas composer le chemin: il ne sait pas, et ne doit pas faire comme s'il
+    savait (ADR D83).
     """
-    nom = dossier_personnel(login) if login else None
+    nom = dossier_personnel(login, numero) if login else None
     if nom is None:
         return "absente"
-    decrite = manifeste.console(console)
-    if decrite is None:
+    jeu = dossier_du_jeu(console, cle_du_jeu, titre, dolphin, adaptateurs, manifeste)
+    if jeu is None:
         return "inconnue"
-    if decrite.config_env is None:
-        if not cle_du_jeu:
-            return "inconnue"
-        jeu = dolphin / cle(cle_du_jeu)
-    else:
-        racine = adaptateurs.get(console)
-        if racine is None or titre is None or not titre_valide(console, titre, minuscules=True):
-            return "inconnue"
-        jeu = racine / titre
     return "presente" if _dossier(jeu) and _dossier(jeu / nom) else "absente"
+
+
+#: Au plus cinq sauvegardes vivantes par personne et par jeu (réponse 5 du
+#: propriétaire, 7 décembre 2026; plafond dès la première étape, réponse du
+#: 8 décembre à la question 1 de contrats.md). Une sauvegarde Switch coûte
+#: environ 452 Mo même vide (mesuré le 20 novembre 2026), et chaque « nouvelle
+#: partie » en crée une. Les archives de `history` ne comptent pas.
+PLAFOND = 5
+
+
+def vivantes(login: str, jeu: Path) -> list[int]:
+    """Les numéros des sauvegardes vivantes de cette personne dans ce dossier de jeu.
+
+    Celles que `trouver` listerait: de vrais dossiers, au nom du worker.
+    """
+    base = dossier_personnel(login)
+    if base is None or not _dossier(jeu):
+        return []
+    return sorted(numero for numero, _ in _siennes(login, base, jeu))
+
+
+def numeros_vus(login: str, jeu: Path) -> set[int]:
+    """Chaque numéro que cette personne a déjà eu dans ce jeu, vivant ou rangé.
+
+    Un numéro ne sert qu'une fois (contrats.md §3.4): le journal relie chaque
+    partie à un numéro, et un nom choisi resterait collé au numéro réutilisé.
+    Compte donc un nom à la forme d'une sauvegarde même s'il n'est pas un vrai
+    dossier (un fichier, un lien): il ne fait que sauter un numéro, jamais en
+    reprendre un. `history` est lue seulement si c'est un vrai dossier.
+    """
+    base = dossier_personnel(login)
+    if base is None or not _dossier(jeu):
+        return set()
+    vus = {
+        numero
+        for nom in _enfants(jeu)
+        if nom.startswith(base) and (numero := numero_du_dossier(login, nom)) is not None
+    }
+    historique = jeu / "history"
+    if _dossier(historique):
+        vus.update(
+            numero
+            for nom in _enfants(historique)
+            if nom.startswith(base) and (numero := numero_d_archive(login, nom)) is not None
+        )
+    return vus
+
+
+#: Pourquoi le salon refuse une « nouvelle partie »: il ne lit pas le dossier
+#: du jeu, la personne a déjà `PLAFOND` sauvegardes vivantes de ce jeu, ou le
+#: jeu a déjà reçu ses 99 numéros. Les phrases sont dans `handlers.py`.
+Refus = Literal["dossier_inconnu", "plafond", "numeros_epuises"]
+
+
+class NouvellePartieRefusee(Exception):  # noqa: N818 - un refus avec sa raison, pas une panne
+    """Une « nouvelle partie » que le salon n'envoie pas, et pourquoi."""
+
+    def __init__(self, raison: Refus) -> None:
+        super().__init__(raison)
+        self.raison: Refus = raison
+
+
+def numero_de_nouvelle_partie(login: str, jeu: Path | None) -> int:
+    """Le numéro qu'une « nouvelle partie » de cette personne prend dans ce jeu.
+
+    Dans l'ordre de contrats.md §3.4: le dossier du jeu doit se composer (sinon
+    `dossier_inconnu`: envoyer `0` rangerait le n°1 dans `history`, ce que la
+    réponse 1 du propriétaire exclut), le plafond (`plafond`), puis 1 + le plus
+    grand numéro déjà vu, vivant ou rangé (1 quand rien n'existe), au plus 99
+    (`numeros_epuises`). L'appelant tient le verrou de la personne
+    (`Salons.verrou`): deux salles ne choisissent pas le même numéro.
+
+    Une personne sans clé n'a pas de dossier: le worker jouera la partie neuve
+    commune, et c'est le n°1 qui part, comme aujourd'hui.
+    """
+    if dossier_personnel(login) is None:
+        return 1
+    if jeu is None:
+        raise NouvellePartieRefusee("dossier_inconnu")
+    if len(vivantes(login, jeu)) >= PLAFOND:
+        raise NouvellePartieRefusee("plafond")
+    numero = max(numeros_vus(login, jeu), default=0) + 1
+    if numero > NUMERO_MAX:
+        raise NouvellePartieRefusee("numeros_epuises")
+    return numero
 
 
 def mesurer(trouvee: Trouvee) -> Mesure:

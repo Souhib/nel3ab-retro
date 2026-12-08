@@ -282,6 +282,11 @@ export type DernierJeu = {
  * Emplacement
  *
  * Une sauvegarde personnelle trouvée sur le disque: une carte mémoire.
+ *
+ * Une personne peut en avoir plusieurs d'un même jeu depuis le 8 décembre 2026
+ * (contrats.md §3.1): chacune a son numéro, son nom et son identifiant. `cle`,
+ * `cles`, `relie`, `titre` et `console` sont ceux du dossier du jeu, les mêmes
+ * pour chaque numéro.
  */
 export type Emplacement = {
     /**
@@ -309,6 +314,30 @@ export type Emplacement = {
      * Toutes les clés de jeu dont le worker reprendrait CETTE sauvegarde: deux fichiers peuvent mener au même dossier (le même titre Switch en deux formats, deux noms de fichier qui se nettoient pareil). `cle` n'en garde qu'une; une page qui cherche « ma sauvegarde » d'un jeu lit celle-ci (ADR D83). Vide quand l'emplacement n'est pas relié au catalogue.
      */
     cles?: Array<string>;
+    /**
+     * Numero
+     *
+     * Son numéro, de 1 à 99. Le n°1 est la sauvegarde d'avant le 8 décembre 2026; « nouvelle partie » crée le suivant, et un numéro ne sert qu'une fois.
+     */
+    numero: number;
+    /**
+     * Nom
+     *
+     * Le nom que la personne lui a donné dans son carnet, ou rien. Du texte, jamais du HTML. Personne d'autre ne le voit.
+     */
+    nom: string | null;
+    /**
+     * Nom Par Defaut
+     *
+     * « Sauvegarde n », le nom d'une sauvegarde sans nom, écrit par le salon. Une page affiche `nom`, sinon celui-ci, et ne le compose jamais elle-même.
+     */
+    nom_par_defaut: string;
+    /**
+     * Id
+     *
+     * Un identifiant opaque, stable pour cette sauvegarde, différent d'une personne à l'autre. Une page ne le compose ni ne le lit: elle le renvoie pour renommer (`PUT /api/me/sauvegardes/nom`). Il ne porte aucun nom de dossier.
+     */
+    id: string;
     sauvegarde: ResumeSauvegarde;
 };
 
@@ -569,9 +598,15 @@ export type OuvrirSalle = {
     /**
      * Sauvegarde
      *
-     * L'emplacement, avec `cle`: 0 pour une partie neuve, 2 pour « ma sauvegarde ». Le 1, « tout débloqué », se choisit dans la salle: seul un worker qui tourne vérifie que son import est complet.
+     * L'emplacement, avec `cle`: 0 pour une partie neuve, 2 pour « ma sauvegarde ». Le 1, « tout débloqué », se choisit dans la salle: seul un worker qui tourne vérifie que son import est complet. Une partie neuve d'une personne qui a déjà une sauvegarde de ce jeu en crée une de plus, au numéro suivant, choisi par le salon (contrats.md §3.4).
      */
     sauvegarde?: 0 | 2 | null;
+    /**
+     * Numero Sauvegarde
+     *
+     * Le numéro de la sauvegarde à reprendre, de 2 à 99, avec `sauvegarde: 2` seulement. Sans lui, le n°1. Nommé ainsi parce que `numero` est déjà celui de la salle (contrats.md §3.8).
+     */
+    numero_sauvegarde?: number | null;
 };
 
 /**
@@ -844,6 +879,38 @@ export type Profil = {
      */
     sauvegardes: number;
     dernier?: Dernier | null;
+};
+
+/**
+ * RefusDeNom
+ *
+ * Pourquoi un renommage n'a pas été gardé, en un code que la page traduit.
+ */
+export type RefusDeNom = {
+    /**
+     * Code
+     */
+    code: 'inconnue' | 'pris' | 'trop_long' | 'caractere' | 'reserve' | 'fichier_illisible' | 'ecriture';
+};
+
+/**
+ * RenommerSauvegarde
+ *
+ * Le nom d'une sauvegarde, donné dans le carnet (contrats.md §3.2).
+ */
+export type RenommerSauvegarde = {
+    /**
+     * Id
+     *
+     * L'identifiant de la sauvegarde, tel que la liste l'a rendu.
+     */
+    id: string;
+    /**
+     * Nom
+     *
+     * Le nom voulu. Rien, vide, ou égal à son propre nom par défaut: la sauvegarde reprend « Sauvegarde n ». Jugé par le salon seul.
+     */
+    nom: string | null;
 };
 
 /**
@@ -1347,6 +1414,12 @@ export type ReadMySavesData = {
          * Refuser une liste que le salon sait incomplète, plutôt que de taire une console. La fiche d'un jeu le demande: elle lit « aucune sauvegarde » comme un fait (ADR D83). Le carnet ne le demande pas: il montre ce qu'il trouve.
          */
         strict?: boolean;
+        /**
+         * Numeros
+         *
+         * Rendre chaque sauvegarde, du n°1 au n°99. Sans lui, les seules sauvegardes n°1: une page d'avant le 8 décembre 2026 lit une sauvegarde par jeu et la reprend par le code 2, donc le n°1 (contrats.md §3.1).
+         */
+        numeros?: boolean;
     };
     url: '/api/me/sauvegardes';
 };
@@ -1374,6 +1447,43 @@ export type ReadMySavesResponses = {
 };
 
 export type ReadMySavesResponse = ReadMySavesResponses[keyof ReadMySavesResponses];
+
+export type RenameMySaveData = {
+    body: RenommerSauvegarde;
+    path?: never;
+    query?: never;
+    url: '/api/me/sauvegardes/nom';
+};
+
+export type RenameMySaveErrors = {
+    /**
+     * `inconnue`: aucune de TES sauvegardes ne porte cet `id`.
+     */
+    404: RefusDeNom;
+    /**
+     * `pris`: une autre de tes sauvegardes vivantes de ce jeu porte ce nom.
+     */
+    409: RefusDeNom;
+    /**
+     * `trop_long`, `caractere` ou `reserve` (contrats.md §3.9).
+     */
+    422: RefusDeNom;
+    /**
+     * `fichier_illisible`: le fichier des noms existe et ne se lit pas, et la route ne le réécrit pas; `ecriture`: il n'a pas pu être écrit.
+     */
+    503: RefusDeNom;
+};
+
+export type RenameMySaveError = RenameMySaveErrors[keyof RenameMySaveErrors];
+
+export type RenameMySaveResponses = {
+    /**
+     * Successful Response
+     */
+    200: Emplacement;
+};
+
+export type RenameMySaveResponse = RenameMySaveResponses[keyof RenameMySaveResponses];
 
 export type ReadRoomData = {
     body?: never;

@@ -12,8 +12,9 @@ ressemble à cet instant. Un contrôleur ne connaît qu'un tiers de la ligne.
 import json
 import logging
 from collections.abc import Awaitable, Callable
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from functools import wraps
+from pathlib import Path
 from time import monotonic
 from typing import Any, Protocol
 
@@ -23,17 +24,28 @@ from socketio.exceptions import ConnectionRefusedError as Refused
 from nel3ab_control.api.controllers.people import PeopleController
 from nel3ab_control.api.controllers.rooms import RoomController, jeu_joue
 from nel3ab_control.api.controllers.salles import SALLES
+from nel3ab_control.api.controllers.salons import Salons
 from nel3ab_control.api.schemas.error import SeatTaken, WorkerUnreachable
 from nel3ab_control.api.schemas.player import NAME_MAX
 from nel3ab_control.api.schemas.room import Game, GameGuide
 from nel3ab_control.api.ws.server import broadcast, piece, sio
 from nel3ab_control.catalogue import freshest
+from nel3ab_control.choix import Choix
 from nel3ab_control.connection import read_connection
 from nel3ab_control.consoles import CONSOLES
 from nel3ab_control.identity import caller_of
 from nel3ab_control.journal import Journal
-from nel3ab_control.parties import Fin
-from nel3ab_control.sauvegardes import presence, racines
+from nel3ab_control.parties import Fin, Sauvegarde
+from nel3ab_control.personnes import NUMERO_MAX, dossier_personnel, empreinte
+from nel3ab_control.sauvegardes import PLAFOND as PLAFOND_SAUVEGARDES
+from nel3ab_control.sauvegardes import (
+    NouvellePartieRefusee,
+    dossier_du_jeu,
+    numero_de_nouvelle_partie,
+    presence,
+    racines,
+    vivantes,
+)
 from nel3ab_control.settings import Settings
 from nel3ab_control.worker import may_decide
 
@@ -837,12 +849,84 @@ REPRISE_SANS_COMPTE = (
 )
 
 
-async def reprise_refusee(settings: Settings, login: str | None, game: Game) -> str | None:
-    """Pourquoi « ma sauvegarde » ne peut pas partir pour ce jeu, ou rien.
+#: Les refus des sauvegardes numérotées (contrats.md §5.4, 8 décembre 2026).
+#: La page les montre tels quels, comme ceux de D83.
+#:
+#: La reprise d'une sauvegarde n°2 à 99 qui n'est plus là: rangée à la main
+#: depuis que la page a lu sa liste.
+REPRISE_INTROUVABLE = "Cette sauvegarde n'est plus là. Rouvre le menu pour revoir tes sauvegardes."
+#: « nouvelle partie » quand la personne a déjà `PLAFOND` sauvegardes vivantes de ce
+#: jeu (réponse 5 du propriétaire, dès la première étape).
+PLAFOND = f"Tu as déjà {PLAFOND_SAUVEGARDES} sauvegardes de ce jeu. Reprends-en une."
+#: « nouvelle partie » quand le jeu a déjà reçu ses 99 numéros: un numéro ne sert
+#: qu'une fois.
+NUMEROS_EPUISES = (
+    f"Ce jeu a déjà reçu {NUMERO_MAX} sauvegardes à ton nom : « {SAVES[0]} » ne peut "
+    "plus en commencer."
+)
+#: « nouvelle partie » quand le salon ne compose pas le dossier du jeu (la
+#: lecture « inconnue » de D83). Il n'envoie jamais `0` à la place: pour une
+#: personne qui a un n°1, le worker le rangerait dans `history`.
+DOSSIER_INCONNU = (
+    "Le salon ne retrouve pas tes sauvegardes de ce jeu pour l'instant : "
+    f"« {SAVES[0]} » attend. Réessaie dans un instant."
+)
+#: La même personne joue déjà ce jeu, sur une de ses sauvegardes, dans une autre
+#: salle (réponse 7 du propriétaire, question 2 de contrats.md). Le verrou du
+#: worker reste la règle; le salon en dit la raison plus tôt.
+DEJA_EN_JEU = (
+    "Tu joues déjà à ce jeu dans la salle {n}. Une seule de tes sauvegardes d'un jeu "
+    "tourne à la fois."
+)
+#: Le refus de chaque raison de `sauvegardes.NouvellePartieRefusee`.
+REFUS_NOUVELLE = {
+    "dossier_inconnu": DOSSIER_INCONNU,
+    "plafond": PLAFOND,
+    "numeros_epuises": NUMEROS_EPUISES,
+}
 
-    Le worker, lui, ne refuse pas: sur le code 2 sans dossier, il en crée un
-    vide (`personal::begin`), et sans identité il joue la partie neuve
+
+def _titre(settings: Settings, console: str, cle: str | None) -> str | None:
+    """L'identifiant du titre d'un jeu d'adaptateur, lu au catalogue le plus frais.
+
+    Par sa clé ET sa console (`test_le_titre_de_la_reprise_vient_de_la_console_du_jeu`).
+    Rien pour Dolphin, qui range ses sauvegardes par la clé. Sur un fil.
+    """
+    decrite = CONSOLES.console(console)
+    if decrite is None or decrite.config_env is None or not cle:
+        return None
+    catalogue = freshest(settings.salles_dir)
+    return next(
+        (
+            jeu.title_id
+            for jeu in (catalogue.games if catalogue else [])
+            if jeu.key == cle and jeu.console == console
+        ),
+        None,
+    )
+
+
+def dossier_de(settings: Settings, console: str, cle: str | None) -> Path | None:
+    """Le dossier du jeu où le worker rangera les sauvegardes, ou rien. Sur un fil."""
+    return dossier_du_jeu(
+        console,
+        cle,
+        _titre(settings, console, cle),
+        settings.personal_save_root,
+        racines(settings),
+    )
+
+
+async def reprise_refusee(
+    settings: Settings, login: str | None, game: Game, numero: int = 1
+) -> str | None:
+    """Pourquoi « ma sauvegarde » n°`numero` ne peut pas partir pour ce jeu, ou rien.
+
+    Le worker, lui, ne refuse pas le n°1: sur le code 2 sans dossier, il en crée
+    un vide (`personal::begin`), et sans identité il joue la partie neuve
     commune. Dans les deux cas, la personne croit reprendre et repart de zéro.
+    Un n°2 à 99 absent, il le refuse, et la salle reste sur son menu sans rien
+    dire (contrats.md §2.5): le salon en dit la raison avant.
 
     La lecture suit le chemin que le worker composera (`sauvegardes.presence`):
     deux `lstat`, plus le catalogue le plus frais pour le titre d'une console
@@ -856,29 +940,60 @@ async def reprise_refusee(settings: Settings, login: str | None, game: Game) -> 
         return REPRISE_SANS_COMPTE
 
     def lire() -> str:
-        titre = None
-        decrite = CONSOLES.console(game.console)
-        if decrite is not None and decrite.config_env is not None and game.key:
-            catalogue = freshest(settings.salles_dir)
-            titre = next(
-                (
-                    jeu.title_id
-                    for jeu in (catalogue.games if catalogue else [])
-                    if jeu.key == game.key and jeu.console == game.console
-                ),
-                None,
-            )
         return presence(
             login,
             game.console,
             game.key,
-            titre,
+            _titre(settings, game.console, game.key),
             settings.personal_save_root,
             racines(settings),
+            numero=numero,
         )
 
     trouvee = await to_thread.run_sync(lire)
-    return REPRISE_SANS_SAUVEGARDE if trouvee == "absente" else None
+    if trouvee != "absente":
+        return None
+    return REPRISE_SANS_SAUVEGARDE if numero == 1 else REPRISE_INTROUVABLE
+
+
+def _salons(sid: str) -> Salons:
+    """Le registre des salles, pour ce qui les regarde toutes: le verrou d'une
+    personne, et ce qu'elle joue dans les autres salles."""
+    return sio.get_environ(sid)["asgi.scope"]["app"].state.salons
+
+
+async def deja_en_jeu(
+    salons: Salons, salle: int, settings: Settings, login: str, jeu: Path
+) -> int | None:
+    """La salle où cette personne joue déjà ce dossier de jeu, sur une de SES sauvegardes.
+
+    Lue dans le lancement qui tient, ou va tenir, chaque AUTRE salle éveillée
+    (`Tablee.lancement_actif`), comparé par dossier de jeu et non par clé: deux
+    disques GameCube et Wii qui se nettoient pareil sont un même jeu pour le
+    worker, et le même titre Switch en deux formats aussi. Relancer dans la
+    même salle n'est pas « déjà »: le worker de la salle repart et rend son
+    verrou. Une partie sur « tout débloqué », ou sur la sauvegarde de quelqu'un
+    d'autre, ne prend pas le verrou de la personne: elle ne compte pas.
+    """
+    qui = empreinte(login)
+    candidats = [
+        (numero, lancement.jeu)
+        for numero, rooms in salons.eveilles()
+        if numero != salle
+        and (lancement := rooms.tablee.lancement_actif()) is not None
+        and lancement.par == qui
+        and lancement.sauvegarde is Sauvegarde.LANCEUR
+    ]
+    if not candidats:
+        return None
+
+    def lire() -> list[Path | None]:
+        return [dossier_de(settings, jeu.console, jeu.cle) for _, jeu in candidats]
+
+    for (numero, _), dossier in zip(candidats, await to_thread.run_sync(lire), strict=True):
+        if dossier is not None and dossier == jeu:
+            return numero
+    return None
 
 
 def annonce_de(slot: int, nom: str) -> str:
@@ -964,6 +1079,60 @@ async def booting(sid: str, data: dict[str, Any]) -> None:
     )
 
 
+async def _refus_tot(
+    sid: str, salle: int, settings: Settings, session: dict[str, Any], game: Game, save: int
+) -> str | None:
+    """Ce que `begin` refuse déjà, avant d'ouvrir une préparation, ou rien.
+
+    Pour une personne qui a un dossier personnel, et un jeu dont le salon
+    compose le dossier: la même personne joue déjà ce jeu dans une autre salle
+    (`DEJA_EN_JEU`), ou une « nouvelle partie » trouverait le plafond
+    (`PLAFOND`). Le reste attend le lancement, qui sait tout sous le verrou.
+    """
+    login = session.get("login") or ""
+    if save == 1 or not login or dossier_personnel(login) is None:
+        return None
+    jeu = await to_thread.run_sync(dossier_de, settings, game.console, game.key)
+    if jeu is None:
+        return None
+    if ailleurs := await deja_en_jeu(_salons(sid), salle, settings, login, jeu):
+        return DEJA_EN_JEU.format(n=ailleurs)
+    if save == 0 and len(await to_thread.run_sync(vivantes, login, jeu)) >= PLAFOND_SAUVEGARDES:
+        return PLAFOND
+    return None
+
+
+async def _choisir(
+    sid: str, salle: int, settings: Settings, login: str, game: Game, pending: Any
+) -> Choix:
+    """Le choix de sauvegarde qui part au worker; lève `ValueError` avec la phrase d'un refus.
+
+    Appelée sous le verrou de la personne (contrats.md §3.4). « tout débloqué »
+    est commun. Sans identité, ou pour une adresse sans dossier personnel, le
+    code d'aujourd'hui, n°1: le worker joue la partie neuve commune. Sinon, la
+    même personne ne joue pas déjà ce jeu dans une autre salle, une reprise
+    part avec son numéro, et une « nouvelle partie » prend le numéro suivant:
+    `0` quand rien n'existe encore, `0-<n>` sinon.
+    """
+    if pending.save == 1:
+        return Choix(1, None)
+    if not login or dossier_personnel(login) is None:
+        return Choix(pending.save, 1)
+    jeu = await to_thread.run_sync(dossier_de, settings, game.console, game.key)
+    ailleurs = (
+        await deja_en_jeu(_salons(sid), salle, settings, login, jeu) if jeu is not None else None
+    )
+    if ailleurs is not None:
+        raise ValueError(DEJA_EN_JEU.format(n=ailleurs))
+    if pending.save == 2:
+        return Choix(2, pending.numero)
+    try:
+        numero = await to_thread.run_sync(numero_de_nouvelle_partie, login, jeu)
+    except NouvellePartieRefusee as refus:
+        raise ValueError(REFUS_NOUVELLE[refus.raison]) from refus
+    return Choix(0, numero)
+
+
 def allowed_devices(console: str, guide: GameGuide | None) -> list[int]:
     """Les appareils qu'une préparation propose, d'après le manifeste.
 
@@ -1042,25 +1211,34 @@ async def preparation(sid: str, data: object = None) -> dict[str, str | bool]:
             # pas de ce que la page raconte: c'est elle qui décide dans
             # quel dossier la partie sera écrite. Vide quand aucun proxy
             # n'est devant, et le worker retombe alors sur la partie neuve.
-            # La clé part au worker, qui la résout contre SA bibliothèque.
-            # Un worker qui n'en publie pas encore reçoit la position.
-            if not await launch_prepared(
-                rooms.settings.worker_control,
-                place,
-                attribution,
-                game.index,
-                pending.save,
-                pads,
-                [s.claim or "-" for s in room.seats],
-                session["login"] or "",
-                key=game.key,
-            ):
-                raise ValueError(
-                    "La salle n'a pas accepté le lancement. La préparation reste ouverte."
+            login = session["login"] or ""
+            # Le verrou de la personne, de « déjà en jeu » jusqu'au journal
+            # (contrats.md §3.4): deux salles de la même personne ne
+            # choisissent pas le même numéro au même instant.
+            verrou = _salons(sid).verrou(empreinte(login)) if login else nullcontext()
+            async with verrou:
+                choix = await _choisir(sid, salle, rooms.settings, login, game, pending)
+                # La clé part au worker, qui la résout contre SA bibliothèque.
+                # Un worker qui n'en publie pas encore reçoit la position.
+                if not await launch_prepared(
+                    rooms.settings.worker_control,
+                    place,
+                    attribution,
+                    game.index,
+                    choix,
+                    pads,
+                    [s.claim or "-" for s in room.seats],
+                    login,
+                    key=game.key,
+                ):
+                    raise ValueError(
+                        "La salle n'a pas accepté le lancement. La préparation reste ouverte."
+                    )
+                # Au journal des parties, APRÈS l'accord du worker: un
+                # lancement refusé n'a choisi la sauvegarde de personne.
+                rooms.lance(
+                    _joueur(session), session["name"], jeu_joue(game), pending.save, choix.numero
                 )
-            # Au journal des parties, APRÈS l'accord du worker: un
-            # lancement refusé n'a choisi la sauvegarde de personne.
-            rooms.lance(_joueur(session), session["name"], jeu_joue(game), pending.save)
             journal.write(
                 "changement",
                 **_who(sid, session),
@@ -1068,19 +1246,27 @@ async def preparation(sid: str, data: object = None) -> dict[str, str | bool]:
                 sauvegarde=SAVES[pending.save],
                 salle=_room_now(rooms, people),
             )
+            annonce = {
+                "game": game.name,
+                "save": annonce_de(pending.save, str(session["name"])),
+                "saveSlot": pending.save,
+                # Celui qui a lancé lit « ma sauvegarde », les autres « la
+                # sauvegarde de … »: la page compare avec sa propre place.
+                "starter": pending.starter,
+                "pads": {p.claim: p.pad for p in pending.players},
+                **({"soloStarter": sid} if CONSOLES.solo(game.console) else {}),
+            }
+            # Aux autres, le message d'avant les numéros: ni le nom ni le
+            # numéro d'une sauvegarde ne partent vers une autre page (réponse
+            # 6 du propriétaire, contrats.md §3.5). À la page de qui lance, le
+            # même, plus le numéro quand la partie s'écrit dans SA sauvegarde:
+            # sa relance Wii reprend celle qu'elle vient de créer.
+            await sio.emit("booting", annonce, room=piece(salle), skip_sid=sid)
+            personnelle = choix.personnel and bool(login) and dossier_personnel(login) is not None
             await sio.emit(
                 "booting",
-                {
-                    "game": game.name,
-                    "save": annonce_de(pending.save, str(session["name"])),
-                    "saveSlot": pending.save,
-                    # Celui qui a lancé lit « ma sauvegarde », les autres « la
-                    # sauvegarde de … »: la page compare avec sa propre place.
-                    "starter": pending.starter,
-                    "pads": {p.claim: p.pad for p in pending.players},
-                    **({"soloStarter": sid} if CONSOLES.solo(game.console) else {}),
-                },
-                room=piece(salle),
+                {**annonce, **({"saveNumero": choix.numero} if personnelle else {})},
+                to=sid,
             )
             rooms.preparation = None
 
@@ -1095,6 +1281,15 @@ async def preparation(sid: str, data: object = None) -> dict[str, str | bool]:
                 # celle où tout est débloqué, et celle de la personne qui lance.
                 if type(save) is not int or save not in (0, 1, 2):
                     raise ValueError("Le jeu ou la sauvegarde est invalide.")
+                # Le numéro de la sauvegarde reprise (contrats.md §3.3): absent,
+                # le n°1. Présent, un entier de 2 à 99 avec `save: 2` seulement;
+                # `numero: 1` n'est pas une écriture du n°1, et `save: 0` n'en
+                # porte jamais, puisque le salon le choisit au lancement.
+                numero = 1
+                if "numero" in data:
+                    numero = data["numero"]
+                    if type(numero) is not int or not 2 <= numero <= NUMERO_MAX or save != 2:
+                        raise ValueError("Le jeu ou la sauvegarde est invalide.")
                 # Le jeu par sa CLÉ depuis le 21 novembre 2026 (ADR D23): le nom
                 # de fichier désigne encore ce jeu si la liste a changé depuis
                 # que la page l'a lue. La position reste comprise pour une page
@@ -1135,8 +1330,16 @@ async def preparation(sid: str, data: object = None) -> dict[str, str | bool]:
                 # proposait à toute identité, et le worker aurait créé un
                 # dossier vide en silence (ADR D83).
                 if save == 2 and (
-                    pourquoi := await reprise_refusee(rooms.settings, session.get("login"), game)
+                    pourquoi := await reprise_refusee(
+                        rooms.settings, session.get("login"), game, numero
+                    )
                 ):
+                    raise ValueError(pourquoi)
+                # Les refus des sauvegardes numérotées, dits tôt: la même
+                # personne sur le même jeu dans une autre salle, et le plafond
+                # d'une « nouvelle partie ». `lancer` les revérifie sous le
+                # verrou de la personne: une préparation reste ouverte des minutes.
+                if pourquoi := await _refus_tot(sid, salle, rooms.settings, session, game, save):
                     raise ValueError(pourquoi)
                 if rooms.preparation is not None:
                     raise ValueError("Une préparation est déjà ouverte.")
@@ -1159,6 +1362,8 @@ async def preparation(sid: str, data: object = None) -> dict[str, str | bool]:
                     ],
                 )
                 pending = rooms.preparation
+                if save == 2:
+                    pending.reprend(numero)
                 if data.get("direct") is True and pending.directe():
                     pending.choose(seat.claim, pending.allowed[0], True)
                     try:

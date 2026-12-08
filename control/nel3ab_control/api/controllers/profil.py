@@ -29,7 +29,7 @@ sinon celui de sa ligne; sans l'un ni l'autre (une ligne d'avant le
 """
 
 from bisect import bisect_right
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -48,8 +48,9 @@ from nel3ab_control.api.schemas.profil import (
     SauvegardeVue,
 )
 from nel3ab_control.consoles import CONSOLES
+from nel3ab_control.noms_sauvegardes import cle_du_nom
 from nel3ab_control.parties import JeuJoue, Sauvegarde
-from nel3ab_control.personnes import cle
+from nel3ab_control.personnes import cle, numero_valide
 from nel3ab_control.sauvegardes import Mesure, Trouvee
 
 #: Une reconnexion plus courte que ça ne fait pas une nouvelle partie. Deux
@@ -87,6 +88,10 @@ class Place:
     debut: datetime
     secondes: float | None = None
     en_cours: bool = False
+    #: Le numéro de la sauvegarde du lanceur, quand c'est elle. Une ligne
+    #: d'avant le 8 décembre 2026 n'en porte pas: elle vaut le n°1, puisqu'il
+    #: n'y avait qu'une sauvegarde par jeu (contrats.md §3.7).
+    numero: int | None = None
 
 
 @dataclass
@@ -142,6 +147,21 @@ def _date(brut: object) -> datetime | None:
     return lue if lue.tzinfo is not None else None
 
 
+def _numero_lu(ligne: dict[str, Any], sauvegarde: Sauvegarde) -> int | None:
+    """Le numéro de la sauvegarde du lanceur, dans une ligne `place_debut`.
+
+    Rien hors de la sauvegarde du lanceur. Absent: le n°1, une ligne d'avant
+    les numéros. Présent mais faux (0, 100, un texte, un booléen): rien, qui ne
+    se confond avec aucun numéro.
+    """
+    if sauvegarde is not Sauvegarde.LANCEUR:
+        return None
+    if "numero" not in ligne:
+        return 1
+    numero = ligne["numero"]
+    return numero if numero_valide(numero) else None
+
+
 def places(lignes: Iterable[dict[str, Any]], ouvertes: dict[str, float]) -> list[Place]:
     """Les places du journal, appariées à leur fin par leur `id`."""
     trouvees: dict[str, Place] = {}
@@ -170,6 +190,7 @@ def places(lignes: Iterable[dict[str, Any]], ouvertes: dict[str, float]) -> list
                 pseudo_lanceur=pseudo if isinstance(pseudo, str) else None,
                 sauvegarde=sauvegarde,
                 debut=debut,
+                numero=_numero_lu(ligne, sauvegarde),
             )
         elif quoi == "place_fin":
             secondes = ligne.get("secondes")
@@ -345,6 +366,7 @@ def _meme_partie(run: Run, jeu: JeuJoue, place: Place) -> bool:
         run.jeu.identite() == jeu.identite()
         and premiere.par == place.par
         and premiere.sauvegarde == place.sauvegarde
+        and premiere.numero == place.numero
         and place.debut <= run.fin_connue() + RECONNEXION
     )
 
@@ -469,7 +491,29 @@ def resume(mesure: Mesure) -> ResumeSauvegarde:
     )
 
 
-def emplacement(trouvee: Trouvee, mesure: Mesure, catalogue: Catalogue) -> Emplacement:
+@dataclass(frozen=True)
+class Nommage:
+    """Ce qu'il faut pour nommer une sauvegarde de la personne qui demande.
+
+    `noms`: ses noms choisis, par clé `<famille>/<dossier du jeu>/<n>`
+    (`noms_sauvegardes`). `defaut(n)`: « Sauvegarde n », le mot du salon.
+    `marque(trouvee)`: l'identifiant opaque que la page renvoie pour renommer.
+    """
+
+    noms: dict[str, str]
+    defaut: Callable[[int], str]
+    marque: Callable[[Trouvee], str]
+
+
+def emplacement(
+    trouvee: Trouvee, mesure: Mesure, catalogue: Catalogue, nommage: Nommage
+) -> Emplacement:
+    numerotee = {
+        "numero": trouvee.numero,
+        "nom": nommage.noms.get(cle_du_nom(trouvee.famille, trouvee.jeu, trouvee.numero)),
+        "nom_par_defaut": nommage.defaut(trouvee.numero),
+        "id": nommage.marque(trouvee),
+    }
     if trouvee.famille == "dolphin":
         relie = catalogue.dolphin.get(trouvee.jeu)
         titre, code, de_jeu = relie if relie else (trouvee.jeu, "?", None)
@@ -480,6 +524,7 @@ def emplacement(trouvee: Trouvee, mesure: Mesure, catalogue: Catalogue) -> Empla
             cle=de_jeu,
             cles=list(catalogue.cles_dolphin.get(trouvee.jeu, [])) if relie else [],
             sauvegarde=resume(mesure),
+            **numerotee,
         )
     # Un emplacement Switch porte l'identifiant du titre; le catalogue le
     # publie pour chaque jeu inscrit. Sans lui (worker plus ancien, jeu retiré
@@ -494,6 +539,7 @@ def emplacement(trouvee: Trouvee, mesure: Mesure, catalogue: Catalogue) -> Empla
         cle=inscrit[2] if inscrit else None,
         cles=list(catalogue.cles_inscrits.get(lien, [])) if inscrit else [],
         sauvegarde=resume(mesure),
+        **numerotee,
     )
 
 
@@ -509,13 +555,16 @@ class Carnet:
         catalogue: Iterable[JeuJoue],
         autres: dict[str, list[dict[str, Any]]] | None = None,
         noms: dict[str, str] | None = None,
+        nommage: Nommage | None = None,
     ) -> None:
         """`autres`: les lignes des autres personnes par empreinte, la mienne exclue.
 
         `noms`: empreinte -> pseudo choisi. `ouvertes`: les places et regards
-        encore ouverts de tout le monde, par `id`.
+        encore ouverts de tout le monde, par `id`. `nommage`: les noms des
+        sauvegardes de la personne, pour `emplacements`.
         """
         self._moi = moi
+        self._nommage = nommage
         self._lignes = lignes
         self._autres = index(
             {
@@ -588,9 +637,14 @@ class Carnet:
         for ligne in self._lignes:
             if ligne.get("quoi") == "lancement" and (jeu := JeuJoue.lu(ligne.get("jeu"))):
                 lancements[jeu.identite()] = lancements.get(jeu.identite(), 0) + 1
-        sauvegardes = {
-            (trouvee.famille, trouvee.jeu): mesure for trouvee, mesure in self._sauvegardes
-        }
+        # Plusieurs sauvegardes d'un jeu depuis le 8 décembre 2026: le jeu
+        # montre la plus récemment écrite (contrats.md §3.1). Un dictionnaire
+        # rempli dans l'ordre du disque en garderait une au hasard.
+        sauvegardes: dict[tuple[str, str], Mesure] = {}
+        for trouvee, mesure in self._sauvegardes:
+            deja = sauvegardes.get((trouvee.famille, trouvee.jeu))
+            if deja is None or _ecrite(mesure) > _ecrite(deja):
+                sauvegardes[(trouvee.famille, trouvee.jeu)] = mesure
         sortie: list[JeuProfil] = []
         for identite, runs in par_jeu.items():
             recent = runs[-1].jeu
@@ -630,9 +684,21 @@ class Carnet:
             )
         return sorted(sortie, key=lambda jeu: jeu.derniere_fois, reverse=True)
 
-    def emplacements(self) -> list[Emplacement]:
+    def emplacements(self, numeros: bool = True) -> list[Emplacement]:
+        """Les sauvegardes, la dernière écrite d'abord, une vide en dernier, puis
+        le plus grand numéro d'abord.
+
+        Sans `numeros`, les seules sauvegardes n°1: une page d'avant le
+        8 décembre 2026 lit une sauvegarde par jeu, la première, et la reprend
+        par le code 2, donc le n°1. Avec toutes, elle montrerait la date du n°3
+        et reprendrait le n°1 (contrats.md §3.1).
+        """
+        if self._nommage is None:
+            raise ValueError("les sauvegardes se listent avec leurs noms")
         trouves = [
-            emplacement(trouvee, mesure, self._catalogue) for trouvee, mesure in self._sauvegardes
+            emplacement(trouvee, mesure, self._catalogue, self._nommage)
+            for trouvee, mesure in self._sauvegardes
+            if numeros or trouvee.numero == 1
         ]
         return sorted(trouves, key=_plus_recent, reverse=True)
 
@@ -646,5 +712,9 @@ def _plus_long(un: Chez) -> int:
 _JAMAIS = datetime.min.replace(tzinfo=UTC)
 
 
-def _plus_recent(un: Emplacement) -> datetime:
-    return un.sauvegarde.derniere_ecriture or _JAMAIS
+def _ecrite(mesure: Mesure) -> datetime:
+    return mesure.derniere_ecriture or _JAMAIS
+
+
+def _plus_recent(un: Emplacement) -> tuple[datetime, int]:
+    return un.sauvegarde.derniere_ecriture or _JAMAIS, un.numero

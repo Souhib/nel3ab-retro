@@ -10,6 +10,7 @@ premier vecteur et la paire en collision viennent des essais Rust d'avant
 import json
 import re
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -96,3 +97,92 @@ def test_le_plus_long_dossier_tient_sous_la_limite_des_noms() -> None:
     dossier = personnes.dossier_personnel("a" * 300 + "@example.com")
     assert dossier is not None
     assert len(dossier) == len("joueur-") + 24 + 1 + 64
+
+
+# ---- Les sauvegardes numérotées (contrats.md §1.2, 8 décembre 2026) ----
+
+NUMEROTES = json.loads(
+    (RACINE / "core/crates/emulator/person-key-vectors.json").read_text(encoding="utf-8")
+)["numerotes"]
+DOSSIERS = NUMEROTES["dossiers"]
+PAS_UN_NUMERO = NUMEROTES["pas_un_numero"]
+#: Le dossier n°1 de chaque adresse qui en a un: chaque suffixe s'y colle.
+PREMIERS = [entree for entree in DOSSIERS if entree["numero"] == 1 and entree["dossier"]]
+
+
+def test_les_vecteurs_numerotes_ne_sont_pas_vides() -> None:
+    """Une boucle sur une liste lue passe sans rien vérifier si la liste est vide."""
+    assert len(DOSSIERS) >= 10
+    assert any(entree["dossier"] is None for entree in DOSSIERS)
+    assert len(PREMIERS) >= 3
+    assert len(PAS_UN_NUMERO) >= 10
+
+
+@pytest.mark.parametrize(
+    "entree", DOSSIERS, ids=lambda entree: f"{entree['login']!r}-{entree['numero']}"
+)
+def test_chaque_numero_donne_le_dossier_du_worker(entree: dict) -> None:
+    """`dossier_personnel(login, n)` rend le dossier des vecteurs, ou rien pour un nul."""
+    assert personnes.dossier_personnel(entree["login"], entree["numero"]) == entree["dossier"]
+
+
+@pytest.mark.parametrize("entree", PREMIERS, ids=lambda entree: repr(entree["login"]))
+def test_le_numero_un_est_le_dossier_d_aujourd_hui(entree: dict) -> None:
+    """La preuve que rien ne bouge sur le disque: le n°1 de chaque adresse est
+    son dossier de `vecteurs`, à l'octet près, et l'appel sans numéro aussi."""
+    (avant,) = [v["dossier"] for v in VECTEURS if v["login"] == entree["login"]]
+    assert entree["dossier"] == avant
+    assert personnes.dossier_personnel(entree["login"]) == avant
+
+
+@pytest.mark.parametrize(
+    "entree",
+    [entree for entree in DOSSIERS if entree["dossier"]],
+    ids=lambda entree: f"{entree['login']!r}-{entree['numero']}",
+)
+def test_un_nom_de_dossier_se_relit_en_son_numero(entree: dict) -> None:
+    assert personnes.numero_du_dossier(entree["login"], entree["dossier"]) == entree["numero"]
+    # Le jumeau: le même nom ne dit rien pour une autre personne.
+    assert personnes.numero_du_dossier("quelquun@exemple.invalid", entree["dossier"]) is None
+
+
+@pytest.mark.parametrize("suffixe", PAS_UN_NUMERO)
+@pytest.mark.parametrize("entree", PREMIERS, ids=lambda entree: repr(entree["login"]))
+def test_un_suffixe_que_le_worker_n_ecrit_pas_n_est_pas_un_numero(
+    entree: dict, suffixe: str
+) -> None:
+    """`-s1`, `-s01`, `-s100`, `-S2`, `-s٢`... collés au n°1 ne désignent aucune
+    sauvegarde, et aucun numéro de 1 à 99 ne s'écrit ainsi."""
+    nom = entree["dossier"] + suffixe
+    assert personnes.numero_du_dossier(entree["login"], nom) is None
+    assert nom not in {personnes.dossier_personnel(entree["login"], n) for n in range(1, 100)}
+
+
+@pytest.mark.parametrize("numero", [0, 100, -1, True, 2.0, "2"])
+def test_un_numero_hors_de_un_a_quatre_vingt_dix_neuf_ne_s_ecrit_pas(numero: object) -> None:
+    """Le jumeau de chaque vecteur: 0, 100, un booléen ou un texte lèvent."""
+    with pytest.raises(ValueError, match="hors de 1 à 99"):
+        # Le mauvais type est voulu: ce qui arrive d'une page n'est pas typé.
+        personnes.dossier_personnel("souhib@example.com", cast(int, numero))
+
+
+def test_une_archive_se_relit_en_son_numero_et_rien_d_autre() -> None:
+    """`joueur-<clé>-<chiffres>` vaut 1, `joueur-<clé>-s<n>-<chiffres>` vaut n."""
+    login = "souhib@example.com"
+    un = personnes.dossier_personnel(login)
+    assert un is not None
+    assert personnes.numero_d_archive(login, f"{un}-1796500800000000001") == 1
+    assert personnes.numero_d_archive(login, f"{un}-s2-1796500800000000001") == 2
+    assert personnes.numero_d_archive(login, f"{un}-s99-1") == 99
+    for pas_une in (
+        un,
+        f"{un}-s2",
+        f"{un}-copie",
+        f"{un}-s1-5",
+        f"{un}-s100-5",
+        f"{un}-s2-",
+        f"{un}--5",
+    ):
+        assert personnes.numero_d_archive(login, pas_une) is None, pas_une
+    autre = personnes.dossier_personnel("benoit@example.com")
+    assert personnes.numero_d_archive(login, f"{autre}-s2-5") is None

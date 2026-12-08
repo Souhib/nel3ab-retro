@@ -16,7 +16,17 @@ import pytest
 
 from nel3ab_control.consoles import CONSOLES
 from nel3ab_control.personnes import dossier_personnel
-from nel3ab_control.sauvegardes import PARTIE, presence, racines, trouver
+from nel3ab_control.sauvegardes import (
+    PARTIE,
+    PLAFOND,
+    NouvellePartieRefusee,
+    numero_de_nouvelle_partie,
+    numeros_vus,
+    presence,
+    racines,
+    trouver,
+    vivantes,
+)
 from nel3ab_control.settings import Settings
 
 EXTERNES = [one for one in CONSOLES.consoles if one.form == "external"]
@@ -268,3 +278,167 @@ def test_trouver_ne_suit_pas_un_lien_a_la_place_du_dossier_du_jeu(
     jeu.unlink()
     (jeu / nom).mkdir(parents=True)
     assert lire() == [(famille, jeu.name)]
+
+
+# ---- Les sauvegardes numérotées (contrats.md §1, §3.1, §3.4) ----
+
+ALICE = "alice@example.com"
+PAS_UN_NUMERO = json.loads(
+    (
+        Path(__file__).resolve().parents[2] / "core/crates/emulator/person-key-vectors.json"
+    ).read_text(encoding="utf-8")
+)["numerotes"]["pas_un_numero"]
+
+
+def _sienne(jeu: Path, numero: int, login: str = ALICE) -> Path:
+    nom = dossier_personnel(login, numero)
+    assert nom is not None
+    (jeu / nom).mkdir(parents=True)
+    return jeu / nom
+
+
+@pytest.mark.parametrize("famille", ["dolphin", "switch"])
+def test_trouver_liste_chaque_numero_de_la_personne_et_rien_d_autre(
+    tmp_path: Path, famille: str
+) -> None:
+    """Le n°1, le n°3 et le n°42 de la personne, dans le dossier de leur jeu.
+
+    Les jumeaux agissent sur le MÊME dossier de jeu: chaque suffixe que le
+    worker n'écrit jamais (`-s1`, `-s100`, `-s01`, `-S2`...), un lien et un
+    fichier ordinaire aux noms d'un n°4 et d'un n°5, le n°2 d'une autre
+    personne, `history`, `.personal-locks`, et une archive du n°2. Aucun
+    n'est une sauvegarde vivante d'Alice.
+    """
+    dolphin, etat = tmp_path / "personal", tmp_path / "switch"
+    jeu = dolphin / "melee-iso" if famille == "dolphin" else etat / "0100bde00862a000"
+    for numero in (1, 3, 42):
+        _sienne(jeu, numero)
+    un = dossier_personnel(ALICE)
+    assert un is not None
+    for suffixe in PAS_UN_NUMERO:
+        (jeu / f"{un}{suffixe}").mkdir()
+    ailleurs = tmp_path / "ailleurs"
+    ailleurs.mkdir()
+    (jeu / f"{un}-s4").symlink_to(ailleurs, target_is_directory=True)
+    (jeu / f"{un}-s5").write_bytes(b"pas un dossier")
+    _sienne(jeu, 2, "benoit@example.com")
+    (jeu / "history" / f"{un}-s2-1796500800000000001").mkdir(parents=True)
+    (jeu / ".personal-locks").mkdir()
+    (jeu / ".personal-locks" / un).write_bytes(b"")
+    etat.mkdir(exist_ok=True)
+    dolphin.mkdir(exist_ok=True)
+
+    trouvees = trouver(ALICE, dolphin, {"switch": etat})
+
+    assert sorted((une.famille, une.numero, une.dossier.name) for une in trouvees) == [
+        (famille, numero, dossier_personnel(ALICE, numero)) for numero in (1, 3, 42)
+    ]
+    # Le n°2 de Benoît est le sien, et seulement le sien.
+    assert [une.numero for une in trouver("benoit@example.com", dolphin, {"switch": etat})] == [2]
+
+
+def test_les_numeros_vus_comptent_l_historique_et_les_noms_qui_ne_sont_pas_des_dossiers(
+    tmp_path: Path,
+) -> None:
+    """Un numéro ne sert qu'une fois: le n°4 rangé dans `history` reste vu, et
+    le n°6 posé comme un fichier aussi. Un nom d'une autre personne, ou qui
+    n'est pas une archive, ne compte pas."""
+    jeu = tmp_path / "melee-iso"
+    _sienne(jeu, 1)
+    _sienne(jeu, 2)
+    un = dossier_personnel(ALICE)
+    autre = dossier_personnel("benoit@example.com")
+    (jeu / "history").mkdir()
+    for nom in (f"{un}-s4-1796500800000000001", f"{un}-1763000000000000001"):
+        (jeu / "history" / nom).mkdir()
+    for nom in (f"{autre}-s9-1", f"{un}-s7-copie", f"{un}-s100-1"):
+        (jeu / "history" / nom).mkdir()
+    (jeu / f"{un}-s6").write_bytes(b"")
+
+    assert numeros_vus(ALICE, jeu) == {1, 2, 4, 6}
+    assert vivantes(ALICE, jeu) == [1, 2]
+    assert numero_de_nouvelle_partie(ALICE, jeu) == 7
+
+
+def test_une_premiere_nouvelle_partie_prend_le_numero_un(tmp_path: Path) -> None:
+    """Rien encore: le n°1, que le salon envoie `0`, comme aujourd'hui. Un n°1
+    seulement rangé (une « partie neuve » d'avant le 8 décembre 2026) compte:
+    la suivante est le n°2."""
+    jeu = tmp_path / "melee-iso"
+    assert numero_de_nouvelle_partie(ALICE, jeu) == 1
+    un = dossier_personnel(ALICE)
+    (jeu / "history" / f"{un}-1763000000000000001").mkdir(parents=True)
+    assert numero_de_nouvelle_partie(ALICE, jeu) == 2
+
+
+def test_l_historique_n_est_lu_que_s_il_est_un_vrai_dossier(tmp_path: Path) -> None:
+    """Un lien posé à la place de `history` n'est pas suivi; le jumeau, le même
+    contenu dans un vrai dossier, compte."""
+    jeu = tmp_path / "melee-iso"
+    _sienne(jeu, 1)
+    un = dossier_personnel(ALICE)
+    ailleurs = tmp_path / "ailleurs"
+    (ailleurs / f"{un}-s8-1").mkdir(parents=True)
+    (jeu / "history").symlink_to(ailleurs, target_is_directory=True)
+    assert numeros_vus(ALICE, jeu) == {1}
+    (jeu / "history").unlink()
+    (jeu / "history" / f"{un}-s8-1").mkdir(parents=True)
+    assert numeros_vus(ALICE, jeu) == {1, 8}
+
+
+@pytest.mark.parametrize("vivantes_avant", [4, 5])
+def test_le_plafond_refuse_la_sixieme_et_laisse_passer_la_cinquieme(
+    tmp_path: Path, vivantes_avant: int
+) -> None:
+    jeu = tmp_path / "melee-iso"
+    for numero in range(1, vivantes_avant + 1):
+        _sienne(jeu, numero)
+    if vivantes_avant < PLAFOND:
+        assert numero_de_nouvelle_partie(ALICE, jeu) == vivantes_avant + 1
+    else:
+        with pytest.raises(NouvellePartieRefusee) as refus:
+            numero_de_nouvelle_partie(ALICE, jeu)
+        assert refus.value.raison == "plafond"
+
+
+def test_les_archives_ne_comptent_pas_dans_le_plafond(tmp_path: Path) -> None:
+    jeu = tmp_path / "melee-iso"
+    for numero in range(1, 5):
+        _sienne(jeu, numero)
+    un = dossier_personnel(ALICE)
+    for numero in range(5, 9):
+        (jeu / "history" / f"{un}-s{numero}-1").mkdir(parents=True)
+    assert numero_de_nouvelle_partie(ALICE, jeu) == 9
+
+
+def test_apres_le_numero_99_aucune_nouvelle_partie(tmp_path: Path) -> None:
+    """Le n°99 vu, même rangé: aucun numéro ne reste. Le jumeau: le n°98 vu
+    laisse le n°99."""
+    jeu = tmp_path / "melee-iso"
+    _sienne(jeu, 1)
+    un = dossier_personnel(ALICE)
+    (jeu / "history" / f"{un}-s98-1").mkdir(parents=True)
+    assert numero_de_nouvelle_partie(ALICE, jeu) == 99
+    (jeu / "history" / f"{un}-s99-1").mkdir()
+    with pytest.raises(NouvellePartieRefusee) as refus:
+        numero_de_nouvelle_partie(ALICE, jeu)
+    assert refus.value.raison == "numeros_epuises"
+
+
+def test_un_dossier_de_jeu_inconnu_refuse_au_lieu_du_numero_un(tmp_path: Path) -> None:
+    """Le salon ne compose pas le dossier: il refuse, il ne devine pas `0`, qui
+    rangerait le n°1 dans `history`. Une adresse sans clé, elle, joue la partie
+    neuve commune: le n°1 part, comme aujourd'hui."""
+    with pytest.raises(NouvellePartieRefusee) as refus:
+        numero_de_nouvelle_partie(ALICE, None)
+    assert refus.value.raison == "dossier_inconnu"
+    assert numero_de_nouvelle_partie("...", None) == 1
+
+
+def test_la_reprise_d_un_numero_suit_son_dossier(tmp_path: Path) -> None:
+    dolphin = tmp_path / "personal"
+    _sienne(dolphin / "melee-iso", 3)
+    assert presence(ALICE, "gc", "Melee.iso", None, dolphin, {}, numero=3) == "presente"
+    # Les jumeaux: le n°1 et le n°2 ne sont pas là.
+    assert presence(ALICE, "gc", "Melee.iso", None, dolphin, {}) == "absente"
+    assert presence(ALICE, "gc", "Melee.iso", None, dolphin, {}, numero=2) == "absente"

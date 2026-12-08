@@ -18,6 +18,7 @@ import re
 
 import anyio
 
+from nel3ab_control.choix import Choix
 from nel3ab_control.personnes import BLANCS_RUST
 
 #: Ce qui peut mal se passer sur cette socket, et qui ne doit jamais remonter.
@@ -159,7 +160,7 @@ async def launch_prepared(
     seat: int,
     claim: str,
     game: int,
-    save: int,
+    save: Choix,
     pads: list[int],
     expected: list[str],
     person: str = "",
@@ -176,12 +177,18 @@ async def launch_prepared(
     `key` désigne le jeu par son nom de fichier (ADR D23). Quand elle est donnée,
     c'est elle qui part, et le worker la résout contre sa propre bibliothèque:
     `game` n'est alors plus envoyé.
+
+    `save` est le choix de sauvegarde (`choix.Choix`), écrit au cinquième champ:
+    `0`, `1` et `2` comme avant le 8 décembre 2026, `0-<n>` et `2-<n>` pour une
+    sauvegarde numérotée. Un numéro de 2 à 99 exige une personne: sans elle, le
+    worker refuse la ligne (contrats.md §2.3), et le salon ne l'envoie pas.
     """
     field = game_field(game, key)
     if (
         seat not in range(1, 5)
         or field is None
-        or save not in (0, 1, 2)
+        or not isinstance(save, Choix)
+        or (save.numero is not None and save.numero > 1 and not person)
         # Un blanc couperait la ligne en deux et décalerait tout ce qui suit:
         # ceux de `split_whitespace`, qui la découpe côté worker, et pas
         # seulement l'espace. La borne compte des octets, comme le worker.
@@ -201,7 +208,7 @@ async def launch_prepared(
             async with await anyio.connect_tcp(host or "127.0.0.1", int(port)) as stream:
                 await stream.send(
                     (
-                        f"launch {seat} {claim} {field} {save} "
+                        f"launch {seat} {claim} {field} {save.texte()} "
                         + " ".join(map(str, pads))
                         + " "
                         + " ".join(expected)

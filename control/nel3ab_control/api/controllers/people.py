@@ -133,6 +133,12 @@ class PeopleController:
         """Ce que les pages voient de cette adresse. Voir `nel3ab_control.reperes`."""
         return self._reperes.de(login)
 
+    @property
+    def reperes(self) -> Reperes:
+        """Les repères de ce salon, et leur secret: les identifiants des
+        sauvegardes du carnet se calculent sous le même (`Reperes.sauvegarde`)."""
+        return self._reperes
+
     def owner(self, salle: int) -> tuple[str, str] | None:
         """Le chef choisi dans cette salle, sinon sa première identité encore connectée.
 

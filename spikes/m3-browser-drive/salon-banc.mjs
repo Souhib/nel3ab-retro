@@ -7,6 +7,11 @@
 //   banc.regler({ salles: [...], post: { statut: 201, corps: {...}, delai: 800 } });
 //   banc.envois  // les corps des POST /api/salles reçus
 //
+// Le carnet renomme une sauvegarde par `PUT /api/me/sauvegardes/nom`
+// (contrats.md §3.2): le banc cherche l'`id` dans `carnet.sauvegardes`, garde
+// le nom comme le salon (rien ou vide le retire), et rend l'entrée; `renommage`
+// impose une autre réponse (`{ statut, corps }`), le refus d'un salon.
+//
 // `pages` remplace l'assemblage par un fichier JSON `{ "/": html, ... }`:
 // c'est ainsi que le contrôle rouge sert les pages d'un commit plus ancien.
 import { spawnSync } from "node:child_process";
@@ -44,6 +49,7 @@ export async function demarrerSalon({ port, pages = null }) {
       droits: { peut_importer: false },
       apres: null,
       carnet: null,
+      renommage: null,
       catalogue: null,
       imports: [],
       importeurs: null,
@@ -89,6 +95,16 @@ export async function demarrerSalon({ port, pages = null }) {
         return json(res, 200, etat.moi);
       }
       if (chemin === "/api/me") return etat.moi ? json(res, 200, etat.moi) : json(res, 200, { login: null, name: "", display: "" });
+      if (chemin === "/api/me/sauvegardes/nom" && req.method === "PUT") {
+        const demande = JSON.parse(corps);
+        envois.push({ renommer: demande });
+        if (etat.renommage) return json(res, etat.renommage.statut, etat.renommage.corps);
+        const une = (etat.carnet?.sauvegardes ?? []).find((s) => s.id === demande.id);
+        if (!une) return json(res, 404, { detail: { code: "inconnue" } });
+        const net = typeof demande.nom === "string" ? demande.nom.normalize("NFC").trim() : "";
+        une.nom = net === "" ? null : net;
+        return json(res, 200, une);
+      }
       // Le carnet: `carnet` donne chaque lecture de /api/me/…; sans lui, 401.
       if (chemin.startsWith("/api/me/")) {
         const cle = chemin.slice("/api/me/".length);

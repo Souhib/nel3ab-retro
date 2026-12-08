@@ -64,6 +64,20 @@ class Reperes:
         empreinte = hmac.new(self._cle, login.encode("utf-8"), hashlib.sha256)
         return empreinte.hexdigest()[:LONGUEUR]
 
+    def sauvegarde(self, empreinte: str, famille: str, jeu: str, numero: int) -> str:
+        """L'identifiant opaque d'une sauvegarde, que la page renvoie pour la renommer.
+
+        Stable pour une personne, une famille, un dossier de jeu et un numéro,
+        différent d'une personne à l'autre, et sans nom de dossier dedans
+        (contrats.md §3.1). Sous le même secret que les repères, avec un
+        préfixe et des séparateurs nuls: aucune adresse ne peut donner le même
+        texte, et aucun de ces champs ne contient d'octet nul.
+        """
+        if self._cle is None:
+            self._cle = _charger(self._fichier)
+        texte = "\0".join(("sauvegarde", empreinte, famille, jeu, str(numero)))
+        return hmac.new(self._cle, texte.encode("utf-8"), hashlib.sha256).hexdigest()[:LONGUEUR]
+
 
 def _charger(fichier: Path) -> bytes:
     """Le secret gardé, ou un nouveau, écrit pour la prochaine fois."""

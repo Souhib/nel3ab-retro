@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import stat
+import unicodedata
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -98,9 +99,10 @@ def test_aucune_lecture_ne_prend_d_adresse_en_parametre(app: FastAPI) -> None:
     for route in ROUTES:
         parametres = chemins[route]["get"].get("parameters", [])
         noms = {parametre["name"] for parametre in parametres}
-        # `strict` (la liste des sauvegardes, ADR D83) est un booléen: il
-        # change ce que le salon accepte de taire, jamais à qui la liste est.
-        assert noms <= {"avant", "limite", "strict"}, (route, noms)
+        # `strict` (la liste des sauvegardes, ADR D83) et `numeros` (les
+        # sauvegardes numérotées, contrats.md §3.1) sont des booléens: ils
+        # changent ce que la liste montre, jamais à qui elle est.
+        assert noms <= {"avant", "limite", "strict", "numeros"}, (route, noms)
     assert "/profil" not in chemins
 
 
@@ -1403,16 +1405,47 @@ async def test_la_page_lit_la_reponse_du_vrai_salon(
     retire.mkdir(parents=True)
     (retire / "vieux.dat").write_bytes(b"y")
     os.utime(retire / "vieux.dat", (1_763_000_000, 1_763_000_000))
-
-    vues = (await client.get("/api/me/sauvegardes", headers=ALICE)).json()
-
-    assert [(vue["console"]["code"], vue["cle"], vue["cles"]) for vue in vues] == [
-        ("switch", "Tennis.xci", ["Tennis.nsp", "Tennis.xci"]),
-        ("gc", "Game.iso", ["Game.iso"]),
-        ("wii", "mario party.iso", ["Mario Party.iso", "mario party.iso"]),
-        ("switch", None, []),
-        ("gc", "Melee.iso", ["Melee.iso"]),
+    # Les sauvegardes numérotées (contrats.md §3.11, 8 décembre 2026). Tennis:
+    # un n°3, écrit le 7 décembre 2026 à 20 h (UTC) et nommé « Run 100 % » par
+    # la vraie route, et une archive du n°2, rangée. Melee: un n°2 sans nom,
+    # écrit le 3 décembre 2026 à 20 h.
+    tennis = switch(settings, alice, "0100bde00862a000").parent
+    troisieme = tennis / str(dossier_personnel(alice, 3)) / "data/bis/user/save/1/0"
+    troisieme.mkdir(parents=True)
+    (troisieme / "save.dat").write_bytes(b"z" * 30)
+    os.utime(troisieme / "save.dat", (1_796_673_600, 1_796_673_600))
+    (tennis / "history" / f"{dossier_personnel(alice, 2)}-1796600000000000000").mkdir(parents=True)
+    melee = settings.personal_save_root / "melee-iso" / str(dossier_personnel(alice, 2))
+    melee.mkdir()
+    (melee / "01-GALE-Melee.gci").write_bytes(b"m" * 20)
+    os.utime(melee / "01-GALE-Melee.gci", (1_796_328_000, 1_796_328_000))
+    # Le secret des identifiants, fixé: le fichier de la page garde les mêmes
+    # `id` d'une écriture à l'autre. Posé avant la première lecture, qui le charge.
+    (settings.state_file.parent / "reperes.secret").write_text("5a" * 32, encoding="ascii")
+    nommer = [
+        vue
+        for vue in (await client.get("/api/me/sauvegardes?numeros=1", headers=ALICE)).json()
+        if vue["console"]["code"] == "switch" and vue["numero"] == 3
     ]
+    assert (await renommer(client, nommer[0]["id"], "Run 100 %")).status_code == 200
+
+    vues = (await client.get("/api/me/sauvegardes?numeros=1", headers=ALICE)).json()
+
+    assert [
+        (vue["console"]["code"], vue["cle"], vue["cles"], vue["numero"], vue["nom"]) for vue in vues
+    ] == [
+        ("switch", "Tennis.xci", ["Tennis.nsp", "Tennis.xci"], 3, "Run 100 %"),
+        ("switch", "Tennis.xci", ["Tennis.nsp", "Tennis.xci"], 1, None),
+        ("gc", "Game.iso", ["Game.iso"], 1, None),
+        ("wii", "mario party.iso", ["Mario Party.iso", "mario party.iso"], 1, None),
+        ("gc", "Melee.iso", ["Melee.iso"], 2, None),
+        ("switch", None, [], 1, None),
+        ("gc", "Melee.iso", ["Melee.iso"], 1, None),
+    ]
+    assert [vue["nom_par_defaut"] for vue in vues[:2]] == ["Sauvegarde 3", "Sauvegarde 1"]
+    # Sans `numeros`: les seules n°1, ce qu'une page d'avant sait lire.
+    d_avant = (await client.get("/api/me/sauvegardes", headers=ALICE)).json()
+    assert d_avant == [vue for vue in vues if vue["numero"] == 1]
     if os.environ.get("N3_EMPLACEMENTS_ECRIRE") == "1":
         EMPLACEMENTS_PAGE.write_text(
             json.dumps(vues, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -1650,3 +1683,539 @@ async def test_le_refus_de_la_liste_stricte_est_ecrit_au_journal_du_salon(
         lue = await client.get("/api/me/sauvegardes", params={"strict": 1}, headers=ALICE)
     assert lue.status_code == 200, lue.text
     assert du_salon() == []
+
+
+# ---- Les sauvegardes numérotées et leurs noms (contrats.md §3.1, §3.2, §3.9) ----
+
+
+def numerotee(settings: Settings, login: str, jeu: str, numero: int, quand: int | None) -> Path:
+    """Une sauvegarde Dolphin n°`numero`, écrite à `quand` (secondes), ou vide."""
+    nom = dossier_personnel(login, numero)
+    assert nom is not None
+    dossier = settings.personal_save_root / jeu / nom
+    dossier.mkdir(parents=True)
+    if quand is not None:
+        (dossier / "partie.gci").write_bytes(b"x" * numero)
+        os.utime(dossier / "partie.gci", (quand, quand))
+    return dossier
+
+
+async def liste(client: httpx.AsyncClient, qui: dict[str, str] = ALICE, **params: str) -> list:
+    reponse = await client.get("/api/me/sauvegardes", params=params, headers=qui)
+    assert reponse.status_code == 200, reponse.text
+    return reponse.json()
+
+
+async def test_la_liste_numerotee_range_par_date_puis_numero_et_celle_d_avant_rend_le_un(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """La dernière écrite d'abord, une vide en dernier, puis le plus grand
+    numéro d'abord. Sans `numeros`, les seules n°1: une page d'avant reprend par
+    le code 2, donc le n°1, et ne doit pas voir la date d'un autre."""
+    catalogue_de(settings, ("Melee", "gc", "Melee.iso", None))
+    numerotee(settings, ALICE["Tailscale-User-Login"], "melee-iso", 1, 1_796_000_000)
+    numerotee(settings, ALICE["Tailscale-User-Login"], "melee-iso", 3, 1_796_500_000)
+    numerotee(settings, ALICE["Tailscale-User-Login"], "melee-iso", 2, 1_796_500_000)
+    numerotee(settings, ALICE["Tailscale-User-Login"], "melee-iso", 4, None)
+    numerotee(settings, ALICE["Tailscale-User-Login"], "melee-iso", 5, None)
+
+    vues = await liste(client, numeros="1")
+
+    assert [vue["numero"] for vue in vues] == [3, 2, 1, 5, 4]
+    assert [vue["nom_par_defaut"] for vue in vues] == [f"Sauvegarde {n}" for n in (3, 2, 1, 5, 4)]
+    assert all(vue["nom"] is None for vue in vues)
+    assert all(vue["cles"] == ["Melee.iso"] for vue in vues), "le même jeu pour chaque numéro"
+    assert len({vue["id"] for vue in vues}) == 5
+    assert all(re.fullmatch(r"[0-9a-f]{16}", vue["id"]) for vue in vues)
+
+    avant = await liste(client)
+    assert [vue["numero"] for vue in avant] == [1]
+    assert (await liste(client, strict="1")) == avant
+    assert [vue["numero"] for vue in await liste(client, strict="1", numeros="1")] == [
+        3,
+        2,
+        1,
+        5,
+        4,
+    ]
+
+
+async def test_l_identifiant_est_stable_et_propre_a_chaque_personne(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """Deux lectures, le même `id`. Deux personnes au même jeu et au même
+    numéro, deux `id`. Aucun ne contient de nom de dossier."""
+    catalogue_de(settings, ("Melee", "gc", "Melee.iso", None))
+    for qui in (ALICE, BENOIT):
+        numerotee(settings, qui["Tailscale-User-Login"], "melee-iso", 2, 1_796_000_000)
+    alice = await liste(client, ALICE, numeros="1")
+    assert alice == await liste(client, ALICE, numeros="1")
+    benoit = await liste(client, BENOIT, numeros="1")
+    assert alice[0]["id"] != benoit[0]["id"]
+    tout = json.dumps(alice + benoit)
+    assert "joueur-" not in tout and "melee-iso" not in tout and "@" not in tout
+
+
+async def test_le_carnet_compte_chaque_sauvegarde_et_son_jeu_montre_la_plus_recente(
+    client: httpx.AsyncClient, settings: Settings, parties: Parties
+) -> None:
+    """`Profil.sauvegardes` compte chaque sauvegarde vivante; `JeuProfil.sauvegarde`
+    est la plus récemment écrite, pas une au hasard de l'ordre du disque."""
+    alice = ALICE["Tailscale-User-Login"]
+    place(
+        parties,
+        alice,
+        "a" * 16,
+        SOIR,
+        60,
+        jeu={"cle": "Melee.iso", "console": "gc", "titre": "Melee"},
+    )
+    numerotee(settings, alice, "melee-iso", 1, 1_796_000_000)
+    numerotee(settings, alice, "melee-iso", 2, 1_796_500_000)
+    numerotee(settings, alice, "melee-iso", 3, 1_795_000_000)
+
+    profil = (await client.get("/api/me/profil", headers=ALICE)).json()
+    assert profil["sauvegardes"] == 3
+    (jeu,) = (await client.get("/api/me/jeux", headers=ALICE)).json()
+    assert jeu["sauvegarde"]["derniere_ecriture"].startswith("2026-12-05"), jeu
+    assert jeu["sauvegarde"]["octets"] == 2
+
+
+async def renommer(
+    client: httpx.AsyncClient, ident: str, nom: object, qui: dict[str, str] = ALICE
+) -> httpx.Response:
+    return await client.put("/api/me/sauvegardes/nom", json={"id": ident, "nom": nom}, headers=qui)
+
+
+async def test_renommer_garde_le_nom_et_le_rend_par_la_liste(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """Le nom est mis en forme NFC et coupé de ses blancs; vide, rien ou égal
+    à son propre nom par défaut le retire. Le fichier naît en mode 600, sous
+    l'empreinte de la personne, sans adresse."""
+    alice = ALICE["Tailscale-User-Login"]
+    numerotee(settings, alice, "melee-iso", 1, 1_796_000_000)
+    numerotee(settings, alice, "melee-iso", 2, 1_796_500_000)
+    (deux, un) = await liste(client, numeros="1")
+
+    reponse = await renommer(client, deux["id"], "  Run 1\u0301 %\u00a0")
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.json()["nom"] == unicodedata.normalize("NFC", "Run 1\u0301 %")
+    assert reponse.json()["id"] == deux["id"]
+    assert [vue["nom"] for vue in await liste(client, numeros="1")] == [
+        unicodedata.normalize("NFC", "Run 1\u0301 %"),
+        None,
+    ]
+    fichier = settings.noms_sauvegardes_file
+    assert stat.S_IMODE(fichier.stat().st_mode) == 0o600
+    brut = json.loads(fichier.read_text(encoding="utf-8"))
+    assert list(brut["noms"]) == [empreinte(alice)]
+    assert "@" not in fichier.read_text(encoding="utf-8")
+
+    for retrait in (None, "", "   ", "sauvegarde 2", "SAUVEGARDE 2"):
+        assert (await renommer(client, deux["id"], "Run")).status_code == 200
+        reponse = await renommer(client, deux["id"], retrait)
+        assert reponse.status_code == 200, (retrait, reponse.text)
+        assert reponse.json()["nom"] is None, retrait
+    assert json.loads(fichier.read_text(encoding="utf-8"))["noms"] == {}
+    # Le n°1 n'a jamais bougé.
+    assert un["nom"] is None
+
+
+@pytest.mark.parametrize(
+    ("nom", "statut", "code"),
+    [
+        ("x" * 33, 422, "trop_long"),
+        ("😀" * 33, 422, "trop_long"),
+        ("Run\n100", 422, "caractere"),
+        ("Run\u202e001", 422, "caractere"),
+        ("Run\u200bx", 422, "caractere"),
+        ("Run\u2028x", 422, "caractere"),
+        ("Sauvegarde 4", 422, "reserve"),
+        ("sauvegarde 1", 422, "reserve"),
+        ("Avec Bo", 409, "pris"),
+        ("AVEC BO", 409, "pris"),
+    ],
+)
+async def test_un_nom_hors_des_regles_n_est_pas_garde(
+    client: httpx.AsyncClient, settings: Settings, nom: str, statut: int, code: str
+) -> None:
+    alice = ALICE["Tailscale-User-Login"]
+    for numero in (1, 2, 3):
+        numerotee(settings, alice, "melee-iso", numero, 1_796_000_000 + numero)
+    (trois, deux, _un) = await liste(client, numeros="1")
+    assert (await renommer(client, trois["id"], "Avec Bo")).status_code == 200
+    avant = settings.noms_sauvegardes_file.read_bytes()
+
+    reponse = await renommer(client, deux["id"], nom)
+
+    assert (reponse.status_code, reponse.json()) == (statut, {"detail": {"code": code}})
+    assert settings.noms_sauvegardes_file.read_bytes() == avant
+
+
+async def test_les_jumeaux_des_regles_sont_gardes(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """32 caractères, même de quatre octets; « Sauvegarde 100 »; le nom choisi
+    d'une sauvegarde d'un AUTRE jeu, ou rangée, ou d'une autre personne."""
+    alice = ALICE["Tailscale-User-Login"]
+    numerotee(settings, alice, "melee-iso", 1, 1_796_000_000)
+    numerotee(settings, alice, "mario-kart-iso", 1, 1_796_000_001)
+    numerotee(settings, BENOIT["Tailscale-User-Login"], "melee-iso", 1, 1_796_000_002)
+    (kart, melee) = await liste(client, numeros="1")
+    (de_benoit,) = await liste(client, BENOIT, numeros="1")
+    assert (await renommer(client, kart["id"], "Avec Bo")).status_code == 200
+    assert (await renommer(client, de_benoit["id"], "Run", BENOIT)).status_code == 200
+
+    for nom in ("x" * 32, "😀" * 32, "Sauvegarde 100", "Sauvegarde", "Avec Bo", "Run"):
+        reponse = await renommer(client, melee["id"], nom)
+        assert reponse.status_code == 200, (nom, reponse.text)
+        assert reponse.json()["nom"] == nom
+
+
+async def test_l_identifiant_d_une_autre_personne_repond_comme_un_inconnu(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """La même réponse, pour ne rien laisser deviner; et le nom de Benoît n'a
+    pas bougé. Sans identité, 401."""
+    numerotee(settings, BENOIT["Tailscale-User-Login"], "melee-iso", 1, 1_796_000_000)
+    (de_benoit,) = await liste(client, BENOIT, numeros="1")
+
+    for ident in (de_benoit["id"], "0" * 16):
+        reponse = await renommer(client, ident, "Volé")
+        assert (reponse.status_code, reponse.json()) == (404, {"detail": {"code": "inconnue"}})
+    assert (await liste(client, BENOIT, numeros="1"))[0]["nom"] is None
+    assert not settings.noms_sauvegardes_file.exists()
+    assert (await renommer(client, de_benoit["id"], "x", {})).status_code == 401
+    # Un corps mal formé garde la forme de FastAPI.
+    mal = await client.put("/api/me/sauvegardes/nom", json={"id": "x", "nom": "y"}, headers=ALICE)
+    assert mal.status_code == 422 and isinstance(mal.json()["detail"], list)
+
+
+async def test_le_fichier_des_noms_ne_rend_que_les_noms_de_qui_demande(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """Deux personnes au même jeu et au même numéro: chacune lit son nom."""
+    for qui in (ALICE, BENOIT):
+        numerotee(settings, qui["Tailscale-User-Login"], "melee-iso", 1, 1_796_000_000)
+    (a,) = await liste(client, ALICE, numeros="1")
+    assert (await renommer(client, a["id"], "Celle d'Alice")).status_code == 200
+
+    assert (await liste(client, BENOIT, numeros="1"))[0]["nom"] is None
+    assert (await liste(client, ALICE, numeros="1"))[0]["nom"] == "Celle d'Alice"
+
+
+@pytest.mark.parametrize(
+    "contenu",
+    [
+        b"pas du json",
+        b'{"version": 2, "noms": {}}',
+        b'{"version": 1}',
+        b'{"version": 1, "noms": {"alice": {}}}',
+        b'{"version": 1, "noms": {"' + b"a" * 64 + b'": {"dolphin/melee-iso/2": "x\\ny"}}}',
+        b'{"version": 1, "noms": {"' + b"a" * 64 + b'": {"dolphin/melee-iso/02": "x"}}}',
+        b'{"version": 1, "noms": {"'
+        + b"a" * 64
+        + b'": {"dolphin/melee-iso/2": "'
+        + b"x" * 33
+        + b'"}}}',
+    ],
+)
+async def test_un_fichier_illisible_n_est_jamais_reecrit(
+    client: httpx.AsyncClient,
+    settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+    contenu: bytes,
+) -> None:
+    """Chacun voit ses noms par défaut, le journal du salon le dit sans nom ni
+    chemin, et renommer répond 503 sans toucher au fichier. Le jumeau, un
+    fichier lisible, est dans les essais du renommage."""
+    alice = ALICE["Tailscale-User-Login"]
+    numerotee(settings, alice, "melee-iso", 2, 1_796_000_000)
+    settings.noms_sauvegardes_file.write_bytes(contenu)
+
+    with caplog.at_level(logging.WARNING):
+        (vue,) = await liste(client, numeros="1")
+        reponse = await renommer(client, vue["id"], "Run")
+
+    assert (vue["nom"], vue["nom_par_defaut"]) == (None, "Sauvegarde 2")
+    assert (reponse.status_code, reponse.json()) == (503, {"detail": {"code": "fichier_illisible"}})
+    assert settings.noms_sauvegardes_file.read_bytes() == contenu
+    avertis = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("ne se lit pas" in message for message in avertis), avertis
+    for message in avertis:
+        assert str(settings.noms_sauvegardes_file.parent) not in message
+        assert "@" not in message and "Run" not in message
+
+
+async def test_un_fichier_plus_gros_que_sa_borne_n_est_pas_lu(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """La borne de lecture: un fichier légal par sa forme, mais d'un octet de
+    trop, ne se lit pas à moitié. Le jumeau: le même contenu sous la borne se lit."""
+    from nel3ab_control import noms_sauvegardes
+
+    alice = ALICE["Tailscale-User-Login"]
+    numerotee(settings, alice, "melee-iso", 2, 1_796_000_000)
+    (vue,) = await liste(client, numeros="1")
+    table = {empreinte(alice): {"dolphin/melee-iso/2": "Run"}}
+    sous = noms_sauvegardes.contenu(table)
+    remplissage = noms_sauvegardes.LECTURE_MAX - len(sous)
+    settings.noms_sauvegardes_file.write_bytes(sous + b" " * remplissage)
+    assert (await liste(client, numeros="1"))[0]["nom"] == "Run"
+    settings.noms_sauvegardes_file.write_bytes(sous + b" " * (remplissage + 1))
+    assert (await liste(client, numeros="1"))[0]["nom"] is None
+    assert (await renommer(client, vue["id"], "Autre")).status_code == 503
+
+
+def test_la_borne_de_lecture_tient_les_noms_les_plus_longs() -> None:
+    """La mesure derrière `LECTURE_MAX`: une entrée au plus long dossier Dolphin
+    (255 caractères), au n°99, au nom de 32 caractères de quatre octets, et une
+    entrée ordinaire, telles que `ecrire` les pose."""
+    from nel3ab_control import noms_sauvegardes
+
+    def poids(cle: str, nom: str, n: int) -> int:
+        table = {"a" * 64: {f"{cle}{i}": nom for i in range(1, n + 1)}}
+        return len(noms_sauvegardes.contenu(table))
+
+    longue = "dolphin/" + "x" * 255 + "/9"
+    plus_longue = poids(longue, "😀" * 32, 2) - poids(longue, "😀" * 32, 1)
+    ordinaire = poids("switch/0100bde00862a000/", "Run 100 %", 2) - poids(
+        "switch/0100bde00862a000/", "Run 100 %", 1
+    )
+    # Mesuré le 8 décembre 2026: 402 et 42 octets.
+    assert (plus_longue, ordinaire) == (402, 42)
+    assert noms_sauvegardes.LECTURE_MAX // plus_longue >= 2_600
+    assert noms_sauvegardes.LECTURE_MAX // ordinaire >= 24_000
+
+
+async def test_deux_sauvegardes_du_meme_lanceur_font_deux_parties(
+    client: httpx.AsyncClient, parties: Parties
+) -> None:
+    """`_meme_partie` compare le numéro: le n°2 puis le n°3 du même jeu, à une
+    minute d'écart, sont deux parties. Le jumeau: une ligne sans numéro (d'avant
+    le 8 décembre 2026) vaut le n°1, et prolonge une ligne `numero: 1`."""
+    alice = ALICE["Tailscale-User-Login"]
+    for ident, minute, numero in (("a", 0, 2), ("b", 2, 3), ("c", 4, 1), ("d", 6, None)):
+        parties.ecrire(
+            alice,
+            "place_debut",
+            quand=SOIR + timedelta(minutes=minute),
+            id=ident * 16,
+            salle=1,
+            place=1,
+            jeu=MARIO,
+            lance={"empreinte": empreinte(alice), "pseudo": "Alice"},
+            sauvegarde="lanceur",
+            **({"numero": numero} if numero is not None else {}),
+        )
+        parties.ecrire(
+            alice,
+            "place_fin",
+            quand=SOIR + timedelta(minutes=minute + 1),
+            id=ident * 16,
+            salle=1,
+            secondes=60,
+            raison="deconnectee",
+        )
+
+    page = (await client.get("/api/me/parties", headers=ALICE)).json()
+
+    assert [partie["id"] for partie in page["parties"]] == ["c" * 16, "b" * 16, "a" * 16]
+
+
+# ---- La page du carnet et ses sauvegardes numérotées (contrats.md §5.5) ----
+
+
+def _emplacement(
+    ident: str,
+    titre: str,
+    numero: int,
+    nom: str | None,
+    quand: str | None,
+    code: str = "gc",
+    cle: str = "Melee.iso",
+) -> dict:
+    return {
+        "titre": titre,
+        "console": {"code": code, "label": "GameCube" if code == "gc" else "Switch"},
+        "relie": True,
+        "cle": cle,
+        "cles": [cle],
+        "numero": numero,
+        "nom": nom,
+        "nom_par_defaut": f"Sauvegarde {numero}",
+        "id": ident,
+        "sauvegarde": {"derniere_ecriture": quand, "octets": 2048, "versions": 0, "copies": 0},
+    }
+
+
+#: La liste du salon, déjà rangée: Melee n°3 (le 7), Tennis n°1 (le 6),
+#: Melee n°1 (le 5), Melee n°2 vide. Le nom de Melee n°3 est du HTML.
+SAUVEGARDES_NUMEROTEES = [
+    _emplacement("3" * 16, "Melee", 3, "<b>x</b>", "2026-12-07T20:00:00Z"),
+    _emplacement("7" * 16, "Tennis", 1, None, "2026-12-06T20:00:00Z", "switch", "Tennis.xci"),
+    _emplacement("1" * 16, "Melee", 1, "Run 100 %", "2026-12-05T20:00:00Z"),
+    _emplacement("2" * 16, "Melee", 2, None, None),
+]
+
+
+def _reponses_du_carnet(sauvegardes: list[dict]) -> dict:
+    return {
+        "/api/me/profil": _profil(2),
+        "/api/me/sauvegardes": sauvegardes,
+        "/api/me/parties": {"parties": [], "suivant": None},
+    }
+
+
+@AVEC_JSDOM
+async def test_le_carnet_groupe_les_sauvegardes_par_jeu_et_dit_chaque_nom_en_texte(
+    client: httpx.AsyncClient,
+) -> None:
+    """Un jeu par plaque, rangé à sa sauvegarde la plus récente, puis chacune
+    de ses sauvegardes dans l'ordre du salon; le nom choisi, sinon le nom par
+    défaut que le salon écrit. `<b>x</b>` reste du texte. Chaque bouton dit
+    quelle sauvegarde il renomme. La liste est lue avec `numeros=1`."""
+    vue = await _carnet(client, _reponses_du_carnet(SAUVEGARDES_NUMEROTEES))
+
+    assert "GET /api/me/sauvegardes?numeros=1" in vue["lectures"]
+    assert [jeu["titre"] for jeu in vue["sauvegardes"]] == ["Melee", "Tennis"]
+    melee, tennis = vue["sauvegardes"]
+    assert [ligne["nom"] for ligne in melee["lignes"]] == ["<b>x</b>", "Run 100 %", "Sauvegarde 2"]
+    assert [ligne["balises"] for ligne in melee["lignes"]] == [0, 0, 0]
+    assert [ligne["nom"] for ligne in tennis["lignes"]] == ["Sauvegarde 1"]
+    assert [ligne["aria"] for ligne in melee["lignes"]] == [
+        "Renommer « <b>x</b> »",
+        "Renommer « Run 100 % »",
+        "Renommer « Sauvegarde 2 »",
+    ]
+    assert {ligne["bouton"] for ligne in melee["lignes"]} == {"Renommer"}
+    assert melee["lignes"][1]["detail"].startswith(", écrite le 5 décembre à 21 h 00.")
+    assert melee["lignes"][2]["detail"].startswith(", encore vide.")
+
+    # Le jumeau: aucune sauvegarde, la phrase corrigée (« nouvelle partie » la crée).
+    vide = await _carnet(client, _reponses_du_carnet([]))
+    assert vide["sauvegardes"][0]["texte"] == (
+        "Aucune sauvegarde à toi pour l'instant. Lance un jeu sur « nouvelle partie » "
+        "et elle apparaîtra ici."
+    )
+
+
+@AVEC_JSDOM
+async def test_renommer_envoie_l_id_et_le_nom_puis_rend_le_focus(
+    client: httpx.AsyncClient,
+) -> None:
+    """La boîte s'ouvre sur le nom choisi (vide pour un nom par défaut), son aide
+    dit le nom par défaut, « Garder » envoie `{id, nom}`, la ligne prend le nom
+    rendu par le salon, et le focus revient au bouton de cette ligne. Un champ
+    vide envoie rien, pour reprendre le nom par défaut."""
+    entree = {**SAUVEGARDES_NUMEROTEES[3], "nom": "Avec Bo"}
+    vue = await _carnet(
+        client,
+        _reponses_du_carnet(SAUVEGARDES_NUMEROTEES),
+        renommer={"id": "2" * 16, "nom": "  Avec Bo ", "reponse": {"status": 200, "corps": entree}},
+    )
+    assert vue["ouverte"] == {
+        "champ": "",
+        "aide": "Laisse vide pour reprendre « Sauvegarde 2 ».",
+        "focus": "renommer-champ",
+    }
+    assert vue["renommages"] == [{"id": "2" * 16, "nom": "  Avec Bo "}]
+    assert vue["renommeeOuverte"] is False
+    assert vue["sauvegardes"][0]["lignes"][2]["nom"] == "Avec Bo"
+    assert vue["sauvegardes"][0]["lignes"][2]["aria"] == "Renommer « Avec Bo »"
+    assert vue["focus"] == "2" * 16
+
+    retrait = await _carnet(
+        client,
+        _reponses_du_carnet(SAUVEGARDES_NUMEROTEES),
+        renommer={
+            "id": "1" * 16,
+            "nom": "   ",
+            "reponse": {"status": 200, "corps": {**SAUVEGARDES_NUMEROTEES[2], "nom": None}},
+        },
+    )
+    assert retrait["ouverte"]["champ"] == "Run 100 %"
+    assert retrait["renommages"] == [{"id": "1" * 16, "nom": None}]
+    assert retrait["sauvegardes"][0]["lignes"][1]["nom"] == "Sauvegarde 1"
+
+
+@AVEC_JSDOM
+async def test_annuler_le_renommage_n_envoie_rien_et_rend_le_focus(
+    client: httpx.AsyncClient,
+) -> None:
+    vue = await _carnet(
+        client,
+        _reponses_du_carnet(SAUVEGARDES_NUMEROTEES),
+        renommer={"id": "3" * 16, "nom": "", "echap": True},
+    )
+    assert vue["ouverte"]["champ"] == "<b>x</b>"
+    assert vue["renommages"] == []
+    assert vue["renommeeOuverte"] is False
+    assert vue["focus"] == "3" * 16
+
+
+@pytest.mark.parametrize(
+    ("statut", "code", "phrase"),
+    [
+        (409, "pris", "Une autre de tes sauvegardes de ce jeu porte déjà ce nom."),
+        (404, "inconnue", "Cette sauvegarde n'est plus là. Recharge la page."),
+        (
+            422,
+            "reserve",
+            "« Sauvegarde » suivi d'un numéro est le nom d'une sauvegarde sans nom. "
+            "Choisis-en un autre.",
+        ),
+        (
+            503,
+            "fichier_illisible",
+            "Les noms de tes sauvegardes ne se lisent pas pour l'instant. Réessaie plus tard.",
+        ),
+        (503, "ecriture", "Le nom n'a pas été gardé. Réessaie dans un instant."),
+    ],
+)
+@AVEC_JSDOM
+async def test_un_refus_du_salon_se_dit_avec_ses_mots_et_la_boite_reste_ouverte(
+    client: httpx.AsyncClient, statut: int, code: str, phrase: str
+) -> None:
+    """La page traduit le code en ses mots; elle ne montre jamais un détail du
+    salon tel quel. Le nom de la ligne ne change pas."""
+    vue = await _carnet(
+        client,
+        _reponses_du_carnet(SAUVEGARDES_NUMEROTEES),
+        renommer={
+            "id": "2" * 16,
+            "nom": "Avec Bo",
+            "reponse": {"status": statut, "corps": {"detail": {"code": code}}},
+        },
+    )
+    assert vue["erreurRenommer"] == phrase
+    assert vue["renommeeOuverte"] is True
+    assert vue["sauvegardes"][0]["lignes"][2]["nom"] == "Sauvegarde 2"
+
+
+@pytest.mark.parametrize(
+    ("nom", "phrase"),
+    [
+        ("x" * 33, "32 caractères au plus."),
+        ("Run\\u200b", "Ce nom contient un caractère qui ne s'affiche pas. Retire-le."),
+    ],
+)
+@AVEC_JSDOM
+async def test_la_page_verifie_avant_d_envoyer_pour_le_confort(
+    client: httpx.AsyncClient, nom: str, phrase: str
+) -> None:
+    """Rien ne part: la page dit pourquoi. Le salon décide quand même (essais
+    de la route). Le jumeau: 32 caractères partent."""
+    vue = await _carnet(
+        client,
+        _reponses_du_carnet(SAUVEGARDES_NUMEROTEES),
+        renommer={"id": "2" * 16, "nom": json.loads(f'"{nom}"')},
+    )
+    assert (vue["renommages"], vue["erreurRenommer"]) == ([], phrase)
+    trente_deux = await _carnet(
+        client,
+        _reponses_du_carnet(SAUVEGARDES_NUMEROTEES),
+        renommer={"id": "2" * 16, "nom": "😀" * 32},
+    )
+    assert trente_deux["renommages"] == [{"id": "2" * 16, "nom": "😀" * 32}]

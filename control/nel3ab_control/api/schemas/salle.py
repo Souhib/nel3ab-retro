@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
 
 class DernierJeu(BaseModel):
@@ -61,6 +61,16 @@ class Salle(BaseModel):
 
     numero: int = Field(ge=1, description="Le numéro de la salle, celui de son unité.")
     ouverte: bool = Field(description="Vrai quand son worker tourne.")
+    #: Le numéro de la sauvegarde qu'une ouverture sur un jeu a envoyée au
+    #: worker, pour le journal des parties de qui ouvre. Ni publié ni décrit
+    #: au contrat: les autres ne voient pas le numéro d'une sauvegarde.
+    _numero_sauvegarde: int | None = PrivateAttr(default=None)
+
+    @property
+    def numero_sauvegarde(self) -> int | None:
+        """Le numéro de la sauvegarde envoyée au worker, pour le journal seulement."""
+        return self._numero_sauvegarde
+
     redemarre: bool = Field(
         default=False,
         description=(
@@ -260,7 +270,19 @@ class OuvrirSalle(BaseModel):
         description=(
             "L'emplacement, avec `cle`: 0 pour une partie neuve, 2 pour « ma "
             "sauvegarde ». Le 1, « tout débloqué », se choisit dans la salle: seul un "
-            "worker qui tourne vérifie que son import est complet."
+            "worker qui tourne vérifie que son import est complet. Une partie neuve "
+            "d'une personne qui a déjà une sauvegarde de ce jeu en crée une de plus, "
+            "au numéro suivant, choisi par le salon (contrats.md §3.4)."
+        ),
+    )
+    numero_sauvegarde: int | None = Field(
+        default=None,
+        ge=2,
+        le=99,
+        description=(
+            "Le numéro de la sauvegarde à reprendre, de 2 à 99, avec `sauvegarde: 2` "
+            "seulement. Sans lui, le n°1. Nommé ainsi parce que `numero` est déjà "
+            "celui de la salle (contrats.md §3.8)."
         ),
     )
 
@@ -268,4 +290,6 @@ class OuvrirSalle(BaseModel):
     def _jeu_et_sauvegarde_ensemble(self) -> "OuvrirSalle":
         if (self.cle is None) != (self.sauvegarde is None):
             raise ValueError("cle et sauvegarde vont ensemble")
+        if self.numero_sauvegarde is not None and self.sauvegarde != 2:
+            raise ValueError("un numéro de sauvegarde va avec la reprise, sauvegarde 2")
         return self

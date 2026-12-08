@@ -1136,7 +1136,9 @@ export const SALON_CARNET = {
   enCours: "en cours",
   dureeInconnue: "durée inconnue",
   toi: "toi",
-  aucuneSauvegarde: `Aucune sauvegarde à toi pour l'instant. Lance un jeu sur « ${SAUVEGARDES.perso} » et elle apparaîtra ici.`,
+  /** Depuis D83, « ma sauvegarde » est grisée tant qu'on n'en a pas : c'est
+   * « nouvelle partie » qui la crée (contrats.md §5.3). */
+  aucuneSauvegarde: `Aucune sauvegarde à toi pour l'instant. Lance un jeu sur « ${SAUVEGARDES.neuve} » et elle apparaîtra ici.`,
   ecrite: "écrite le {jour} à {heure}",
   encoreVide: "encore vide",
   aucuneVersion: "Aucune version précédente gardée",
@@ -1158,6 +1160,25 @@ export const SALON_CARNET = {
   jouerQuandMeme: "Tu peux quand même jouer : entre dans une salle, et donne ton nom à l'entrée.",
   neSOuvrePas: "Le carnet ne s'ouvre pas.",
   rechargeDansUnInstant: "Pas de réponse. Recharge la page dans un instant.",
+  /** Le nom d'une sauvegarde sans nom, que le salon écrit (`nom_par_defaut`) :
+   * la page ne le compose jamais (contrats.md §3.1, §5.3). */
+  sauvegardeN: "Sauvegarde {n}",
+  renommer: "Renommer",
+  /** Le nom accessible de chaque bouton : cinq « Renommer » ne se
+   * distinguent pas à l'oreille. */
+  renommerQuoi: "Renommer « {nom} »",
+  nomSauvegardeTitre: "Renommer une sauvegarde",
+  nomSauvegardeChamp: "Son nom, que toi seul vois",
+  nomSauvegardeAide: "Laisse vide pour reprendre « {defaut} ».",
+  /** Les refus du salon (`PUT /api/me/sauvegardes/nom`), par leur code. */
+  nomTropLong: "32 caractères au plus.",
+  nomCaractere: "Ce nom contient un caractère qui ne s'affiche pas. Retire-le.",
+  nomPris: "Une autre de tes sauvegardes de ce jeu porte déjà ce nom.",
+  nomReserve:
+    "« Sauvegarde » suivi d'un numéro est le nom d'une sauvegarde sans nom. Choisis-en un autre.",
+  nomPerdu: "Cette sauvegarde n'est plus là. Recharge la page.",
+  nomsIllisibles:
+    "Les noms de tes sauvegardes ne se lisent pas pour l'instant. Réessaie plus tard.",
 } as const;
 
 /** Les mots du salon, une clé `groupe.cle` par texte: ce que

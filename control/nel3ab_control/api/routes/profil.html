@@ -69,8 +69,14 @@
   #plus { margin-top: .8rem; }
 
   /* ── Tes sauvegardes ───────────────────────────────────────────────── */
+  /* Un jeu par plaque, puis chacune de ses sauvegardes (contrats.md §5.5):
+     son nom, quand elle a été écrite, et « Renommer ». */
   .sauvegardes { margin: 0; padding: 0; list-style: none; display: grid; gap: .4rem; }
-  .sauvegardes li { padding: .5rem .7rem; background: var(--plaque); border-left: 4px solid var(--trait); }
+  .sauvegardes > li { padding: .5rem .7rem; background: var(--plaque); border-left: 4px solid var(--trait); }
+  .numeros { margin: .3rem 0 0; padding: 0; list-style: none; display: grid; gap: .3rem; }
+  .sauvegarde { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .8rem; }
+  .ligne-sauvegarde { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+  .nom-sauvegarde { font-weight: 700; }
 
   /* ── Ton étiquette, et la boîte qui la change ──────────────────────── */
   .ton-nom { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
@@ -132,6 +138,20 @@
       </section>
     </div>
   </main>
+
+  <dialog id="renommer" aria-labelledby="renommer-titre">
+    <form method="dialog" id="renommer-forme">
+      <h2 id="renommer-titre"><!--MOT:carnet.nomSauvegardeTitre--></h2>
+      <label for="renommer-champ"><!--MOT:carnet.nomSauvegardeChamp--></label>
+      <input id="renommer-champ" name="nom-sauvegarde" autocomplete="off" spellcheck="false">
+      <p class="legende" id="renommer-aide"></p>
+      <p class="legende erreur" id="renommer-erreur" role="alert" hidden></p>
+      <div class="boutons">
+        <button class="plein" type="submit" value="garder"><!--MOT:carnet.garder--></button>
+        <button class="cadre" type="button" id="renommer-annuler"><!--MOT:carnet.annuler--></button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="nom" aria-labelledby="nom-titre">
     <form method="dialog" id="nom-forme">
@@ -305,28 +325,142 @@
   }
   $("plus").addEventListener("click", plusDeParties);
 
+  // ── Tes sauvegardes, groupées par jeu (contrats.md §5.5) ─────────────
+  // La liste du salon arrive rangée: la dernière écrite d'abord. Un jeu se
+  // range donc à sa sauvegarde la plus récente, et ses sauvegardes suivent.
+  /** Les sauvegardes lues, par leur `id` opaque, que la page renvoie sans le lire. */
+  let mesSauvegardes = [];
+  /** Le jeu d'une sauvegarde: sa console, son titre et ses clés, les mêmes pour
+   * chacun de ses numéros. */
+  const jeuDe = (un) => JSON.stringify([un.console.code, un.titre, un.cles ?? [], un.cle ?? null]);
+  /** Le nom choisi, sinon celui que le salon écrit: la page ne le compose pas. */
+  const nomDe = (un) => un.nom ?? un.nom_par_defaut;
+
+  function detailDe(un) {
+    const s = un.sauvegarde;
+    const ecrite = s.derniere_ecriture
+      ? mots("carnet.ecrite", {
+        jour: jour.format(new Date(s.derniere_ecriture)),
+        heure: heure.format(new Date(s.derniere_ecriture)).replace(":", " h "),
+      })
+      : mots("carnet.encoreVide");
+    const versions = s.versions === 0 ? mots("carnet.aucuneVersion")
+      : compte(s.versions, "carnet.uneVersion", "carnet.versions");
+    return `, ${ecrite}. ${versions}, ${octets(s.octets)}.`;
+  }
+
+  /** Une ligne: le nom, en texte et jamais en HTML, puis « Renommer ». */
+  function ligneDeSauvegarde(un) {
+    const li = el("li", "sauvegarde");
+    li.dataset.id = un.id;
+    const texte = el("span", "ligne-sauvegarde");
+    texte.append(el("span", "nom-sauvegarde", nomDe(un)), el("span", "detail-sauvegarde", detailDe(un)));
+    const bouton = el("button", "cadre renommer", mots("carnet.renommer"));
+    bouton.type = "button";
+    // Cinq « Renommer » ne se distinguent pas à l'oreille.
+    bouton.setAttribute("aria-label", mots("carnet.renommerQuoi", { nom: nomDe(un) }));
+    bouton.addEventListener("click", () => ouvrirRenommer(un.id, bouton));
+    li.append(texte, bouton);
+    return li;
+  }
+
   function sauvegardes(emplacements) {
+    mesSauvegardes = emplacements;
     const lieu = $("sauvegardes");
     lieu.replaceChildren();
     if (emplacements.length === 0) {
       lieu.append(el("li", "", mots("carnet.aucuneSauvegarde")));
       return;
     }
+    const jeux = new Map();
     for (const un of emplacements) {
-      const s = un.sauvegarde;
-      const ecrite = s.derniere_ecriture
-        ? mots("carnet.ecrite", {
-          jour: jour.format(new Date(s.derniere_ecriture)),
-          heure: heure.format(new Date(s.derniere_ecriture)).replace(":", " h "),
-        })
-        : mots("carnet.encoreVide");
-      const versions = s.versions === 0 ? mots("carnet.aucuneVersion")
-        : compte(s.versions, "carnet.uneVersion", "carnet.versions");
-      const li = el("li");
-      li.append(el("strong", "", un.titre), ` · ${un.console.label}, ${ecrite}. ${versions}, ${octets(s.octets)}.`);
-      lieu.append(li);
+      let numeros = jeux.get(jeuDe(un));
+      if (!numeros) {
+        const plaque = el("li", "jeu-sauvegardes");
+        numeros = el("ul", "numeros");
+        plaque.append(el("strong", "titre-jeu", un.titre), ` · ${un.console.label}`, numeros);
+        lieu.append(plaque);
+        jeux.set(jeuDe(un), numeros);
+      }
+      numeros.append(ligneDeSauvegarde(un));
     }
   }
+
+  // ── Renommer une sauvegarde: une boîte comme celle de ton nom ────────
+  const boiteRenommer = $("renommer");
+  /** La sauvegarde qu'on renomme, et le bouton qui a ouvert la boîte. */
+  let renommee = null;
+  /** Les refus du salon, par leur code: la page ne montre jamais son détail. */
+  const REFUS_DE_NOM = {
+    inconnue: "carnet.nomPerdu",
+    pris: "carnet.nomPris",
+    trop_long: "carnet.nomTropLong",
+    caractere: "carnet.nomCaractere",
+    reserve: "carnet.nomReserve",
+    fichier_illisible: "carnet.nomsIllisibles",
+  };
+  /** Les catégories qu'un nom ne porte jamais, vérifiées ici pour le confort:
+   * le salon seul décide. */
+  const INVISIBLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u;
+
+  function direRefus(cle) {
+    $("renommer-erreur").textContent = mots(cle);
+    $("renommer-erreur").hidden = false;
+  }
+  function ouvrirRenommer(id, bouton) {
+    const un = mesSauvegardes.find((une) => une.id === id);
+    if (!un) return;
+    renommee = { id, bouton };
+    $("renommer-champ").value = un.nom ?? "";
+    $("renommer-aide").textContent = mots("carnet.nomSauvegardeAide", { defaut: un.nom_par_defaut });
+    $("renommer-erreur").hidden = true;
+    if (typeof boiteRenommer.showModal === "function") boiteRenommer.showModal();
+    else boiteRenommer.setAttribute("open", "");
+    $("renommer-champ").focus();
+  }
+  /** Fermée par « Annuler », par Échap ou après « Garder »: le focus revient
+   * au bouton qui l'a ouverte. */
+  function rendreLeFocus() {
+    const retour = renommee?.bouton;
+    renommee = null;
+    retour?.focus();
+  }
+  function fermerRenommer() {
+    if (typeof boiteRenommer.close === "function") boiteRenommer.close();
+    else { boiteRenommer.removeAttribute("open"); rendreLeFocus(); }
+  }
+  boiteRenommer.addEventListener("close", rendreLeFocus);
+  $("renommer-annuler").addEventListener("click", fermerRenommer);
+  $("renommer-forme").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!renommee) return;
+    const voulu = $("renommer-champ").value;
+    const net = voulu.normalize("NFC").trim();
+    if ([...net].length > 32) return direRefus("carnet.nomTropLong");
+    if (INVISIBLE.test(net)) return direRefus("carnet.nomCaractere");
+    const { id } = renommee;
+    try {
+      const reponse = await fetch("/api/me/sauvegardes/nom", {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, nom: net === "" ? null : voulu }),
+      });
+      if (!reponse.ok) {
+        const code = (await reponse.json().catch(() => null))?.detail?.code;
+        return direRefus(REFUS_DE_NOM[code] ?? "carnet.nomRefuse");
+      }
+      const entree = await reponse.json();
+      const un = mesSauvegardes.find((une) => une.id === id);
+      if (un) Object.assign(un, entree);
+      const ligne = [...document.querySelectorAll("li.sauvegarde")].find((li) => li.dataset.id === id);
+      if (ligne && un) {
+        ligne.querySelector(".nom-sauvegarde").textContent = nomDe(un);
+        ligne.querySelector(".renommer").setAttribute("aria-label", mots("carnet.renommerQuoi", { nom: nomDe(un) }));
+      }
+      fermerRenommer();
+    } catch {
+      direRefus("carnet.nomRefuse");
+    }
+  });
 
   class SansIdentite extends Error {}
   async function lire(adresse) {
@@ -382,7 +516,8 @@
     try {
       const [profil, emplacements, moi] = await Promise.all([
         // Le nom choisi vient de /api/me; s'il manque, le pseudo du carnet.
-        lire("/api/me/profil"), lire("/api/me/sauvegardes"), lire("/api/me").catch(() => null),
+        // Toutes tes sauvegardes, chacune avec son numéro et son nom (§3.1).
+        lire("/api/me/profil"), lire("/api/me/sauvegardes?numeros=1"), lire("/api/me").catch(() => null),
       ]);
       monNom = moi?.name || profil.pseudo;
       $("etiquette").textContent = monNom;

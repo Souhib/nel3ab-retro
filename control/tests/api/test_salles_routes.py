@@ -454,3 +454,100 @@ async def test_a_refused_start_journals_no_launch(
 
     assert answer.status_code == 502
     assert app.state.parties.lire("vincent@example.com") == []
+
+
+# ---- Ouvrir sur une sauvegarde numérotée (contrats.md §3.8, 8 décembre 2026) ----
+
+
+def _sienne(settings: Settings, login: str, numero: int) -> None:
+    from nel3ab_control.personnes import dossier_personnel
+
+    nom = dossier_personnel(login, numero)
+    assert nom is not None
+    # `Melee.rvz` nettoyé comme le worker le fait (`saves::key`).
+    (settings.personal_save_root / "melee-rvz" / nom).mkdir(parents=True)
+
+
+@pytest.mark.parametrize(
+    ("deja", "corps", "champ", "numero"),
+    [
+        # Rien encore: `0`, et le worker crée le n°1.
+        ((), {"sauvegarde": 0}, "0", 1),
+        # Le n°1 là: une partie neuve crée le n°2, elle ne range pas le n°1.
+        ((1,), {"sauvegarde": 0}, "0-2", 2),
+        ((1,), {"sauvegarde": 2}, "2", 1),
+        ((1, 3), {"sauvegarde": 2, "numero_sauvegarde": 3}, "2-3", 3),
+    ],
+)
+async def test_une_salle_ouverte_sur_un_jeu_suit_la_regle_des_numeros(
+    client: httpx.AsyncClient,
+    app: FastAPI,
+    settings: Settings,
+    deja: tuple[int, ...],
+    corps: dict,
+    champ: str,
+    numero: int,
+) -> None:
+    """La même règle que la socket: un `0` nu rangerait le n°1 dans `history`.
+    Le journal de qui ouvre porte le numéro envoyé."""
+    _bibliotheque(settings)
+    for un in deja:
+        _sienne(settings, "vincent@example.com", un)
+
+    answer = await client.post("/api/salles", headers=VINCENT, json={"cle": "Melee.rvz", **corps})
+
+    assert answer.status_code == 201, answer.text
+    assert "numero_sauvegarde" not in answer.json()
+    assert (settings.salles_dir / "1" / "ouvrir-sur").read_bytes() == (
+        f"nel3ab-ouvrir 1\nMelee.rvz\n{champ}\nvincent@example.com\n".encode()
+    )
+    (lancement,) = app.state.parties.lire("vincent@example.com")
+    assert lancement["numero"] == numero
+
+
+@pytest.mark.parametrize(
+    "corps",
+    [
+        {"cle": "Melee.rvz", "sauvegarde": 0, "numero_sauvegarde": 3},
+        {"cle": "Melee.rvz", "sauvegarde": 2, "numero_sauvegarde": 1},
+        {"cle": "Melee.rvz", "sauvegarde": 2, "numero_sauvegarde": 100},
+        {"numero_sauvegarde": 3},
+    ],
+)
+async def test_un_numero_de_sauvegarde_mal_place_n_ouvre_rien(
+    client: httpx.AsyncClient, app: FastAPI, settings: Settings, systeme: FauxSysteme, corps: dict
+) -> None:
+    """Un numéro va avec la reprise, de 2 à 99. Le jumeau, `2-3`, est au-dessus."""
+    _bibliotheque(settings)
+
+    answer = await client.post("/api/salles", headers=VINCENT, json=corps)
+
+    assert answer.status_code == 422, answer.text
+    assert _ordres(systeme) == []
+
+
+async def test_une_partie_neuve_au_plafond_n_ouvre_pas_la_salle(
+    client: httpx.AsyncClient, app: FastAPI, settings: Settings, systeme: FauxSysteme
+) -> None:
+    """Cinq sauvegardes vivantes: 409 avec la phrase de la socket, aucun ordre,
+    rien au journal. Le jumeau: la reprise d'une des cinq s'ouvre."""
+    from nel3ab_control.api.ws.handlers import PLAFOND
+
+    _bibliotheque(settings)
+    for numero in range(1, 6):
+        _sienne(settings, "vincent@example.com", numero)
+
+    refus = await client.post(
+        "/api/salles", headers=VINCENT, json={"cle": "Melee.rvz", "sauvegarde": 0}
+    )
+
+    assert (refus.status_code, refus.json()) == (409, {"detail": PLAFOND})
+    assert _ordres(systeme) == []
+    assert not (settings.salles_dir / "1" / "ouvrir-sur").exists()
+    assert app.state.parties.lire("vincent@example.com") == []
+    reprise = await client.post(
+        "/api/salles",
+        headers=VINCENT,
+        json={"cle": "Melee.rvz", "sauvegarde": 2, "numero_sauvegarde": 5},
+    )
+    assert reprise.status_code == 201, reprise.text

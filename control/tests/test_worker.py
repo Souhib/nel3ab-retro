@@ -5,6 +5,7 @@ import anyio.lowlevel
 import pytest
 from anyio.abc import SocketAttribute, SocketStream
 
+from nel3ab_control.choix import Choix
 from nel3ab_control.worker import may_decide, tell_owner
 
 
@@ -169,7 +170,7 @@ async def heard_launch(key: str | None = None, person: str = "") -> tuple[bool, 
                 1,
                 claim,
                 0,
-                0,
+                Choix(0, 1),
                 [0, 0, 0, 0],
                 [claim, "-", "-", "-"],
                 person,

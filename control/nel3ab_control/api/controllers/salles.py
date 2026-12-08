@@ -31,8 +31,10 @@ from nel3ab_control.api.controllers.people import PeopleController
 from nel3ab_control.api.controllers.rooms import RoomController
 from nel3ab_control.api.schemas.salle import DernierJeu, Salle, SiegeVu
 from nel3ab_control.catalogue import Catalogue, CatalogueGame, freshest
+from nel3ab_control.choix import Choix
 from nel3ab_control.consoles import CONSOLES
 from nel3ab_control.personnes import BLANCS_RUST
+from nel3ab_control.sauvegardes import dossier_du_jeu, numero_de_nouvelle_partie, racines
 from nel3ab_control.session_salle import Ouverture, demarrage_actuel
 from nel3ab_control.settings import Settings
 from nel3ab_control.worker import valid_key
@@ -198,6 +200,9 @@ class SurUnJeu:
     sauvegarde: int
     #: L'identité authentifiée de qui ouvre, jamais un nom envoyé par la page.
     login: str
+    #: Le numéro de la sauvegarde reprise (`sauvegarde` 2), 1 par défaut. Une
+    #: partie neuve n'en porte pas: le salon le choisit (`SallesController.ouvrir`).
+    numero: int = 1
 
 
 class SalleRebelle(HTTPException):
@@ -566,15 +571,14 @@ class SallesController:
             if await self.unite(voulue) != "fermee":
                 raise SallePrise(voulue)
         jeu = await self._jeu_demande(sur) if sur else None
+        choix = await self._choix(sur, jeu) if sur and jeu else None
         for numero in SALLES if voulue is None else (voulue,):
             # Une salle que systemd relance n'est PAS libre: voir `unite`.
             if await self.unite(numero) != "fermee":
                 continue
             ordre = (
-                session_salle.OrdreOuverture(
-                    cle=sur.cle, sauvegarde=sur.sauvegarde, personne=sur.login
-                )
-                if sur
+                session_salle.OrdreOuverture(cle=sur.cle, sauvegarde=choix, personne=sur.login)
+                if sur and choix
                 else None
             )
             try:
@@ -591,7 +595,7 @@ class SallesController:
                 session_salle.retirer_ordre(self._settings.salles_dir, numero)
                 raise SalleRebelle(numero, dit)
             self._noter_ouverture(numero)
-            return Salle(
+            ouverte = Salle(
                 numero=numero,
                 ouverte=True,
                 chemin=chemin(numero),
@@ -600,7 +604,34 @@ class SallesController:
                 console=_console_connue(jeu.console) if jeu else None,
                 switch=jeu is not None and CONSOLES.lock(jeu.console) == "switch",
             )
+            ouverte._numero_sauvegarde = choix.numero if choix else None
+            return ouverte
         raise PlusDeSalle
+
+    async def _choix(self, sur: SurUnJeu, jeu: CatalogueGame) -> Choix:
+        """Le choix de sauvegarde de l'ordre, par la règle d'un lancement (contrats.md §3.8).
+
+        Une reprise part avec son numéro, sans que le salon vérifie qu'elle
+        existe (comme D83 pour cette route). Une partie neuve prend le numéro
+        suivant de cette personne dans ce jeu (`numero_de_nouvelle_partie`): un
+        `0` nu rangerait son n°1 dans `history`. Lève
+        `sauvegardes.NouvellePartieRefusee`, que la route dit. L'appelant tient
+        le verrou de la personne (`Salons.verrou`).
+        """
+        if sur.sauvegarde == 2:
+            return Choix(2, sur.numero)
+
+        def numero() -> int:
+            dossier = dossier_du_jeu(
+                jeu.console,
+                jeu.key,
+                jeu.title_id,
+                self._settings.personal_save_root,
+                racines(self._settings),
+            )
+            return numero_de_nouvelle_partie(sur.login, dossier)
+
+        return Choix(0, await to_thread.run_sync(numero))
 
     async def _jeu_demande(self, sur: SurUnJeu) -> CatalogueGame:
         """Le jeu demandé tel que la bibliothèque le décrit, ou un refus.

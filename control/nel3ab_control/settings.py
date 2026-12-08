@@ -108,6 +108,16 @@ class Settings(BaseSettings):
             "(`nel3ab_control.demarrages`). Un fichier pour la machine."
         ),
     )
+    noms_sauvegardes_file: Path = Field(
+        default=Path.home() / ".local/state/nel3ab/sauvegardes-noms.json",
+        description=(
+            "Les noms que chacun donne à ses sauvegardes dans son carnet "
+            "(contrats.md §3.9). Le salon seul le lit et l'écrit; le worker, les "
+            "salles et les adaptateurs jamais. Le disque dit quelles sauvegardes "
+            "existent, ce fichier ne porte que des noms: le perdre ne fait perdre "
+            "que des noms. Sous le dossier d'état, donc dans la copie du NAS."
+        ),
+    )
     personal_save_root: Path = Field(
         default=Path.home() / ".local/state/nel3ab/personal-saves",
         description=(

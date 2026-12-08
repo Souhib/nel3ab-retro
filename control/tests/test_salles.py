@@ -20,6 +20,7 @@ from nel3ab_control.api.controllers.salles import (
     SwitchPrise,
 )
 from nel3ab_control.api.schemas.salle import SiegeVu
+from nel3ab_control.choix import Choix
 from nel3ab_control.session_salle import OrdreOuverture
 from nel3ab_control.settings import Settings
 from tests.conftest import sans_rester_sur_un_tube
@@ -937,9 +938,11 @@ ORDRE_ECRIT_PAR_LE_WORKER = "nel3ab-ouvrir 1\nZelda (Europe) é.rvz\n2\nnour@exa
 
 
 def test_l_ordre_est_ce_que_le_worker_lit() -> None:
-    ordre = OrdreOuverture(cle="Zelda (Europe) é.rvz", sauvegarde=2, personne="nour@example.org")
+    ordre = OrdreOuverture(
+        cle="Zelda (Europe) é.rvz", sauvegarde=Choix(2, 1), personne="nour@example.org"
+    )
     assert ordre.texte() == ORDRE_ECRIT_PAR_LE_WORKER.encode()
-    sans_personne = OrdreOuverture(cle="Melee.rvz", sauvegarde=0, personne="")
+    sans_personne = OrdreOuverture(cle="Melee.rvz", sauvegarde=Choix(0, 1), personne="")
     assert sans_personne.texte() == b"nel3ab-ouvrir 1\nMelee.rvz\n0\n-\n"
 
 

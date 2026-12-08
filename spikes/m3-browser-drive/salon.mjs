@@ -620,6 +620,101 @@ ETAPES["carnet-320"] = async () => {
   await page.close();
 };
 
+/** « renommer » (contrats.md §5.5) : le carnet groupe tes sauvegardes par jeu,
+ * la plus récente d'abord, et chacune se renomme dans une boîte comme celle de
+ * ton nom. Un nom de 32 caractères tient au bureau sans déborder, `<b>x</b>`
+ * reste du texte, chaque « Renommer » reçoit le point à son centre et dit
+ * laquelle il renomme. Le vrai clic ouvre la boîte sur le nom choisi, Entrée
+ * envoie `{id, nom}` et rend le focus au bouton; Échap n'envoie rien; un refus
+ * du salon se dit par ses mots, et la boîte reste ouverte. */
+const sauvegardeVue = (id, titre, numero, nom, quand, code = "gc", cle = "Melee.iso") => ({
+  titre, console: { code, label: code === "gc" ? "GameCube" : "Switch", media: "disc", experimental: false, rang: 0 },
+  relie: true, cle, cles: [cle], numero, nom, nom_par_defaut: `Sauvegarde ${numero}`, id,
+  sauvegarde: { derniere_ecriture: quand, octets: 8192, versions: numero === 1 ? 2 : 0, copies: 0 },
+});
+/** Trente-deux caractères, la limite du salon (`noms_sauvegardes.NOM_MAX`). */
+const NOM_LONG = "Run complète sans dégâts nº 0032";
+const NUMEROTEES = () => [
+  sauvegardeVue("3".repeat(16), "Super Smash Bros. Melee", 3, NOM_LONG, "2026-12-07T20:00:00Z"),
+  sauvegardeVue("7".repeat(16), "Mario Tennis Aces", 1, null, "2026-12-06T20:00:00Z", "switch", "Tennis.xci"),
+  sauvegardeVue("1".repeat(16), "Super Smash Bros. Melee", 1, "<b>x</b>", "2026-12-05T20:00:00Z"),
+  sauvegardeVue("2".repeat(16), "Super Smash Bros. Melee", 2, null, null),
+];
+
+ETAPES.renommer = async () => {
+  exiger([...NOM_LONG].length === 32, `le nom long fait ${[...NOM_LONG].length} caractères`);
+  const reglage = { ...CARNET, carnet: { ...CARNET.carnet, sauvegardes: NUMEROTEES() } };
+  const page = await nouvelle(PC, { reglage, chemin: "/profil" });
+  await page.waitForFunction(() => document.querySelector("#sauvegardes li") !== null
+    && document.querySelector("#parties tr, #parties li, #aucune:not([hidden])") !== null, { timeout: 5000 })
+    .catch(() => { throw new Precondition("le carnet ne s'ouvre pas sur le banc"); });
+  defaut(await page.$("#sauvegardes button.renommer") !== null, "le carnet n'a pas de « Renommer »");
+  const vue = await page.evaluate(() => ({
+    jeux: [...document.querySelectorAll("#sauvegardes > li")].map((li) => ({
+      titre: li.querySelector(".titre-jeu")?.textContent,
+      noms: [...li.querySelectorAll(".nom-sauvegarde")].map((n) => n.textContent),
+    })),
+    balises: document.querySelectorAll(".nom-sauvegarde *").length,
+    large: document.scrollingElement.scrollWidth, fenetre: document.documentElement.clientWidth,
+    coupes: [...document.querySelectorAll(".nom-sauvegarde")].filter((n) => n.scrollWidth > n.clientWidth + 1).length,
+    noms: [...document.querySelectorAll("button.renommer")].map((b) => b.getAttribute("aria-label")),
+    petits: [...document.querySelectorAll("button.renommer")].filter((b) => b.getBoundingClientRect().height < 44).length,
+  }));
+  defaut(JSON.stringify(vue.jeux) === JSON.stringify([
+    { titre: "Super Smash Bros. Melee", noms: [NOM_LONG, "<b>x</b>", "Sauvegarde 2"] },
+    { titre: "Mario Tennis Aces", noms: ["Sauvegarde 1"] },
+  ]), `sauvegardes par jeu: ${JSON.stringify(vue.jeux)}`);
+  defaut(vue.balises === 0, "un nom choisi est devenu du HTML");
+  defaut(vue.large <= vue.fenetre && vue.coupes === 0, `un nom de 32 caractères déborde: ${vue.large} px pour ${vue.fenetre}, ${vue.coupes} coupé(s)`);
+  defaut(new Set(vue.noms).size === 4 && vue.noms.includes(`Renommer « ${NOM_LONG} »`), `noms des boutons: ${JSON.stringify(vue.noms)}`);
+  defaut(vue.petits === 0, "un « Renommer » fait moins de 44 px");
+  const caches = await atteint(page, "button.renommer");
+  defaut(caches.length === 0, `un « Renommer » ne reçoit pas le point: ${caches}`);
+
+  const bouton = (id) => `li.sauvegarde[data-id="${id}"] button.renommer`;
+  const focusSur = () => page.evaluate(() => document.activeElement?.closest("li.sauvegarde")?.dataset.id ?? document.activeElement?.id ?? null);
+  await page.click(bouton("2".repeat(16)));
+  const ouverte = await page.evaluate(() => ({
+    modale: document.getElementById("renommer").matches(":modal"),
+    focus: document.activeElement?.id, champ: document.getElementById("renommer-champ").value,
+    aide: document.getElementById("renommer-aide").textContent,
+  }));
+  defaut(ouverte.modale && ouverte.focus === "renommer-champ" && ouverte.champ === "", `boîte: ${JSON.stringify(ouverte)}`);
+  defaut(ouverte.aide === "Laisse vide pour reprendre « Sauvegarde 2 ».", `aide: ${ouverte.aide}`);
+  await page.type("#renommer-champ", "Avec Bo");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => !document.getElementById("renommer").open, { timeout: 3000 })
+    .catch(() => { throw new Defaut("la boîte reste ouverte après Entrée"); });
+  defaut(JSON.stringify(banc.envois) === JSON.stringify([{ renommer: { id: "2".repeat(16), nom: "Avec Bo" } }]), `PUT: ${JSON.stringify(banc.envois)}`);
+  const apres = await page.$eval(`li.sauvegarde[data-id="${"2".repeat(16)}"] .nom-sauvegarde`, (n) => n.textContent);
+  defaut(apres === "Avec Bo", `la ligne dit encore ${apres}`);
+  defaut(await focusSur() === "2".repeat(16), `le focus ne revient pas au bouton: ${await focusSur()}`);
+
+  // Échap: rien ne part, le focus revient.
+  await page.click(bouton("3".repeat(16)));
+  defaut(await page.$eval("#renommer-champ", (c) => c.value) === NOM_LONG, "la boîte ne s'ouvre pas sur le nom choisi");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("renommer").open, { timeout: 3000 })
+    .catch(() => { throw new Defaut("Échap ne ferme pas la boîte"); });
+  defaut(banc.envois.length === 1, `Échap a envoyé: ${JSON.stringify(banc.envois)}`);
+  defaut(await focusSur() === "3".repeat(16), `après Échap, focus ${await focusSur()}`);
+
+  // Un refus du salon: ses mots, la boîte ouverte, la ligne inchangée.
+  banc.regler({ renommage: { statut: 409, corps: { detail: { code: "pris" } } } });
+  await page.click(bouton("1".repeat(16)));
+  await page.evaluate(() => { document.getElementById("renommer-champ").value = ""; });
+  await page.type("#renommer-champ", "Avec Bo");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => !document.getElementById("renommer-erreur").hidden, { timeout: 3000 })
+    .catch(() => { throw new Defaut("un refus du salon ne se dit pas"); });
+  const refus = await page.evaluate(() => ({
+    texte: document.getElementById("renommer-erreur").textContent,
+    ouverte: document.getElementById("renommer").open,
+  }));
+  defaut(refus.texte === "Une autre de tes sauvegardes de ce jeu porte déjà ce nom." && refus.ouverte, `refus: ${JSON.stringify(refus)}`);
+  await page.close();
+};
+
 ETAPES.depot = async () => {
   const reglage = {
     droits: { peut_importer: true, administrateur: true },
@@ -1312,6 +1407,8 @@ const SORTES = {
   "changer-nom": "bureau",
   // Le carnet à 320 px.
   "carnet-320": "tenu",
+  // Renommer une sauvegarde dans le carnet, au bureau.
+  renommer: "bureau",
   // Aussi à 320 px.
   depot: "bureau",
   "depot-zone": "bureau",

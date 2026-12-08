@@ -17,6 +17,7 @@ from nel3ab_control.api.controllers.salles import SalleInconnue, SallesControlle
 from nel3ab_control.api.controllers.salons import Salons
 from nel3ab_control.identity import caller_of
 from nel3ab_control.imports.droits import Registre, peut_importer
+from nel3ab_control.noms_sauvegardes import NomsSauvegardes
 from nel3ab_control.parties import Parties
 from nel3ab_control.settings import Settings
 
@@ -137,6 +138,11 @@ def get_parties(request: Request) -> Parties:
     return request.app.state.parties
 
 
+def get_noms(request: Request) -> NomsSauvegardes:
+    """Le fichier des noms que chacun donne à ses sauvegardes (contrats.md §3.9)."""
+    return request.app.state.noms
+
+
 def get_people(request: Request) -> PeopleController:
     """Les pseudos et les présents."""
     return request.app.state.people
@@ -191,6 +197,7 @@ RoomsDep = Annotated[RoomController, Depends(get_rooms)]
 SallesDep = Annotated[SallesController, Depends(get_salles)]
 SalonsDep = Annotated[Salons, Depends(get_salons)]
 PartiesDep = Annotated[Parties, Depends(get_parties)]
+NomsDep = Annotated[NomsSauvegardes, Depends(get_noms)]
 ImportsDep = Annotated[ImportsController, Depends(get_imports)]
 RegistreDep = Annotated[Registre, Depends(get_registre)]
 ImporteursDep = Annotated[ImporteursController, Depends(get_importeurs)]

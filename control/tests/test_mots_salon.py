@@ -21,9 +21,11 @@ from nel3ab_control.api.routes import retro
 ROUTES = Path(retro.__file__).parent
 #: Les sources des pages du salon, telles qu'elles sont écrites.
 PAGES = ("accueil.html", "importer.html", "profil.html", "retro/bandeau.html")
-#: Les sources qui écrivent des clés de mots: les pages, le module du dépôt, et
-#: le module Python qui remplit la phrase des consoles rangées.
-SOURCES = (*PAGES, "importer.mjs", "importer.py")
+#: Les sources qui écrivent des clés de mots: les pages, le module du dépôt, le
+#: module Python qui remplit la phrase des consoles rangées, et celui du carnet,
+#: qui écrit le nom par défaut d'une sauvegarde (`carnet.sauvegardeN`,
+#: contrats.md §5.3): la page affiche ce nom, elle ne le compose jamais.
+SOURCES = (*PAGES, "importer.mjs", "importer.py", "profil.py")
 SQUELETTE = "<!--RETRO:EN-TETE--><!--RETRO:MOTS--><style>/*__EFFETS__*/</style>{}"
 
 

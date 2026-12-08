@@ -65,6 +65,7 @@ pub mod error;
 pub mod library;
 pub mod lifecycle;
 pub mod lock;
+pub mod nand;
 pub mod nap;
 pub mod personal;
 pub mod pipe;

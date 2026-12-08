@@ -6,6 +6,7 @@ host user, and only those devices are passed to the emulator. No physical input
 device is opened. Commands are JSON datagrams on a private Unix socket.
 """
 
+import contextlib
 import json
 import os
 import selectors
@@ -67,6 +68,43 @@ AXES = {
 }
 
 
+def publish_devices(root: Path, devices: list[str]) -> None:
+    """Write devices.json whole, or not at all: a fresh provisional name, then a rename.
+
+    The room reads this file as soon as it exists (`read_devices` in
+    docker/switch-room.py and moteurs/socle/lancement.py). `write_text` created it
+    empty and filled it afterwards: on 8 December 2026 a loaded machine let the room
+    read it in between, and the room stopped on JSONDecodeError before its engine
+    (labo Switch, §10). The rename makes it appear whole.
+
+    No link is followed (ADR D36): the provisional name is created from the folder's
+    descriptor with O_EXCL | O_NOFOLLOW, and `rename` replaces a link at devices.json
+    instead of writing through it. A provisional name left by a killed helper, or put
+    there by someone else, is removed first without being followed.
+    """
+    folder = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    provisional = f".devices.json.{os.getpid()}.tmp"
+    try:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(provisional, dir_fd=folder)
+        fd = os.open(
+            provisional,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+            0o644,
+            dir_fd=folder,
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(json.dumps(devices))
+            os.replace(provisional, "devices.json", src_dir_fd=folder, dst_dir_fd=folder)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(provisional, dir_fd=folder)
+            raise
+    finally:
+        os.close(folder)
+
+
 def main():
     # Both layouts declare the same key codes, permuted: SDL numbers buttons by
     # code, so the device stays the same Xbox 360 pad whichever room uses it.
@@ -116,7 +154,7 @@ def main():
         os.chmod(path, 0o600)
         os.chown(path, uid, uid)
         devices.append(str(path))
-    (ROOT / "devices.json").write_text(json.dumps(devices))
+    publish_devices(ROOT, devices)
     address = ROOT / "pads.sock"
     address.unlink(missing_ok=True)
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)

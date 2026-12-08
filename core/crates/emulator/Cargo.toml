@@ -23,9 +23,11 @@ signal-hook = { version = "0.4", default-features = false }
 
 # `mkfifo`, `O_NONBLOCK` and `SIGTERM` have no safe equivalent in std, and this
 # workspace forbids `unsafe`. `nix` is the safe wrapper; the features are pinned
-# to the two we use so the dependency stays small and an unrelated CVE in, say,
-# its socket code is not our problem.
-nix = { version = "0.30", default-features = false, features = ["fs", "signal"] }
+# to the ones we use so the dependency stays small and an unrelated CVE in, say,
+# its socket code is not our problem. `dir` lists a folder opened without
+# following a link (`nand::tidy`, 2026-12-08): std reads a folder only by path,
+# and a path is followed. It adds `nix::dir` alone, on top of `fs`.
+nix = { version = "0.30", default-features = false, features = ["dir", "fs", "signal"] }
 
 # Une jaquette de disque doit arriver au navigateur sous une forme qu'il sait
 # lire. Encoder un PNG à la main tiendrait en quatre-vingts lignes, mais une

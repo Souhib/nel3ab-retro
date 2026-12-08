@@ -9,7 +9,8 @@ doré.
 
 `controller_devices` et le champ `manettes_par_liens` d'`EngineLaunch` (ADR D85, 7
 décembre 2026) ont leur copie dans switch-room.py, comparée de même: la salle Xbox 360
-en service passe encore par le `serve` de ce script.
+en service passe encore par le `serve` de ce script. `read_devices` aussi (8 décembre
+2026): `serve` lit `devices.json` par elle dans les deux copies.
 
 Le porteur (ADR D81, 7 décembre 2026) est né ici: `Porteur` et le champ `porteur`
 d'`EngineLaunch` ont leur copie dans switch-room.py, comparée comme le reste; ses
@@ -19,13 +20,16 @@ fonctions (`verifier_le_porteur`, `lancer_le_porteur`, `dans_le_porteur`,
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import ipaddress
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -314,6 +318,54 @@ def controller_devices(devices: list[str], launch: EngineLaunch, uid: str, gid: 
     args.extend(["--tmpfs", f"/dev/input:uid={uid},gid={gid},mode=0755"])
     args.extend(["-e", "NEL3AB_MANETTES_PAR_LIENS=1"])
     return args
+
+
+def read_devices(pads: Path, deadline: float) -> list[str]:
+    """The helper's devices.json, read once it is whole; waited for until `deadline`.
+
+    The helper renames it into place whole (`publish_devices` in pads.py). Before
+    8 December 2026 it used `write_text`, which creates the file empty and fills it
+    afterwards, and the room read it as soon as it existed: on a loaded machine it
+    stopped on JSONDecodeError before its engine (labo Switch, §10). Absent, empty or
+    not yet valid JSON, the file is read again after 50 ms, never taken as final;
+    past the deadline the controllers did not start. Read from the folder's
+    descriptor, without following a link nor waiting on a pipe (ADR D36): a link, or
+    anything but a regular file, refuses the room. Four device paths take about a
+    hundred bytes; more than 64 KiB refuses the room too.
+    """
+    lieu = pads / "devices.json"
+    drapeaux = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    dossier = os.open(pads, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        while True:
+            try:
+                fd = os.open(lieu.name, drapeaux, dir_fd=dossier)
+            except FileNotFoundError:
+                fd = None
+            except OSError as erreur:
+                if erreur.errno != errno.ELOOP:
+                    raise
+                raise OSError(
+                    erreur.errno, "the host follows no link to devices.json", str(lieu)
+                ) from erreur
+            if fd is not None:
+                with os.fdopen(fd, "rb") as flux:
+                    if not stat.S_ISREG(os.fstat(flux.fileno()).st_mode):
+                        raise OSError(errno.EINVAL, "not a regular file", str(lieu))
+                    contenu = flux.read((1 << 16) + 1)
+                if len(contenu) > 1 << 16:
+                    raise RuntimeError(f"{lieu} is larger than 64 KiB")
+                try:
+                    return json.loads(contenu)
+                except ValueError:
+                    # JSONDecodeError, and UnicodeDecodeError on a cut character:
+                    # the helper has not finished it yet.
+                    pass
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Virtual controllers did not start")
+            time.sleep(0.05)
+    finally:
+        os.close(dossier)
 
 
 #: LE PORTEUR (ADR D81, décision du propriétaire du 7 décembre 2026). Un moteur ne quitte

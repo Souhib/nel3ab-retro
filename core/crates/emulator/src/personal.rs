@@ -19,6 +19,36 @@ pub struct Personal {
     _held: crate::lock::Held,
     /// Persistent payload directory, independent of the numbered room.
     directory: PathBuf,
+    /// Mounted into Dolphin's container ([`mount`]): a Wii game keeps its
+    /// whole NAND in this folder, and what Dolphin rebuilds at each start is
+    /// removed when the save is released ([`crate::nand::tidy`]).
+    dolphin: bool,
+}
+
+/// Released: a save Dolphin played is tidied first, while its lock is still
+/// held (the fields, the lock among them, drop after this body).
+///
+/// The worker declares the save before Dolphin's session, so the session
+/// stops its container first and nothing writes the NAND while it is tidied.
+impl Drop for Personal {
+    fn drop(&mut self) {
+        if !self.dolphin {
+            return;
+        }
+        match crate::nand::tidy(&self.directory) {
+            Ok(0) => {}
+            Ok(removed) => tracing::info!(
+                removed,
+                slot = %self.directory.display(),
+                "la NAND de la sauvegarde est rangée: seules les données des jeux restent"
+            ),
+            Err(error) => tracing::warn!(
+                %error,
+                slot = %self.directory.display(),
+                "la NAND de la sauvegarde n'a pas pu être rangée; la partie suivante la rangera"
+            ),
+        }
+    }
 }
 
 /// What [`begin`] found.
@@ -132,6 +162,7 @@ pub fn begin(
     Ok(Begun::Held(Personal {
         _held: held,
         directory,
+        dolphin: false,
     }))
 }
 
@@ -165,9 +196,12 @@ fn new_requested(directory: &Path, session: &Path, rom_file: &str) -> io::Result
 /// Keep Dolphin's links inside its session, while mounting the account's data
 /// onto that target. Only the selected account is exposed to this container.
 ///
+/// From here on the save is Dolphin's: released, it is tidied
+/// ([`crate::nand::tidy`]).
+///
 /// # Errors
 /// A path is outside the mounted session, contains a line break or cannot be written.
-pub fn mount(session: &Path, local: &Path, source: &Personal) -> io::Result<()> {
+pub fn mount(session: &Path, local: &Path, source: &mut Personal) -> io::Result<()> {
     let inside = local.strip_prefix(session.join("saves")).ok();
     if inside.is_none_or(|path| {
         path.components().count() != 2
@@ -190,7 +224,9 @@ pub fn mount(session: &Path, local: &Path, source: &Personal) -> io::Result<()> 
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     }
     std::fs::create_dir_all(local)?;
-    crate::session_file::write_no_follow(session, MOUNT, format!("{from}\n{to}\n").as_bytes())
+    crate::session_file::write_no_follow(session, MOUNT, format!("{from}\n{to}\n").as_bytes())?;
+    source.dolphin = true;
+    Ok(())
 }
 
 /// Remove a previous mount when launching a shared or anonymous save.
@@ -354,7 +390,7 @@ mod tests {
         assert!(!other.directory.join("progress").exists());
         std::fs::write(other.directory.join("progress"), b"second account")?;
         drop(first);
-        let resumed = held(start(RESUME_FIRST, "alex+test@example.com")?)?;
+        let mut resumed = held(start(RESUME_FIRST, "alex+test@example.com")?)?;
         assert_eq!(
             std::fs::read(resumed.directory.join("progress"))?,
             b"first account"
@@ -362,12 +398,12 @@ mod tests {
         let local = session
             .join("saves/game")
             .join(folder(RESUME_FIRST, "alex+test@example.com"));
-        mount(&session, &local, &resumed)?;
+        mount(&session, &local, &mut resumed)?;
         assert_eq!(
             std::fs::read_to_string(session.join(MOUNT))?,
             format!("{}\n{}\n", resumed.directory.display(), local.display())
         );
-        assert!(mount(&session, &root.path().join("outside"), &resumed).is_err());
+        assert!(mount(&session, &root.path().join("outside"), &mut resumed).is_err());
         drop(resumed);
         request(&session, NEW_FIRST, "alex+test@example.com", "game.iso")?;
         let fresh = held(start(NEW_FIRST, "alex+test@example.com")?)?;
@@ -559,6 +595,48 @@ mod tests {
             );
         }
         assert_eq!(std::fs::read_dir(root.path())?.count(), 1, "seule la salle");
+        Ok(())
+    }
+
+    /// Une sauvegarde que Dolphin a montée est rangée quand elle est rendue:
+    /// la NAND d'un jeu Wii n'y garde que les données des jeux (8 décembre
+    /// 2026, voir `crate::nand`), avant que le verrou ne tombe. Le jumeau: une
+    /// sauvegarde tenue sans montage, celle d'un adaptateur, n'est pas touchée.
+    #[test]
+    fn a_save_dolphin_mounted_is_tidied_when_released_and_only_it()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = tempfile::tempdir()?;
+        let session = root.path().join("room");
+        std::fs::create_dir(&session)?;
+        let ana = "ana@labo.invalid";
+        let nand = |directory: &Path| -> io::Result<()> {
+            let data = directory.join("Wii/title/00010004/524d4350/data");
+            std::fs::create_dir_all(&data)?;
+            std::fs::write(data.join("rksys.dat"), b"progression")?;
+            std::fs::write(directory.join("Wii/fst.bin"), b"fst")
+        };
+        for mounted in [true, false] {
+            let mut save = held(begin(root.path(), resume(1), ana, &session, "kart.rvz")?)?;
+            let directory = save.directory.clone();
+            nand(&directory)?;
+            if mounted {
+                let local = session.join("saves/kart").join(folder(resume(1), ana));
+                mount(&session, &local, &mut save)?;
+            }
+            drop(save);
+            assert_eq!(
+                directory.join("Wii/fst.bin").exists(),
+                !mounted,
+                "monté: {mounted}"
+            );
+            assert_eq!(
+                std::fs::read(directory.join("Wii/title/00010004/524d4350/data/rksys.dat"))?,
+                b"progression"
+            );
+            // Rendue, rangée ou non: le verrou est libre.
+            held(begin(root.path(), resume(1), ana, &session, "kart.rvz")?)?;
+            std::fs::remove_dir_all(directory.join("Wii"))?;
+        }
         Ok(())
     }
 }

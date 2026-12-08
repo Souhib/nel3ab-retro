@@ -813,8 +813,15 @@ class Host(contextlib.ExitStack):
         engine_stops_at=None,
         wait_fails_at=None,
         state='{"Status":"exited","ExitCode":0}',
+        devices_steps=None,
     ):
         super().__init__()
+        #: What the pads helper leaves at devices.json, one step per wait of the
+        #: room, written in place as `write_text` did: None writes the four
+        #: paths at once. A text is written as a file; ("link", text) puts a link
+        #: there to a file holding that text.
+        self.devices_steps = None if devices_steps is None else list(devices_steps)
+        self.helper_started = False
         #: What `docker inspect -f {{json .State}}` says of the stopped engine.
         self.state = state
         self.statuses = list(statuses)
@@ -914,6 +921,23 @@ class Host(contextlib.ExitStack):
 
     def sleep(self, seconds):
         self.now += seconds
+        self.next_devices_step()
+
+    def next_devices_step(self):
+        """The helper's next write of devices.json, if it has one left."""
+        if not self.devices_steps or not self.helper_started:
+            return
+        step = self.devices_steps.pop(0)
+        devices = self.pads / "devices.json"
+        if isinstance(step, tuple):
+            target = self.root / "elsewhere.json"
+            target.write_text(step[1])
+            devices.unlink(missing_ok=True)
+            devices.symlink_to(target)
+        else:
+            # In place, as `write_text` does: the same file, emptied then filled.
+            with devices.open("w") as stream:
+                stream.write(step)
 
     def started(self):
         """The captures started, `docker wait` clients left out."""
@@ -941,8 +965,12 @@ class Host(contextlib.ExitStack):
         self.commands.append(("run", list(args), kwargs))
         stdout = ""
         if args[:2] == ("docker", "run") and "/probe/pads.py" in args:
-            devices = [f"/dev/input/event{n}" for n in range(4)]
-            (self.pads / "devices.json").write_text(json.dumps(devices))
+            if self.devices_steps is None:
+                devices = [f"/dev/input/event{n}" for n in range(4)]
+                (self.pads / "devices.json").write_text(json.dumps(devices))
+            else:
+                self.helper_started = True
+                self.next_devices_step()
         elif args[:2] == ("docker", "run"):
             (self.slot / "display.json").write_text('{"display": "wayland-1"}')
         elif args[:4] == ("docker", "inspect", "-f", "{{.State.Running}}"):
@@ -995,6 +1023,55 @@ class ServeRestarts(unittest.TestCase):
             self.assertRaisesRegex(AssertionError, "capture number 4 was started"),
         ):
             host.serve()
+
+
+class DevicesJson(unittest.TestCase):
+    """The room reads the helper's devices.json only once it is whole.
+
+    On 8 December 2026 a loaded machine stopped a room on JSONDecodeError before
+    its engine (labo Switch, §10): the helper wrote devices.json with
+    `write_text`, which creates it empty then fills it, and `serve` read it as
+    soon as it existed. The helper below writes the same way, one step per wait.
+    """
+
+    PATHS = tuple(f"/dev/input/event{n}" for n in range(4))
+    FULL = json.dumps(list(PATHS))
+
+    def engine_runs(self, host):
+        return [
+            argv
+            for kind, argv, _options in host.commands
+            if kind == "run" and argv[:2] == ["docker", "run"] and "/probe/pads.py" not in argv
+        ]
+
+    def test_a_helper_still_writing_devices_json_is_waited_for(self):
+        steps = ["", self.FULL[:21], self.FULL]
+        with Host(
+            statuses=[None], capture_life=1e9, stdin_after=1005.0, devices_steps=steps
+        ) as host:
+            host.serve()
+        (engine,) = self.engine_runs(host)
+        devices = [engine[i + 1] for i, argument in enumerate(engine) if argument == "--device"]
+        self.assertEqual(devices, list(self.PATHS))
+        self.assertEqual(host.devices_steps, [])
+
+    def test_the_twin_a_devices_json_never_finished_stops_at_the_deadline(self):
+        with (
+            Host(devices_steps=["", self.FULL[:21]]) as host,
+            self.assertRaisesRegex(RuntimeError, "Virtual controllers did not start"),
+        ):
+            host.serve()
+        self.assertEqual(self.engine_runs(host), [])
+        # Waited the whole ten seconds, not stopped at the first unfinished read.
+        self.assertGreaterEqual(host.now, 1010.0)
+
+    def test_a_link_at_devices_json_is_refused_and_not_read(self):
+        # The ordinary twin is the first test: the same paths in a regular file.
+        with Host(devices_steps=[("link", self.FULL)]) as host:
+            with self.assertRaisesRegex(OSError, "follows no link to devices.json"):
+                host.serve()
+            self.assertEqual((host.root / "elsewhere.json").read_text(), self.FULL)
+        self.assertEqual(self.engine_runs(host), [])
 
 
 class EngineWatchCost(unittest.TestCase):

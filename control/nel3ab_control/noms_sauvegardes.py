@@ -131,6 +131,31 @@ def _meme(un: str, autre: str) -> bool:
     )
 
 
+def _comme_un_defaut(nom: str) -> str:
+    """La forme sous laquelle un nom se compare aux noms par défaut (règles 5 et 6).
+
+    `_meme` ne voyait que la casse: « Sauvegarde 4 » écrit avec une espace
+    insécable, U+2007, deux espaces ou un ４ pleine chasse passait la règle 6,
+    et le n°4 né plus tard se serait affiché comme le n°2 (relecture du
+    8 décembre 2026, défaut 6). Ici: NFKC (les formes pleine chasse et les
+    espaces de compatibilité), sans la casse, chaque chiffre décimal de
+    n'importe quelle écriture ramené à son chiffre ASCII, et chaque suite de
+    blancs Unicode réduite à une espace. Le nom gardé reste celui que la
+    personne a écrit: seule la comparaison change.
+    """
+    plie = unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", nom).casefold())
+    chiffres = "".join(
+        str(unicodedata.decimal(lettre)) if unicodedata.category(lettre) == "Nd" else lettre
+        for lettre in plie
+    )
+    return " ".join(chiffres.split())
+
+
+def _comme(nom: str, defaut: str) -> bool:
+    """Ce nom se lit-il comme ce nom par défaut ?"""
+    return _comme_un_defaut(nom) == _comme_un_defaut(defaut)
+
+
 def nom_net(
     brut: str | None,
     numero: int,
@@ -145,9 +170,11 @@ def nom_net(
     2. vide après cela, ou rien: le nom est retiré;
     3. de 1 à `NOM_MAX` points de code, sinon `trop_long`;
     4. aucun caractère des `CATEGORIES_REFUSEES`, sinon `caractere`;
-    5. égal à son propre nom par défaut, sans compter la casse: retiré;
-    6. égal au nom par défaut d'un AUTRE numéro: `reserve`. Sinon le n°4, créé
-       plus tard, s'appellerait comme le n°2;
+    5. égal à son propre nom par défaut, sans compter la casse, les formes de
+       compatibilité, l'écriture des chiffres ni les blancs (`_comme_un_defaut`):
+       retiré;
+    6. égal, de la même façon, au nom par défaut d'un AUTRE numéro, de 1 à 99:
+       `reserve`. Sinon le n°4, créé plus tard, s'appellerait comme le n°2;
     7. égal au nom choisi d'une autre sauvegarde vivante de ce jeu (`voisins`):
        `pris`.
 
@@ -162,9 +189,9 @@ def nom_net(
         raise NomRefuse("trop_long")
     if _caractere_refuse(nom):
         raise NomRefuse("caractere")
-    if _meme(nom, defaut(numero)):
+    if _comme(nom, defaut(numero)):
         return None
-    if any(_meme(nom, defaut(autre)) for autre in range(1, NUMERO_MAX + 1) if autre != numero):
+    if any(_comme(nom, defaut(autre)) for autre in range(1, NUMERO_MAX + 1) if autre != numero):
         raise NomRefuse("reserve")
     if any(_meme(nom, voisin) for voisin in voisins):
         raise NomRefuse("pris")
@@ -294,6 +321,39 @@ def ecrire(fichier: Path, table: dict[str, dict[str, str]]) -> None:
         os.close(dossier)
 
 
+def _provisoire(fichier: Path) -> re.Pattern[str]:
+    """Le nom qu'`ecrire` donne à son fichier provisoire, et lui seul."""
+    return re.compile(rf"\.{re.escape(fichier.name)}\.[0-9a-f]{{12}}")
+
+
+def retirer_provisoires(fichier: Path) -> int:
+    """Retire les fichiers provisoires qu'une écriture tuée a laissés; rend leur nombre.
+
+    `ecrire` retire son provisoire sur toute exception, mais un SIGKILL entre
+    sa création et `os.replace` le laissait pour toujours (relecture du
+    8 décembre 2026, défaut 7). Au départ du salon, aucune écriture ne tourne:
+    chaque fichier ORDINAIRE au nom exact d'un provisoire est retiré. Un lien
+    ou un dossier à ce nom ne vient pas d'`ecrire`, et reste. Un dossier qui
+    manque ou ne se lit pas ne retire rien: le départ du salon n'en dépend pas.
+    """
+    forme = _provisoire(fichier)
+    retires = 0
+    try:
+        with os.scandir(fichier.parent) as entrees:
+            laisses = [
+                entree.path
+                for entree in entrees
+                if forme.fullmatch(entree.name) and entree.is_file(follow_symlinks=False)
+            ]
+    except OSError:
+        return 0
+    for chemin in laisses:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(chemin)
+            retires += 1
+    return retires
+
+
 class NomsSauvegardes:
     """Le fichier des noms, lu à chaque demande et écrit sous un verrou."""
 
@@ -304,6 +364,11 @@ class NomsSauvegardes:
     @property
     def fichier(self) -> Path:
         return self._fichier
+
+    def nettoyer(self) -> None:
+        """Au départ du salon: les provisoires d'une écriture tuée (`retirer_provisoires`)."""
+        if retires := retirer_provisoires(self._fichier):
+            LOG.warning("fichiers provisoires des noms de sauvegardes retirés: %d", retires)
 
     def de(self, empreinte: str) -> dict[str, str]:
         """Les noms de CETTE personne, pour les montrer; aucun si le fichier ne se lit pas.

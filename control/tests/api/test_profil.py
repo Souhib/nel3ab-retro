@@ -2304,3 +2304,85 @@ async def test_la_liste_stricte_refuse_un_dossier_de_jeu_que_le_salon_ne_liste_p
     assert nom is not None
     for personnel in ("alice", "@", nom, "joueur-", empreinte(alice), str(jeu)):
         assert personnel not in ecrit, personnel
+
+
+# ---- Renommer (relecture du 8 décembre 2026, défauts 5 et 6) ----
+
+
+async def test_renommer_sans_rien_changer_ou_en_changeant_sa_casse_est_garde(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """La boîte du carnet s'ouvre remplie du nom actuel: Entrée renvoie le même
+    nom, et la sauvegarde ne doit pas se compter parmi ses propres voisines
+    (défaut 5, mutant B4 vert). Changer la casse de son propre nom aussi. Le
+    jumeau: le même nom pour une AUTRE sauvegarde du jeu reste `pris`."""
+    alice = ALICE["Tailscale-User-Login"]
+    numerotee(settings, alice, "melee-iso", 1, 1_796_000_000)
+    numerotee(settings, alice, "melee-iso", 2, 1_796_500_000)
+    (deux, un) = await liste(client, numeros="1")
+    assert (await renommer(client, deux["id"], "Run")).status_code == 200
+
+    for nom in ("Run", "RUN", "run"):
+        reponse = await renommer(client, deux["id"], nom)
+        assert (reponse.status_code, reponse.json()["nom"]) == (200, nom), reponse.text
+    pris = await renommer(client, un["id"], "Run")
+    assert (pris.status_code, pris.json()) == (409, {"detail": {"code": "pris"}})
+
+
+@pytest.mark.parametrize(
+    "nom",
+    [
+        "Sauvegarde 4",
+        "Sauvegarde 4",
+        "Sauvegarde  4",
+        "Sauvegarde　　 4",
+        "Sauvegarde ４",
+        "ＳＡＵＶＥＧＡＲＤＥ 4",
+        "Sauvegarde ٤",
+        "Sauvegarde 42",
+        "Sauvegarde 99",
+        "sauvegarde ９９",
+    ],
+)
+async def test_un_nom_qui_imite_un_nom_par_defaut_est_reserve(
+    client: httpx.AsyncClient, settings: Settings, nom: str
+) -> None:
+    """La règle 6 comparait après NFC et `casefold` seulement: « Sauvegarde 4 »
+    écrit avec une espace insécable, U+2007, deux espaces ou un ４ pleine
+    chasse passait, et le n°4 né plus tard aurait eu le même nom affiché
+    (défaut 6). Les numéros jusqu'à 99, pas seulement 1 à 9 (mutant B5)."""
+    alice = ALICE["Tailscale-User-Login"]
+    numerotee(settings, alice, "melee-iso", 2, 1_796_000_000)
+    (deux,) = await liste(client, numeros="1")
+
+    reponse = await renommer(client, deux["id"], nom)
+
+    assert (reponse.status_code, reponse.json()) == (422, {"detail": {"code": "reserve"}})
+    assert not settings.noms_sauvegardes_file.exists()
+
+
+@pytest.mark.parametrize(
+    ("nom", "garde"),
+    [
+        pytest.param("Sauvegarde 2", None, id="son-propre-nom-insecable"),
+        pytest.param("SAUVEGARDE ２", None, id="son-propre-nom-pleine-chasse"),
+        pytest.param("Sauvegarde 100", "Sauvegarde 100", id="cent"),
+        pytest.param("Sauvegarde 100", "Sauvegarde 100", id="cent-insecable"),
+        pytest.param("Sauvegarde 4b", "Sauvegarde 4b", id="pas-un-numero"),
+        pytest.param("Sauvegarde 04", "Sauvegarde 04", id="zero-devant"),
+    ],
+)
+async def test_les_jumeaux_du_nom_par_defaut_normalise(
+    client: httpx.AsyncClient, settings: Settings, nom: str, garde: str | None
+) -> None:
+    """Les jumeaux: son propre nom par défaut, même écrit autrement, retire le
+    nom (règle 5); « Sauvegarde 100 », « 4b » ou « 04 » ne sont le nom par
+    défaut d'aucun numéro et se gardent tels qu'écrits."""
+    alice = ALICE["Tailscale-User-Login"]
+    numerotee(settings, alice, "melee-iso", 2, 1_796_000_000)
+    (deux,) = await liste(client, numeros="1")
+    assert (await renommer(client, deux["id"], "Run")).status_code == 200
+
+    reponse = await renommer(client, deux["id"], nom)
+
+    assert (reponse.status_code, reponse.json()["nom"]) == (200, garde), reponse.text

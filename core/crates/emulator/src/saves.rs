@@ -2,12 +2,16 @@
 //!
 //! # Les choix
 //!
-//! Pour un compte identifié, « partie neuve » et « reprendre » utilisent le
-//! même dossier personnel. Le nouveau départ conserve l'ancienne progression
-//! dans un historique, une seule fois par demande (voir [`crate::personal`]).
+//! Pour un compte identifié, chaque sauvegarde a un numéro de 1 à 99
+//! ([`SaveChoice`], sauvegardes multiples). « Nouvelle partie n » et
+//! « reprendre n » utilisent le même dossier personnel, celui du n°n. Le n°1
+//! est le dossier d'avant les numéros, à l'octet près. Une nouvelle partie
+//! sur un dossier qui existe déjà conserve l'ancienne progression dans un
+//! historique, une seule fois par demande (voir [`crate::personal`]).
 //! L'import « tout débloqué » reste partagé et n'est proposé qu'avec ses preuves
 //! de disponibilité (voir [`crate::unlocked`]). Sans compte, la partie neuve
-//! conserve l'ancien emplacement partagé.
+//! conserve l'ancien emplacement partagé, et un numéro de 2 à 99 n'a pas de
+//! dossier.
 //!
 //! # Comment, sans rien demander à Dolphin
 //!
@@ -25,6 +29,8 @@
 //! Le lien, lui, ne dépend d'aucune clé et vaut pour toutes les régions.
 
 use std::path::{Path, PathBuf};
+
+use nel3ab_protocol::{SaveChoice, SaveNumber};
 
 use crate::error::EmulatorError;
 
@@ -94,6 +100,10 @@ impl Slot {
     /// Rend `Fresh` sur n'importe quoi d'autre plutôt qu'une erreur: le pire cas
     /// est alors de démarrer sur une partie neuve, ce qui n'efface rien et se
     /// corrige d'un clic. Refuser aurait laissé la salle sans jeu du tout.
+    ///
+    /// Pour le chemin direct de la page seulement, qui ne passe pas par le
+    /// salon et ne porte ni personne ni numéro. Le salon envoie un
+    /// [`SaveChoice`], lu strictement.
     #[must_use]
     pub const fn from_code(code: u8) -> Self {
         if code == Self::Unlocked.code() {
@@ -102,6 +112,28 @@ impl Slot {
             Self::Person
         } else {
             Self::Fresh
+        }
+    }
+
+    /// Le choix que ce code porte sur le chemin direct de la page: toujours le
+    /// n°1, puisque ce chemin ne porte pas de numéro.
+    #[must_use]
+    pub const fn choice(self) -> SaveChoice {
+        match self {
+            Self::Fresh => SaveChoice::New(SaveNumber::FIRST),
+            Self::Unlocked => SaveChoice::Unlocked,
+            Self::Person => SaveChoice::Resume(SaveNumber::FIRST),
+        }
+    }
+}
+
+/// La famille d'un choix, numéro oublié: ce que [`crate::unlocked`] vérifie.
+impl From<SaveChoice> for Slot {
+    fn from(choice: SaveChoice) -> Self {
+        match choice {
+            SaveChoice::New(_) => Self::Fresh,
+            SaveChoice::Unlocked => Self::Unlocked,
+            SaveChoice::Resume(_) => Self::Person,
         }
     }
 }
@@ -160,33 +192,51 @@ pub fn person_key(login: &str) -> String {
     format!("{prefix}-{:x}", Sha256::digest(login.trim().as_bytes()))
 }
 
-/// Le nom du dossier d'un emplacement, la personne comprise.
+/// Le nom du dossier d'un choix de sauvegarde, la personne comprise.
 ///
 /// Un SEUL segment, jamais deux: l'adaptateur Switch reçoit ce nom en argument
 /// et le colle à la racine de son état. Un nom en deux morceaux y deviendrait
 /// deux dossiers, et le validateur qui le protège ne pourrait plus le vérifier
 /// d'un coup d'œil.
 ///
-/// Sans personne, l'emplacement personnel retombe sur la partie neuve. C'est le
-/// même repli que partout ailleurs ici: il n'efface rien et se corrige d'un clic.
+/// - Le n°1 s'appelle `joueur-<clé>`, le nom d'avant les numéros à l'octet
+///   près: rien ne bouge sur le disque.
+/// - Le n°n, de 2 à 99, s'appelle `joueur-<clé>-s<n>`, à côté du n°1. Une clé
+///   finit par 64 chiffres hexadécimaux, et `s` n'en est pas un: le suffixe
+///   ne se confond jamais avec une clé, ni avec une archive (`-<chiffres>`).
+/// - Sans personne utilisable, le n°1 retombe sur la partie neuve commune.
+///   C'est le même repli que partout ailleurs ici: il n'efface rien et se
+///   corrige d'un clic. Un numéro de 2 à 99 n'a PAS de repli, et rend `None`:
+///   « reprendre n°3 » jouerait sinon en silence la partie neuve de tous.
+/// - « Tout débloqué » reste commun, avec ou sans personne.
+///
+/// Les mêmes noms sont recalculés par le salon et lus par le socle. Les trois
+/// lisent `person-key-vectors.json`.
 #[must_use]
-pub fn folder_for(slot: Slot, person: Option<&str>) -> String {
-    match (slot, person) {
-        // `person_key` ne rend jamais rien de vide: il retombe sur `NO_NAME`,
-        // qui n'appartient à personne. Deux identités illisibles y auraient
-        // partagé un dossier, donc elles retombent sur la partie neuve.
-        (Slot::Fresh | Slot::Person, Some(login)) if person_key(login) != NO_NAME => {
-            format!("{}-{}", Slot::Person.folder(), person_key(login))
-        }
-        (Slot::Person, _) => Slot::Fresh.folder().to_owned(),
-        (other, _) => other.folder().to_owned(),
+pub fn folder_for(choice: SaveChoice, person: Option<&str>) -> Option<String> {
+    let Some(number) = choice.number() else {
+        return Some(Slot::Unlocked.folder().to_owned());
+    };
+    // `person_key` ne rend jamais rien de vide: il retombe sur `NO_NAME`, qui
+    // n'appartient à personne. Deux identités illisibles y auraient partagé un
+    // dossier, donc elles n'ont pas de dossier personnel.
+    let key = person.map(person_key).filter(|key| key != NO_NAME);
+    let first = number == SaveNumber::FIRST;
+    match key {
+        Some(key) if first => Some(format!("{}-{key}", Slot::Person.folder())),
+        Some(key) => Some(format!("{}-{key}-s{}", Slot::Person.folder(), number.get())),
+        None if first => Some(Slot::Fresh.folder().to_owned()),
+        None => None,
     }
 }
 
-/// Où vivent les sauvegardes d'un jeu, pour un emplacement donné.
+/// Où vivent les sauvegardes d'un jeu, dans le dossier `folder`.
+///
+/// Le nom vient de [`folder_for`] ou de [`Slot::folder`], jamais d'ailleurs:
+/// il devient un chemin.
 #[must_use]
-pub fn slot_dir(root: &Path, rom_file: &str, slot: Slot, person: Option<&str>) -> PathBuf {
-    root.join(key(rom_file)).join(folder_for(slot, person))
+pub fn slot_dir(root: &Path, rom_file: &str, folder: &str) -> PathBuf {
+    root.join(key(rom_file)).join(folder)
 }
 
 /// Fait pointer la sauvegarde d'un jeu WII vers cet emplacement.
@@ -926,8 +976,7 @@ mod tests {
         let dedans = slot_dir(
             &session.join("saves"),
             "mario-kart.rvz",
-            Slot::Unlocked,
-            None,
+            Slot::Unlocked.folder(),
         );
 
         point_nand_at(&session, "00010004524d4350", &dedans).unwrap();
@@ -948,7 +997,7 @@ mod tests {
     fn un_identifiant_de_titre_qui_n_en_est_pas_un_est_refuse() {
         let home = tempfile::tempdir().unwrap();
         let session = home.path().join("session");
-        let dedans = slot_dir(&session.join("saves"), "jeu.rvz", Slot::Fresh, None);
+        let dedans = slot_dir(&session.join("saves"), "jeu.rvz", Slot::Fresh.folder());
 
         for faux in ["", "00010004", "../../../../etc/passwd", "00010004524d435z"] {
             assert!(
@@ -986,7 +1035,7 @@ mod tests {
         // carte mémoire, ce qui est exactement le défaut qu'on corrige.
         let home = tempfile::tempdir().unwrap();
         let session = home.path().join("session");
-        let dedans = slot_dir(&session.join("saves"), "un-jeu.iso", Slot::Fresh, None);
+        let dedans = slot_dir(&session.join("saves"), "un-jeu.iso", Slot::Fresh.folder());
 
         point_card_at(&session, &dedans).unwrap();
 
@@ -998,16 +1047,27 @@ mod tests {
         );
     }
 
+    /// Le n°1 d'une reprise, comme le code 2 d'avant les numéros.
+    const RESUME_FIRST: SaveChoice = SaveChoice::Resume(SaveNumber::FIRST);
+    /// Le n°1 d'une nouvelle partie, comme le code 0 d'avant les numéros.
+    const NEW_FIRST: SaveChoice = SaveChoice::New(SaveNumber::FIRST);
+
+    fn number(raw: u8) -> SaveNumber {
+        SaveNumber::new(raw).unwrap()
+    }
+
     /// La sauvegarde d'une personne est à elle, et son dossier le dit.
     #[test]
     fn la_sauvegarde_d_une_personne_porte_son_nom() {
         assert_eq!(
-            folder_for(Slot::Person, Some("souhib@example.com")),
-            "joueur-souhib-example-com-b2bc049f29d07e45c04b3aa21b12a5614796b19f59b68528367019150f8f2e8c"
+            folder_for(RESUME_FIRST, Some("souhib@example.com")).as_deref(),
+            Some(
+                "joueur-souhib-example-com-b2bc049f29d07e45c04b3aa21b12a5614796b19f59b68528367019150f8f2e8c"
+            )
         );
         assert_ne!(
-            folder_for(Slot::Person, Some("souhib@example.com")),
-            folder_for(Slot::Person, Some("vincent@example.com")),
+            folder_for(RESUME_FIRST, Some("souhib@example.com")),
+            folder_for(RESUME_FIRST, Some("vincent@example.com")),
             "deux personnes joueraient sur la même sauvegarde"
         );
     }
@@ -1019,8 +1079,8 @@ mod tests {
             person_key("alex-test@example.com")
         );
         assert_eq!(
-            folder_for(Slot::Fresh, Some("alex@example.com")),
-            folder_for(Slot::Person, Some("alex@example.com"))
+            folder_for(NEW_FIRST, Some("alex@example.com")),
+            folder_for(RESUME_FIRST, Some("alex@example.com"))
         );
     }
 
@@ -1030,6 +1090,9 @@ mod tests {
     /// sauvegardes. Un calcul recopié peut diverger sans bruit: le profil
     /// paraîtrait vide. Les deux essais lisent donc le même fichier, et changer
     /// l'un des deux calculs fait échouer l'un des deux.
+    ///
+    /// Les deux écritures du n°1, `0` et `2`, y donnent le dossier d'avant les
+    /// numéros: c'est la preuve que rien ne bouge sur le disque.
     #[test]
     fn les_vecteurs_partages_avec_le_salon_tiennent() -> Result<(), Box<dyn std::error::Error>> {
         let fichier: serde_json::Value =
@@ -1046,13 +1109,15 @@ mod tests {
         for vecteur in vecteurs {
             let login = vecteur["login"].as_str().ok_or("login absent")?;
             let empreinte = vecteur["empreinte"].as_str().ok_or("empreinte absente")?;
-            let fait = folder_for(Slot::Person, Some(login));
-            if let Some(attendu) = vecteur["dossier"].as_str() {
-                assert_eq!(fait, attendu, "{login:?}");
-                assert!(fait.ends_with(&format!("-{empreinte}")), "{login:?}");
-            } else {
-                sans_dossier += 1;
-                assert_eq!(fait, Slot::Fresh.folder(), "{login:?}");
+            for choix in [NEW_FIRST, RESUME_FIRST] {
+                let fait = folder_for(choix, Some(login)).ok_or("le n°1 a toujours un dossier")?;
+                if let Some(attendu) = vecteur["dossier"].as_str() {
+                    assert_eq!(fait, attendu, "{login:?} {choix}");
+                    assert!(fait.ends_with(&format!("-{empreinte}")), "{login:?}");
+                } else {
+                    sans_dossier += 1;
+                    assert_eq!(fait, Slot::Fresh.folder(), "{login:?} {choix}");
+                }
             }
         }
         // Le jumeau: le fichier couvre aussi le cas sans dossier personnel.
@@ -1060,36 +1125,160 @@ mod tests {
         Ok(())
     }
 
-    /// Le jumeau: sans personne, on retombe sur la partie neuve plutôt que
-    /// d'écrire dans un dossier à moitié nommé.
+    /// Les numéros 1 à 99 de `numerotes` (contrats.md §1.2), lus aussi par le
+    /// salon et par le socle.
+    ///
+    /// Une nouvelle partie n°n et une reprise n°n rendent le même dossier; un
+    /// dossier nul veut dire refusé. Le n°1 de chaque login est son dossier
+    /// de `vecteurs`. Aucun numéro ne rend « n°1 + un suffixe de
+    /// `pas_un_numero` »: le salon et le socle ne prendraient pas ce nom pour
+    /// une sauvegarde, et elle disparaîtrait de la liste de son joueur.
+    #[test]
+    fn les_vecteurs_numerotes_tiennent() -> Result<(), Box<dyn std::error::Error>> {
+        let fichier: serde_json::Value =
+            serde_json::from_str(include_str!("../person-key-vectors.json"))?;
+        let dossiers = fichier["numerotes"]["dossiers"]
+            .as_array()
+            .ok_or("numerotes.dossiers absent")?;
+        let suffixes = fichier["numerotes"]["pas_un_numero"]
+            .as_array()
+            .ok_or("numerotes.pas_un_numero absent")?;
+        assert!(
+            dossiers.len() >= 10,
+            "{} dossiers seulement",
+            dossiers.len()
+        );
+        assert!(
+            suffixes.len() >= 10,
+            "{} suffixes seulement",
+            suffixes.len()
+        );
+        let d_avant = |login: &str| {
+            fichier["vecteurs"]
+                .as_array()
+                .and_then(|all| all.iter().find(|v| v["login"] == login))
+                .and_then(|v| v["dossier"].as_str())
+        };
+        let (mut nuls, mut premiers) = (0, Vec::new());
+        for entree in dossiers {
+            let login = entree["login"].as_str().ok_or("login absent")?;
+            let numero = u8::try_from(entree["numero"].as_u64().ok_or("numero absent")?)?;
+            let attendu = entree["dossier"].as_str();
+            for choix in [
+                SaveChoice::New(number(numero)),
+                SaveChoice::Resume(number(numero)),
+            ] {
+                assert_eq!(
+                    folder_for(choix, Some(login)).as_deref(),
+                    attendu,
+                    "{login:?} {choix}"
+                );
+            }
+            if attendu.is_none() {
+                nuls += 1;
+            }
+            if numero == 1 {
+                let attendu = attendu.ok_or("un n°1 sans dossier")?;
+                assert_eq!(Some(attendu), d_avant(login), "le n°1 de {login:?} a bougé");
+                premiers.push(attendu.to_owned());
+            }
+        }
+        assert!(nuls >= 1, "aucun dossier nul");
+        assert!(premiers.len() >= 3, "{} n°1 seulement", premiers.len());
+        // Aucun numéro ne rend un nom que les lecteurs refusent.
+        for premier in &premiers {
+            let login = dossiers
+                .iter()
+                .find(|e| e["dossier"] == premier.as_str())
+                .and_then(|e| e["login"].as_str())
+                .ok_or("login du n°1")?;
+            let faits: Vec<_> = (1..=SaveNumber::LAST)
+                .flat_map(|n| [SaveChoice::New(number(n)), SaveChoice::Resume(number(n))])
+                .filter_map(|choix| folder_for(choix, Some(login)))
+                .collect();
+            assert_eq!(faits.len(), 198);
+            for suffixe in suffixes {
+                let refuse = format!("{premier}{}", suffixe.as_str().ok_or("suffixe")?);
+                assert!(!faits.contains(&refuse), "{refuse} est rendu");
+            }
+        }
+        Ok(())
+    }
+
+    /// Le jumeau: sans personne, le n°1 retombe sur la partie neuve plutôt
+    /// que d'écrire dans un dossier à moitié nommé.
     #[test]
     fn une_sauvegarde_personnelle_sans_personne_retombe_sur_la_neuve() {
-        assert_eq!(folder_for(Slot::Person, None), Slot::Fresh.folder());
-        assert_eq!(folder_for(Slot::Person, Some("...")), Slot::Fresh.folder());
+        for choix in [NEW_FIRST, RESUME_FIRST] {
+            assert_eq!(
+                folder_for(choix, None).as_deref(),
+                Some(Slot::Fresh.folder())
+            );
+            assert_eq!(
+                folder_for(choix, Some("...")).as_deref(),
+                Some(Slot::Fresh.folder())
+            );
+        }
+    }
+
+    /// Un numéro de 2 à 99 sans personne n'a pas de repli: « reprendre n°3 »
+    /// jouerait sinon la partie neuve commune, sans rien dire.
+    #[test]
+    fn un_numero_sans_personne_n_a_pas_de_dossier() {
+        for choix in [SaveChoice::New(number(3)), SaveChoice::Resume(number(3))] {
+            assert_eq!(folder_for(choix, None), None, "{choix}");
+            assert_eq!(folder_for(choix, Some("")), None, "{choix}");
+            // Le jumeau: avec une personne, le n°3 a son dossier.
+            assert!(
+                folder_for(choix, Some("ana@labo.invalid")).is_some_and(|d| d.ends_with("-s3")),
+                "{choix}"
+            );
+        }
     }
 
     /// Le second jumeau: une identité ne peut pas sortir de son dossier.
     #[test]
     fn une_identite_ne_peut_pas_remonter_dans_les_dossiers() {
-        let dedans = folder_for(Slot::Person, Some("../../etc/passwd"));
+        for choix in [RESUME_FIRST, SaveChoice::Resume(number(99))] {
+            let dedans = folder_for(choix, Some("../../etc/passwd")).unwrap();
 
-        assert!(!dedans.contains('/'), "un chemin s'est glissé dans le nom");
-        assert!(
-            !dedans.contains(".."),
-            "un remontage s'est glissé dans le nom"
-        );
+            assert!(!dedans.contains('/'), "un chemin s'est glissé dans le nom");
+            assert!(
+                !dedans.contains(".."),
+                "un remontage s'est glissé dans le nom"
+            );
+        }
     }
 
     /// L'import débloqué reste partagé ; une partie neuve authentifiée est personnelle.
     #[test]
     fn import_partage_et_nouvelle_partie_personnelle() {
         assert_eq!(
-            folder_for(Slot::Unlocked, Some("souhib@example.com")),
-            Slot::Unlocked.folder()
+            folder_for(SaveChoice::Unlocked, Some("souhib@example.com")).as_deref(),
+            Some(Slot::Unlocked.folder())
         );
         assert_eq!(
-            folder_for(Slot::Fresh, Some("qui-que-ce-soit")),
-            folder_for(Slot::Person, Some("qui-que-ce-soit"))
+            folder_for(SaveChoice::Unlocked, None).as_deref(),
+            Some(Slot::Unlocked.folder())
         );
+        assert_eq!(
+            folder_for(NEW_FIRST, Some("qui-que-ce-soit")),
+            folder_for(RESUME_FIRST, Some("qui-que-ce-soit"))
+        );
+    }
+
+    /// Le chemin direct de la page ne porte que le n°1, et chaque code y garde
+    /// sa famille.
+    #[test]
+    fn a_code_of_the_page_is_always_the_first_save() {
+        for slot in [Slot::Fresh, Slot::Unlocked, Slot::Person] {
+            let choice = slot.choice();
+            assert_eq!(choice.code(), slot.code());
+            assert!(choice.number().is_none_or(|n| n == SaveNumber::FIRST));
+            assert_eq!(Slot::from(choice), slot);
+        }
+        // Le jumeau: un numéro ne change pas la famille.
+        assert_eq!(Slot::from(SaveChoice::New(number(7))), Slot::Fresh);
+        assert_eq!(Slot::from(SaveChoice::Resume(number(7))), Slot::Person);
     }
 }

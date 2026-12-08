@@ -115,8 +115,7 @@ pub fn directories(
                 return Some(crate::saves::slot_dir(
                     &session.join("saves"),
                     &rom.file,
-                    crate::saves::Slot::Unlocked,
-                    None,
+                    crate::saves::Slot::Unlocked.folder(),
                 ));
             }
             let title = disc.title.as_deref()?;

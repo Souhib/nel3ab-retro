@@ -79,6 +79,21 @@ pub enum ProtocolError {
         /// What made it impossible, in words a log reader can act on.
         reason: &'static str,
     },
+
+    /// Un numéro de sauvegarde hors de `1..=99`. Voir [`SaveNumber`].
+    #[error("un numéro de sauvegarde va de 1 à {}, pas {got}", SaveNumber::LAST)]
+    InvalidSaveNumber {
+        /// La valeur refusée.
+        got: u8,
+    },
+
+    /// Un champ « sauvegarde » qui n'est aucune des cinq formes. Voir
+    /// [`SaveChoice::parse`].
+    #[error("champ « sauvegarde » refusé: {reason}")]
+    InvalidSaveChoice {
+        /// Ce qui l'a fait refuser, pour qui lit le journal.
+        reason: &'static str,
+    },
 }
 
 /// A game, named by its file name in the room's library (ADR D23).
@@ -138,6 +153,169 @@ impl GameKey {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+/// Le numéro d'une sauvegarde personnelle, de 1 à 99 (sauvegardes multiples,
+/// `contrats.md` §1 et §2).
+///
+/// Le n°1 est la sauvegarde que chacun avait avant les numéros, dans le
+/// dossier `joueur-<clé>` d'aujourd'hui; le n°n, de 2 à 99, vit à côté sous
+/// `joueur-<clé>-s<n>`. Le 0 et le 100 ne peuvent pas s'écrire: un appelant
+/// ne peut donc pas en passer un, et aucun essai n'a à le prouver plus loin.
+///
+/// Pourquoi 99: un numéro a au plus deux chiffres, une archive en a dix-neuf
+/// (des nanosecondes), et le salon ne réutilise jamais un numéro. Au-delà, il
+/// refuse « nouvelle partie » avec sa raison.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SaveNumber(u8);
+
+impl SaveNumber {
+    /// Le n°1, la sauvegarde d'avant les numéros.
+    pub const FIRST: Self = Self(1);
+
+    /// Le plus grand numéro.
+    pub const LAST: u8 = 99;
+
+    /// Un numéro, refusé hors de `1..=99`.
+    ///
+    /// # Errors
+    /// [`ProtocolError::InvalidSaveNumber`] pour `0` et au-delà de
+    /// [`SaveNumber::LAST`].
+    pub const fn new(raw: u8) -> Result<Self, ProtocolError> {
+        if raw == 0 || raw > Self::LAST {
+            return Err(ProtocolError::InvalidSaveNumber { got: raw });
+        }
+        Ok(Self(raw))
+    }
+
+    /// Le numéro, de 1 à 99.
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+
+    /// Lit un numéro écrit en chiffres ASCII, sans zéro devant ni signe.
+    ///
+    /// Écrit octet par octet plutôt que par `str::parse`: `parse::<u8>` accepte
+    /// `+2` et `02` (vérifié avec rustc le 7 décembre 2026), et une valeur ne
+    /// doit avoir qu'une écriture.
+    const fn read(digits: &str) -> Option<Self> {
+        match digits.as_bytes() {
+            [first @ b'1'..=b'9'] => Some(Self(*first - b'0')),
+            [first @ b'1'..=b'9', second @ b'0'..=b'9'] => {
+                Some(Self((*first - b'0') * 10 + (*second - b'0')))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Ce qu'un lancement fait de la sauvegarde: le champ « sauvegarde » de la
+/// ligne de lancement, de l'ordre d'ouverture et de `chosen-save`.
+///
+/// # Les cinq écritures (`contrats.md` §2.1)
+///
+/// | Texte   | Choix                          |
+/// |---------|--------------------------------|
+/// | `0`     | `New(1)`: nouvelle partie au n°1, ou la partie neuve commune sans personne |
+/// | `1`     | `Unlocked`: tout débloqué, commun |
+/// | `2`     | `Resume(1)`: reprendre le n°1 |
+/// | `0-<n>` | `New(n)`, n de 2 à 99 |
+/// | `2-<n>` | `Resume(n)`, n de 2 à 99 |
+///
+/// Chaque valeur n'a qu'une écriture: `2-1`, `02`, `+2` ou `2-07` sont
+/// refusés. Les trois premières sont les codes d'avant les numéros, octet pour
+/// octet: un salon d'avant n'envoie qu'elles, et un worker d'avant refuse les
+/// deux nouvelles au lieu de les lire de travers.
+///
+/// « Tout débloqué n°3 » ne peut pas s'écrire: la variante ne porte pas de
+/// numéro. Un numéro de 2 à 99 exige une personne, et ce n'est PAS le type
+/// qui le dit, parce que la personne voyage à part. Chaque lecteur le
+/// vérifie avec [`SaveChoice::needs_person`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SaveChoice {
+    /// Une nouvelle partie, au numéro que le salon a choisi.
+    New(SaveNumber),
+    /// L'import « tout débloqué », commun à la salle.
+    Unlocked,
+    /// Reprendre la sauvegarde de ce numéro.
+    Resume(SaveNumber),
+}
+
+impl SaveChoice {
+    /// Le code d'avant les numéros: `0`, `1` ou `2`.
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::New(_) => 0,
+            Self::Unlocked => 1,
+            Self::Resume(_) => 2,
+        }
+    }
+
+    /// Le numéro de la sauvegarde personnelle, absent pour « tout débloqué ».
+    #[must_use]
+    pub const fn number(self) -> Option<SaveNumber> {
+        match self {
+            Self::New(number) | Self::Resume(number) => Some(number),
+            Self::Unlocked => None,
+        }
+    }
+
+    /// Vrai pour un numéro de 2 à 99, qui n'existe que pour une personne.
+    ///
+    /// Sans personne, le n°1 retombe sur la partie neuve commune, comme avant
+    /// les numéros. Un n°3 n'a pas de repli: « reprendre n°3 » jouerait en
+    /// silence la partie neuve de tout le monde.
+    #[must_use]
+    pub const fn needs_person(self) -> bool {
+        match self.number() {
+            Some(number) => number.get() > SaveNumber::FIRST.get(),
+            None => false,
+        }
+    }
+
+    /// Lit le champ, strictement: une des cinq écritures, rien d'autre.
+    ///
+    /// Aucun blanc n'est retiré: la ligne de lancement se découpe aux blancs,
+    /// et l'ordre d'ouverture et `chosen-save` portent le champ tel quel.
+    ///
+    /// # Errors
+    /// [`ProtocolError::InvalidSaveChoice`], avec la raison.
+    pub fn parse(field: &str) -> Result<Self, ProtocolError> {
+        let refused = |reason| Err(ProtocolError::InvalidSaveChoice { reason });
+        let (code, digits) = match field.split_once('-') {
+            Some((code, digits)) => (code, Some(digits)),
+            None => (field, None),
+        };
+        let build = match code {
+            "0" => Self::New,
+            "2" => Self::Resume,
+            "1" if digits.is_none() => return Ok(Self::Unlocked),
+            "1" => return refused("tout débloqué ne porte pas de numéro"),
+            _ => return refused("le code n'est ni 0, ni 1, ni 2"),
+        };
+        let Some(digits) = digits else {
+            return Ok(build(SaveNumber::FIRST));
+        };
+        match SaveNumber::read(digits) {
+            None => refused("un numéro s'écrit de 2 à 99, en chiffres, sans zéro devant"),
+            Some(SaveNumber::FIRST) => refused("le n°1 s'écrit sans numéro"),
+            Some(number) => Ok(build(number)),
+        }
+    }
+}
+
+/// La seule écriture de chaque choix, celle que [`SaveChoice::parse`] relit.
+impl std::fmt::Display for SaveChoice {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.number() {
+            Some(number) if number != SaveNumber::FIRST => {
+                write!(out, "{}-{}", self.code(), number.get())
+            }
+            _ => write!(out, "{}", self.code()),
+        }
     }
 }
 
@@ -1002,5 +1180,139 @@ mod tests {
 
         assert_ne!(save.encode(), game.encode());
         assert_eq!(save.encode().len(), game.encode().len());
+    }
+
+    /// Chaque choix qui peut s'écrire, tous les 199.
+    fn every_save_choice() -> Vec<SaveChoice> {
+        let numbers: Vec<_> = (1..=SaveNumber::LAST)
+            .map(|raw| SaveNumber::new(raw).unwrap())
+            .collect();
+        let mut every: Vec<_> = numbers.iter().map(|n| SaveChoice::New(*n)).collect();
+        every.push(SaveChoice::Unlocked);
+        every.extend(numbers.iter().map(|n| SaveChoice::Resume(*n)));
+        every
+    }
+
+    #[test]
+    fn a_save_number_is_one_to_ninety_nine() {
+        assert_eq!(SaveNumber::new(1).unwrap(), SaveNumber::FIRST);
+        assert_eq!(SaveNumber::new(99).unwrap().get(), 99);
+        // Le jumeau: le 0 et le 100 ne peuvent pas s'écrire.
+        for raw in [0, 100, 255] {
+            assert_eq!(
+                SaveNumber::new(raw),
+                Err(ProtocolError::InvalidSaveNumber { got: raw })
+            );
+        }
+    }
+
+    /// L'aller-retour, sur chaque valeur acceptée, et une écriture par valeur.
+    #[test]
+    fn every_save_choice_reads_back_from_its_one_writing() {
+        let every = every_save_choice();
+        assert_eq!(every.len(), 199);
+        let mut texts = std::collections::HashSet::new();
+        for choice in every {
+            let text = choice.to_string();
+            assert_eq!(SaveChoice::parse(&text), Ok(choice), "{text}");
+            assert!(texts.insert(text.clone()), "deux choix écrits {text}");
+        }
+    }
+
+    /// Les trois codes d'avant les numéros, octet pour octet: un salon d'avant
+    /// n'envoie qu'eux, et ils gardent leur sens.
+    #[test]
+    fn the_three_codes_of_before_keep_their_meaning() {
+        let first = SaveNumber::FIRST;
+        assert_eq!(SaveChoice::parse("0"), Ok(SaveChoice::New(first)));
+        assert_eq!(SaveChoice::parse("1"), Ok(SaveChoice::Unlocked));
+        assert_eq!(SaveChoice::parse("2"), Ok(SaveChoice::Resume(first)));
+        for (choice, code) in [
+            (SaveChoice::New(first), 0),
+            (SaveChoice::Unlocked, 1),
+            (SaveChoice::Resume(first), 2),
+        ] {
+            assert_eq!(choice.to_string(), code.to_string());
+            assert_eq!(choice.code(), code);
+            assert!(!choice.needs_person(), "{choice}");
+        }
+    }
+
+    /// Un numéro de 2 à 99 exige une personne; le n°1 et tout débloqué, non.
+    #[test]
+    fn only_a_number_from_two_needs_a_person() {
+        for choice in every_save_choice() {
+            let numbered = choice.number().is_some_and(|n| n.get() >= 2);
+            assert_eq!(choice.needs_person(), numbered, "{choice}");
+        }
+    }
+
+    proptest! {
+        /// Une seule écriture par valeur, au-delà des vecteurs: tout texte
+        /// accepté est exactement celui que son choix écrit.
+        #[test]
+        fn an_accepted_field_is_its_choice_written_back(text in "[0-9+ \\-]{0,5}") {
+            if let Ok(choice) = SaveChoice::parse(&text) {
+                prop_assert_eq!(choice.to_string(), text);
+            }
+        }
+    }
+
+    /// Les vecteurs que le salon lit aussi (`control/`, contrats.md §2.6).
+    fn save_field_vectors() -> serde_json::Value {
+        serde_json::from_str(include_str!("../save-field-vectors.json")).unwrap()
+    }
+
+    /// Une liste lue commence par affirmer qu'elle n'est pas vide: sinon la
+    /// boucle qui suit passe sans rien vérifier.
+    fn listed<'a>(
+        vectors: &'a serde_json::Value,
+        path: &[&str],
+        at_least: usize,
+    ) -> &'a Vec<serde_json::Value> {
+        let list = path
+            .iter()
+            .fold(vectors, |inside, key| &inside[*key])
+            .as_array()
+            .unwrap_or_else(|| panic!("{path:?} absent"));
+        assert!(list.len() >= at_least, "{path:?}: {} seulement", list.len());
+        list
+    }
+
+    /// Chaque `acceptes` se lit en son choix et s'écrit en son texte.
+    #[test]
+    fn the_accepted_save_fields_of_the_shared_vectors() {
+        let vectors = save_field_vectors();
+        for accepted in listed(&vectors, &["champs", "acceptes"], 9) {
+            let text = accepted["texte"].as_str().unwrap();
+            let choice = SaveChoice::parse(text).unwrap();
+            assert_eq!(
+                u64::from(choice.code()),
+                accepted["code"].as_u64().unwrap(),
+                "{text}"
+            );
+            assert_eq!(
+                choice.number().map(|n| u64::from(n.get())),
+                accepted["numero"].as_u64(),
+                "{text}"
+            );
+            assert_eq!(choice.to_string(), text);
+        }
+    }
+
+    /// Chaque `refuses` est refusé.
+    #[test]
+    fn the_refused_save_fields_of_the_shared_vectors() {
+        let vectors = save_field_vectors();
+        for refused in listed(&vectors, &["champs", "refuses"], 31) {
+            let text = refused.as_str().unwrap();
+            assert!(
+                matches!(
+                    SaveChoice::parse(text),
+                    Err(ProtocolError::InvalidSaveChoice { .. })
+                ),
+                "accepté: {text:?}"
+            );
+        }
     }
 }

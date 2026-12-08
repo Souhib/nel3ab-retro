@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use nel3ab_protocol::{GameKey, PlayerSlot};
+use nel3ab_protocol::{GameKey, PlayerSlot, SaveChoice};
 
 use crate::browser::TransportError;
 
@@ -135,8 +135,9 @@ impl GameRef {
 pub struct PreparedLaunch {
     /// Le jeu, par sa clé ou, pour un ancien salon, par sa position.
     pub game: GameRef,
-    /// Emplacement de sauvegarde.
-    pub save: u8,
+    /// Le champ « sauvegarde »: le code d'avant les numéros, ou un numéro
+    /// de 2 à 99 avec une personne (sauvegardes multiples).
+    pub save: SaveChoice,
     /// Qui lance, pour l'emplacement personnel. Vide quand personne n'est nommé.
     ///
     /// Vient du SALON et de lui seul, parce qu'il est le seul à certifier une
@@ -209,17 +210,24 @@ pub fn parse(line: &str) -> Option<Order> {
             c.parse().ok()?,
             d.parse().ok()?,
         ];
-        let save: u8 = save.parse().ok()?;
+        // Lu strictement, une écriture par valeur. `parse::<u8>` le lisait
+        // avant les numéros, et acceptait `+2` et `02`; aucun salon ne les
+        // envoyait.
+        let save = SaveChoice::parse(save).ok()?;
         if [one, two, three, four].iter().any(|value| value.len() > 53) {
             return None;
         }
-        // Trois emplacements depuis le 12 septembre 2026, dont le personnel.
-        if save > 2 || pads.iter().any(|code| *code > 4) || claim.len() > 53 {
+        if pads.iter().any(|code| *code > 4) || claim.len() > 53 {
             return None;
         }
         // Un tiret veut dire « personne », comme pour une place libre: un champ
         // vide disparaîtrait au découpage et décalerait tout le reste.
         if person.len() > 64 {
+            return None;
+        }
+        // Un numéro de 2 à 99 n'existe que pour une personne: sans elle, il
+        // n'a pas de dossier, et le n°1 seul retombe sur la partie neuve.
+        if save.needs_person() && *person == "-" {
             return None;
         }
         return Some(Order::Launch {
@@ -287,12 +295,17 @@ const SAY_WITHIN: Duration = Duration::from_secs(2);
 ///
 /// Le même jour, le jeu passe d'une position de trois chiffres au plus à une
 /// clé: `k` et 510 chiffres hexadécimaux pour un nom de 255 octets. La forme
-/// maximale fait alors 866 octets avec son saut de ligne, mesurée par
-/// `the_longest_launch_fits_and_one_byte_more_does_not`. La borne est EXACTEMENT
+/// maximale fait alors 866 octets avec son saut de ligne.
+///
+/// Le 8 décembre 2026, le champ « sauvegarde » gagne son numéro (sauvegardes
+/// multiples): `2-99` ou `0-99` au lieu de `2`, trois octets de plus. La forme
+/// maximale fait 869 octets avec son saut de ligne, mesurée par
+/// `the_longest_launch_fits_and_one_byte_more_does_not` et par le vecteur
+/// partagé avec le salon (`save-field-vectors.json`). La borne est EXACTEMENT
 /// celle-là, et une ligne qui l'atteint sans son saut de ligne est refusée (voir
 /// `serve`): c'est ce second refus qui empêche toute coupe de passer pour une
 /// ligne entière, quelle que soit la borne.
-const ORDER_MAX: u64 = 866;
+const ORDER_MAX: u64 = 869;
 
 /// Répond à `decides <place>`.
 ///
@@ -510,7 +523,7 @@ mod tests {
                 2,
                 PreparedLaunch {
                     game: GameRef::Position(2),
-                    save: 1,
+                    save: SaveChoice::Unlocked,
                     pads: [0, 1, 2, 3],
                     expected: receipts.clone(),
                     person: String::new()
@@ -537,7 +550,7 @@ mod tests {
                 claim: claim.clone(),
                 choice: PreparedLaunch {
                     game: GameRef::Position(255),
-                    save: 1,
+                    save: SaveChoice::Unlocked,
                     pads: [0, 1, 2, 3],
                     expected: [claim, "-".into(), "-".into(), "-".into()],
                     person: String::new()
@@ -551,6 +564,9 @@ mod tests {
             // 12 septembre 2026, et ce jumeau l'a signalé plutôt que de laisser
             // passer un emplacement inconnu.
             line.replace("255 1", "255 3"),
+            // Un numéro de 2 à 99 sans personne: le dernier champ vaut `-`.
+            line.replace("255 1", "255 2-3"),
+            line.replace("255 1", "255 0-99"),
             line.replace("launch 1", "launch 0"),
             line.replace(" - - -", " - -"),
             format!("{line}extra"),
@@ -605,6 +621,26 @@ mod tests {
         assert_eq!(GameRef::decode("7"), Some(GameRef::Position(7)));
     }
 
+    /// Le jumeau de la personne: le même numéro, avec quelqu'un, passe et
+    /// garde son numéro.
+    #[test]
+    fn a_numbered_save_crosses_the_line_with_its_person() {
+        let claim = receipt(1);
+        for (field, wanted) in [("2-3", "2-3"), ("0-99", "0-99"), ("2", "2"), ("0", "0")] {
+            let line = format!("launch 1 {claim} 7 {field} 0 0 0 0 {claim} - - - ana\n");
+            let Some(Order::Launch { choice, .. }) = parse(&line) else {
+                panic!("refusé: {line}");
+            };
+            assert_eq!(choice.save.to_string(), wanted);
+            assert_eq!(choice.person, "ana");
+        }
+        // Le n°1 et tout débloqué n'exigent personne, comme avant les numéros.
+        for field in ["0", "1", "2"] {
+            let line = format!("launch 1 {claim} 7 {field} 0 0 0 0 {claim} - - - -\n");
+            assert!(parse(&line).is_some(), "{line}");
+        }
+    }
+
     /// La borne de lecture couvre la plus longue ligne possible, et pas plus
     /// d'une clé trop longue d'un octet.
     #[test]
@@ -614,20 +650,114 @@ mod tests {
         let longest = GameKey::new(&"é".repeat(127)).unwrap();
         assert_eq!(longest.as_str().len(), 254);
         let longest = GameKey::new(&format!("{}a", longest.as_str())).unwrap();
-        let line = |field: &str| {
+        let line = |field: &str, save: &str| {
             format!(
-                "launch 4 {claim} {field} 2 4 4 4 4 {claim} {claim} {claim} {claim} {}\n",
+                "launch 4 {claim} {field} {save} 4 4 4 4 {claim} {claim} {claim} {claim} {}\n",
                 "p".repeat(64)
             )
         };
-        let widest = line(&GameRef::Key(longest).encode());
-        assert_eq!(widest.len(), 866);
+        let key = GameRef::Key(longest).encode();
+        let widest = line(&key, "2-99");
+        assert_eq!(widest.len(), 869);
         assert_eq!(widest.len() as u64, ORDER_MAX);
         assert!(parse(&widest).is_some());
+        assert_eq!(line(&key, "0-99").len(), 869);
+        // La forme maximale d'avant les numéros, trois octets de moins.
+        assert_eq!(line(&key, "2").len(), 866);
         // L'ancienne forme maximale, celle que la borne de 320 coupait.
-        assert_eq!(line("255").len(), 358);
-        let too_long = line(&format!("k{}", "61".repeat(GameKey::MAX_BYTES + 1)));
+        assert_eq!(line("255", "2").len(), 358);
+        let too_long = line(&format!("k{}", "61".repeat(GameKey::MAX_BYTES + 1)), "2-99");
         assert!(parse(&too_long).is_none());
+    }
+
+    /// Les vecteurs que le salon lit aussi (contrats.md §2.6).
+    fn save_field_vectors() -> serde_json::Value {
+        serde_json::from_str(include_str!("../../protocol/save-field-vectors.json")).unwrap()
+    }
+
+    /// Une liste lue commence par affirmer qu'elle n'est pas vide.
+    fn listed(vectors: &serde_json::Value, key: &str, at_least: usize) -> Vec<serde_json::Value> {
+        let list = vectors[key].as_array().unwrap().clone();
+        assert!(list.len() >= at_least, "{key}: {} seulement", list.len());
+        list
+    }
+
+    /// Ce qu'une ligne des vecteurs doit donner, champ par champ.
+    fn launch_of(line: &serde_json::Value) -> (PlayerSlot, String, PreparedLaunch) {
+        let text = |value: &serde_json::Value| value.as_str().unwrap().to_owned();
+        let four = |key: &str| -> [serde_json::Value; 4] {
+            line[key].as_array().unwrap().clone().try_into().unwrap()
+        };
+        let mut save = line["code"].as_u64().unwrap().to_string();
+        if let Some(number) = line["numero"].as_u64().filter(|n| *n > 1) {
+            save = format!("{save}-{number}");
+        }
+        (
+            PlayerSlot::new(u8::try_from(line["place"].as_u64().unwrap()).unwrap()).unwrap(),
+            text(&line["recu"]),
+            PreparedLaunch {
+                game: GameRef::Key(GameKey::new(line["cle"].as_str().unwrap()).unwrap()),
+                save: SaveChoice::parse(&save).unwrap(),
+                person: line["personne"].as_str().unwrap_or_default().to_owned(),
+                pads: four("manettes").map(|pad| u8::try_from(pad.as_u64().unwrap()).unwrap()),
+                expected: four("attendus").map(|claim| text(&claim)),
+            },
+        )
+    }
+
+    /// Chaque ligne des vecteurs donne ses champs, et la première fait
+    /// exactement la borne. Chaque ligne refusée l'est.
+    #[test]
+    fn the_launch_lines_of_the_shared_vectors() {
+        let vectors = save_field_vectors();
+        let lines = listed(&vectors, "lignes", 3);
+        for line in &lines {
+            let (seat, claim, choice) = launch_of(line);
+            assert_eq!(
+                parse(line["texte"].as_str().unwrap()),
+                Some(Order::Launch {
+                    seat,
+                    claim,
+                    choice
+                }),
+                "{}",
+                line["note"]
+            );
+        }
+        assert_eq!(lines[0]["texte"].as_str().unwrap().len() as u64, ORDER_MAX);
+        for refused in listed(&vectors, "lignes_refusees", 1) {
+            assert_eq!(
+                parse(refused["texte"].as_str().unwrap()),
+                None,
+                "{}",
+                refused["pourquoi"]
+            );
+        }
+    }
+
+    /// Chaque champ refusé l'est à sa place sur la ligne.
+    ///
+    /// Sauf ceux qui portent un blanc, ou rien: la ligne se découpe aux blancs,
+    /// donc ` 2` y devient le champ `2`, et `""` fait disparaître le champ.
+    /// Leur refus est celui de `SaveChoice::parse`, essayé dans le protocole.
+    #[test]
+    fn the_refused_save_fields_are_refused_on_the_line() {
+        let vectors = save_field_vectors();
+        let base = vectors["lignes"][1]["texte"].as_str().unwrap();
+        assert!(parse(base).is_some(), "la ligne de base doit être un ordre");
+        assert!(base.contains(" 2-3 "));
+        let fields = vectors["champs"]["refuses"].as_array().unwrap();
+        let on_the_line: Vec<_> = fields
+            .iter()
+            .map(|field| field.as_str().unwrap())
+            .filter(|field| !field.is_empty() && !field.contains(char::is_whitespace))
+            .collect();
+        assert_eq!(fields.len() - on_the_line.len(), 5);
+        assert!(on_the_line.len() >= 26);
+        for field in on_the_line {
+            let line = base.replacen(" 2-3 ", &format!(" {field} "), 1);
+            assert_eq!(parse(&line), None, "accepté: {field:?}");
+        }
     }
 
     /// Un port qui retient ce que le worker aurait reçu, pour juger la lecture
@@ -655,13 +785,17 @@ mod tests {
 
     fn widest_launch(game: &str, person: &str) -> String {
         let claim = format!("{}-{}", "f".repeat(32), "9".repeat(20));
-        format!("launch 4 {claim} {game} 2 4 4 4 4 {claim} {claim} {claim} {claim} {person}\n")
+        format!("launch 4 {claim} {game} 2-99 4 4 4 4 {claim} {claim} {claim} {claim} {person}\n")
     }
 
     /// Rouge d'abord: avec la borne de 320 d'avant, la ligne de 358 octets
     /// arrivait coupée, et le worker recevait une identité de 26 caractères au
     /// lieu de 64. Elle passait pourtant l'analyse: le dernier champ était
     /// simplement plus court.
+    ///
+    /// Depuis les numéros de sauvegarde, la plus longue ligne porte `2-99`, et
+    /// la borne d'avant, 866, la coupait de trois octets: la ligne arrivait
+    /// sans son saut de ligne, et le worker répondait `no`.
     #[test]
     fn the_longest_legal_launch_reaches_the_worker_whole() {
         let (address, received) = a_port_that_records_launches();
@@ -682,6 +816,15 @@ mod tests {
             );
             assert_eq!(answer.as_deref(), Some("ok"));
         }
+        // La plus longue ligne des vecteurs, telle que le salon l'envoie.
+        let vectors = save_field_vectors();
+        let longest = &vectors["lignes"][0];
+        let text = longest["texte"].as_str().unwrap();
+        assert_eq!(text.len(), 869);
+        let answer = ask(address, text);
+        let arrived = received.lock().unwrap().pop();
+        assert_eq!(arrived, Some(launch_of(longest).2), "{} octets", text.len());
+        assert_eq!(answer.as_deref(), Some("ok"));
     }
 
     /// Le jumeau: une ligne trop longue est refusée, et pas raccourcie jusqu'à

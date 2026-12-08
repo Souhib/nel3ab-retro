@@ -523,15 +523,18 @@ const OPEN_ORDER_HEADER: &str = "nel3ab-ouvrir 1";
 
 /// Ce qu'un ordre peut peser.
 ///
-/// Le plus long ordre légal fait 339 octets: l'en-tête et son retour (16),
-/// une clé de 255 octets (`GameKey::MAX_BYTES`) et le sien, un chiffre
-/// d'emplacement et le sien, une identité de 64 octets (la borne de la ligne
-/// de lancement) et le sien. 512 borne la lecture avec de la marge (règle
-/// « Measure a read bound on the longest legal message »).
+/// Le plus long ordre légal fait 342 octets: l'en-tête et son retour (16),
+/// une clé de 255 octets (`GameKey::MAX_BYTES`) et le sien, le champ
+/// « sauvegarde » le plus long, `2-99` ou `0-99`, et le sien, une identité de
+/// 64 octets (la borne de la ligne de lancement) et le sien. Il en faisait
+/// 339 avant les numéros de sauvegarde (sauvegardes multiples, 8 décembre
+/// 2026), mesuré par `the_longest_legal_order_fits_and_a_bigger_file_is_refused`
+/// et par le vecteur partagé avec le salon. 512 borne la lecture avec de la
+/// marge (règle « Measure a read bound on the longest legal message »).
 ///
 /// Un fichier plus long est lu coupé à la borne plus un octet, et cette coupe
 /// ne peut jamais passer pour un ordre: chaque champ est borné par
-/// [`OpenOrder::parse`], donc un ordre entier fait 339 octets au plus, et un
+/// [`OpenOrder::parse`], donc un ordre entier fait 342 octets au plus, et un
 /// texte de 513 octets n'en est pas un. Pas de seconde comparaison de taille:
 /// elle ne pourrait échouer que là où l'analyse échoue déjà, et son mutant
 /// survivrait à tout essai.
@@ -542,8 +545,8 @@ pub const OPEN_ORDER_MAX: usize = 512;
 pub struct OpenOrder {
     /// Le jeu, par sa clé, résolue contre CETTE bibliothèque par [`position_of`].
     pub key: nel3ab_protocol::GameKey,
-    /// Le code d'emplacement, celui de la ligne de lancement (0 à 2).
-    pub save: u8,
+    /// Le champ « sauvegarde », celui de la ligne de lancement.
+    pub save: nel3ab_protocol::SaveChoice,
     /// Qui ouvre, pour l'emplacement personnel; vide quand personne n'est nommé.
     pub person: String,
 }
@@ -570,21 +573,31 @@ impl OpenOrder {
     /// pas un ordre. Une clé ne peut pas contenir de retour à la ligne (c'est un
     /// caractère de contrôle, refusé par `GameKey`), et une identité ne porte
     /// aucun blanc, comme sur la ligne de lancement.
+    ///
+    /// Le champ « sauvegarde » se lit comme sur la ligne de lancement
+    /// ([`nel3ab_protocol::SaveChoice::parse`]), et un numéro de 2 à 99 exige
+    /// une personne: l'ordre qui dit `2-3` pour `-` est refusé. Un worker
+    /// d'avant refusait aussi `2-3`, par son `matches!(save, "0" | "1" | "2")`,
+    /// et la salle restait sur le menu que le salon a posé en l'ouvrant.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         let body = text.strip_suffix('\n')?;
         let [header, key, save, person] = body.split('\n').collect::<Vec<_>>()[..] else {
             return None;
         };
-        if header != OPEN_ORDER_HEADER || !matches!(save, "0" | "1" | "2") {
+        if header != OPEN_ORDER_HEADER {
             return None;
         }
+        let save = nel3ab_protocol::SaveChoice::parse(save).ok()?;
         if person.is_empty() || person.len() > 64 || person.chars().any(char::is_whitespace) {
+            return None;
+        }
+        if save.needs_person() && person == "-" {
             return None;
         }
         Some(Self {
             key: nel3ab_protocol::GameKey::new(key).ok()?,
-            save: save.parse().ok()?,
+            save,
             person: if person == "-" {
                 String::new()
             } else {
@@ -1453,10 +1466,10 @@ mod tests {
         assert_eq!(std::fs::read(written).unwrap(), b"a");
     }
 
-    fn order(key: &str, save: u8, person: &str) -> OpenOrder {
+    fn order(key: &str, save: &str, person: &str) -> OpenOrder {
         OpenOrder {
             key: nel3ab_protocol::GameKey::new(key).unwrap(),
-            save,
+            save: nel3ab_protocol::SaveChoice::parse(save).unwrap(),
             person: person.to_owned(),
         }
     }
@@ -1466,11 +1479,11 @@ mod tests {
     #[test]
     fn an_order_reads_back_what_the_lobby_writes() {
         let written = "nel3ab-ouvrir 1\nZelda (Europe) é.rvz\n2\nnour@example.org\n";
-        let wanted = order("Zelda (Europe) é.rvz", 2, "nour@example.org");
+        let wanted = order("Zelda (Europe) é.rvz", "2", "nour@example.org");
         assert_eq!(wanted.encode(), written);
         assert_eq!(OpenOrder::parse(written), Some(wanted));
         // Personne: un tiret, comme sur la ligne de lancement.
-        let nobody = order("Melee.rvz", 0, "");
+        let nobody = order("Melee.rvz", "0", "");
         assert_eq!(nobody.encode(), "nel3ab-ouvrir 1\nMelee.rvz\n0\n-\n");
         assert_eq!(OpenOrder::parse(&nobody.encode()), Some(nobody));
     }
@@ -1480,6 +1493,8 @@ mod tests {
     #[case::sans_fin("nel3ab-ouvrir 1\nMelee.rvz\n0\n-")]
     #[case::autre_version("nel3ab-ouvrir 2\nMelee.rvz\n0\n-\n")]
     #[case::emplacement_inconnu("nel3ab-ouvrir 1\nMelee.rvz\n3\n-\n")]
+    #[case::numero_sans_personne("nel3ab-ouvrir 1\nMelee.rvz\n0-2\n-\n")]
+    #[case::numero_un_ecrit_deux_fois("nel3ab-ouvrir 1\nMelee.rvz\n2-1\nnour\n")]
     #[case::cle_en_chemin("nel3ab-ouvrir 1\n../x.rvz\n0\n-\n")]
     #[case::cle_vide("nel3ab-ouvrir 1\n\n0\n-\n")]
     #[case::personne_vide("nel3ab-ouvrir 1\nMelee.rvz\n0\n\n")]
@@ -1494,14 +1509,14 @@ mod tests {
     #[test]
     fn the_longest_legal_order_fits_and_a_bigger_file_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        let longest = order(&"k".repeat(255), 2, &"p".repeat(64));
-        assert_eq!(longest.encode().len(), 339);
+        let longest = order(&"k".repeat(255), "2-99", &"p".repeat(64));
+        assert_eq!(longest.encode().len(), 342);
         std::fs::write(dir.path().join(OPEN_ORDER), longest.encode()).unwrap();
         assert_eq!(take_open_order(dir.path()).unwrap(), Some(longest));
 
         let padded = format!(
             "{}{}",
-            order("a.rvz", 0, "").encode(),
+            order("a.rvz", "0", "").encode(),
             " ".repeat(OPEN_ORDER_MAX)
         );
         std::fs::write(dir.path().join(OPEN_ORDER), padded).unwrap();
@@ -1512,11 +1527,65 @@ mod tests {
         );
     }
 
+    /// Les vecteurs que le salon lit aussi (contrats.md §2.6): chaque ordre se
+    /// lit en ses champs et s'écrit en son texte, chaque ordre refusé l'est,
+    /// et chaque champ refusé l'est aussi à la troisième ligne d'un ordre.
+    #[test]
+    fn the_orders_of_the_shared_vectors() {
+        let vectors: serde_json::Value =
+            serde_json::from_str(include_str!("../../protocol/save-field-vectors.json")).unwrap();
+        let list = |key: &str, at_least: usize| {
+            let list = vectors[key].as_array().unwrap().clone();
+            assert!(list.len() >= at_least, "{key}: {} seulement", list.len());
+            list
+        };
+        for wanted in list("ordres", 2) {
+            let text = wanted["texte"].as_str().unwrap();
+            let read = OpenOrder::parse(text).unwrap_or_else(|| panic!("refusé: {text:?}"));
+            assert_eq!(read.key.as_str(), wanted["cle"].as_str().unwrap());
+            assert_eq!(
+                u64::from(read.save.code()),
+                wanted["code"].as_u64().unwrap()
+            );
+            assert_eq!(
+                read.save.number().map(|n| u64::from(n.get())),
+                wanted["numero"].as_u64()
+            );
+            assert_eq!(
+                Some(read.person.as_str()).filter(|p| !p.is_empty()),
+                wanted["personne"].as_str()
+            );
+            assert_eq!(read.encode(), text);
+            if let Some(bytes) = wanted["octets"].as_u64() {
+                assert_eq!(text.len() as u64, bytes);
+            }
+        }
+        for refused in list("ordres_refuses", 2) {
+            let text = refused["texte"].as_str().unwrap();
+            assert_eq!(OpenOrder::parse(text), None, "{}", refused["pourquoi"]);
+        }
+        let fields = vectors["champs"]["refuses"].as_array().unwrap();
+        assert!(fields.len() >= 31);
+        for field in fields {
+            let text = format!(
+                "nel3ab-ouvrir 1\nMelee.rvz\n{}\nnour@example.org\n",
+                field.as_str().unwrap()
+            );
+            assert_eq!(OpenOrder::parse(&text), None, "{field}");
+        }
+        // Le jumeau: le même ordre avec un champ accepté passe.
+        assert!(OpenOrder::parse("nel3ab-ouvrir 1\nMelee.rvz\n2-3\nnour@example.org\n").is_some());
+    }
+
     /// L'ordre est retiré en le lisant: une relance de la salle ne le rejoue pas.
     #[test]
     fn an_order_is_taken_once() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join(OPEN_ORDER), order("a.rvz", 0, "").encode()).unwrap();
+        std::fs::write(
+            dir.path().join(OPEN_ORDER),
+            order("a.rvz", "0", "").encode(),
+        )
+        .unwrap();
 
         assert!(take_open_order(dir.path()).unwrap().is_some());
         assert!(!dir.path().join(OPEN_ORDER).exists());
@@ -1530,7 +1599,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let elsewhere = tempfile::tempdir().unwrap();
         let target = elsewhere.path().join("ordre");
-        std::fs::write(&target, order("a.rvz", 0, "").encode()).unwrap();
+        std::fs::write(&target, order("a.rvz", "0", "").encode()).unwrap();
         std::os::unix::fs::symlink(&target, dir.path().join(OPEN_ORDER)).unwrap();
 
         assert_eq!(take_open_order(dir.path()).unwrap(), None);
@@ -1543,7 +1612,11 @@ mod tests {
     fn an_order_that_cannot_be_removed_is_not_followed() {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join(OPEN_ORDER), order("a.rvz", 0, "").encode()).unwrap();
+        std::fs::write(
+            dir.path().join(OPEN_ORDER),
+            order("a.rvz", "0", "").encode(),
+        )
+        .unwrap();
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
         // La condition, vérifiée plutôt que supposée: sous root, le retrait
         // passerait et l'essai ne prouverait rien.

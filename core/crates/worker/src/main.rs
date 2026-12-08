@@ -38,7 +38,7 @@ use nel3ab_encoder::va::DEFAULT_RENDER_NODE;
 use nel3ab_encoder::vulkan::Context;
 use nel3ab_encoder::vulkan::convert::{Converter, Ownership, Source};
 use nel3ab_encoder::vulkan::image::{ImportedFrame, Nv12Target};
-use nel3ab_protocol::PlayerSlot;
+use nel3ab_protocol::{PlayerSlot, SaveChoice, SaveNumber};
 use nel3ab_telemetry::Timings;
 use nel3ab_transport::{BrowserServer, OwnerSeat, Packet};
 use tracing_subscriber::EnvFilter;
@@ -279,7 +279,14 @@ fn players_from_environment() -> Result<PlayerSlot> {
 /// jeu est en réalité ce qu'une salle devrait faire.
 const CHOICE: &str = "chosen-rom";
 
-/// Et l'emplacement de sauvegarde choisi, à côté, pour la même raison.
+/// Et le choix de sauvegarde, à côté, pour la même raison.
+///
+/// Il porte le texte même du champ « sauvegarde » de la ligne de lancement
+/// (`0`, `1`, `2`, `0-<n>` ou `2-<n>`, sauvegardes multiples), et se relit
+/// par la même lecture. Un seul fichier plutôt qu'un second pour le numéro:
+/// deux fichiers écrits l'un après l'autre peuvent se contredire après une
+/// coupure entre les deux, un seul ne le peut pas. Un worker d'avant écrivait
+/// `0`, `1` ou `2`: ses sessions se relisent telles quelles.
 const SAVE_CHOICE: &str = "chosen-save";
 
 /// Qui a lancé, pour l'emplacement de sauvegarde personnel.
@@ -348,7 +355,30 @@ fn chosen_rom(session_dir: &Path, usual: &Path, library: &[Rom]) -> PathBuf {
         )
 }
 
-/// Le jeu de ce démarrage, et si la salle arrive sur son menu (`true`).
+/// Ce qu'un démarrage ouvre: le jeu, qui l'a lancé, et sa sauvegarde.
+#[derive(Debug, PartialEq, Eq)]
+struct Start {
+    /// La salle arrive sur son menu.
+    idle: bool,
+    /// Le jeu retenu, ou le jeu par défaut.
+    rom: PathBuf,
+    /// Qui a lancé, voir [`chosen_person`].
+    person: Option<String>,
+    /// La sauvegarde, ou rien quand elle ne s'ouvre pas: `idle` est alors
+    /// vrai, et la salle reste sur son menu.
+    save: Option<ChosenSave>,
+}
+
+/// La sauvegarde qu'un démarrage ouvre.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ChosenSave {
+    /// Le choix retenu, lu dans `chosen-save`.
+    choice: SaveChoice,
+    /// Son dossier pour qui l'a lancé, par [`saves::folder_for`].
+    folder: String,
+}
+
+/// Le jeu de ce démarrage, sa sauvegarde, et si la salle arrive sur son menu.
 ///
 /// Une salle ouverte directement sur un jeu (D17): l'ordre du salon passe par
 /// `remember_choice` AVANT de lire l'état et le jeu retenus, comme un
@@ -356,18 +386,40 @@ fn chosen_rom(session_dir: &Path, usual: &Path, library: &[Rom]) -> PathBuf {
 /// le salon a posé en l'ouvrant, et l'ordre ne servirait qu'au démarrage
 /// suivant. Une fonction à part plutôt que trois lignes de `run`, pour qu'un
 /// essai tienne cet ordre: `run` démarre Docker.
-fn starting_game(session_dir: &Path, usual: &Path, library: &[Rom]) -> Result<(bool, PathBuf)> {
+///
+/// Une sauvegarde qui ne s'ouvre pas laisse la salle sur son menu, retenu
+/// pour les départs suivants: un `chosen-save` refusé par la lecture, ou un
+/// numéro de 2 à 99 sans personne. Avant les numéros, un code illisible
+/// retombait sur la partie neuve. Seul le worker écrit ce fichier, à partir
+/// d'un choix déjà validé: une valeur refusée est un fichier abîmé, et
+/// deviner pourrait ouvrir le n°1 à la place du n°3.
+fn starting_game(session_dir: &Path, usual: &Path, library: &[Rom]) -> Result<Start> {
     open_on_order(library, session_dir);
-    let idle = nel3ab_emulator::playback::Playback::read(session_dir)?
+    let mut idle = nel3ab_emulator::playback::Playback::read(session_dir)?
         == nel3ab_emulator::playback::Playback::Idle;
-    Ok((idle, chosen_rom(session_dir, usual, library)))
+    let person = chosen_person(session_dir);
+    let save = match chosen_save(session_dir, person.as_deref()) {
+        Ok(save) => Some(save),
+        Err(why) => {
+            if !idle {
+                tracing::warn!(
+                    why,
+                    "la sauvegarde retenue ne s'ouvre pas: la salle reste sur son menu"
+                );
+                nel3ab_emulator::playback::Playback::Idle.store(session_dir)?;
+                idle = true;
+            }
+            None
+        }
+    };
+    Ok(Start {
+        idle,
+        rom: chosen_rom(session_dir, usual, library),
+        person,
+        save,
+    })
 }
 
-/// L'emplacement de sauvegarde retenu, ou une partie neuve.
-///
-/// Comme pour le jeu: ce qui n'est pas lisible retombe sur le défaut plutôt que
-/// d'arrêter la salle. Le pire cas est de démarrer sur une partie neuve, ce qui
-/// n'efface rien.
 /// Quelle manette la salle présente, pour un disque donné.
 ///
 /// Un jeu GameCube garde la sienne quoi qu'on ait demandé: il n'a pas de
@@ -396,10 +448,40 @@ fn chosen_person(session_dir: &Path) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
-fn chosen_slot(session_dir: &Path) -> saves::Slot {
-    kept(session_dir, SAVE_CHOICE)
-        .and_then(|kept| kept.trim().parse::<u8>().ok())
-        .map_or(saves::Slot::Fresh, saves::Slot::from_code)
+/// Le choix de sauvegarde retenu et son dossier, ou pourquoi il ne s'ouvre pas.
+///
+/// Absent, c'est `0`, le défaut d'avant les numéros: une partie neuve, ou le
+/// n°1 de qui a lancé. Présent, il se lit comme le champ de la ligne de
+/// lancement, sans retirer de blanc: le worker l'écrit sans. Ce que
+/// [`kept`] ne lit pas (un lien, un tube, un fichier trop gros) compte pour
+/// absent, comme pour chaque choix retenu, et comme `Together::undo` le remet.
+fn chosen_save(session_dir: &Path, person: Option<&str>) -> Result<ChosenSave, &'static str> {
+    let choice = match kept(session_dir, SAVE_CHOICE) {
+        None => SaveChoice::New(SaveNumber::FIRST),
+        Some(text) => SaveChoice::parse(&text).map_err(|_| "chosen-save est abîmé")?,
+    };
+    let folder =
+        saves::folder_for(choice, person).ok_or("un numéro de sauvegarde sans personne")?;
+    Ok(ChosenSave { choice, folder })
+}
+
+/// Dit pourquoi une sauvegarde personnelle ne s'ouvre pas. La salle reste sur
+/// son menu, et les pages y voient le menu: c'est la réponse qu'elles ont.
+fn say_why_not(begun: &nel3ab_emulator::personal::Begun, choice: SaveChoice) {
+    let numero = choice.number().map_or(0, SaveNumber::get);
+    match begun {
+        nel3ab_emulator::personal::Begun::Busy => tracing::info!(
+            numero,
+            "une autre salle joue déjà une sauvegarde de cette personne à ce jeu: \
+             cette salle reste sur son menu"
+        ),
+        nel3ab_emulator::personal::Begun::Absent => tracing::warn!(
+            numero,
+            "cette sauvegarde n'existe pas, et la reprendre ne la crée pas: \
+             la salle reste sur son menu"
+        ),
+        nel3ab_emulator::personal::Begun::Held(_) => {}
+    }
 }
 
 /// Prépare les sauvegardes du jeu qu'on s'apprête à lancer.
@@ -410,13 +492,7 @@ fn chosen_slot(session_dir: &Path) -> saves::Slot {
 ///
 /// Un échec est tracé et n'arrête pas la salle: on jouera alors sur ce que
 /// Dolphin trouve, ce qui est moins bien mais reste une salle qui marche.
-fn prepare_saves(
-    session_dir: &Path,
-    rom: &Path,
-    disc: &nel3ab_emulator::Disc,
-    slot: saves::Slot,
-    person: Option<&str>,
-) {
+fn prepare_saves(session_dir: &Path, rom: &Path, disc: &nel3ab_emulator::Disc, save: &ChosenSave) {
     let file = rom
         .file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
@@ -427,7 +503,7 @@ fn prepare_saves(
     // repart sur « Data has been created » à chaque démarrage. Trouvé le 30
     // août 2026, après avoir soupçonné le nom du fichier puis le code
     // d'éditeur. Ici, le lien ne PEUT plus sortir du montage.
-    let dir = saves::slot_dir(&session_dir.join(SAVES), &file, slot, person);
+    let dir = saves::slot_dir(&session_dir.join(SAVES), &file, &save.folder);
     // Deux consoles, deux endroits. Une GameCube écrit dans une carte mémoire,
     // une Wii dans sa propre mémoire, sous l'identifiant du titre. Le disque dit
     // lequel, et un disque muet retombe sur la carte: c'est ce qu'on faisait
@@ -441,7 +517,8 @@ fn prepare_saves(
     };
     match posed {
         Ok(()) => tracing::info!(
-            slot = saves::folder_for(slot, person),
+            slot = save.folder,
+            choice = %save.choice,
             path = %dir.display(),
             "les sauvegardes de ce jeu sont en place"
         ),
@@ -1019,21 +1096,27 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
         &settings.session_dir,
         &adapter_state,
     );
-    let (mut idle, rom) = starting_game(&settings.session_dir, &settings.rom, &library)?;
+    // Les sauvegardes AVANT que Dolphin ne démarre: il ouvre son dossier de
+    // carte au lancement, et le déplacer après coup ne serait plus vu. Qui a
+    // lancé, pour l'emplacement personnel: voir `chosen_person`.
+    let Start {
+        mut idle,
+        rom,
+        person,
+        save,
+    } = starting_game(&settings.session_dir, &settings.rom, &library)?;
     let rom_file = rom
         .file_name()
         .context("ROM filename missing")?
         .to_string_lossy();
-    // Les sauvegardes AVANT que Dolphin ne démarre: il ouvre son dossier de
-    // carte au lancement, et le déplacer après coup ne serait plus vu.
-    let slot = chosen_slot(&settings.session_dir);
-    // Qui a lancé, pour l'emplacement personnel. Voir `chosen_person`.
-    let person = chosen_person(&settings.session_dir);
     let requested = library.iter().position(|game| game.path == rom);
     let unlocked = requested
         .and_then(|index| save_directories.get(index))
         .and_then(|path| path.as_deref());
-    if !idle && !nel3ab_emulator::unlocked::allows_start(slot, unlocked) {
+    if !idle
+        && let Some(save) = &save
+        && !nel3ab_emulator::unlocked::allows_start(save.choice.into(), unlocked)
+    {
         tracing::warn!("refusing a persisted unlocked launch without its save payload");
         nel3ab_emulator::playback::Playback::Idle.store(&settings.session_dir)?;
         idle = true;
@@ -1061,7 +1144,7 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
     tracing::info!(
         games = library.len(),
         booting = %rom.display(),
-        save = saves::folder_for(slot, person.as_deref()),
+        save = save.as_ref().map_or("aucune", |save| save.folder.as_str()),
         "the room's library"
     );
     // Qui décide du jeu. Vide au démarrage, donc la salle applique sa règle
@@ -1193,7 +1276,10 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
     // pour les deux, seul le délai « salle désertée » est réservé au jeu.
     let _idle_watch = watch_idle(&server, stopping, !idle)?;
 
-    if idle {
+    // Une sauvegarde manque seulement quand `idle` est vrai (`starting_game`
+    // l'y met): la même branche sert les deux, sans un second chemin qui ne
+    // s'atteindrait jamais.
+    let Some(save) = save.filter(|_| !idle) else {
         server.half_offered(false);
         tracing::info!("salle ouverte sans jeu, aucun Dolphin lancé");
         // Rien à écrire en sortant: l'état retenu dit déjà qu'aucun jeu ne
@@ -1204,7 +1290,7 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
             &library,
             &settings.session_dir,
         ));
-    }
+    };
     if !disc.console.playable() {
         // Une console décrite mais pas encore jouable: la Xbox 360 le
         // 21 novembre 2026, la PS2 du 2 au 3 décembre 2026. Aucune ne l'est
@@ -1260,24 +1346,28 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
                 Some(held)
             }
         };
-        let personal_folder = saves::folder_for(slot, person.as_deref());
-        let _personal_save = if personal_folder.starts_with("joueur-") {
+        let _personal_save = if save.folder.starts_with("joueur-") {
             let root = adapter_state(disc.console).context("adapter save state is unavailable")?;
-            let directory = root
-                .join(disc.title.as_deref().context("registered title missing")?)
-                .join(&personal_folder);
-            let Some(held) =
-                nel3ab_emulator::personal::begin(&directory, &settings.session_dir, &rom_file)?
-            else {
-                nel3ab_emulator::playback::Playback::Idle.store(&settings.session_dir)?;
-                return Ok(servir_sans_jeu(
-                    &server,
-                    stopping,
-                    &library,
-                    &settings.session_dir,
-                ));
-            };
-            Some(held)
+            let game = root.join(disc.title.as_deref().context("registered title missing")?);
+            match nel3ab_emulator::personal::begin(
+                &game,
+                save.choice,
+                person.as_deref().unwrap_or_default(),
+                &settings.session_dir,
+                &rom_file,
+            )? {
+                nel3ab_emulator::personal::Begun::Held(held) => Some(held),
+                refused => {
+                    say_why_not(&refused, save.choice);
+                    nel3ab_emulator::playback::Playback::Idle.store(&settings.session_dir)?;
+                    return Ok(servir_sans_jeu(
+                        &server,
+                        stopping,
+                        &library,
+                        &settings.session_dir,
+                    ));
+                }
+            }
         } else {
             None
         };
@@ -1306,7 +1396,7 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
             &script,
             &rom,
             disc.title.as_deref().context("registered title missing")?,
-            &saves::folder_for(slot, person.as_deref()),
+            &save.folder,
             runtime.path(),
         )?;
         // Le jalon « moteur » de `/roms`, comme pour Dolphin (ADR D43).
@@ -1352,39 +1442,38 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
         return Ok(server.room_closing());
     }
     nel3ab_emulator::personal::clear_mount(&settings.session_dir)?;
-    let personal_folder = saves::folder_for(slot, person.as_deref());
-    let _personal_save = if personal_folder.starts_with("joueur-") {
+    let _personal_save = if save.folder.starts_with("joueur-") {
         let file = rom
             .file_name()
             .context("ROM filename missing")?
             .to_string_lossy();
-        let directory = settings
-            .personal_save_root
-            .join(saves::key(&file))
-            .join(personal_folder);
-        let Some(held) =
-            nel3ab_emulator::personal::begin(&directory, &settings.session_dir, &rom_file)?
-        else {
-            nel3ab_emulator::playback::Playback::Idle.store(&settings.session_dir)?;
-            return Ok(servir_sans_jeu(
-                &server,
-                stopping,
-                &library,
-                &settings.session_dir,
-            ));
+        let game = settings.personal_save_root.join(saves::key(&file));
+        let held = match nel3ab_emulator::personal::begin(
+            &game,
+            save.choice,
+            person.as_deref().unwrap_or_default(),
+            &settings.session_dir,
+            &rom_file,
+        )? {
+            nel3ab_emulator::personal::Begun::Held(held) => held,
+            refused => {
+                say_why_not(&refused, save.choice);
+                nel3ab_emulator::playback::Playback::Idle.store(&settings.session_dir)?;
+                return Ok(servir_sans_jeu(
+                    &server,
+                    stopping,
+                    &library,
+                    &settings.session_dir,
+                ));
+            }
         };
-        let local = saves::slot_dir(
-            &settings.session_dir.join(SAVES),
-            &file,
-            slot,
-            person.as_deref(),
-        );
+        let local = saves::slot_dir(&settings.session_dir.join(SAVES), &file, &save.folder);
         nel3ab_emulator::personal::mount(&settings.session_dir, &local, &held)?;
         Some(held)
     } else {
         None
     };
-    prepare_saves(&settings.session_dir, &rom, &disc, slot, person.as_deref());
+    prepare_saves(&settings.session_dir, &rom, &disc, &save);
 
     // La NAND est balayée AVANT de démarrer l'émulateur.
     //
@@ -2274,7 +2363,7 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
 fn remember_choice(
     library: &[Rom],
     index: usize,
-    slot: saves::Slot,
+    choice: SaveChoice,
     person: &str,
     pads: nel3ab_emulator::PadSetup,
     session_dir: &std::path::Path,
@@ -2283,6 +2372,13 @@ fn remember_choice(
         tracing::warn!(index, games = library.len(), "no such game");
         return false;
     };
+    // Un numéro de 2 à 99 n'a de dossier qu'avec une personne utilisable. La
+    // ligne et l'ordre refusent déjà le tiret; une adresse sans lettre ni
+    // chiffre passe leur lecture, et elle s'arrête ici, avant toute écriture.
+    if saves::folder_for(choice, Some(person)).is_none() {
+        tracing::error!(%choice, "lancement annulé : un numéro de sauvegarde sans personne");
+        return false;
+    }
     if let Err(error) = pads.save_for(session_dir, &game.file) {
         tracing::error!(%error, "les manettes n’ont pas pu être retenues, lancement annulé");
         return false;
@@ -2318,7 +2414,7 @@ fn remember_choice(
     for (name, contents, what) in [
         (
             SAVE_CHOICE,
-            slot.code().to_string().into_bytes(),
+            choice.to_string().into_bytes(),
             "l'emplacement de sauvegarde",
         ),
         (SAVE_PERSON, person.as_bytes().to_vec(), "qui lance"),
@@ -2339,7 +2435,8 @@ fn remember_choice(
     if let Err(error) = write(PAD_CHOICE, pads.codes()[0].to_string().as_bytes()) {
         tracing::warn!(%error, "la manette n'a pas pu être retenue");
     }
-    if let Err(error) = nel3ab_emulator::personal::request(session_dir, slot, person, &game.file) {
+    if let Err(error) = nel3ab_emulator::personal::request(session_dir, choice, person, &game.file)
+    {
         tracing::error!(%error, "la nouvelle partie personnelle n'a pas pu être retenue");
         return false;
     }
@@ -2391,14 +2488,7 @@ fn open_on_order(library: &[Rom], session_dir: &Path) {
                 .unwrap_or(0);
             nel3ab_emulator::PadKind::from_code(code).into()
         });
-    if remember_choice(
-        library,
-        index,
-        saves::Slot::from_code(order.save),
-        &order.person,
-        pads,
-        session_dir,
-    ) {
+    if remember_choice(library, index, order.save, &order.person, pads, session_dir) {
         tracing::info!(
             key = order.key.as_str(),
             "la salle s'ouvre sur le jeu demandé"
@@ -2413,11 +2503,11 @@ fn remember_request(server: &BrowserServer, library: &[Rom], session_dir: &Path)
     // La position vient du serveur, qui a résolu la clé contre CETTE
     // bibliothèque en acceptant le lancement (ADR D23).
     if let Some((game, choice)) = server.take_prepared_launch()
-        && (choice.save != saves::Slot::Unlocked.code() || server.unlocked_save_available(game))
+        && (choice.save != SaveChoice::Unlocked || server.unlocked_save_available(game))
         && remember_choice(
             library,
             game,
-            saves::Slot::from_code(choice.save),
+            choice.save,
             &choice.person,
             nel3ab_emulator::PadSetup::new(choice.pads.map(nel3ab_emulator::PadKind::from_code)),
             session_dir,
@@ -2431,7 +2521,8 @@ fn remember_request(server: &BrowserServer, library: &[Rom], session_dir: &Path)
         && remember_choice(
             library,
             index,
-            saves::Slot::from_code(server.save_wanted()),
+            // Le n°1 toujours: ce chemin ne porte pas de numéro.
+            saves::Slot::from_code(server.save_wanted()).choice(),
             // Ce chemin-là ne passe pas par le salon, donc personne n'est
             // certifié: l'emplacement personnel y retombe sur la partie neuve.
             "",
@@ -2837,6 +2928,24 @@ mod tests {
         std::fs::read_to_string(dir.path().join(name)).ok()
     }
 
+    /// Le n°1, en nouvelle partie et en reprise: les codes 0 et 2 d'avant.
+    const NEW_FIRST: super::SaveChoice = super::SaveChoice::New(super::SaveNumber::FIRST);
+    const RESUME_FIRST: super::SaveChoice = super::SaveChoice::Resume(super::SaveNumber::FIRST);
+
+    fn numbered(resume: bool, raw: u8) -> super::SaveChoice {
+        let number = super::SaveNumber::new(raw).unwrap();
+        if resume {
+            super::SaveChoice::Resume(number)
+        } else {
+            super::SaveChoice::New(number)
+        }
+    }
+
+    /// Le choix que le worker relit dans `chosen-save`, sans personne.
+    fn chosen(dir: &Path) -> Option<super::SaveChoice> {
+        super::chosen_save(dir, None).ok().map(|save| save.choice)
+    }
+
     /// L'ordre passe par `remember_choice`: le jeu, l'emplacement, la personne
     /// et la demande de partie neuve, puis la salle quitte son menu.
     #[test]
@@ -2886,7 +2995,7 @@ mod tests {
             super::remember_choice(
                 &library(),
                 1,
-                super::saves::Slot::Fresh,
+                NEW_FIRST,
                 "bo@exemple.invalid",
                 nel3ab_emulator::PadKind::GameCube.into(),
                 dir.path(),
@@ -2951,7 +3060,7 @@ mod tests {
     /// trois choix s'accordent comme avant le lancement de Bo.
     fn still_kart_for_ami(dir: &tempfile::TempDir) {
         assert_eq!(read(dir, super::CHOICE).as_deref(), Some("Kart.rvz"));
-        assert_eq!(super::chosen_slot(dir.path()), super::saves::Slot::Person);
+        assert_eq!(chosen(dir.path()), Some(RESUME_FIRST));
         assert_eq!(
             super::chosen_person(dir.path()).as_deref(),
             Some("ami@exemple.invalid")
@@ -3045,7 +3154,7 @@ mod tests {
 
         assert!(!launched);
         assert_eq!(read(&dir, super::CHOICE).as_deref(), Some("Kart.rvz"));
-        assert_eq!(super::chosen_slot(dir.path()), super::saves::Slot::Unlocked);
+        assert_eq!(chosen(dir.path()), Some(super::SaveChoice::Unlocked));
         assert_eq!(super::chosen_person(dir.path()), None);
         assert!(
             read(&dir, super::SAVE_PERSON).is_none(),
@@ -3062,7 +3171,7 @@ mod tests {
 
         assert!(launched);
         assert_eq!(read(&dir, super::CHOICE).as_deref(), Some("Melee.rvz"));
-        assert_eq!(super::chosen_slot(dir.path()), super::saves::Slot::Fresh);
+        assert_eq!(chosen(dir.path()), Some(NEW_FIRST));
         assert_eq!(
             super::chosen_person(dir.path()).as_deref(),
             Some("bo@exemple.invalid")
@@ -3071,6 +3180,296 @@ mod tests {
         assert!(
             journal.iter().all(|line| line["level"] != "ERROR"),
             "{journal:?}"
+        );
+    }
+
+    /// Une salle qui jouait Melee pour Ana, avec `save` dans `chosen-save`.
+    fn playing_melee_with(save: &str, person: Option<&str>) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(super::CHOICE), "Melee.rvz").unwrap();
+        std::fs::write(dir.path().join(super::SAVE_CHOICE), save).unwrap();
+        if let Some(person) = person {
+            std::fs::write(dir.path().join(super::SAVE_PERSON), person).unwrap();
+        }
+        nel3ab_emulator::playback::Playback::Playing
+            .store(dir.path())
+            .unwrap();
+        dir
+    }
+
+    fn start(dir: &tempfile::TempDir) -> super::Start {
+        super::starting_game(dir.path(), Path::new("/jeux/usual.rvz"), &library()).unwrap()
+    }
+
+    fn on_the_menu(dir: &tempfile::TempDir) -> bool {
+        nel3ab_emulator::playback::Playback::read(dir.path()).unwrap()
+            == nel3ab_emulator::playback::Playback::Idle
+    }
+
+    /// Un `chosen-save` que la lecture refuse laisse la salle sur son menu,
+    /// retenu pour les départs suivants. Avant les numéros, il retombait sur
+    /// la partie neuve: avec eux, deviner pourrait ouvrir le n°1 d'Ana à la
+    /// place de son n°3. Chaque champ refusé des vecteurs partagés.
+    #[test]
+    fn a_damaged_chosen_save_stays_on_the_menu() {
+        let vectors: serde_json::Value =
+            serde_json::from_str(include_str!("../../protocol/save-field-vectors.json")).unwrap();
+        let refused = vectors["champs"]["refuses"].as_array().unwrap();
+        assert!(refused.len() >= 31);
+        for text in refused.iter().map(|text| text.as_str().unwrap()) {
+            let dir = playing_melee_with(text, Some("ana@labo.invalid"));
+
+            let started = start(&dir);
+
+            assert!(started.idle, "{text:?} a ouvert un jeu");
+            assert_eq!(started.save, None, "{text:?}");
+            assert!(on_the_menu(&dir), "{text:?}: le menu n'est pas retenu");
+        }
+    }
+
+    /// Les jumeaux: chaque champ accepté ouvre son dossier, et un fichier
+    /// absent vaut `0`, le défaut d'avant les numéros.
+    #[test]
+    fn a_readable_chosen_save_opens_its_folder() {
+        let ana = "ana@labo.invalid";
+        let first = nel3ab_emulator::saves::folder_for(NEW_FIRST, Some(ana)).unwrap();
+        for (text, choice, folder) in [
+            ("0", NEW_FIRST, first.clone()),
+            ("2", RESUME_FIRST, first.clone()),
+            ("1", super::SaveChoice::Unlocked, "debloquee".to_owned()),
+            ("2-3", numbered(true, 3), format!("{first}-s3")),
+            ("0-99", numbered(false, 99), format!("{first}-s99")),
+        ] {
+            let dir = playing_melee_with(text, Some(ana));
+
+            let started = start(&dir);
+
+            assert!(!started.idle, "{text}");
+            assert_eq!(
+                started.save,
+                Some(super::ChosenSave { choice, folder }),
+                "{text}"
+            );
+            assert!(!on_the_menu(&dir), "{text}");
+        }
+        let dir = playing_melee_with("0", Some(ana));
+        std::fs::remove_file(dir.path().join(super::SAVE_CHOICE)).unwrap();
+        let started = start(&dir);
+        assert!(!started.idle);
+        assert_eq!(started.save.map(|save| save.choice), Some(NEW_FIRST));
+    }
+
+    /// Un numéro de 2 à 99 sans personne utilisable n'a pas de dossier: la
+    /// salle reste sur son menu. Le jumeau: le n°1 sans personne ouvre la
+    /// partie neuve commune, comme avant les numéros.
+    #[test]
+    fn a_numbered_save_without_a_person_stays_on_the_menu() {
+        for person in [None, Some(""), Some("...")] {
+            let dir = playing_melee_with("2-3", person);
+
+            let started = start(&dir);
+
+            assert!(started.idle, "{person:?}");
+            assert!(on_the_menu(&dir), "{person:?}");
+        }
+        for person in [None, Some("")] {
+            let dir = playing_melee_with("2", person);
+
+            let started = start(&dir);
+
+            assert!(!started.idle, "{person:?}");
+            assert_eq!(
+                started.save.map(|save| save.folder).as_deref(),
+                Some("neuve")
+            );
+        }
+    }
+
+    /// Un numéro sans personne utilisable s'arrête avant toute écriture: la
+    /// salle garde le lancement d'Ami tel quel.
+    #[test]
+    fn a_numbered_save_without_a_person_is_not_remembered() {
+        for person in ["", "..."] {
+            let dir = playing_kart_for_ami();
+            let held = Untouched::hold(&dir);
+
+            let launched = super::remember_choice(
+                &library(),
+                1,
+                numbered(true, 3),
+                person,
+                nel3ab_emulator::PadKind::GameCube.into(),
+                dir.path(),
+            );
+
+            assert!(!launched, "{person:?}");
+            still_kart_for_ami(&dir);
+            held.still(
+                &dir,
+                &[super::SAVE_CHOICE, super::SAVE_PERSON, super::CHOICE],
+            );
+        }
+    }
+
+    /// Le jumeau: avec Bo, le numéro est retenu dans le texte de son champ, et
+    /// la nouvelle partie n°3 nomme le dossier de son n°3.
+    #[test]
+    fn a_numbered_save_is_remembered_as_its_field() {
+        let bo = "bo@exemple.invalid";
+        for (choice, text) in [(numbered(true, 3), "2-3"), (numbered(false, 3), "0-3")] {
+            let dir = playing_kart_for_ami();
+
+            assert!(super::remember_choice(
+                &library(),
+                1,
+                choice,
+                bo,
+                nel3ab_emulator::PadKind::GameCube.into(),
+                dir.path(),
+            ));
+
+            assert_eq!(read(&dir, super::SAVE_CHOICE).as_deref(), Some(text));
+            assert_eq!(read(&dir, super::SAVE_PERSON).as_deref(), Some(bo));
+            let request = read(&dir, nel3ab_emulator::personal::NEW_REQUEST);
+            let wanted = matches!(choice, super::SaveChoice::New(_)).then(|| {
+                serde_json::json!({
+                    "game": "Melee.rvz",
+                    "person": nel3ab_emulator::saves::folder_for(choice, Some(bo)).unwrap(),
+                })
+            });
+            assert_eq!(
+                request.map(|text| serde_json::from_str::<serde_json::Value>(&text).unwrap()),
+                wanted,
+                "{text}"
+            );
+        }
+    }
+
+    /// La nouvelle partie n°2, puis un worker relancé pendant qu'on y joue:
+    /// la salle revient sur le n°2, avec sa partie, sans rien ranger.
+    #[test]
+    fn a_restarted_worker_comes_back_on_the_numbered_save() {
+        let root = tempfile::tempdir().unwrap();
+        let game = root.path().join("melee-rvz");
+        let ana = "ana@labo.invalid";
+        let dir = playing_kart_for_ami();
+        assert!(super::remember_choice(
+            &library(),
+            1,
+            numbered(false, 2),
+            ana,
+            nel3ab_emulator::PadKind::GameCube.into(),
+            dir.path(),
+        ));
+        let open = |dir: &tempfile::TempDir| {
+            let started = start(dir);
+            assert!(!started.idle);
+            let save = started.save.unwrap();
+            match nel3ab_emulator::personal::begin(
+                &game,
+                save.choice,
+                started.person.as_deref().unwrap(),
+                dir.path(),
+                "Melee.rvz",
+            )
+            .unwrap()
+            {
+                nel3ab_emulator::personal::Begun::Held(held) => (save.folder, held),
+                other => panic!("{other:?}"),
+            }
+        };
+        let (folder, held) = open(&dir);
+        assert!(folder.ends_with("-s2"), "{folder}");
+        std::fs::write(game.join(&folder).join("progress"), "n2").unwrap();
+        drop(held);
+
+        let (again, _held) = open(&dir);
+
+        assert_eq!(again, folder);
+        assert_eq!(
+            std::fs::read_to_string(game.join(&folder).join("progress")).unwrap(),
+            "n2"
+        );
+        assert!(!game.join("history").exists(), "une partie a été rangée");
+    }
+
+    /// Les formes d'avant les numéros donnent les mêmes fichiers de session et
+    /// les mêmes dossiers qu'avant: `0`, `1` et `2` dans `chosen-save`, la
+    /// demande de partie neuve qui nomme le dossier de `vecteurs`, et ce
+    /// dossier au départ suivant. Un salon d'avant n'envoie qu'elles.
+    #[test]
+    fn the_forms_of_before_give_the_same_session_files_and_folders() {
+        let vectors: serde_json::Value =
+            serde_json::from_str(include_str!("../../emulator/person-key-vectors.json")).unwrap();
+        let logins: Vec<_> = vectors["vecteurs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| Some((v["login"].as_str()?, v["dossier"].as_str()?)))
+            .collect();
+        assert!(logins.len() >= 10);
+        for (login, folder) in logins {
+            for (choice, text, request) in [
+                (NEW_FIRST, "0", true),
+                (RESUME_FIRST, "2", false),
+                (super::SaveChoice::Unlocked, "1", false),
+            ] {
+                let dir = playing_kart_for_ami();
+
+                assert!(super::remember_choice(
+                    &library(),
+                    1,
+                    choice,
+                    login,
+                    nel3ab_emulator::PadKind::GameCube.into(),
+                    dir.path(),
+                ));
+
+                assert_eq!(read(&dir, super::SAVE_CHOICE).as_deref(), Some(text));
+                let named = read(&dir, nel3ab_emulator::personal::NEW_REQUEST).map(|text| {
+                    serde_json::from_str::<serde_json::Value>(&text).unwrap()["person"].clone()
+                });
+                assert_eq!(named, request.then(|| serde_json::json!(folder)), "{login}");
+                let opened = start(&dir).save.map(|save| save.folder);
+                let wanted = if text == "1" { "debloquee" } else { folder };
+                assert_eq!(opened.as_deref(), Some(wanted), "{login} {text}");
+            }
+        }
+    }
+
+    /// La ligne du n°1 des vecteurs partagés, lue par le port de contrôle puis
+    /// retenue: les fichiers de session d'avant les numéros, octet pour octet.
+    #[test]
+    fn the_first_save_line_of_the_vectors_writes_the_session_of_before() {
+        let vectors: serde_json::Value =
+            serde_json::from_str(include_str!("../../protocol/save-field-vectors.json")).unwrap();
+        let line = &vectors["lignes"][2];
+        assert_eq!(line["numero"], 1);
+        let Some(nel3ab_transport::control::Order::Launch { choice, .. }) =
+            nel3ab_transport::control::parse(line["texte"].as_str().unwrap())
+        else {
+            panic!("la ligne du n°1 n'est pas lue");
+        };
+        let dir = playing_kart_for_ami();
+        let index = library()
+            .iter()
+            .position(|rom| rom.file == line["cle"])
+            .unwrap();
+
+        assert!(super::remember_choice(
+            &library(),
+            index,
+            choice.save,
+            &choice.person,
+            nel3ab_emulator::PadKind::GameCube.into(),
+            dir.path(),
+        ));
+
+        assert_eq!(read(&dir, super::SAVE_CHOICE).as_deref(), Some("0"));
+        assert_eq!(read(&dir, super::CHOICE).as_deref(), line["cle"].as_str());
+        assert_eq!(
+            read(&dir, super::SAVE_PERSON).as_deref(),
+            line["personne"].as_str()
         );
     }
 
@@ -3119,7 +3518,10 @@ mod tests {
         let started =
             super::starting_game(dir.path(), Path::new("/jeux/usual.rvz"), &library()).unwrap();
 
-        assert_eq!(started, (false, PathBuf::from("/jeux/Melee.rvz")));
+        assert_eq!(
+            (started.idle, started.rom),
+            (false, PathBuf::from("/jeux/Melee.rvz"))
+        );
     }
 
     /// Les jumeaux: sans ordre, ou pour un jeu parti, la salle arrive sur son
@@ -3133,7 +3535,7 @@ mod tests {
                 super::starting_game(dir.path(), Path::new("/jeux/usual.rvz"), &library()).unwrap();
 
             assert_eq!(
-                started,
+                (started.idle, started.rom),
                 (true, PathBuf::from("/jeux/Kart.rvz")),
                 "{order:?}"
             );
@@ -3149,7 +3551,10 @@ mod tests {
         let started =
             super::starting_game(dir.path(), Path::new("/jeux/usual.rvz"), &library()).unwrap();
 
-        assert_eq!(started, (true, PathBuf::from("/jeux/usual.rvz")));
+        assert_eq!(
+            (started.idle, started.rom),
+            (true, PathBuf::from("/jeux/usual.rvz"))
+        );
     }
 
     /// Le dossier de session est monté en écriture dans le conteneur (ADR
@@ -3263,6 +3668,7 @@ mod tests {
         std::thread::spawn(move || {
             let _ = done.send(
                 super::starting_game(&dir, Path::new("/jeux/usual.rvz"), &library())
+                    .map(|started| (started.idle, started.rom))
                     .map_err(|error| error.to_string()),
             );
         });
@@ -3271,7 +3677,7 @@ mod tests {
             .expect("le démarrage reste bloqué sur un tube");
         assert_eq!(started.unwrap(), (false, PathBuf::from("/jeux/Melee.rvz")));
         assert_eq!(super::chosen_person(&session), None);
-        assert_eq!(super::chosen_slot(&session), super::saves::Slot::Fresh);
+        assert_eq!(chosen(&session), Some(NEW_FIRST));
     }
 
     /// Sans ordre, rien ne bouge: la salle reste sur son menu.

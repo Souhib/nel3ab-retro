@@ -1039,15 +1039,18 @@ impl BrowserServer {
             Some("les quatre attributions ont changé depuis la vérification du salon")
         } else if !self.may_decide(seat) {
             Some("cette place n'a pas le droit de changer le jeu")
-        // TROIS emplacements, pas deux. Cette garde était restée à `> 1` quand
-        // tout le reste du chemin acceptait le personnel: l'analyseur de la
-        // ligne de contrôle, le plan de contrôle, `Slot::from_code` et
-        // `folder_for`, qui compose `joueur-<clé>` depuis le 12 septembre 2026.
         } else if game.is_none() {
             Some("ce jeu n'est pas dans la bibliothèque de cette salle")
-        } else if choice.save > 2 {
-            Some("cet emplacement de sauvegarde n'existe pas")
-        } else if choice.save == 1 && !game.is_some_and(|index| self.unlocked_save_available(index))
+        // Le code d'emplacement est un `SaveChoice` depuis le 8 décembre 2026:
+        // un code inconnu ne s'écrit plus, et la garde `save > 2` d'ici, qui
+        // était restée à `> 1` en septembre quand tout le reste du chemin
+        // acceptait le personnel, a disparu dans le type. Reste ce que le type
+        // ne peut pas dire, parce que la personne voyage à part: un numéro de
+        // 2 à 99 sans personne n'a pas de dossier.
+        } else if choice.save.needs_person() && choice.person.is_empty() {
+            Some("un numéro de sauvegarde sans personne")
+        } else if choice.save == nel3ab_protocol::SaveChoice::Unlocked
+            && !game.is_some_and(|index| self.unlocked_save_available(index))
         {
             Some("aucun import tout débloqué disponible pour ce jeu")
         } else if choice.pads.iter().any(|code| *code > 4) {
@@ -1058,7 +1061,7 @@ impl BrowserServer {
         if let Some(pourquoi) = refus {
             tracing::warn!(
                 seat = seat.get(),
-                save = choice.save,
+                save = %choice.save,
                 reason = pourquoi,
                 "lancement refusé"
             );
@@ -2051,7 +2054,7 @@ mod tests {
             2,
             crate::control::PreparedLaunch {
                 game: crate::control::GameRef::Position(2),
-                save: 1,
+                save: nel3ab_protocol::SaveChoice::Unlocked,
                 pads: [0, 1, 3, 2],
                 expected: server.seat_receipts(),
                 person: String::new(),
@@ -2079,7 +2082,7 @@ mod tests {
         server.acted.lock().unwrap()[0] = Some(Instant::now());
         let choice = crate::control::PreparedLaunch {
             game: crate::control::GameRef::Position(2),
-            save: 1,
+            save: nel3ab_protocol::SaveChoice::Unlocked,
             pads: [0, 1, 3, 2],
             expected: server.seat_receipts(),
             person: String::new(),
@@ -2125,7 +2128,7 @@ mod tests {
         server.acted.lock().unwrap()[0] = Some(Instant::now());
         let personnelle = crate::control::PreparedLaunch {
             game: crate::control::GameRef::Position(2),
-            save: 2,
+            save: nel3ab_protocol::SaveChoice::Resume(nel3ab_protocol::SaveNumber::FIRST),
             pads: [0, 0, 0, 0],
             expected: server.seat_receipts(),
             person: "souhib".to_owned(),
@@ -2136,19 +2139,52 @@ mod tests {
         );
         assert_eq!(server.take_prepared_launch(), Some((2, personnelle)));
 
-        // Le jumeau négatif, sans lequel un plafond levé trop haut passerait:
-        // un quatrième emplacement n'existe pas.
-        let inconnu = crate::control::PreparedLaunch {
+        // Le jumeau négatif d'avant, « un quatrième emplacement n'existe
+        // pas », est le type `SaveChoice` lui-même depuis le 8 décembre 2026:
+        // un code 3 ne s'y écrit pas (essayé dans le protocole).
+    }
+
+    /// Un numéro de 2 à 99 sans personne est refusé ici aussi, et pas
+    /// seulement sur la ligne: une garde oubliée plus loin sur le chemin a
+    /// refusé le code 2 en silence en septembre 2026. Le jumeau: le même
+    /// numéro, avec une personne, passe.
+    #[test]
+    fn a_numbered_save_needs_a_person_here_too() {
+        let server = detached(vec![]);
+        *server.seats.lock().unwrap() = [Some(11), None, None, None];
+        let one = PlayerSlot::new(1).unwrap();
+        *server.owner.lock().unwrap() = Some(one);
+        server.acted.lock().unwrap()[0] = Some(Instant::now());
+        let third = nel3ab_protocol::SaveNumber::new(3).unwrap();
+        let launch = |save, person: &str| crate::control::PreparedLaunch {
             game: crate::control::GameRef::Position(2),
-            save: 3,
+            save,
             pads: [0, 0, 0, 0],
             expected: server.seat_receipts(),
-            person: String::new(),
+            person: person.to_owned(),
         };
-        assert!(
-            !server.prepare_launch(one, &crate::control::receipt(11), inconnu),
-            "un emplacement qui n'existe pas a été accepté"
+        for save in [
+            nel3ab_protocol::SaveChoice::Resume(third),
+            nel3ab_protocol::SaveChoice::New(third),
+        ] {
+            assert!(
+                !server.prepare_launch(one, &crate::control::receipt(11), launch(save, "")),
+                "{save} accepté sans personne"
+            );
+            assert!(server.take_prepared_launch().is_none());
+            let named = launch(save, "ana@labo.invalid");
+            assert!(
+                server.prepare_launch(one, &crate::control::receipt(11), named.clone()),
+                "{save} refusé avec sa personne"
+            );
+            assert_eq!(server.take_prepared_launch(), Some((2, named)));
+        }
+        // Le n°1 sans personne passe, comme avant les numéros.
+        let first = launch(
+            nel3ab_protocol::SaveChoice::New(nel3ab_protocol::SaveNumber::FIRST),
+            "",
         );
+        assert!(server.prepare_launch(one, &crate::control::receipt(11), first));
     }
 
     #[test]

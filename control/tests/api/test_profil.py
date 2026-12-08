@@ -2219,3 +2219,21 @@ async def test_la_page_verifie_avant_d_envoyer_pour_le_confort(
         renommer={"id": "2" * 16, "nom": "😀" * 32},
     )
     assert trente_deux["renommages"] == [{"id": "2" * 16, "nom": "😀" * 32}]
+
+
+async def test_renommer_hors_d_une_page_du_salon_est_refuse(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """La garde d'origine posée sur toute l'application vaut pour le renommage:
+    sans `Origin`, ou d'une autre origine, 403, et rien n'est écrit. Le jumeau,
+    l'origine du salon, est dans les essais du renommage."""
+    numerotee(settings, ALICE["Tailscale-User-Login"], "melee-iso", 2, 1_796_000_000)
+    (vue,) = await liste(client, numeros="1")
+    for origine in ({"Origin": ""}, {"Origin": "https://ailleurs.example"}):
+        reponse = await client.put(
+            "/api/me/sauvegardes/nom",
+            json={"id": vue["id"], "nom": "Volé"},
+            headers={**ALICE, **origine},
+        )
+        assert reponse.status_code == 403, reponse.text
+    assert not settings.noms_sauvegardes_file.exists()

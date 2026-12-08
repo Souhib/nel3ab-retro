@@ -1,24 +1,50 @@
 /**
- * La liste d'un salon qui numérote les sauvegardes (contrats des sauvegardes
- * multiples, §3.1), pour les essais de la page, en attendant celle que le
- * salon écrira lui-même.
+ * La liste du salon sous ses deux formes, pour les essais de la page.
  *
- * Chaque entrée part d'une entrée de la VRAIE réponse du salon d'aujourd'hui
- * (`emplacements-salon.json`, écrit par `control/tests/api/test_profil.py`)
- * et y ajoute les quatre champs nouveaux : `numero`, `nom`, `nom_par_defaut`
- * et `id`. Les autres champs gardent donc la forme du salon. À l'intégration,
- * le salon réécrit ce fichier avec le scénario du §3.11 : les essais qui
- * lisent ces réponses passeront sur le sien, et celui-ci partira.
+ * `emplacements-salon.json` est la réponse que le VRAI salon écrit
+ * (`control/tests/api/test_profil.py`, lue avec `numeros=1`) : le scénario
+ * d'Alice du §3.11 des contrats des sauvegardes multiples. `NUMEROTEES` est ce
+ * fichier tel quel ; aucun essai ne le recompose.
+ *
+ * `AVANT` est la réponse d'un salon d'avant les numéros (ADR D83) : les seules
+ * entrées n°1, sans les quatre champs nouveaux (`numero`, `nom`,
+ * `nom_par_defaut`, `id`). Ce n'est pas une forme inventée : le 8 décembre
+ * 2026, à l'intégration, elle était égale, en JSON lu, au fichier que le salon
+ * d'avant écrivait sur le même scénario (`git show 11c44e2:` de ce fichier).
+ * La page rencontre les deux salons (§3.10) : un onglet resté ouvert, ou un
+ * salon remis en arrière.
+ *
+ * `numerotee` compose une entrée de plus, pour les cas que le scénario du
+ * salon ne montre pas (le plafond, un nom piégé, une entrée mal formée).
  */
 import emplacements from "./emplacements-salon.json";
 
 export type Entree = (typeof emplacements)[number];
 
+/** Une entrée d'un salon d'avant les numéros. */
+export type Avant = Omit<Entree, "numero" | "nom" | "nom_par_defaut" | "id">;
+
+/** La réponse du salon d'aujourd'hui, lue avec `numeros=1`. */
+export const NUMEROTEES: readonly Entree[] = emplacements;
+
+/** La réponse d'un salon d'avant, tirée de la même réponse. */
+export const AVANT: readonly Avant[] = emplacements
+  .filter((entree) => entree.numero === 1)
+  .map(({ numero: _n, nom: _nom, nom_par_defaut: _defaut, id: _id, ...reste }) => reste);
+
+export const [TENNIS, GAME, MARIO_PARTY, NON_RELIEE, MELEE] = AVANT as [
+  Avant,
+  Avant,
+  Avant,
+  Avant,
+  Avant,
+];
+
 /** Une entrée du salon qui numérote : le n°`numero` du jeu de `entree`,
  * nommé `nom` (ou sans nom), écrit à `derniere_ecriture`. L'`id` est fait du
  * numéro, 16 chiffres hexadécimaux : la page ne le lit pas. */
 export const numerotee = (
-  entree: Entree,
+  entree: Avant,
   numero: number,
   nom: string | null,
   derniere_ecriture: string | null = entree.sauvegarde.derniere_ecriture,
@@ -30,25 +56,3 @@ export const numerotee = (
   id: numero.toString(16).padStart(16, "0"),
   sauvegarde: { ...entree.sauvegarde, derniere_ecriture },
 });
-
-export const [TENNIS, GAME, MARIO_PARTY, NON_RELIEE, MELEE] = emplacements as [
-  Entree,
-  Entree,
-  Entree,
-  Entree,
-  Entree,
-];
-
-/** Le scénario d'Alice du §3.11 : Tennis n°3 « Run 100 % », écrit le
- * 7 décembre, puis son n°1 ; Melee n°2 sans nom, écrit le 3 décembre, et son
- * n°1 encore vide, rangé en dernier. L'ordre est celui du salon (la dernière
- * écriture d'abord, une vide en dernier, puis le plus grand numéro). */
-export const NUMEROTEES = [
-  numerotee(TENNIS, 3, "Run 100 %", "2026-12-07T20:00:00Z"),
-  numerotee(TENNIS, 1, null),
-  numerotee(GAME, 1, null),
-  numerotee(MARIO_PARTY, 1, null),
-  numerotee(MELEE, 2, null, "2026-12-03T20:00:00Z"),
-  numerotee(NON_RELIEE, 1, null),
-  numerotee(MELEE, 1, null),
-];

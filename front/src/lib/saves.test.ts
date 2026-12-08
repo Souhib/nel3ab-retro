@@ -12,8 +12,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import emplacements from "../test/emplacements-salon.json";
-import { MELEE, NUMEROTEES, TENNIS, numerotee } from "../test/salon-numerote";
+import { AVANT, MELEE, NUMEROTEES, TENNIS, numerotee } from "../test/salon-numerote";
 import { premierChoix } from "./menu";
 import { MA_SAUVEGARDE, MES_SAUVEGARDES, NOUVELLE_PARTIE } from "./mots";
 import {
@@ -131,6 +130,17 @@ it("ne nomme jamais la GameCube pour un appareil qu'elle ne connaît pas", () =>
   expect(padLabel(3)).toBe("Wiimote seule");
 });
 
+/** Un numéro lu, et les lignes numérotées attendues d'un jeu. */
+const n = (x: number) => numeroLu(x)!;
+const miennes = (
+  sauvegardes: readonly Numerotee[],
+): Extract<Personnelles, { etat: "numerotees" }> => ({ etat: "numerotees", sauvegardes });
+const une = (numero: number, nom: string, quand: string | null = null): Numerotee => ({
+  numero: n(numero),
+  nom,
+  derniereEcriture: quand,
+});
+
 describe("« ma sauvegarde » d'après la liste du salon (ADR D83)", () => {
   /** Le 7 décembre 2026 à 10 h, à l'heure de l'appareil. */
   const MAINTENANT = new Date(2026, 11, 7, 10, 0);
@@ -139,6 +149,13 @@ describe("« ma sauvegarde » d'après la liste du salon (ADR D83)", () => {
     etat: "lues",
     sauvegardes: [{ derniereEcriture: quand }],
   });
+  /** La réponse du salon sous ses deux formes : celle d'un salon d'avant les
+   * numéros (ADR D83), puis la VRAIE réponse d'aujourd'hui, numérotée. La
+   * page relie les deux par la même règle (`ranger`). */
+  const DEUX_FORMES = [
+    ["un salon d'avant", AVANT, "lues"],
+    ["le salon qui numérote", NUMEROTEES, "numerotees"],
+  ] as const;
   const ligne = (perso: Personnelles | null) =>
     launchPicks(perso, false, MAINTENANT).find((pick) => pick.id === String(PERSONAL));
 
@@ -222,25 +239,49 @@ describe("« ma sauvegarde » d'après la liste du salon (ADR D83)", () => {
 
   it("relie chaque sauvegarde de la VRAIE réponse du salon à ses jeux, par leur clé", async () => {
     // `emplacements-salon.json` est écrit par le salon lui-même
-    // (`control/tests/api/test_profil.py`, `test_la_page_lit_la_reponse_du_vrai_salon`).
-    const fetcher = servir(emplacements);
+    // (`control/tests/api/test_profil.py`, `test_la_page_lit_la_reponse_du_vrai_salon`),
+    // numéroté depuis le 8 décembre 2026 (sauvegardes multiples).
+    const fetcher = servir(NUMEROTEES);
     const mes = await readMine();
     // La liste stricte : le salon refuse une liste qu'il sait incomplète.
-    // Numérotée depuis le 8 décembre 2026 (sauvegardes multiples).
     expect(new URL(MA_LISTE, "http://salle.invalid").searchParams.get("strict")).toBe("1");
     expect(fetcher).toHaveBeenCalledWith(MA_LISTE, expect.objectContaining({ cache: "no-store" }));
+    // Un titre Switch en deux formats : le worker reprend le même dossier,
+    // donc les mêmes sauvegardes.
+    const tennis = miennes([
+      une(3, "Run 100 %", "2026-12-07T20:00:00Z"),
+      une(1, "Sauvegarde 1", "2026-12-06T20:00:00Z"),
+    ]);
+    expect(personnellesDuJeu(mes, "Tennis.nsp", "switch")).toEqual(tennis);
+    expect(personnellesDuJeu(mes, "Tennis.xci", "switch")).toEqual(tennis);
+    // Le n°1 de Melee existe, vide.
+    expect(personnellesDuJeu(mes, "Melee.iso", "gc")).toEqual(
+      miennes([une(2, "Sauvegarde 2", "2026-12-03T20:00:00Z"), une(1, "Sauvegarde 1")]),
+    );
+    // Le jumeau : un AUTRE jeu, alors que d'autres en ont une.
+    expect(personnellesDuJeu(mes, "Smash.xci", "switch")).toEqual(miennes([]));
+    // La sauvegarde non reliée ne compte pour aucun jeu.
+    expect(mes.etat === "numerotees" && [...mes.parCle.keys()].sort()).toEqual([
+      "Game.iso",
+      "Mario Party.iso",
+      "Melee.iso",
+      "Tennis.nsp",
+      "Tennis.xci",
+      "mario party.iso",
+    ]);
+  });
+
+  it("le jumeau : la même réponse, d'un salon d'avant, se relie en une sauvegarde par jeu", async () => {
+    servir(AVANT);
+    const mes = await readMine();
     const date = "2026-12-06T20:00:00Z";
-    // Un titre Switch en deux formats : le worker reprend le même dossier.
     expect(personnellesDuJeu(mes, "Tennis.nsp", "switch")).toEqual(lue(date));
     expect(personnellesDuJeu(mes, "Tennis.xci", "switch")).toEqual(lue(date));
-    // Le dossier existe, vide.
     expect(personnellesDuJeu(mes, "Melee.iso", "gc")).toEqual(lue(null));
-    // Le jumeau : un AUTRE jeu, alors que d'autres en ont une.
     expect(personnellesDuJeu(mes, "Smash.xci", "switch")).toEqual({
       etat: "lues",
       sauvegardes: [],
     });
-    // La sauvegarde non reliée ne compte pour aucun jeu.
     expect(mes.etat === "lues" && [...mes.parCle.keys()].sort()).toEqual([
       "Game.iso",
       "Mario Party.iso",
@@ -257,20 +298,28 @@ describe("« ma sauvegarde » d'après la liste du salon (ADR D83)", () => {
     // porte « Game.iso » dans ses `cles` ; le worker la reprendrait pour un
     // disque GameCube ou Wii de ce nom, jamais pour le disque PS2, et le salon
     // refuserait la reprise PS2 (`presence` : absente).
-    servir(emplacements);
-    const mes = await readMine();
+    const date = "2026-12-05T20:00:00Z";
+    servir(AVANT);
+    let mes = await readMine();
     expect(personnellesDuJeu(mes, "Game.iso", "ps2")).toEqual({ etat: "lues", sauvegardes: [] });
     // Le jumeau : la même clé sur une console Dolphin la retrouve.
-    expect(personnellesDuJeu(mes, "Game.iso", "gc")).toEqual(lue("2026-12-05T20:00:00Z"));
+    expect(personnellesDuJeu(mes, "Game.iso", "gc")).toEqual(lue(date));
+    // La même règle sur la réponse numérotée.
+    servir(NUMEROTEES);
+    mes = await readMine();
+    expect(personnellesDuJeu(mes, "Game.iso", "ps2")).toEqual(miennes([]));
+    expect(personnellesDuJeu(mes, "Game.iso", "gc")).toEqual(
+      miennes([une(1, "Sauvegarde 1", date)]),
+    );
   });
 
   it("la GameCube et la Wii partagent le dossier Dolphin : une sauvegarde dite Wii vaut pour le disque GameCube", async () => {
     // Deux fichiers qui se nettoient pareil mènent au même dossier ; le salon
     // dit la console du dernier lu (Wii). Comparer les codes de console
     // aurait dit « aucune » au disque GameCube, qui a cette sauvegarde.
-    servir(emplacements);
-    const mes = await readMine();
     const date = "2026-12-04T20:00:00Z";
+    servir(AVANT);
+    let mes = await readMine();
     expect(personnellesDuJeu(mes, "Mario Party.iso", "gc")).toEqual(lue(date));
     expect(personnellesDuJeu(mes, "mario party.iso", "wii")).toEqual(lue(date));
     // Le jumeau : pas une console d'adaptateur, qui a sa propre racine.
@@ -278,10 +327,17 @@ describe("« ma sauvegarde » d'après la liste du salon (ADR D83)", () => {
       etat: "lues",
       sauvegardes: [],
     });
+    // La même règle sur la réponse numérotée.
+    servir(NUMEROTEES);
+    mes = await readMine();
+    const mario = miennes([une(1, "Sauvegarde 1", date)]);
+    expect(personnellesDuJeu(mes, "Mario Party.iso", "gc")).toEqual(mario);
+    expect(personnellesDuJeu(mes, "mario party.iso", "wii")).toEqual(mario);
+    expect(personnellesDuJeu(mes, "Tennis.xci", "switch2")).toEqual(miennes([]));
   });
 
   it("un salon d'avant, sans `cles`, relie par `cle` seule", async () => {
-    servir(emplacements.map(({ cles: _cles, ...reste }) => reste));
+    servir(AVANT.map(({ cles: _cles, ...reste }) => reste));
     const mes = await readMine();
     expect(personnellesDuJeu(mes, "Tennis.xci", "switch")).toEqual(lue("2026-12-06T20:00:00Z"));
     expect(personnellesDuJeu(mes, "Tennis.nsp", "switch")).toEqual({
@@ -308,10 +364,11 @@ describe("« ma sauvegarde » d'après la liste du salon (ADR D83)", () => {
 
   it("une liste qui ne répond pas, ou pas comme une liste, est muette en entier", async () => {
     for (const [corps, status] of [
-      [emplacements, 401],
-      [emplacements, 502],
+      [NUMEROTEES, 401],
+      [NUMEROTEES, 502],
       [{ detail: "inconnu" }, 200],
-      [[...emplacements, { cle: 3, sauvegarde: { derniere_ecriture: null } }], 200],
+      [[...AVANT, { cle: 3, sauvegarde: { derniere_ecriture: null } }], 200],
+      [[...NUMEROTEES, { cle: 3, sauvegarde: { derniere_ecriture: null } }], 200],
       [[{ cle: "a.iso" }], 200],
       [[{ cle: "a.iso", cles: [1], sauvegarde: { derniere_ecriture: null } }], 200],
       // Sans la console, la page ne sait pas à quel dossier la relier.
@@ -332,11 +389,13 @@ describe("« ma sauvegarde » d'après la liste du salon (ADR D83)", () => {
   });
 
   it("un jeu sans clé ne se relie à rien, et c'est sa raison, pas une liste muette", async () => {
-    servir(emplacements);
-    const mes = await readMine();
-    expect(mes.etat).toBe("lues");
-    expect(personnellesDuJeu(mes, null, "gc")).toEqual({ etat: "sansCle" });
-    expect(personnellesDuJeu(mes, undefined, "switch")).toEqual({ etat: "sansCle" });
+    for (const [forme, corps, etat] of DEUX_FORMES) {
+      servir(corps);
+      const mes = await readMine();
+      expect(mes.etat, forme).toBe(etat);
+      expect(personnellesDuJeu(mes, null, "gc"), forme).toEqual({ etat: "sansCle" });
+      expect(personnellesDuJeu(mes, undefined, "switch"), forme).toEqual({ etat: "sansCle" });
+    }
   });
 
   it("une liste qui ne répond pas à temps devient muette, pas avant", async () => {
@@ -366,20 +425,11 @@ describe("« ma sauvegarde » d'après la liste du salon (ADR D83)", () => {
 describe("les sauvegardes numérotées (sauvegardes multiples, 8 décembre 2026)", () => {
   /** Le 8 décembre 2026 à 10 h, à l'heure de l'appareil. */
   const MAINTENANT = new Date(2026, 11, 8, 10, 0);
-  const n = (x: number) => numeroLu(x)!;
   const servir = (corps: unknown, status = 200) => {
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(corps), { status }));
     vi.stubGlobal("fetch", fetcher);
     return fetcher;
   };
-  const miennes = (
-    sauvegardes: readonly Numerotee[],
-  ): Extract<Personnelles, { etat: "numerotees" }> => ({ etat: "numerotees", sauvegardes });
-  const une = (numero: number, nom: string, quand: string | null = null): Numerotee => ({
-    numero: n(numero),
-    nom,
-    derniereEcriture: quand,
-  });
 
   it("lit l'adresse avec `numeros=1` : sans lui, le salon ne rend que les n°1", async () => {
     // Le salon nouveau, lu sans `numeros`, rend une liste de n°1 seulement
@@ -416,7 +466,7 @@ describe("les sauvegardes numérotées (sauvegardes multiples, 8 décembre 2026)
   });
 
   it("le jumeau : une liste sans numéro reste une liste d'avant (ADR D83)", async () => {
-    servir(emplacements);
+    servir(AVANT);
     const mes = await readMine();
     expect(mes.etat).toBe("lues");
     expect(personnellesDuJeu(mes, "Tennis.xci", "switch")).toEqual({

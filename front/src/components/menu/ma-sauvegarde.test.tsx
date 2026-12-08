@@ -2,7 +2,9 @@
  * « ma sauvegarde » de bout en bout dans la page (ADR D83) : le crochet qui
  * lit `/saves`, l'identité et la liste du salon, la fiche d'un jeu, et le
  * rayonnage qui l'ouvre, tous réels. Seul `fetch` est remplacé, et il sert la
- * réponse que le VRAI salon écrit (`test/emplacements-salon.json`).
+ * réponse que le VRAI salon écrit (`test/emplacements-salon.json`, numérotée
+ * depuis le 8 décembre 2026), ou, quand l'essai le dit, celle d'un salon
+ * d'avant les numéros (`AVANT`, tirée du même fichier).
  *
  * Les essais de `launchPicks` et de `ficheDuJeu` tiennent les règles ; ceux-ci
  * tiennent le câblage (règle « Mutate the wiring » de CLAUDE.md) : une clé de
@@ -17,8 +19,7 @@ import type { Game } from "../../client";
 import { moment } from "../../lib/bibliotheque";
 import { ME_KEY } from "../../lib/me";
 import { MA_SAUVEGARDE, MES_SAUVEGARDES, NOUVELLE_PARTIE } from "../../lib/mots";
-import emplacements from "../../test/emplacements-salon.json";
-import { NUMEROTEES, TENNIS, numerotee } from "../../test/salon-numerote";
+import { AVANT, NUMEROTEES, TENNIS, numerotee } from "../../test/salon-numerote";
 import { Rayonnage } from "../Rayonnage";
 import { useLectureDesSauvegardes } from "./crochets";
 import { ficheDuJeu, type EntreeJeux } from "./RubriqueJeux";
@@ -63,7 +64,7 @@ const reponse = (corps: unknown, status = 200) =>
  * `racineLue` : le jumeau, la racine lue, la partie dans la liste. */
 const salonSansRacineSwitch = (racineLue: boolean) => (adresse: URL) =>
   racineLue
-    ? reponse(emplacements)
+    ? reponse(NUMEROTEES)
     : adresse.searchParams.get("strict") === "1"
       ? reponse(
           {
@@ -72,7 +73,7 @@ const salonSansRacineSwitch = (racineLue: boolean) => (adresse: URL) =>
           },
           503,
         )
-      : reponse(emplacements.filter((une) => une.console.code !== "switch"));
+      : reponse(NUMEROTEES.filter((une) => une.console.code !== "switch"));
 
 function Salle({ login, lancerJeu }: { login: string | null; lancerJeu: EntreeJeux["lancerJeu"] }) {
   const { unlockedSaves, checkingIdentity, miennes, relireLaBibliotheque } =
@@ -128,7 +129,9 @@ const lancer = () => fireEvent.click(document.getElementById("ficheJeuAgir")!);
 
 describe("« ma sauvegarde » dans la fiche réelle", () => {
   it("un jeu qui en a une : la ligne datée se coche et lance le code 2", async () => {
-    servir(() => reponse(emplacements));
+    // La ligne « ma sauvegarde » de D83 : celle d'un salon d'avant les
+    // numéros. Celle du salon d'aujourd'hui est dans le bloc numéroté.
+    servir(() => reponse(AVANT));
     const lancerJeu = monter("alice@example.com");
     await ouvrir(0);
     expect(mienne()?.disabled).toBe(false);
@@ -142,7 +145,7 @@ describe("« ma sauvegarde » dans la fiche réelle", () => {
   });
 
   it("le jumeau, un jeu sans sauvegarde : la ligne grisée dit pourquoi, et un clic ne la coche pas", async () => {
-    servir(() => reponse(emplacements));
+    servir(() => reponse(NUMEROTEES));
     const lancerJeu = monter("alice@example.com");
     await ouvrir(1);
     expect(mienne()?.disabled).toBe(true);
@@ -154,7 +157,7 @@ describe("« ma sauvegarde » dans la fiche réelle", () => {
   });
 
   it("un dossier encore vide : la ligne se propose, avec sa note honnête", async () => {
-    servir(() => reponse(emplacements));
+    servir(() => reponse(AVANT));
     monter("alice@example.com");
     await ouvrir(2);
     expect(mienne()?.disabled).toBe(false);
@@ -203,7 +206,7 @@ describe("« ma sauvegarde » dans la fiche réelle", () => {
     // donne à ce moment-là. Le crochet tient quand même sa règle : une liste
     // lue pour Alice ne dit rien des sauvegardes de Benoît.
     let qui = "alice";
-    servir(() => reponse(qui === "alice" ? emplacements : []));
+    servir(() => reponse(qui === "alice" ? NUMEROTEES : []));
     const salle = monter("alice@example.com");
     await ouvrir(0);
     expect(mienne()?.disabled).toBe(false);
@@ -221,7 +224,7 @@ describe("« ma sauvegarde » dans la fiche réelle", () => {
     // /saves a répondu, l'identité est connue : seule la liste manque.
     await act(async () => {});
     expect((document.getElementById("ficheJeuAgir") as HTMLButtonElement).disabled).toBe(true);
-    await act(async () => repondre(new Response(JSON.stringify(emplacements))));
+    await act(async () => repondre(new Response(JSON.stringify(NUMEROTEES))));
     await waitFor(() =>
       expect((document.getElementById("ficheJeuAgir") as HTMLButtonElement).disabled).toBe(false),
     );
@@ -229,7 +232,7 @@ describe("« ma sauvegarde » dans la fiche réelle", () => {
   });
 
   it("sans identité : la liste n'est pas demandée, et rien ne change", async () => {
-    const appels = servir(() => reponse(emplacements));
+    const appels = servir(() => reponse(NUMEROTEES));
     monter(null);
     await ouvrir(0);
     expect(mienne()).toBeNull();
@@ -238,7 +241,7 @@ describe("« ma sauvegarde » dans la fiche réelle", () => {
   });
 
   it("le jumeau : avec une identité, chaque ouverture d'une fiche relit la liste", async () => {
-    const appels = servir(() => reponse(emplacements));
+    const appels = servir(() => reponse(NUMEROTEES));
     monter("alice@example.com");
     await ouvrir(0);
     const avant = appels.filter((c) => c === "/api/me/sauvegardes").length;
@@ -289,6 +292,18 @@ describe("tes sauvegardes numérotées dans la fiche réelle (sauvegardes multip
     expect(lancerJeu).toHaveBeenLastCalledWith(LIBRARY[0], { save: 2, numero: 1 });
   });
 
+  it("un dossier encore vide, au salon qui numérote : sa ligne le dit, et l'écrite garde sa date", async () => {
+    servir(salonNouveau(NUMEROTEES));
+    monter("alice@example.com");
+    await ouvrir(2);
+    expect(lignes()).toEqual(["0", "2-2", "2"]);
+    expect(radio("2")?.disabled).toBe(false);
+    expect(radio("2")?.closest("label")?.textContent).toContain(MES_SAUVEGARDES.vide);
+    const quand = moment("2026-12-03T20:00:00Z", MAINTENANT());
+    expect(quand).not.toBeNull();
+    expect(radio("2-2")?.closest("label")?.textContent).toContain(MES_SAUVEGARDES.ecrite(quand!));
+  });
+
   it("un nom choisi est du texte, jamais du HTML", async () => {
     const piege = "<b>x</b><img src=x onerror=alert(1)>";
     servir(() => reponse([numerotee(TENNIS, 3, piege), numerotee(TENNIS, 1, null)]));
@@ -328,7 +343,7 @@ describe("tes sauvegardes numérotées dans la fiche réelle (sauvegardes multip
 
   it("face à un salon d'avant, la fiche de D83 : « ma sauvegarde », sans numéro", async () => {
     // Un salon d'avant ignore `numeros` et rend sa liste sans numéro.
-    servir(() => reponse(emplacements));
+    servir(() => reponse(AVANT));
     const lancerJeu = monter("alice@example.com");
     await ouvrir(0);
     expect(lignes()).toEqual(["0", "2"]);

@@ -40,7 +40,7 @@ export function useLectureDesSauvegardes(
      (B6a, 24 novembre 2026). */
   const bibliotheque = menu || idle;
   const checkingIdentity = useMenuIdentity(bibliotheque);
-  const lire = bibliotheque || preparationAMoi;
+  const aLire = bibliotheque || preparationAMoi;
   /* Et elles se RELISENT à chaque ouverture du menu et de chaque fiche du
      rayonnage. Au repos, le rayonnage reste à l'écran : lues une fois à
      l'arrivée, elles proposaient encore une sauvegarde débloquée dont le
@@ -54,7 +54,7 @@ export function useLectureDesSauvegardes(
     setRelecture((n) => n + 1);
     relireIdentite();
   };
-  const cleDesSauvegardes = lire
+  const cleDesSauvegardes = aLire
     ? `${menu ? "menu" : idle ? "repos" : "preparation"}:${relecture}`
     : null;
   const [sauvegardesLues, setSauvegardesLues] = useState<{

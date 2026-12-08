@@ -490,9 +490,20 @@ fn say_why_not(begun: &nel3ab_emulator::personal::Begun, choice: SaveChoice) {
 /// sorte que tout ce que le jeu écrit y atterrisse directement. Voir
 /// [`nel3ab_emulator::saves`].
 ///
+/// Un jeu Wii sur une sauvegarde personnelle reçoit plutôt sa propre NAND,
+/// dans l'emplacement: le réglage rendu ici, que l'appelant passe à Dolphin
+/// (voir [`nel3ab_emulator::nand`]). Un lien vers le montage de la personne
+/// mettait `/tmp` et les données du titre sur deux montages, et aucune partie
+/// Wii personnelle ne s'écrivait (EXDEV, 8 décembre 2026).
+///
 /// Un échec est tracé et n'arrête pas la salle: on jouera alors sur ce que
 /// Dolphin trouve, ce qui est moins bien mais reste une salle qui marche.
-fn prepare_saves(session_dir: &Path, rom: &Path, disc: &nel3ab_emulator::Disc, save: &ChosenSave) {
+fn prepare_saves(
+    session_dir: &Path,
+    rom: &Path,
+    disc: &nel3ab_emulator::Disc,
+    save: &ChosenSave,
+) -> Option<nel3ab_emulator::ConfigOverride> {
     let file = rom
         .file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
@@ -509,20 +520,35 @@ fn prepare_saves(session_dir: &Path, rom: &Path, disc: &nel3ab_emulator::Disc, s
     // lequel, et un disque muet retombe sur la carte: c'est ce qu'on faisait
     // avant de savoir poser la question, et ça ne casse rien pour un jeu Wii
     // dont la partie ira simplement dans la console sans passer par nous.
-    let posed = match (disc.console, disc.title.as_deref()) {
-        (nel3ab_emulator::Console::Wii, Some(title)) => {
-            saves::point_nand_at(session_dir, title, &dir)
+    //
+    // Une sauvegarde personnelle est montée à part (`personal::mount`). Pour un
+    // jeu Wii, la NAND entière la suit: le titre n'y sert pas, donc un disque
+    // muet y a aussi sa partie.
+    let personal = save.folder.starts_with("joueur-");
+    let posed = match (disc.console, disc.title.as_deref(), personal) {
+        (nel3ab_emulator::Console::Wii, _, true) => {
+            nel3ab_emulator::nand::root_override(&dir).map(Some)
         }
-        _ => saves::point_card_at(session_dir, &dir),
+        (nel3ab_emulator::Console::Wii, Some(title), false) => {
+            saves::point_nand_at(session_dir, title, &dir).map(|()| None)
+        }
+        _ => saves::point_card_at(session_dir, &dir).map(|()| None),
     };
     match posed {
-        Ok(()) => tracing::info!(
-            slot = save.folder,
-            choice = %save.choice,
-            path = %dir.display(),
-            "les sauvegardes de ce jeu sont en place"
-        ),
-        Err(error) => tracing::warn!(%error, "les sauvegardes n'ont pas pu être préparées"),
+        Ok(nand) => {
+            tracing::info!(
+                slot = save.folder,
+                choice = %save.choice,
+                path = %dir.display(),
+                nand = nand.is_some(),
+                "les sauvegardes de ce jeu sont en place"
+            );
+            nand
+        }
+        Err(error) => {
+            tracing::warn!(%error, "les sauvegardes n'ont pas pu être préparées");
+            None
+        }
     }
 }
 
@@ -1448,7 +1474,7 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
             .context("ROM filename missing")?
             .to_string_lossy();
         let game = settings.personal_save_root.join(saves::key(&file));
-        let held = match nel3ab_emulator::personal::begin(
+        let mut held = match nel3ab_emulator::personal::begin(
             &game,
             save.choice,
             person.as_deref().unwrap_or_default(),
@@ -1468,12 +1494,14 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
             }
         };
         let local = saves::slot_dir(&settings.session_dir.join(SAVES), &file, &save.folder);
-        nel3ab_emulator::personal::mount(&settings.session_dir, &local, &held)?;
+        // Monté, l'emplacement se range quand il est rendu: déclaré avant la
+        // session de Dolphin, il est rendu après l'arrêt de son conteneur.
+        nel3ab_emulator::personal::mount(&settings.session_dir, &local, &mut held)?;
         Some(held)
     } else {
         None
     };
-    prepare_saves(&settings.session_dir, &rom, &disc, &save);
+    let nand = prepare_saves(&settings.session_dir, &rom, &disc, &save);
 
     // La NAND est balayée AVANT de démarrer l'émulateur.
     //
@@ -1618,6 +1646,9 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
             Err(error) => tracing::warn!(%error, key, "un réglage de carte a été refusé"),
         }
     }
+    // La NAND d'une sauvegarde Wii personnelle, dans son emplacement
+    // (`prepare_saves`).
+    config.overrides.extend(nand);
     config.frame_socket = Some(socket);
     config.startup_timeout = Duration::from_mins(2);
 
@@ -3204,6 +3235,88 @@ mod tests {
     fn on_the_menu(dir: &tempfile::TempDir) -> bool {
         nel3ab_emulator::playback::Playback::read(dir.path()).unwrap()
             == nel3ab_emulator::playback::Playback::Idle
+    }
+
+    /// Une sauvegarde Wii personnelle reçoit sa NAND dans son emplacement, et
+    /// la NAND de la salle n'y mène plus (labo Dolphin du 8 décembre 2026, §3).
+    ///
+    /// Le lien d'avant menait `Wii/title/<haut>/<bas>/data` de la salle au
+    /// montage de la personne: `/tmp` et les données sur deux montages, et le
+    /// renommage du jeu refusé (EXDEV). Les jumeaux: la partie neuve d'un jeu
+    /// Wii garde ce lien dans la salle, sans réglage; une sauvegarde GameCube
+    /// personnelle garde ses cartes, sans réglage non plus.
+    #[test]
+    fn a_personal_wii_save_gets_its_own_nand_in_its_slot() {
+        let session = tempfile::tempdir().unwrap();
+        let rom = Path::new("/jeux/wii/Mario Kart Wii.rvz");
+        let key = nel3ab_emulator::saves::key("Mario Kart Wii.rvz");
+        let wii = nel3ab_emulator::Disc {
+            console: nel3ab_emulator::Console::Wii,
+            title: Some("00010004524d4350".to_owned()),
+        };
+        let second = numbered(false, 2);
+        let folder = nel3ab_emulator::saves::folder_for(second, Some("ana@labo.invalid")).unwrap();
+        let slot = session.path().join("saves").join(&key).join(&folder);
+        let data = session.path().join("Wii/title/00010004/524d4350/data");
+
+        let nand = super::prepare_saves(
+            session.path(),
+            rom,
+            &wii,
+            &super::ChosenSave {
+                choice: second,
+                folder: folder.clone(),
+            },
+        );
+
+        assert_eq!(
+            nand.map(|over| over.to_argument()),
+            Some(format!(
+                "Dolphin.General.NANDRootPath={}",
+                slot.join("Wii").display()
+            ))
+        );
+        assert!(
+            std::fs::symlink_metadata(&data).is_err(),
+            "la NAND de la salle mène encore à la sauvegarde personnelle"
+        );
+
+        let neuve = super::prepare_saves(
+            session.path(),
+            rom,
+            &wii,
+            &super::ChosenSave {
+                choice: NEW_FIRST,
+                folder: "neuve".to_owned(),
+            },
+        );
+        assert!(neuve.is_none());
+        assert_eq!(
+            std::fs::read_link(&data).unwrap(),
+            session.path().join("saves").join(&key).join("neuve")
+        );
+
+        let gamecube = super::prepare_saves(
+            session.path(),
+            Path::new("/jeux/gc/Melee.iso"),
+            &nel3ab_emulator::Disc {
+                console: nel3ab_emulator::Console::GameCube,
+                title: None,
+            },
+            &super::ChosenSave {
+                choice: second,
+                folder: folder.clone(),
+            },
+        );
+        assert!(gamecube.is_none());
+        assert_eq!(
+            std::fs::read_link(session.path().join("GC/EUR/Card A")).unwrap(),
+            session
+                .path()
+                .join("saves")
+                .join(nel3ab_emulator::saves::key("Melee.iso"))
+                .join(&folder)
+        );
     }
 
     /// Un `chosen-save` que la lecture refuse laisse la salle sur son menu,

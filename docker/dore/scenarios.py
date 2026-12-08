@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -99,13 +100,13 @@ def switch_joue(racine: Path, choix: str) -> Path:
     return slot
 
 
-def switch_joueur(racine: Path) -> dict:
+def switch_joueur(racine: Path, joueur: str = "joueur-ami") -> dict:
     """Trois emplacements avec des caches de tailles DIFFÉRENTES: le plus plein amorce
     le cache partagé, et des tailles égales feraient dépendre le choix de l'ordre du
-    système de fichiers."""
+    système de fichiers. `joueur` est l'emplacement personnel déjà joué."""
     config = switch(racine)
     for choix, cache, mesa in (
-        ("joueur-ami", 300, 200),
+        (joueur, 300, 200),
         ("neuve", 500, 50),
         ("debloquee", 100, 10),
     ):
@@ -175,9 +176,9 @@ def switch2(racine: Path, **changes) -> dict:
     )
 
 
-def switch2_joueur(racine: Path) -> dict:
+def switch2_joueur(racine: Path, joueur: str = "joueur-ami") -> dict:
     config = switch2(racine)
-    slot = racine / "state" / SWITCH2 / "joueur-ami"
+    slot = racine / "state" / SWITCH2 / joueur
     ecrire(slot / "home/.local/share/eden/nand/user/save/0000000000000000/partie.bin", b"ma partie")
     ecrire(slot / "emulator.ini", b"[Ancien]\nvaleur=1\n")
     return config
@@ -888,6 +889,60 @@ def ps4_fichier(racine: Path) -> dict:
     return config
 
 
+# --- Les sauvegardes multiples (contrats.md §1, 8 décembre 2026) ----------------------
+
+#: La sauvegarde n°2 de la personne de `joueur-ami`. Le n°1 garde le nom d'aujourd'hui,
+#: les n°2 à 99 ajoutent `-s<n>` sans zéro devant (contrats.md §1.1). Une salle n'en lit
+#: que le motif `SLOT`, qui l'accepte déjà. Le scénario `*-joueur-numerote` est donc celui
+#: de `*-joueur` où l'emplacement joué devient le n°2, avec le n°1 déjà joué à côté: ses
+#: commandes Docker sont celles de `*-joueur`, au nom de l'emplacement près (mesuré le
+#: 8 décembre 2026). Seul l'atelier LittleBigPlanet cherche la personne derrière ce nom
+#: (`emplacement.personne`, ADR D81).
+JOUEUR_N2 = "joueur-ami-s2"
+#: Une partie que le n°1 de la même personne tient déjà, à côté du n°2.
+PARTIE_N1 = b"partie du numero 1 de joueur-ami"
+
+
+def avec_le_n1(preparer: Callable[[Path], dict], titre: str, partie: str) -> Callable[[Path], dict]:
+    """`preparer`, puis le n°1 de la personne, déjà joué: `partie` est un fichier du
+    sous-arbre où la console range ses parties (`PARTIE` de control/.../sauvegardes.py).
+    Une salle du n°2 n'y écrit rien: le doré montre ce fichier seul, inchangé, dans un
+    n°1 sans copie datée ni verrou."""
+
+    def preparer_avec_le_n1(racine: Path) -> dict:
+        config = preparer(racine)
+        ecrire(racine / "state" / titre / "joueur-ami" / partie, PARTIE_N1)
+        return config
+
+    return preparer_avec_le_n1
+
+
+#: Le rpcn.yml qu'une salle en ligne tuée laisse dans son emplacement, puis dans son
+#: archive quand une « nouvelle partie » le range (`retirer_les_rpcn_des_archives`).
+RPCN_D_HIER = b"Version: 2\nNPID: d'hier\n"
+
+
+def ps3_lbp_numerote(racine: Path) -> dict:
+    """LittleBigPlanet 3 sur la sauvegarde n°2 de joueur-ami (contrats.md §6.2): le compte
+    est celui de la personne, `joueur-ami.json`, et aucun fichier de compte ne porte de
+    numéro. Le n°2 n'a pas encore de profil `BCES01663_USER1`: il reçoit le modèle. Le
+    n°1, à côté, garde le sien, qui n'est ni copié ni prêté.
+
+    Deux archives tiennent le rpcn.yml d'une salle tuée: celle du n°1, rangée par une
+    « partie neuve » d'avant les numéros, et celle du n°2, qu'un `0-2` arrivé sur un n°2
+    déjà là a rangée (contrats.md §2.5). La salle du n°2 ne vide que la sienne: chaque
+    salle lit les archives de SON nom (`<emplacement>-<chiffres>`), jamais celles d'une
+    autre sauvegarde de la personne."""
+    config = ps3_lbp(racine)
+    titre = racine / "state" / LBP3
+    sien = titre / "joueur-ami/home/.config/rpcs3/dev_hdd0/game/BCES01663_USER1"
+    ecrire(sien / "PARAM.SFO", b"PSF\x00 du profil du numero 1")
+    ecrire(sien / "USRDIR/bigfart8", b"la lune du numero 1")
+    for archive in ("joueur-ami-1795300000000000000", f"{JOUEUR_N2}-1795300000000000001"):
+        ecrire(titre / "history" / archive / "home/.config/rpcs3/rpcn.yml", RPCN_D_HIER)
+    return config
+
+
 # --- Les cas communs à chaque console ------------------------------------------------
 
 
@@ -935,6 +990,16 @@ SCENARIOS_SWITCH = [
     replace(SW, nom="switch-joueur", preparer=switch_joueur, emplacement="joueur-ami"),
     replace(
         SW,
+        nom="switch-joueur-numerote",
+        preparer=avec_le_n1(
+            lambda r: switch_joueur(r, JOUEUR_N2),
+            SWITCH,
+            "data/bis/user/save/0000000000000001/0/save7.dat",
+        ),
+        emplacement=JOUEUR_N2,
+    ),
+    replace(
+        SW,
         nom="switch-contenus-du-titre",
         preparer=switch_contenus_du_titre,
         emplacement="joueur-ami",
@@ -973,6 +1038,16 @@ SCENARIOS_SWITCH2 = [
     replace(S2, nom="switch2-defaut"),
     replace(S2, nom="switch2-zelda", titre=ZELDA),
     replace(S2, nom="switch2-joueur", preparer=switch2_joueur, emplacement="joueur-ami"),
+    replace(
+        S2,
+        nom="switch2-joueur-numerote",
+        preparer=avec_le_n1(
+            lambda r: switch2_joueur(r, JOUEUR_N2),
+            SWITCH2,
+            "home/.local/share/eden/nand/user/save/0000000000000000/partie.bin",
+        ),
+        emplacement=JOUEUR_N2,
+    ),
     *communs(S2),
     replace(S2, nom="switch2-refus-titre", titre=SWITCH),
     replace(S2, nom="switch2-refus-emplacement", emplacement="neuve/x"),
@@ -999,6 +1074,14 @@ SCENARIOS_X360 = [
         XB, nom="x360-profil-existant", preparer=xbox360_profil_existant, emplacement="debloquee"
     ),
     replace(XB, nom="x360-joueur", emplacement="joueur-ami"),
+    replace(
+        XB,
+        nom="x360-joueur-numerote",
+        preparer=avec_le_n1(
+            xbox360, SONIC, "xenia/content/E030000000000001/534507D6/00000001/SAVE"
+        ),
+        emplacement=JOUEUR_N2,
+    ),
     # Le serve d'aujourd'hui (switch-room.py) sert aussi la Switch et la Switch 2:
     # ce scénario passe par lui, par le socle du canari et par le différentiel.
     replace(XB, nom="x360-ecran-d-hier", preparer=xbox360_ecran_d_hier, echec_moteur=True),
@@ -1024,6 +1107,12 @@ SCENARIOS_PS2 = [
     replace(P2, nom="ps2-defaut"),
     replace(P2, nom="ps2-majuscules", titre=BUDOKAI.upper()),
     replace(P2, nom="ps2-joueur", emplacement="joueur-ami"),
+    replace(
+        P2,
+        nom="ps2-joueur-numerote",
+        preparer=avec_le_n1(ps2, BUDOKAI, "pcsx2/PCSX2/memcards/Mcd001.ps2"),
+        emplacement=JOUEUR_N2,
+    ),
     replace(P2, nom="ps2-jeu-du-bios", preparer=ps2_jeu_du_bios),
     *communs(P2),
     # Le titre d'un disque PS3, puis la forme de PCSX2: aucun n'est un titre PS2.
@@ -1057,6 +1146,16 @@ SCENARIOS_PS3 = [
     replace(P3, nom="ps3-defaut"),
     replace(P3, nom="ps3-majuscules", titre=NARUTO.upper()),
     replace(P3, nom="ps3-joueur", emplacement="joueur-ami"),
+    replace(
+        P3,
+        nom="ps3-joueur-numerote",
+        preparer=avec_le_n1(
+            ps3,
+            NARUTO,
+            "home/.config/rpcs3/dev_hdd0/home/00000001/savedata/BLES01951-STORM3/DATA.BIN",
+        ),
+        emplacement=JOUEUR_N2,
+    ),
     replace(P3, nom="ps3-mangohud", preparer=lambda r: ps3(r, mangohud=True)),
     replace(P3, nom="ps3-deja-joue", preparer=ps3_deja_joue),
     # Les réglages par jeu de RPCS3 (ADR D75): SSX a son entrée, Naruto n'en a pas
@@ -1189,6 +1288,16 @@ SCENARIOS_PS3 = [
         preparer=ps3_lbp,
         reseaux={RESEAU_LBP: (True, "isolated")},
     ),
+    # La sauvegarde n°2 d'une personne joue sous son compte et reçoit le modèle
+    # (contrats.md §6.2): le compte se lit par `emplacement.personne`.
+    replace(
+        P3,
+        nom="ps3-lbp-en-ligne-numerote",
+        titre=LBP3,
+        emplacement=JOUEUR_N2,
+        preparer=ps3_lbp_numerote,
+        reseaux={RESEAU_LBP: (True, "isolated")},
+    ),
     replace(
         P3,
         nom="ps3-lbp-sans-compte",
@@ -1287,6 +1396,14 @@ SCENARIOS_PS4 = [
     replace(P4, nom="ps4-defaut"),
     replace(P4, nom="ps4-majuscules", titre=CUPHEAD.upper()),
     replace(P4, nom="ps4-joueur", emplacement="joueur-ami"),
+    replace(
+        P4,
+        nom="ps4-joueur-numerote",
+        preparer=avec_le_n1(
+            ps4, CUPHEAD, "xdg/shadPS4/home/1000/savedata/CUSA20499/SAVEDATA00/data.bin"
+        ),
+        emplacement=JOUEUR_N2,
+    ),
     replace(P4, nom="ps4-mise-a-jour", preparer=ps4_mise_a_jour),
     replace(P4, nom="ps4-contenu", preparer=ps4_contenu),
     replace(P4, nom="ps4-dossier-pointe", preparer=ps4_dossier_pointe, rom="Cuphead.v1.04"),

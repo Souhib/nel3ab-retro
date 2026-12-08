@@ -88,6 +88,50 @@ class Nom(unittest.TestCase):
             with self.subTest(nom=nom):
                 self.assertIsNone(emplacement.personne(nom))
 
+    def test_les_dossiers_numerotes_du_worker_passent_et_rendent_leur_n1(self):
+        """Les vecteurs `numerotes` que saves.rs et le salon lisent aussi (contrats.md §1.2):
+        chaque dossier, du n°1 au n°99, passe `valide`, et `personne` rend le dossier n°1 du
+        même login, celui de `vecteurs`. Un dossier nul n'a pas de personne: le n°1 retombe
+        sur `neuve`, et `neuve` numéroté n'est pas un emplacement."""
+        vecteurs = json.loads(VECTEURS.read_text(encoding="utf-8"))
+        anciens = {vecteur["login"]: vecteur["dossier"] for vecteur in vecteurs["vecteurs"]}
+        dossiers = vecteurs["numerotes"]["dossiers"]
+        self.assertGreaterEqual(len([d for d in dossiers if d["dossier"] is not None]), 10)
+        self.assertTrue(any(d["dossier"] is None for d in dossiers))
+        premiers = {d["login"]: d["dossier"] for d in dossiers if d["numero"] == 1}
+        self.assertGreaterEqual(len(premiers), 3)
+        for login, premier in premiers.items():
+            with self.subTest(login=login):
+                # Le n°1 garde le nom d'aujourd'hui: c'est la personne que les comptes lisent.
+                self.assertIsNotNone(premier)
+                self.assertEqual(premier, anciens[login])
+        for vecteur in dossiers:
+            dossier, numero = vecteur["dossier"], vecteur["numero"]
+            with self.subTest(login=vecteur["login"], numero=numero):
+                if dossier is None:
+                    self.assertIsNone(anciens[vecteur["login"]])
+                    self.assertFalse(emplacement.valide(f"neuve-s{numero}"))
+                    self.assertIsNone(emplacement.personne(f"neuve-s{numero}"))
+                    continue
+                self.assertTrue(emplacement.valide(dossier))
+                self.assertEqual(emplacement.personne(dossier), premiers[vecteur["login"]])
+
+    def test_jumeaux_un_suffixe_qui_n_est_pas_un_numero_ne_rend_jamais_le_n1(self):
+        """`pas_un_numero` des vecteurs, collé à chaque dossier n°1: le nom n'est pas une
+        sauvegarde de cette personne. `-s2-s3` rend `<n°1>-s2`, qui n'est pas le n°1; le
+        worker ne produit jamais ce nom (contrats.md §1.2)."""
+        numerotes = json.loads(VECTEURS.read_text(encoding="utf-8"))["numerotes"]
+        premiers = [d["dossier"] for d in numerotes["dossiers"] if d["numero"] == 1]
+        suffixes = numerotes["pas_un_numero"]
+        self.assertGreaterEqual(len(premiers), 3)
+        self.assertIn("-s1", suffixes)
+        self.assertIn("-s100", suffixes)
+        self.assertGreaterEqual(len(suffixes), 10)
+        for premier in premiers:
+            for suffixe in suffixes:
+                with self.subTest(dossier=premier, suffixe=suffixe):
+                    self.assertNotEqual(emplacement.personne(premier + suffixe), premier)
+
     def test_le_chemin_met_le_titre_en_minuscules_sous_l_etat_resolu(self):
         with tempfile.TemporaryDirectory() as temporaire:
             lien = Path(temporaire) / "lien"

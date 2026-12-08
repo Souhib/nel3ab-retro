@@ -306,8 +306,13 @@ const SAVES: &str = "saves";
 /// 2026). Quatre Kio couvrent un nom de fichier et une adresse ; au-delà, ou
 /// pour autre chose qu'un fichier, le choix retombe sur son défaut.
 fn kept(session_dir: &Path, name: &str) -> Option<String> {
-    nel3ab_emulator::session_file::read_text(session_dir, name, 4096)
+    nel3ab_emulator::session_file::read_text(session_dir, name, KEPT_MAX)
 }
+
+/// La limite de [`kept`], que `remember_choice` relit aussi avant d'écrire :
+/// une remise doit rendre ce que CE lecteur lisait, et une limite différente
+/// remettrait comme absent un fichier qu'il lisait.
+const KEPT_MAX: usize = 4096;
 
 /// Which game to boot: what a player last asked for, or the default.
 ///
@@ -2261,8 +2266,9 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
 /// that ordering is the point: stopping first and failing to record afterwards
 /// would restart the room on the same game with no explanation.
 ///
-/// The game, its save slot and the person who launches it are written down,
-/// or the launch is cancelled (`false`) with its reason in the journal. The
+/// The game, its save slot and the person who launches it are written down
+/// together, or the launch is cancelled (`false`) with its reason in the
+/// journal and the ones already written take back their previous value. The
 /// page is not told: an accepted launch that never starts reaches the loading
 /// screen's limit, as a cancelled `chosen-rom` always has.
 fn remember_choice(
@@ -2287,32 +2293,47 @@ fn remember_choice(
     let write = |name: &str, contents: &[u8]| {
         nel3ab_emulator::session_file::write_no_follow(session_dir, name, contents)
     };
-    // L'emplacement de sauvegarde et la personne, AVANT le jeu, et chacun
-    // annule le lancement comme le jeu lui-même (défaut 1.8 c, corrigé le
-    // 7 décembre 2026). Un fichier qui ne s'écrit pas garde sa valeur d'avant :
-    // le jeu suivant serait parti sur l'emplacement ou la personne du
-    // lancement précédent, et non sur une partie neuve comme le disait ce
-    // commentaire. Avant le jeu, pour qu'un lancement annulé ici laisse le jeu
-    // retenu tel qu'il était. L'emplacement avant la personne : s'il passe et
-    // que la personne échoue, le jeu en cours garde la personne qui l'a
-    // lancé, jamais celle d'un autre.
-    if let Err(error) = write(SAVE_CHOICE, slot.code().to_string().as_bytes()) {
-        tracing::error!(
-            %error,
-            "lancement annulé : l'emplacement de sauvegarde n'a pas pu être retenu"
-        );
-        return false;
+    // L'emplacement de sauvegarde, la personne et le jeu changent ENSEMBLE,
+    // ou pas du tout. Chacun annule le lancement s'il ne s'écrit pas (défaut
+    // 1.8 c, 7 décembre 2026) : un fichier qui ne s'écrit pas garde sa valeur
+    // d'avant, et le jeu suivant serait parti sur l'emplacement ou la personne
+    // du lancement précédent. Les écrits d'avant lui reprennent alors leur
+    // valeur (`Together::undo`, relecture du 8 décembre 2026) : le jeu qui
+    // échouait après les deux autres laissait le jeu d'Ami retenu avec
+    // l'emplacement et la personne de Bo, et le départ suivant du worker
+    // l'aurait ouvert dans la sauvegarde de Bo.
+    //
+    // L'ordre reste un choix, pour deux raisons :
+    // - le jeu en dernier, donc jamais défait : le salon lit dans la date de
+    //   `chosen-rom` l'instant du choix (`session_salle.py`), et une remise
+    //   la mettrait à l'instant du lancement annulé ;
+    // - l'emplacement avant la personne : si une remise échoue elle aussi,
+    //   seule une personne restée en place peut ouvrir le jeu d'avant dans la
+    //   sauvegarde d'un autre, et elle n'est écrite que si l'emplacement l'a
+    //   été. Un échec à l'emplacement ne touche ni la personne ni le jeu.
+    //
+    // La personne s'écrit MÊME vide, pour effacer celle d'avant : sans ça, le
+    // lancement suivant jouerait sur la sauvegarde de la personne précédente.
+    let mut launch = nel3ab_emulator::session_file::Together::new(session_dir, KEPT_MAX);
+    for (name, contents, what) in [
+        (
+            SAVE_CHOICE,
+            slot.code().to_string().into_bytes(),
+            "l'emplacement de sauvegarde",
+        ),
+        (SAVE_PERSON, person.as_bytes().to_vec(), "qui lance"),
+        (CHOICE, game.file.as_bytes().to_vec(), "le jeu"),
+    ] {
+        if let Err(error) = launch.write(name, &contents) {
+            tracing::error!(%error, "lancement annulé : {what} n'a pas pu être retenu");
+            launch.undo();
+            return false;
+        }
     }
-    // Écrit MÊME vide, pour effacer celle d'avant: sans ça, le lancement
-    // suivant jouerait sur la sauvegarde de la personne précédente.
-    if let Err(error) = write(SAVE_PERSON, person.as_bytes()) {
-        tracing::error!(%error, "lancement annulé : qui lance n'a pas pu être retenu");
-        return false;
-    }
-    if let Err(error) = write(CHOICE, game.file.as_bytes()) {
-        tracing::error!(%error, "the choice could not be written down");
-        return false;
-    }
+    // Les trois s'accordent dès ici. Un échec plus loin (la demande de partie
+    // neuve, l'état de lecture) annule le lancement sans les défaire, comme
+    // avant le 8 décembre : ils décrivent alors ce lancement, au nom de qui
+    // l'a demandé, et jamais un mélange de deux.
     // La manette voyage avec le reste. Un échec ici garde la manette retenue
     // d'avant, ce qui n'écrit dans aucune sauvegarde et se corrige d'un clic.
     if let Err(error) = write(PAD_CHOICE, pads.codes()[0].to_string().as_bytes()) {
@@ -2891,63 +2912,144 @@ mod tests {
         std::fs::write(provisional.join("occupe"), "").unwrap();
     }
 
-    /// Défaut 1.8 c (lu le 6 décembre 2026, corrigé le 7) : `chosen-person`
-    /// qui ne s'écrit pas laissait le lancement partir, sur la personne
-    /// d'avant. Ici, la personne d'avant reste lisible : c'est le cas que le
-    /// commentaire du worker redoutait, et le lancement doit s'arrêter là,
-    /// le jeu retenu inchangé et sa raison au journal.
-    #[test]
-    fn a_person_that_cannot_be_written_cancels_the_launch() {
-        let dir = playing_kart_for_ami();
-        block_the_write_of(&dir, super::SAVE_PERSON);
+    /// Les trois choix d'un lancement tels qu'ils étaient, tenus ouverts :
+    /// un nom récrit change d'inode, même remis à son texte d'avant, et un
+    /// fichier tenu ouvert ne laisse pas son inode à un autre.
+    struct Untouched(Vec<(&'static str, std::fs::File, u64)>);
 
-        let (launched, journal) = bo_launches_melee(&dir);
+    impl Untouched {
+        fn hold(dir: &tempfile::TempDir) -> Self {
+            Self(
+                [super::SAVE_CHOICE, super::SAVE_PERSON, super::CHOICE]
+                    .into_iter()
+                    .map(|name| {
+                        let file = std::fs::File::open(dir.path().join(name)).unwrap();
+                        (name, file, inode(dir, name))
+                    })
+                    .collect(),
+            )
+        }
 
-        assert!(!launched, "le lancement est parti sans sa personne");
+        /// `names` n'ont pas été écrits : ni récrits, ni remis.
+        fn still(&self, dir: &tempfile::TempDir, names: &[&str]) {
+            for (name, _file, before) in &self.0 {
+                if names.contains(name) {
+                    assert_eq!(inode(dir, name), *before, "{name} a été écrit");
+                }
+            }
+        }
+    }
+
+    fn inode(dir: &tempfile::TempDir, name: &str) -> u64 {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::symlink_metadata(dir.path().join(name))
+            .unwrap()
+            .ino()
+    }
+
+    /// Kart d'Ami, sur sa sauvegarde, et aucune partie neuve demandée : les
+    /// trois choix s'accordent comme avant le lancement de Bo.
+    fn still_kart_for_ami(dir: &tempfile::TempDir) {
+        assert_eq!(read(dir, super::CHOICE).as_deref(), Some("Kart.rvz"));
+        assert_eq!(super::chosen_slot(dir.path()), super::saves::Slot::Person);
         assert_eq!(
             super::chosen_person(dir.path()).as_deref(),
-            Some("ami@exemple.invalid"),
-            "l'écriture devait échouer, la personne d'avant en place"
+            Some("ami@exemple.invalid")
         );
-        assert_eq!(read(&dir, super::CHOICE).as_deref(), Some("Kart.rvz"));
-        assert!(read(&dir, nel3ab_emulator::personal::NEW_REQUEST).is_none());
-        let refus = journal
+        assert!(read(dir, nel3ab_emulator::personal::NEW_REQUEST).is_none());
+    }
+
+    /// La raison du refus au journal, qui nomme ce qui ne s'est pas écrit.
+    fn cancelled_because(journal: &[serde_json::Value], what: &str) {
+        let message = journal
             .iter()
             .find(|line| line["level"] == "ERROR")
+            .and_then(|line| line["fields"]["message"].as_str())
             .unwrap_or_else(|| panic!("aucune erreur au journal : {journal:?}"));
-        let message = refus["fields"]["message"].as_str().unwrap();
         assert!(
-            message.contains("lancement annulé") && message.contains("qui lance"),
+            message.contains("lancement annulé") && message.contains(what),
             "{message}"
         );
     }
 
     /// Le même défaut pour `chosen-save`. Le commentaire disait « on repartira
     /// sur une partie neuve » : l'ancien fichier reste, et le jeu suivant
-    /// serait parti sur l'emplacement d'avant (« ma sauvegarde » ici).
+    /// serait parti sur l'emplacement d'avant (« ma sauvegarde » ici). Écrit
+    /// en premier, il échoue sans que la personne ni le jeu soient touchés :
+    /// une personne écrite avant lui (relecture du 8 décembre 2026) ouvrait
+    /// le jeu d'Ami au nom de Bo si sa remise échouait aussi.
     #[test]
     fn a_slot_that_cannot_be_written_cancels_the_launch() {
         let dir = playing_kart_for_ami();
+        let held = Untouched::hold(&dir);
         block_the_write_of(&dir, super::SAVE_CHOICE);
 
         let (launched, journal) = bo_launches_melee(&dir);
 
         assert!(!launched, "le lancement est parti sans son emplacement");
-        assert_eq!(
-            super::chosen_slot(dir.path()),
-            super::saves::Slot::Person,
-            "l'écriture devait échouer, l'emplacement d'avant en place"
+        still_kart_for_ami(&dir);
+        held.still(
+            &dir,
+            &[super::SAVE_CHOICE, super::SAVE_PERSON, super::CHOICE],
         );
+        cancelled_because(&journal, "emplacement");
+    }
+
+    /// Défaut 1.8 c (lu le 6 décembre 2026, corrigé le 7) : `chosen-person`
+    /// qui ne s'écrit pas laissait le lancement partir, sur la personne
+    /// d'avant. Le lancement s'arrête là, l'emplacement déjà écrit reprend
+    /// celui d'Ami, et le jeu n'est pas touché.
+    #[test]
+    fn a_person_that_cannot_be_written_cancels_the_launch() {
+        let dir = playing_kart_for_ami();
+        let held = Untouched::hold(&dir);
+        block_the_write_of(&dir, super::SAVE_PERSON);
+
+        let (launched, journal) = bo_launches_melee(&dir);
+
+        assert!(!launched, "le lancement est parti sans sa personne");
+        still_kart_for_ami(&dir);
+        held.still(&dir, &[super::SAVE_PERSON, super::CHOICE]);
+        cancelled_because(&journal, "qui lance");
+    }
+
+    /// Relecture du 8 décembre 2026 : le jeu qui ne s'écrit pas après
+    /// l'emplacement et la personne laissait Kart retenu avec l'emplacement
+    /// et la personne de Bo. Au départ suivant du worker sans nouveau
+    /// lancement, Kart se serait ouvert dans la sauvegarde de Bo. Les deux
+    /// reprennent ceux d'Ami.
+    #[test]
+    fn a_game_that_cannot_be_written_gives_back_the_slot_and_the_person() {
+        let dir = playing_kart_for_ami();
+        let held = Untouched::hold(&dir);
+        block_the_write_of(&dir, super::CHOICE);
+
+        let (launched, journal) = bo_launches_melee(&dir);
+
+        assert!(!launched, "le lancement est parti sans son jeu");
+        still_kart_for_ami(&dir);
+        held.still(&dir, &[super::CHOICE]);
+        cancelled_because(&journal, "le jeu");
+    }
+
+    /// Le même échec après un jeu lancé sans personne : la personne de Bo ne
+    /// reste pas, le nom redevient absent comme le worker le lisait.
+    #[test]
+    fn a_cancelled_launch_after_a_game_without_anybody_names_nobody() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(super::CHOICE), "Kart.rvz").unwrap();
+        std::fs::write(dir.path().join(super::SAVE_CHOICE), "1").unwrap();
+        block_the_write_of(&dir, super::CHOICE);
+
+        let (launched, _journal) = bo_launches_melee(&dir);
+
+        assert!(!launched);
         assert_eq!(read(&dir, super::CHOICE).as_deref(), Some("Kart.rvz"));
-        let message = journal
-            .iter()
-            .find(|line| line["level"] == "ERROR")
-            .and_then(|line| line["fields"]["message"].as_str())
-            .unwrap_or_default()
-            .to_owned();
+        assert_eq!(super::chosen_slot(dir.path()), super::saves::Slot::Unlocked);
+        assert_eq!(super::chosen_person(dir.path()), None);
         assert!(
-            message.contains("lancement annulé") && message.contains("emplacement"),
-            "{message}"
+            read(&dir, super::SAVE_PERSON).is_none(),
+            "la personne de Bo est restée retenue"
         );
     }
 

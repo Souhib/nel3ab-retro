@@ -103,6 +103,93 @@ pub fn read_text(dir: &Path, name: &str, max: usize) -> Option<String> {
         .and_then(|bytes| String::from_utf8(bytes).ok())
 }
 
+/// Retire `name` de `dir` sans suivre de lien : `unlinkat` retire le lien, pas
+/// sa cible. Un nom déjà absent n'est pas une erreur.
+fn remove_no_follow(dir: &Path, name: &str) -> io::Result<()> {
+    let folder = std::fs::File::open(dir)?;
+    match nix::unistd::unlinkat(&folder, name, nix::unistd::UnlinkatFlags::NoRemoveDir) {
+        Ok(()) | Err(Errno::ENOENT) => Ok(()),
+        Err(errno) => Err(errno.into()),
+    }
+}
+
+/// Des noms écrits l'un après l'autre qui changent ensemble, ou pas du tout,
+/// pour qui les lit avec [`read_regular`] sous la même limite.
+///
+/// [`write_no_follow`] est atomique pour UN nom. Un lancement en écrit trois :
+/// l'emplacement, la personne, puis le jeu. Quand le jeu ne s'écrivait pas
+/// après les deux autres, le jeu d'avant restait retenu avec l'emplacement et
+/// la personne du lancement annulé : au départ suivant du worker, le jeu d'Ami
+/// se serait ouvert dans la sauvegarde de Bo (relecture du 8 décembre 2026).
+///
+/// Chaque [`Together::write`] relit d'abord ce qu'un lecteur trouvait à ce
+/// nom, et [`Together::undo`] le remet, du dernier nom écrit au premier : le
+/// même contenu, ou rien quand un lecteur n'y lisait rien (absent, un lien, un
+/// tube, un fichier trop gros ou illisible). La remise ne garde ni la date ni
+/// l'inode du fichier d'avant : un nom dont quelqu'un lit la date s'écrit en
+/// dernier, pour n'être jamais défait.
+///
+/// Un seul fichier qui porterait les trois valeurs aurait été atomique sans
+/// remise. Il aurait changé ce que d'autres lisent : le salon lit le jeu
+/// retenu et sa date dans `chosen-rom`, et le chantier des sauvegardes
+/// multiples garde `chosen-save` seul, avec le texte de son champ.
+#[derive(Debug)]
+pub struct Together<'a> {
+    dir: &'a Path,
+    max: usize,
+    /// Chaque nom écrit, avec ce qu'un lecteur y trouvait avant.
+    written: Vec<(String, Option<Vec<u8>>)>,
+}
+
+impl<'a> Together<'a> {
+    /// Des écritures dans `dir`, que les lecteurs lisent sous `max` octets.
+    #[must_use]
+    pub const fn new(dir: &'a Path, max: usize) -> Self {
+        Self {
+            dir,
+            max,
+            written: Vec::new(),
+        }
+    }
+
+    /// Écrit `contents` sous `name` par [`write_no_follow`], après avoir relu
+    /// ce qu'un lecteur y trouvait. Une relecture qui échoue compte comme une
+    /// absence, comme pour le lecteur ([`read_text`]).
+    ///
+    /// # Errors
+    /// Celles de [`write_no_follow`]. Le nom garde alors sa valeur d'avant, et
+    /// [`Together::undo`] ne le touche pas.
+    pub fn write(&mut self, name: &str, contents: &[u8]) -> io::Result<()> {
+        let before = read_regular(self.dir, name, self.max).ok().flatten();
+        write_no_follow(self.dir, name, contents)?;
+        self.written.push((name.to_owned(), before));
+        Ok(())
+    }
+
+    /// Remet chaque nom écrit à ce qu'un lecteur y trouvait avant, du dernier
+    /// au premier.
+    ///
+    /// Une remise peut échouer elle-même. Elle est dite au journal, avec le
+    /// nom et jamais le contenu (une adresse y passe), et les autres noms sont
+    /// remis quand même.
+    pub fn undo(self) {
+        for (name, before) in self.written.into_iter().rev() {
+            let restored = match &before {
+                Some(bytes) => write_no_follow(self.dir, &name, bytes),
+                None => remove_no_follow(self.dir, &name),
+            };
+            if let Err(error) = restored {
+                tracing::error!(
+                    %error,
+                    file = name,
+                    "un choix retenu n'a pas repris sa valeur d'avant : il garde celle \
+                     de l'écriture annulée, et les choix retenus ne s'accordent plus"
+                );
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
@@ -196,6 +283,156 @@ mod tests {
         for name in ["chosen-setup", "chosen-pad", "chosen-rom", "absent"] {
             assert_eq!(read_regular(&session, name, 64).unwrap(), None, "{name}");
         }
+    }
+
+    /// Ce que `tracing` écrit, gardé pour que l'essai le relise en JSON.
+    #[derive(Clone, Default)]
+    struct Written(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl io::Write for Written {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// `act` sous un journal JSON, et les lignes qu'il y a laissées.
+    fn journal_of(act: impl FnOnce()) -> Vec<serde_json::Value> {
+        let written = Written::default();
+        let into = written.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .with_writer(move || into.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, act);
+        let bytes = written.0.lock().unwrap().clone();
+        bytes
+            .split(|byte| *byte == b'\n')
+            .filter(|line| !line.is_empty())
+            .map(|line| serde_json::from_slice(line).unwrap())
+            .collect()
+    }
+
+    /// Le nom provisoire de `write_no_follow` pour `name`, occupé par un
+    /// dossier non vide : ni `O_EXCL` ni le retrait sans dossier ne passent.
+    fn block_the_write_of(session: &Path, name: &str) {
+        let provisional = session.join(format!(".{name}.{}.tmp", std::process::id()));
+        std::fs::create_dir(&provisional).unwrap();
+        std::fs::write(provisional.join("occupe"), "").unwrap();
+    }
+
+    /// L'inode d'un nom, pour savoir s'il a été récrit.
+    fn inode(path: &Path) -> u64 {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::symlink_metadata(path).unwrap().ino()
+    }
+
+    /// Chaque nom reprend ce qu'un lecteur y lisait : le texte d'avant, ou
+    /// rien pour un nom absent comme pour un lien, dont la cible reste
+    /// intacte. Le jumeau de l'essai suivant : aucune remise n'échoue, et le
+    /// journal ne dit rien.
+    #[test]
+    fn undo_gives_back_what_a_reader_read_before() {
+        let (_root, session, host) = with_host();
+        std::fs::write(session.join("chosen-save"), "2").unwrap();
+        std::os::unix::fs::symlink(&host, session.join("chosen-rom")).unwrap();
+
+        let journal = journal_of(|| {
+            let mut together = Together::new(&session, 64);
+            together.write("chosen-save", b"0").unwrap();
+            together.write("chosen-person", b"bo").unwrap();
+            together.write("chosen-rom", b"Melee.rvz").unwrap();
+            assert_eq!(
+                read_text(&session, "chosen-person", 64).as_deref(),
+                Some("bo")
+            );
+            together.undo();
+        });
+
+        assert_eq!(read_text(&session, "chosen-save", 64).as_deref(), Some("2"));
+        for name in ["chosen-person", "chosen-rom"] {
+            assert!(
+                std::fs::symlink_metadata(session.join(name)).is_err(),
+                "{name} devait redevenir absent, comme un lecteur le lisait"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&host).unwrap(), HOTE);
+        assert!(journal.is_empty(), "{journal:?}");
+    }
+
+    /// Une écriture qui échoue garde sa valeur d'avant, et la remise ne la
+    /// touche pas : le même fichier, pas une copie récrite, et aucune remise
+    /// ratée au journal, qui dirait à tort que les choix ne s'accordent plus.
+    #[test]
+    fn a_write_that_fails_is_left_alone_by_undo() {
+        let (_root, session, _host) = with_host();
+        std::fs::write(session.join("chosen-save"), "2").unwrap();
+        std::fs::write(session.join("chosen-person"), "ami").unwrap();
+        let person = inode(&session.join("chosen-person"));
+        // Tenu ouvert : l'inode ne peut pas resservir à un autre fichier.
+        let _held = std::fs::File::open(session.join("chosen-person")).unwrap();
+        block_the_write_of(&session, "chosen-person");
+
+        let journal = journal_of(|| {
+            let mut together = Together::new(&session, 64);
+            together.write("chosen-save", b"0").unwrap();
+            assert!(together.write("chosen-person", b"bo").is_err());
+            together.undo();
+        });
+
+        assert_eq!(read_text(&session, "chosen-save", 64).as_deref(), Some("2"));
+        assert_eq!(
+            read_text(&session, "chosen-person", 64).as_deref(),
+            Some("ami")
+        );
+        assert_eq!(inode(&session.join("chosen-person")), person);
+        assert!(journal.is_empty(), "{journal:?}");
+    }
+
+    /// Une remise qui échoue est dite au journal, par son nom et sans son
+    /// contenu, et les noms écrits avant elle sont remis quand même.
+    #[test]
+    fn a_restore_that_fails_is_said_and_the_others_still_restored() {
+        let (_root, session, _host) = with_host();
+        std::fs::write(session.join("chosen-save"), "2").unwrap();
+        std::fs::write(session.join("chosen-rom"), "Kart.rvz").unwrap();
+
+        let journal = journal_of(|| {
+            let mut together = Together::new(&session, 64);
+            together.write("chosen-save", b"0").unwrap();
+            together
+                .write("chosen-person", b"bo@exemple.invalid")
+                .unwrap();
+            together.write("chosen-rom", b"Melee.rvz").unwrap();
+            // Rien d'avant pour la personne : la remise la retire, et un
+            // dossier non vide à son nom la refuse. Le jeu, lui, se récrit
+            // par son nom provisoire, occupé ici.
+            std::fs::remove_file(session.join("chosen-person")).unwrap();
+            std::fs::create_dir(session.join("chosen-person")).unwrap();
+            std::fs::write(session.join("chosen-person/occupe"), "").unwrap();
+            block_the_write_of(&session, "chosen-rom");
+            together.undo();
+        });
+
+        assert_eq!(read_text(&session, "chosen-save", 64).as_deref(), Some("2"));
+        let refused: Vec<_> = journal
+            .iter()
+            .filter(|line| line["level"] == "ERROR")
+            .map(|line| {
+                line["fields"]["file"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(refused, ["chosen-rom", "chosen-person"], "{journal:?}");
+        let said = serde_json::to_string(&journal).unwrap();
+        assert!(
+            !said.contains("exemple.invalid") && !said.contains("Melee"),
+            "{said}"
+        );
     }
 
     #[test]

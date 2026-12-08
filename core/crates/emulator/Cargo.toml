@@ -38,6 +38,9 @@ png = "0.18"
 proptest = "1"
 rstest.workspace = true
 tempfile = "3"
+# Already the worker's journal, in the same version and features: the tests of
+# `session_file::Together` read what a failed restore says there (2026-12-08).
+tracing-subscriber = { version = "0.3", features = ["json"] }
 
 [features]
 # The integration test drives a REAL Dolphin against a REAL ROM on a machine

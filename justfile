@@ -214,6 +214,8 @@ salon-navigateur *args:
 # 323aa52: la fin du cinquième passage, que la relecture du 24 novembre 2026
 # a prise en défaut deux fois: le lien du logo sans nom une fois Aïn peint,
 # et le focus du clavier perdu quand une autre place de la salle se remplit.
+# 11c44e2: le commit de base des sauvegardes multiples (8 décembre 2026), où
+# le carnet n'a aucun bouton « Renommer » (ADR D86).
 salon-navigateur-rouge *args:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -221,7 +223,7 @@ salon-navigateur-rouge *args:
     trap 'rm -rf "$dossier"' EXIT
     python="$PWD/control/.venv/bin/python"
     site=$("$python" -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")
-    for commit in a32de82 2a98279 84b969f cb0909b 5fae6b0 323aa52 1dd7413 bb984ca 40bc7f9; do
+    for commit in a32de82 2a98279 84b969f cb0909b 5fae6b0 323aa52 1dd7413 bb984ca 40bc7f9 11c44e2; do
         mkdir -p "$dossier/$commit"
         git archive "$commit" control consoles | tar -x -C "$dossier/$commit"
         (cd "$dossier/$commit/control" && PYTHONPATH="$PWD:$site" "$python" -S -c "import json, sys
@@ -245,6 +247,9 @@ salon-navigateur-rouge *args:
     # 40bc7f9, le 30 novembre 2026 au matin : l'accueil ne dit qui choisit le
     # jeu que dans une phrase, et aucune couronne ne marque sa place.
     node salon.mjs --pages "$dossier/40bc7f9.json" --rouge-attendu accueil-couronne {{args}}
+    # 11c44e2, la base des sauvegardes multiples : le carnet montre une
+    # sauvegarde par jeu, sans bouton pour la renommer (ADR D86).
+    node salon.mjs --pages "$dossier/11c44e2.json" --rouge-attendu renommer {{args}}
 
 # Le contrôle négatif des étapes d'Aïn de cadre-navigateur: la page de la fin
 # du deuxième passage (24cdaa2, avant la relecture du 24 novembre 2026) doit
@@ -1316,6 +1321,21 @@ parcours-navigateur-rouge *args:
     git show 567d602:core/crates/worker/src/page/index.html > "$dossier/relance-567d602.html"
     node parcours.mjs --page "$dossier/relance-567d602.html" --flux "$dossier/flux.h264" \
         --etapes relance-nouvelle-partie --rouge-attendu relance-nouvelle-partie {{args}}
+    # 11c44e2, la base des sauvegardes multiples (8 décembre 2026, ADR D86) :
+    # la fiche n'a qu'une ligne « ma sauvegarde » et lit la liste sans
+    # `numeros=1`, et la relance Wii part sur `{save: 2}` sans numéro après
+    # une nouvelle partie n°3 (cas 1, 3 et 4 ; le cas 2, le n°1, y passe).
+    git show 11c44e2:core/crates/worker/src/page/index.html > "$dossier/base-sm.html"
+    etapes=fiche-numerotee,relance-numerotee
+    node parcours.mjs --page "$dossier/base-sm.html" --flux "$dossier/flux.h264" \
+        --etapes "$etapes" --rouge-attendu "$etapes" {{args}}
+    # 4e4d6c8, la fiche numérotée sans la coupure du nom : 32 « W » sortent
+    # de la fiche de 133 px à 1024 px de large, au rayonnage. Ces deux
+    # commits vivent sur les branches du chantier, fusionnées sans
+    # réécriture : une remise de la branche sur main changerait leur nom.
+    git show 4e4d6c8:core/crates/worker/src/page/index.html > "$dossier/sans-coupure.html"
+    node parcours.mjs --page "$dossier/sans-coupure.html" --flux "$dossier/flux.h264" \
+        --etapes fiche-nom-32 --rouge-attendu fiche-nom-32 {{args}}
 
 # Le focus, le clavier et les menus de la salle, dans un vrai navigateur.
 #

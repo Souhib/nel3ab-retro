@@ -246,8 +246,8 @@ partie en cours garde celle de son départ, et la salle n'a plus besoin d'être
 fermée pour la changer.
 
 Un seul écrivain par fichier : `switch-dlc.py` écrit `dlc.json` du titre, entier
-puis renommé ; le propriétaire écrit `updates.json` du titre à la main, comme il
-écrivait avant celui des deux emplacements, par exemple :
+puis renommé ; le propriétaire écrit `updates.json` du titre à la main, comme
+avant celui des deux emplacements, par exemple :
 
 ```json
 {"selected": "/run-data/updates/super-smash-bros-ultimate-v2031616.nsp", "paths": ["/run-data/updates/super-smash-bros-ultimate-v2031616.nsp"]}
@@ -255,8 +255,34 @@ puis renommé ; le propriétaire écrit `updates.json` du titre à la main, comm
 
 La salle seule écrit la copie de l'emplacement. Aucun conteneur ne monte le
 dossier du titre, et aucun lien n'y est suivi : un lien à la place d'une liste,
-ou sur le chemin de la copie, arrête la salle avant tout conteneur (ADR D36). Un
-titre sans liste laisse ses emplacements tels qu'ils sont.
+ou sur le chemin de la copie, arrête la salle avant tout conteneur (ADR D36).
+Les listes du titre et le chemin de chaque copie sont lus avant la première
+écriture : une salle refusée ne pose aucune liste, ni d'un côté ni de l'autre.
+Pour monter les mises à jour, la salle relit les copies de l'emplacement de la
+même façon, sans suivre de lien (depuis le 8 décembre 2026 ; avant, elle les
+lisait par leur chemin).
+
+**Retirer une liste.** Un titre sans liste laisse la copie de chaque
+emplacement telle qu'elle est : c'est ce qui garde jouable un titre dont les
+listes ne sont pas encore remontées au niveau du titre. Effacer
+`<state>/<titre>/dlc.json` ne retire donc PAS les contenus des emplacements.
+La salle le dit à chaque départ, dans le journal du worker :
+`{"listes_gardees_sans_titre": ["dlc.json"]}`. Pour retirer les contenus
+additionnels de tous les emplacements, le titre garde sa liste et la vide :
+
+```json
+[]
+```
+
+Pour retirer la mise à jour de tous les emplacements, `updates.json` du titre
+ne choisit rien :
+
+```json
+{"selected": "", "paths": []}
+```
+
+Chaque emplacement prend la liste vide à son départ suivant, et la salle ne
+monte alors plus le dossier des mises à jour pour elle.
 
 Jusqu'au 7 décembre 2026, `switch-dlc.py` écrivait la liste dans `neuve` et
 `debloquee` seulement, et la mise à jour se choisissait dans ces deux

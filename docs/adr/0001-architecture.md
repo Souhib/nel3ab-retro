@@ -1681,7 +1681,36 @@ longer relaunches 0, which would start a game in its own name and move its
 own save to `history`; it sends to the library, as for another page's slot 2.
 Proof: `parcours-navigateur`'s step `relance-nouvelle-partie` (the three
 cases), red on 74ec223's page and on both mutants of the wiring (identity
-forced to false, then to true).
+forced to false, then to true). (Replaced the next day, below: `/api/me` was
+the wrong source.)
+
+**Amended 2026-12-08 (review of the defects branch): the relaunch reads what
+the lobby says of the running launch.** The lobby resolves the person of a
+`begin` from the socket's session, and asks the proxy for the identity of the
+route and of the socket separately, each with a one-second limit. A page
+whose `/api/me` had no identity while its socket had one relaunched 0 in that
+person's name, and the worker moved the game just started into `history`
+again; a page without an identity relaunched 0 after an identified person's
+new game, and the game moved to `neuve` without a word. The lobby already
+publishes, per page and from that same session, the save the running game
+writes to and whether this person launched it (`Room.lancement`, D38:
+`sauvegarde` and `par.moi`), and who is `moi` in the room.
+`sauvegardeRelancee(room)` reads them, and the page no longer keeps the slot
+from the launch announcement. Exactly: `commune` relaunches 1; `lanceur`
+relaunches 2 from the launcher's own pages (`par.moi`), any device of that
+person included, and refuses elsewhere; `neuve` relaunches 0 only when the
+lobby says this page has no identity (a non-empty `people` where nobody is
+`moi`), and refuses from an identified page, where 0 would start a game in
+its own name; `inconnue`, or no `lancement` (the lobby restarted, or the game
+came back by another path), refuses. A refusal says to go through the
+library (`PREPARATION.relanceRefusee`). The lobby is unchanged. One gap
+stays: for a bench page (`banc`), the lobby journals no identity, so
+`lancement` says `neuve` while the worker got the address, and an identified
+bench page is refused, which is safe. Proof: Vitest of `sauvegardeRelancee`,
+and `relance-nouvelle-partie` with six cases, each with the announcement a
+real lobby would make: red on 74ec223's page (five cases), on 567d602's (the
+review's two cases), and on four mutants (the room ignored, the refusal
+ignored, `neuve` always 0, `lanceur` without `moi`).
 
 ### D33: The room entry mode lives in the URL and follows the session, 2026-11-22
 
@@ -1903,13 +1932,38 @@ container, the room copies each list the title has into the slot
 (`contenus_du_titre`): read with `O_NOFOLLOW | O_NONBLOCK`, a regular file of
 at most 1 MiB (Smash's 99 add-ons weigh 25,742 bytes), written through
 `ouvrir_sans_lien`; every list is read before the first write, so a refusal
-writes nothing. A title without lists leaves its slots as they were. Proof:
+writes nothing (inexact for a link at a slot copy, amended below). A title
+without lists leaves its slots as they were. Proof:
 the room's `main` tests (a new personal slot, a stale slot copy replaced, the
 twin without lists, a folder, a pipe and an oversized list refused), the link
 tests (at the title, at the slot copy, at the slot's `games` folder, with the
 ordinary twin), two golden scenarios, and a lab Ryubing room on a new personal
 slot of Smash: 74ec223's room started v1.0.0 with 0 add-ons, this one v13.0.5
 with 99 (carnet, 7-8 December 2026).
+
+**Amended 2026-12-08 (review of the defects branch): the slot's lists.**
+`update_mount`, which checks that each listed update exists before mounting
+their folder, read the slot's two lists by path and followed a link a
+container left there; for a title without add-ons the room never rewrites
+that copy. This predates the branch. Both lists are now read by
+`copie_de_liste`, which walks `data/games/<title>` level by level with
+`O_NOFOLLOW`, creating nothing, and refuses a link. Under `O_DIRECTORY` a link
+to a folder answers `ENOTDIR`, not `ELOOP` (Linux 7.0, measured that day): the
+refusal still names it. The same reader checks each slot copy's path before
+`contenus_du_titre` writes anything, so a refusal on either side posts no
+list; before, a link at the slot's `dlc.json` came after `updates.json` was
+posted (harmless, the room did not start, but the text was wrong). Each write
+still refuses a link itself. A list removed from the title still leaves each
+slot's copy, which keeps a title whose lists were not raised yet working;
+the room now says so at every start (`listes_gardees_sans_titre` in the
+worker's journal), and `docs/switch-room.md` says how to remove contents for
+good: `[]` for the add-ons, `{"selected": "", "paths": []}` for the update.
+The stability bench reads the lists at the title too. Proof: a link at each
+list and at the `games` folder refuses `update_mount` with the ordinary twin
+mounting its update, a slot-side refusal posts no list, a kept copy is said
+and a replaced one is not, empty title lists empty each slot; five mutants
+red. One golden line changes: `switch-mises-a-jour`'s stderr carries the kept
+lists.
 
 ### D37: A retro theme, and its effects behind a three-level setting per device, 2026-11-23
 
@@ -2173,7 +2227,20 @@ Decision:
   defect 1.8 c: the save slot and the person are written before the game, and
   either failing cancels the launch like the game itself; a failed write keeps
   the previous value, so the next game would have started on the previous
-  launch's slot or person). A key the scan no longer
+  launch's slot or person. Amended 2026-12-08: the three change together or
+  not at all. A game that failed after the other two left the previous game
+  with the cancelled launch's slot and person, so Ami's game would have
+  opened in Bo's save at the worker's next start. `session_file::Together`
+  reads what the reader found at each name before writing it, and `undo`
+  puts it back, last name first: the same bytes, or no file where the reader
+  read nothing, under the reader's own 4 KiB limit; a failed restore is
+  journalled by name, never by content. Three files rather than one: the
+  lobby reads `chosen-rom` and its date, and the multiple-saves work keeps
+  `chosen-save` alone with its field text. The game stays last, so it is
+  never undone; the slot stays before the person. Proof: each of the three
+  writes fails in turn and the three files read as before, the names after
+  the failure keep their inode, and a game without a person gets none back;
+  ten mutants red). A key the scan no longer
   has keeps the room on its menu, never on `settings.rom`; the lobby refuses
   it earlier too (422), reading the freshest catalogue just before the start.
   A Switch-group game is refused (409) while another room holds the Switch.

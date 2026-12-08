@@ -41381,8 +41381,8 @@ changée, puisque chaque conteneur écrit son emplacement. L'autre façon a ét�
 choisie : le titre tient ses deux listes à côté de ses emplacements
 (`<state>/<titre>/updates.json` et `dlc.json`), dans un dossier qu'aucun
 conteneur ne monte. `switch-dlc.py` y écrit la sienne, entière sous un nom
-provisoire puis renommée. Le propriétaire y écrit la mise à jour, comme il
-l'écrivait avant dans les deux emplacements. À chaque départ, emplacement
+provisoire puis renommée. Le propriétaire y écrit la mise à jour, à la main
+comme avant dans les deux emplacements. À chaque départ, emplacement
 verrouillé et avant tout conteneur, la salle recopie dans l'emplacement les
 listes que le titre a. Un seul écrivain par fichier, et aucun lien suivi : un
 lien symbolique à la place d'une liste, ou sur le chemin de la copie, arrête
@@ -41441,6 +41441,8 @@ cas voisin était faux aussi : après la nouvelle partie d'une AUTRE page, une
 page identifiée relançait 0, ce qui aurait commencé une partie à son nom et
 rangé sa propre sauvegarde dans l'historique. Elle renvoie maintenant à la
 bibliothèque, comme elle le faisait déjà pour « ma sauvegarde » d'un autre.
+(Remplacé le 8 décembre : la page lisait son identité dans `/api/me`, et ce
+n'était pas la bonne source. Voir l'entrée suivante.)
 
 Les essais : la fonction (`sauvegardeRelancee`) rouge d'abord, `expected 0
 to be 2` et `expected 0 to be null`. Puis le câblage de la page, dans un
@@ -41464,7 +41466,9 @@ parti sur l'emplacement du lancement précédent. Les deux annulent maintenant
 le lancement, comme le jeu, avec une erreur « lancement annulé » au journal.
 Ils s'écrivent avant le jeu : un lancement annulé laisse le jeu retenu tel
 qu'il était, et l'emplacement avant la personne, pour qu'un échec entre les
-deux laisse au jeu en cours la personne qui l'a lancé.
+deux laisse au jeu en cours la personne qui l'a lancé. (Complété le
+8 décembre : un échec au jeu, après les deux autres, laissait encore un
+mélange. Voir l'entrée suivante.)
 
 L'essai fait vraiment échouer l'écriture. Le worker écrit sous un nom
 provisoire neuf, puis le renomme : un dossier non vide posé à ce nom
@@ -41492,6 +41496,144 @@ pendant le labo, où il ne transcodait pas. Le contrôle rouge des parcours a
 rougi comme attendu à ses 23 passages (2 min 12 s), la page de 74ec223
 comprise ; ceux des réglages (6 passages, 1 min) et du cadre (14 passages,
 8 min 49 s), qui lisent le même banc simulé, aussi.
+
+### 8 décembre 2026 : la relecture des trois défauts, et ce qu'elle a fait corriger
+
+Une relecture indépendante de la branche `chantier/defauts-sauvegardes` a
+trouvé un défaut moyen et huit faibles. Tous sont traités sur la même
+branche, toujours ni fusionnée ni en service.
+
+**Le défaut moyen : un lancement annulé qui laissait un mélange.** La
+correction de la veille écrivait l'emplacement, puis la personne, puis le
+jeu, et annulait le lancement au premier échec. Si le jeu échouait après les
+deux autres, le worker retenait le jeu d'avant (Kart, lancé par Ami sur sa
+sauvegarde) avec l'emplacement et la personne du lancement annulé (Bo, en
+nouvelle partie). Au départ suivant du worker sans nouveau lancement, après
+un plantage ou une relance du service, Kart se serait ouvert dans la
+sauvegarde de Bo. La relecture l'a reproduit sur une copie, et le cas était
+nouveau : avant la branche, le jeu s'écrivait en premier.
+
+Deux formes étaient possibles. Un seul fichier qui porte les trois valeurs
+change d'un seul renommage, donc jamais à moitié. Mais d'autres lisent ces
+fichiers : le salon lit le dernier jeu et sa date dans `chosen-rom`, et le
+chantier suivant, les sauvegardes multiples, garde `chosen-save` comme un
+fichier à lui, qui portera le texte du champ (« 2-3 »). L'autre forme a été
+choisie : avant d'écrire chaque fichier, le worker relit ce que le lecteur y
+trouvait, et si une écriture suivante échoue, il remet les fichiers déjà
+écrits à leur valeur d'avant, du dernier au premier. « Ce que le lecteur
+trouvait » compte : un fichier absent, un lien symbolique ou un fichier trop
+gros se lisent comme une absence, et la remise retire alors le nom au lieu
+de le récrire. La relecture prend donc la même limite que le lecteur, 4 Kio.
+Si une remise échoue elle-même, le journal le dit, avec le nom du fichier et
+jamais son contenu (une adresse y passe), et les autres sont remis quand
+même. L'ordre garde ses raisons : le jeu en dernier, pour qu'il ne soit
+jamais défait (une remise changerait la date que le salon affiche), et
+l'emplacement avant la personne, pour que seule une double panne puisse
+encore mélanger deux personnes.
+
+L'essai fait échouer chacune des trois écritures à son tour, et vérifie les
+trois fichiers après : ce sont toujours Kart, l'emplacement d'Ami et Ami.
+Pour l'ordre, l'essai tient ouverts les trois fichiers d'avant et compare
+leur inode (le numéro du fichier sur le disque) : un fichier récrit puis
+remis a le bon texte mais un autre inode, et un fichier tenu ouvert ne cède
+pas son numéro à un autre. Un cinquième essai part d'un jeu lancé sans
+personne : la personne de Bo ne doit pas rester. Dix mutants vus rouges :
+sans remise (« left: Fresh, right: Person »), personne avant emplacement
+(« chosen-person a été écrit » : la remise rend le bon texte, l'inode trahit
+l'écriture), le même sans remise (la personne lue est celle de Bo), jeu en
+premier (« chosen-rom a été écrit »),
+une autre limite de lecture, la remise d'un absent oubliée, la valeur d'avant
+lue après l'écriture, la remise arrêtée au premier échec, la remise muette,
+et une écriture ratée remise quand même. Ce dernier a d'abord survécu : la
+remise ratée échouait elle aussi sur le même nom bloqué, sans laisser de
+trace dans les fichiers. L'essai lit maintenant le journal, qui ne doit rien
+dire quand rien n'est à remettre.
+
+**La relance Wii décidait sur la mauvaise identité (deux points faibles).**
+La page lisait son identité dans `/api/me`, une route du salon. Mais la
+personne que le salon envoie au worker vient de la socket de la page, et le
+salon demande l'identité à part pour les deux, chaque fois avec une limite
+d'une seconde : une réponse peut manquer à l'une et pas à l'autre. Une page
+dont la route n'avait pas d'identité relançait donc 0 au nom de sa socket
+identifiée, et le worker rangeait dans l'historique la partie qu'on venait de
+commencer, le défaut même que la veille corrigeait. Et une page sans
+identité relançait 0 après la nouvelle partie d'une personne identifiée : la
+partie passait sur `neuve` sans le dire.
+
+Le salon savait déjà la bonne réponse. Depuis le 23 novembre, il publie à
+chaque page qui a lancé le jeu en cours et dans quelle sauvegarde il écrit
+(`Room.lancement` : « lanceur », « commune », « neuve » ou « inconnue »,
+composé comme le worker compose le dossier), et marque `moi` sur la personne
+de cette page, y compris sur qui a lancé. Tout cela vient de la session de
+la socket, celle même qui enverra la relance. La page lit maintenant ces
+trois faits, et ne retient plus l'emplacement depuis l'annonce du
+lancement : « commune » relance « tout débloqué » ; « lanceur » relance « ma
+sauvegarde » depuis la page de qui a lancé, et refuse ailleurs ; « neuve »
+relance 0 seulement quand le salon dit cette page sans identité (personne
+n'y est `moi`, et la liste n'est pas vide) ; le reste refuse et renvoie à la
+bibliothèque, avec une phrase qui le dit. Le salon ne change pas.
+
+L'étape `relance-nouvelle-partie` joue maintenant six cas, chacun avec
+l'annonce qu'un vrai salon aurait faite, et dit tous les défauts vus d'un
+coup au lieu de s'arrêter au premier. Elle rougit sur la page de 74ec223
+(cinq cas), sur celle de la veille, 567d602 (les deux cas de la relecture),
+et sur quatre mutants : la salle ignorée, le refus ignoré, « neuve » relancé
+même depuis une page identifiée, « lanceur » relancé sans `moi`. Un mutant
+de la fonction a d'abord survécu : prendre un `moi` absent pour une
+identité. Il était en fait plus prudent, et la règle l'a adopté : un silence
+du salon ne vaut pas « sans identité ». Le contrôle rouge des parcours reçoit
+la page de 567d602.
+
+**Les listes Switch (quatre points faibles).** Trois touchent la salle, un
+le banc de stabilité.
+- `update_mount`, qui vérifie qu'une mise à jour listée existe avant de
+  monter son dossier, lisait les listes de l'emplacement par leur chemin, et
+  suivait donc un lien qu'un conteneur y aurait laissé. Ce défaut était là
+  avant la branche, et la branche le rendait plus visible : pour un titre
+  sans contenus, la salle ne récrit jamais la copie de `dlc.json`. Les deux
+  listes se lisent maintenant en descendant `data/games/<titre>` niveau par
+  niveau avec O_NOFOLLOW, sans rien créer, et un lien refuse la salle. Un
+  piège mesuré en route : sous Linux 7.0, ouvrir un lien vers un dossier
+  avec O_DIRECTORY et O_NOFOLLOW répond ENOTDIR, et non ELOOP comme pour un
+  fichier. La salle refusait bien, mais avec un message muet sur la raison ;
+  elle nomme maintenant le lien.
+- Le commentaire et l'ADR disaient qu'un refus n'écrivait rien. C'était vrai
+  pour un lien au niveau du titre, pas pour un lien à la place de la copie
+  de `dlc.json` : `updates.json` était déjà posé. Sans danger, puisque la
+  salle ne partait pas, mais faux. Plutôt que d'écrire ce qu'un refus
+  laisse, la salle vérifie maintenant le chemin de chaque copie avant la
+  première écriture, avec le lecteur que `update_mount` venait de recevoir :
+  la vérification ne coûte rien de plus, et la promesse redevient vraie.
+  Chaque écriture refuse encore un lien elle-même.
+- Retirer la liste d'un titre laisse la copie de chaque emplacement. C'est
+  voulu : avant la remontée des listes, aucun titre n'en a, et retirer les
+  copies aurait fait démarrer `neuve` et `debloquee` sans leur mise à jour,
+  avec des sauvegardes faites en v13.0.5. Ce n'est plus muet : la salle
+  nomme au journal chaque copie gardée sans liste du titre
+  (`listes_gardees_sans_titre`), et `switch-room.md` dit comment retirer
+  pour de bon : `[]` pour les contenus, aucune mise à jour choisie
+  (`{"selected": "", "paths": []}`) pour la mise à jour. Une seule ligne
+  dorée change, celle de `switch-mises-a-jour`, dont l'emplacement tient ses
+  listes sans titre : son flux d'erreur porte cette ligne.
+- Le banc de stabilité (`phase.sh`, avec `MAJ=1`) lisait encore les listes
+  dans `neuve`. Il les lit au titre, ou dans `neuve` pour un titre pas encore
+  remonté, et les pose au titre du banc et dans son emplacement neuf. Vu sur
+  un faux dossier personnel, pas dans une vraie phase.
+
+Cinq mutants de la salle vus rouges : sans vérification avant l'écriture
+(`updates.json` posé malgré le refus), copie gardée muette, `update_mount`
+par chemin (« OSError not raised » pour les trois liens), copie retirée quand
+le titre n'a pas de liste (le jumeau rougit), dossiers suivis (le lien du
+dossier `games` passe).
+
+**Le pronom du propriétaire.** Deux phrases de la branche disaient « il »
+pour le propriétaire. Elles disent maintenant ce qui se fait sans pronom.
+
+**Pas corrigé, et dit ici.** Pour une page de banc (`banc` dans sa
+connexion), le salon n'écrit pas l'identité au journal des parties, et
+`Room.lancement` dit alors « neuve » alors que le worker a reçu l'adresse :
+une page de banc identifiée se voit refuser la relance Wii. Le refus est sans
+danger, et aucun pilote ne change d'appareil Wii dans une vraie salle.
 
 ## 12. Glossaire complet
 

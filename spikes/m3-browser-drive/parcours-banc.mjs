@@ -83,7 +83,13 @@ const DEPART = {
    * « muettes » : la liste répond 503. « sans-racine » : le salon ne lit pas
    * la racine des sauvegardes Dolphin, où est celle de Mario Party 4 (relecture
    * du 7 décembre 2026) ; il répond comme le vrai, la liste sans elle, ou 503
-   * qui nomme les consoles quand la page la demande stricte. */
+   * qui nomme les consoles quand la page la demande stricte.
+   *
+   * Une entrée peut aussi être une sauvegarde numérotée (sauvegardes
+   * multiples, 8 décembre 2026) : `{ jeu, numero, nom?, ecrite? }`, servie
+   * comme un salon qui numérote (contrats §3.1), dans l'ordre donné ici. Lue
+   * sans `numeros=1`, ce salon ne rend que les n°1. Un index nu reste
+   * l'entrée d'un salon d'avant, sans numéro. */
   sauvegardes: [0],
   /** Le proxy donne-t-il l'adresse d'Ami (`GET /api/me`) ? Sans, le salon
    * répond `login: null`, comme sans proxy, et la page prend le prénom gardé
@@ -114,8 +120,10 @@ export async function demarrerParcours({ port: demande, page, flux }) {
   const lobbies = new Set();
   const videos = new Set();
   /** `droite` compte les trames de manette (13 octets, `encodePad`) dont le
-   * stick x pousse à droite : une flèche arrivée au jeu. */
-  const journal = { entrees: 0, suppressions: [], evenements: [], droite: 0, listes: 0 };
+   * stick x pousse à droite : une flèche arrivée au jeu. `adressesListes` :
+   * les paramètres de chaque lecture de la liste des sauvegardes
+   * (`?strict=1&numeros=1`). */
+  const journal = { entrees: 0, suppressions: [], evenements: [], droite: 0, listes: 0, adressesListes: [] };
 
   let base = null;
   const tenues = () => {
@@ -202,6 +210,7 @@ export async function demarrerParcours({ port: demande, page, flux }) {
     if (path === "/api/me/connection") return json(res, { kind: "direct" });
     if (path === "/api/me/sauvegardes") {
       journal.listes += 1;
+      journal.adressesListes.push(url.search);
       if (state.sauvegardes === "muettes") return json(res, { detail: "le salon se tait" }, 503);
       if (state.sauvegardes === "sans-racine")
         return url.searchParams.get("strict") === "1"
@@ -214,9 +223,19 @@ export async function demarrerParcours({ port: demande, page, flux }) {
               503,
             )
           : json(res, []);
+      const numeros = url.searchParams.get("numeros") === "1";
       return json(
         res,
-        state.sauvegardes.map((index) => emplacement(BIBLIOTHEQUE[index], ECRITE)),
+        state.sauvegardes
+          .filter((une) => typeof une === "number" || numeros || une.numero === 1)
+          .map((une) =>
+            typeof une === "number"
+              ? emplacement(BIBLIOTHEQUE[une], ECRITE)
+              : emplacement(BIBLIOTHEQUE[une.jeu], une.ecrite === undefined ? ECRITE : une.ecrite, {
+                  numero: une.numero,
+                  nom: une.nom ?? null,
+                }),
+          ),
       );
     }
     if (path.startsWith("/api/")) return json(res, { detail: "inconnu" }, 404);
@@ -381,6 +400,7 @@ export async function demarrerParcours({ port: demande, page, flux }) {
       journal.suppressions.length = 0;
       journal.evenements.length = 0;
       journal.listes = 0;
+      journal.adressesListes.length = 0;
     },
     /** Un avis de reprise tel que le salon l'envoie à la page, pour la voir
      * du côté de qui tient la place (`asking` faux). */

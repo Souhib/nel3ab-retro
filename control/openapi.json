@@ -285,6 +285,18 @@
               "title": "Strict"
             },
             "description": "Refuser une liste que le salon sait incomplète, plutôt que de taire une console. La fiche d'un jeu le demande: elle lit « aucune sauvegarde » comme un fait (ADR D83). Le carnet ne le demande pas: il montre ce qu'il trouve."
+          },
+          {
+            "name": "numeros",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Rendre chaque sauvegarde, du n°1 au n°99. Sans lui, les seules sauvegardes n°1: une page d'avant le 8 décembre 2026 lit une sauvegarde par jeu et la reprend par le code 2, donc le n°1 (contrats.md §3.1).",
+              "default": false,
+              "title": "Numeros"
+            },
+            "description": "Rendre chaque sauvegarde, du n°1 au n°99. Sans lui, les seules sauvegardes n°1: une page d'avant le 8 décembre 2026 lit une sauvegarde par jeu et la reprend par le code 2, donc le n°1 (contrats.md §3.1)."
           }
         ],
         "responses": {
@@ -311,6 +323,78 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/sauvegardes/nom": {
+      "put": {
+        "tags": [
+          "profil"
+        ],
+        "summary": "Rename My Save",
+        "description": "Donne un nom à une de mes sauvegardes, ou lui rend son nom par défaut.\n\nDans le carnet seulement (réponse 3 du propriétaire): la salle ne renomme\npas. Le nom ne part vers aucune autre page ni aucun journal. Rend\nl'entrée de la liste, mise à jour.",
+        "operationId": "rename_my_save",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenommerSauvegarde"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Emplacement"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`inconnue`: aucune de TES sauvegardes ne porte cet `id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefusDeNom"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`pris`: une autre de tes sauvegardes vivantes de ce jeu porte ce nom.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefusDeNom"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`trop_long`, `caractere` ou `reserve` (contrats.md §3.9).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefusDeNom"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`fichier_illisible`: le fichier des noms existe et ne se lit pas, et la route ne le réécrit pas; `ecriture`: il n'a pas pu être écrit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefusDeNom"
                 }
               }
             }
@@ -1024,6 +1108,36 @@
             "title": "Cles",
             "description": "Toutes les clés de jeu dont le worker reprendrait CETTE sauvegarde: deux fichiers peuvent mener au même dossier (le même titre Switch en deux formats, deux noms de fichier qui se nettoient pareil). `cle` n'en garde qu'une; une page qui cherche « ma sauvegarde » d'un jeu lit celle-ci (ADR D83). Vide quand l'emplacement n'est pas relié au catalogue."
           },
+          "numero": {
+            "type": "integer",
+            "maximum": 99.0,
+            "minimum": 1.0,
+            "title": "Numero",
+            "description": "Son numéro, de 1 à 99. Le n°1 est la sauvegarde d'avant le 8 décembre 2026; « nouvelle partie » crée le suivant, et un numéro ne sert qu'une fois."
+          },
+          "nom": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nom",
+            "description": "Le nom que la personne lui a donné dans son carnet, ou rien. Du texte, jamais du HTML. Personne d'autre ne le voit."
+          },
+          "nom_par_defaut": {
+            "type": "string",
+            "title": "Nom Par Defaut",
+            "description": "« Sauvegarde n », le nom d'une sauvegarde sans nom, écrit par le salon. Une page affiche `nom`, sinon celui-ci, et ne le compose jamais elle-même."
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$",
+            "title": "Id",
+            "description": "Un identifiant opaque, stable pour cette sauvegarde, différent d'une personne à l'autre. Une page ne le compose ni ne le lit: elle le renvoie pour renommer (`PUT /api/me/sauvegardes/nom`). Il ne porte aucun nom de dossier."
+          },
           "sauvegarde": {
             "$ref": "#/components/schemas/ResumeSauvegarde"
           }
@@ -1033,10 +1147,14 @@
           "titre",
           "console",
           "relie",
+          "numero",
+          "nom",
+          "nom_par_defaut",
+          "id",
           "sauvegarde"
         ],
         "title": "Emplacement",
-        "description": "Une sauvegarde personnelle trouvée sur le disque: une carte mémoire."
+        "description": "Une sauvegarde personnelle trouvée sur le disque: une carte mémoire.\n\nUne personne peut en avoir plusieurs d'un même jeu depuis le 8 décembre 2026\n(contrats.md §3.1): chacune a son numéro, son nom et son identifiant. `cle`,\n`cles`, `relie`, `titre` et `console` sont ceux du dossier du jeu, les mêmes\npour chaque numéro."
       },
       "Game": {
         "properties": {
@@ -1416,7 +1534,21 @@
               }
             ],
             "title": "Sauvegarde",
-            "description": "L'emplacement, avec `cle`: 0 pour une partie neuve, 2 pour « ma sauvegarde ». Le 1, « tout débloqué », se choisit dans la salle: seul un worker qui tourne vérifie que son import est complet."
+            "description": "L'emplacement, avec `cle`: 0 pour une partie neuve, 2 pour « ma sauvegarde ». Le 1, « tout débloqué », se choisit dans la salle: seul un worker qui tourne vérifie que son import est complet. Une partie neuve d'une personne qui a déjà une sauvegarde de ce jeu en crée une de plus, au numéro suivant, choisi par le salon (contrats.md §3.4)."
+          },
+          "numero_sauvegarde": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 99.0,
+                "minimum": 2.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero Sauvegarde",
+            "description": "Le numéro de la sauvegarde à reprendre, de 2 à 99, avec `sauvegarde: 2` seulement. Sans lui, le n°1. Nommé ainsi parce que `numero` est déjà celui de la salle (contrats.md §3.8)."
           }
         },
         "type": "object",
@@ -1830,6 +1962,58 @@
         ],
         "title": "Profil",
         "description": "La première page du carnet."
+      },
+      "RefusDeNom": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "inconnue",
+              "pris",
+              "trop_long",
+              "caractere",
+              "reserve",
+              "fichier_illisible",
+              "ecriture"
+            ],
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "RefusDeNom",
+        "description": "Pourquoi un renommage n'a pas été gardé, en un code que la page traduit."
+      },
+      "RenommerSauvegarde": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$",
+            "title": "Id",
+            "description": "L'identifiant de la sauvegarde, tel que la liste l'a rendu."
+          },
+          "nom": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nom",
+            "description": "Le nom voulu. Rien, vide, ou égal à son propre nom par défaut: la sauvegarde reprend « Sauvegarde n ». Jugé par le salon seul."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nom"
+        ],
+        "title": "RenommerSauvegarde",
+        "description": "Le nom d'une sauvegarde, donné dans le carnet (contrats.md §3.2)."
       },
       "ResumeSauvegarde": {
         "properties": {

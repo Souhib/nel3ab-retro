@@ -287,6 +287,18 @@
   border: 0;
   padding: 0;
 }
+/* Le nom et l'aide d'un choix se coupent où il faut, même au milieu d'un
+   mot. Un nom de sauvegarde choisi au carnet a jusqu'à 32 caractères, sans
+   espace s'il le veut (sauvegardes multiples, 8 décembre 2026) : sans cette
+   règle, 32 « W » faisaient 467 px, le fieldset gardait la largeur de ce mot,
+   et la fiche défilait de côté de 69 à 224 px aux sept tailles de bureau
+   (`parcours.mjs`, fiche-nom-32, mesuré le 8 décembre 2026 dans Chrome). Le
+   nom passe alors sur deux lignes : 66 px au lieu de 42. Ni `min-width: 0`
+   ici, ni `min-inline-size: 0` sur le fieldset n'y ajoutaient rien : retirés
+   un à un, l'étape restait verte. */
+.n3-menu-fiche-pastille > span:last-child {
+  overflow-wrap: anywhere;
+}
 .n3-menu-fiche-barre {
   position: sticky;
   bottom: 0;

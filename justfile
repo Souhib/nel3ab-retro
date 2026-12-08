@@ -1336,6 +1336,18 @@ parcours-navigateur-rouge *args:
     git show 4e4d6c8:core/crates/worker/src/page/index.html > "$dossier/sans-coupure.html"
     node parcours.mjs --page "$dossier/sans-coupure.html" --flux "$dossier/flux.h264" \
         --etapes fiche-nom-32 --rouge-attendu fiche-nom-32 {{args}}
+    # 305c24c, la page d'intégration que la relecture du 8 décembre 2026 a
+    # lue : rechargée, elle relance le n°1 sur un changement d'appareil Wii
+    # quand la liste n'a pas encore répondu, qu'elle est muette ou que la
+    # route n'a pas d'identité (défaut 2) ; la ligne de la préparation dit
+    # « ma sauvegarde » sur toutes les pages ; et l'écran de chargement reste
+    # sur « … démarre » quand le worker n'a pas démarré le lancement (labos
+    # Switch et PS3 du même jour). Ce commit vit sur la même branche, et la
+    # même règle vaut pour son nom.
+    git show 305c24c:core/crates/worker/src/page/index.html > "$dossier/integration-305c24c.html"
+    etapes=relance-numerotee,preparation-numerotee,chargement-revenu
+    node parcours.mjs --page "$dossier/integration-305c24c.html" --flux "$dossier/flux.h264" \
+        --etapes "$etapes" --rouge-attendu "$etapes" {{args}}
 
 # Le focus, le clavier et les menus de la salle, dans un vrai navigateur.
 #

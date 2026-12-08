@@ -4358,6 +4358,74 @@ Switch adapters already use shared title storage. Their personal slots use the
 same identity key and one-shot new-game action. Legacy migration retains source
 directories and requires a unique match to a known authenticated identity.
 
+**Amended 2026-12-08: a personal Wii save never wrote, and now keeps its own
+NAND in its slot.** The invariant above held for GameCube only. Since 50597e6
+(2026-11-21), `docker/dolphin-in-docker.sh` mounts the person's slot apart
+(`-v <personal>:<session>/saves/...`), and the room NAND's
+`Wii/title/<high>/<low>/data` was a link into that mount. A Wii game does not
+write its save in place: it writes it into the NAND's `/tmp`, then renames it
+into its data. `/tmp` stayed on the session's mount, the data on the
+person's, and Linux refuses a rename between two mounts (EXDEV), even when
+both come from the same disk. Mario Kart Wii showed « Could not write
+to/read from Wii System Memory. » and Mario Party 9 left its save in `/tmp`:
+no personal Wii save ever wrote, save 1 included, on `main` 74ec223 as on
+D86's branch (Dolphin lab of 2026-12-08, `labo-dol/rapport.md` §3).
+Production had no personal Wii folder, so nobody lost a game. The same
+rename had stopped LittleBigPlanet 3 on 2026-12-05 (D73, second and third
+amendments); nobody reread this mount from that angle. No test without a
+real game could see it: the worker's tests and the golden files check the
+link and the mount, not a rename the game makes inside them.
+
+Read in Dolphin 216ffb45: at each IOS start, `/tmp` is erased and recreated
+as a real folder (`Core/IOS/FS/FileSystemProxy.cpp:89-92`; `remove_all`
+removes a link without following it), so `/tmp` cannot be a link; it also
+carries the `SYSCONF` and the disc's TMD; and Dolphin copies instead of
+renaming only between NAND redirections, which no room sets, and that copy is
+not atomic. The whole NAND must therefore sit on the person's mount, which
+shows only that person's save: a personal Wii save gets
+`-C Dolphin.General.NANDRootPath=<slot>/Wii` (`nand::root_override`,
+`core/crates/emulator/src/nand.rs`, called by `prepare_saves`), and its data
+live at their natural place, `<slot>/Wii/title/<high>/<low>/data`, with no
+link. The room's NAND no longer leads there. Unchanged: the common new game
+(`neuve`, through the room NAND's link), GameCube (card links), and the
+helper's single mount. When the save is released (`Drop for Personal`, its
+lock still held, after Dolphin's container stops), `nand::tidy` removes what
+Dolphin recreates at each start (`fst.bin`, `SYSCONF`, `setting.txt`, the
+WiiConnect24 files, ticket, TMD, `uid.sys`) and keeps only
+`title/<high>/<low>/data` of titles that are not system titles (`00000001`):
+the lobby's card counts every file of a slot, and would otherwise call
+« written » a save the game never wrote. The tidy follows no link (D36):
+folder by folder with `O_NOFOLLOW | O_DIRECTORY | O_NONBLOCK`, then
+`unlinkat`, at most 16 levels deep. No migration: the five game folders of
+production's `personal-saves` held only `.gci` files that day.
+
+Proof: five `nand` tests (only game data and `.gci` files stay; a slot
+without a NAND untouched; a link at each of nine levels never followed; a
+20-level tree stops the tidy, 12 pass; the setting is `<slot>/Wii`, a `=` in
+the path refused), `personal`'s test with its twin (an adapter save, never
+mounted, untouched), and the worker's
+`a_personal_wii_save_gets_its_own_nand_in_its_slot` with its twins (a Wii new
+game keeps its link without the setting; a personal GameCube save keeps its
+cards). Seven mutants red on their test; the eighth, the line
+`config.overrides.extend(nand)` removed, red only in the lab, since no Rust
+test runs `run()`. Lab of 2026-12-08, 08:29 to 08:53 UTC, the real worker and
+Dolphin on a frozen copy (`labo-dol2/`): Mario Kart Wii saves 1 and 2 each
+created their licence with a different Mii and resumed it; Mario Party 9
+said « Creating save data » then « Loading save data » for each; Mario Kart
+Double Dash save 1 got no NAND setting and its `.gci` at the slot's root; the
+common new game wrote `rksys.dat` into `neuve`; a worker of 305c24c showed
+the error again; after the tidy, the lobby listed each Mario Kart Wii save at
+2,996,896 bytes, exactly its four data files. Not proven: each game of a
+personal Wii save now starts from a fresh NAND, so it sees neither another
+game's data of the room (bonuses between games) nor the room's Miis (no
+production room has any), and its `SYSCONF` comes from Dolphin's settings;
+during a game, and after a worker killed by SIGKILL, the slot still holds
+Dolphin's NAND and the card counts it until that save's next game tidies it
+(seen after a normal stop and a SIGTERM, never a SIGKILL); a tidy while an
+orphan container still writes; a game renaming into another title's data
+(same mount now, not tried); an old personal Wii layout with files at the
+slot's root would not be migrated, and production has none.
+
 ## Lobby doors, 2026-11-21
 
 Four decisions close the control-plane findings of the 2026-11-20 audit. The
@@ -12433,6 +12501,8 @@ with `chosen-save` at `2-3` (§7.5 excludes it); `spikes/switch-room/bridge`,
 which depends on the protocol for `PlayerSlot` only, was not rebuilt; phone
 sizes (D82), emoji and CJK names; the 60 s of `EN_ROUTE`; gitleaks did not
 run on this machine.
+(The review and the three labs followed the same morning, and two branches
+corrected what they found: « D86, review and labs, 2026-12-08 » below.)
 
 Known gaps, outside the contracts: a reloaded page whose list has not
 answered yet, is mute, or has no identity on the route still relaunches
@@ -12445,12 +12515,15 @@ targets `#picker` and has been stale since before this work; it was neither
 fixed nor run. A permanent test comparing each `*-numerote` golden to its
 `*-joueur` one, and the socle's mutants in `docker/test_salles_dore.py`'s
 `MUTANTS`, are left to decide.
+(The reload gap and the preparation line were corrected on 2026-12-08,
+below.)
 
 Until « Ranger » (answer 4, second step), freeing a place at the cap is the
 owner's: move the folder, with no room of that person open on that game, to
 `history/<its name>-<digits>`, the name `personal::begin` gives. Each Switch
-save costs about 452 MB even empty (measured 2026-11-20), five of them about
-2.3 GB per person and per title.
+save costs about 452 MB even empty (measured 2026-11-20; about 455 MB in
+the Switch lab of 2026-12-08, below), five of them about 2.3 GB per person
+and per title. `history/` may not exist yet: create it first.
 
 **Going live** (`contrats.md` §7.5, by the owner; only step 4 needs sudo):
 
@@ -12476,3 +12549,241 @@ save costs about 452 MB even empty (measured 2026-11-20), five of them about
 Rollback in the reverse order (the lobby first, then the worker), with no
 room open. No new dependency, so nothing to add to the Souverain environment
 (`deploy/salon-importable.sh` checks it anyway).
+
+#### D86, review and labs, 2026-12-08: what the review and three labs saw, what was corrected, and what remains
+
+**The review** (06:45 to 07:17 UTC, on a frozen copy of 305c24c; the
+worktree was not touched). Twelve points.
+
+1. Medium. A game folder that exists but cannot be listed (no read right,
+   EIO, EMFILE) counted as empty: `_enfants` swallowed every `OSError`. The
+   lobby then sent `0` for « nouvelle partie », and the worker moved save 1
+   into `history`: what answer 1 excludes, and what `DOSSIER_INCONNU` was
+   meant to prevent. The cap fell too: five live saves and an archive of
+   save 6 gave `0-7`. `trouver` had the same cause and hid every save of
+   such a game, where 74ec223 still found save 1.
+2. Medium, the known gap above: a reloaded page relaunched `{save: 2}`,
+   save 1, on a Wii device change when its list had not answered yet, was
+   mute, or the route had no identity.
+3. to 10. Weak, mostly guards without a test of their own. `begin`'s early
+   cap refusal: its mutant (B3) stayed green, because `lancer` refuses too;
+   the « cap at six » mutant counted in **Proof** above changed both at
+   once, so that paragraph overstated what the lobby's mutants proved
+   (CLAUDE.md: « Two guards that each suffice hide each other's mutant »).
+   The « tout débloqué » filter of `deja_en_jeu` (B2 green). Renaming
+   without a change (B4 green). Reserved names tried from 1 to 9 only (B5
+   green), and look-alikes passing rule 6: « Sauvegarde 4 » with a no-break
+   space, U+2007, two spaces or a fullwidth digit. A temporary names file
+   left for good by a SIGKILL between its creation and `os.replace` (B6
+   green). The worker's numbered open order (D17): A1, bringing `2-n` and
+   `0-n` back to save 1, stayed green on 306 tests. `POST /api/salles` with
+   `cle` followed the numbering rule, not `DEJA_EN_JEU`. The identity filter
+   of `derniere` (C1 green).
+11. Documentation: the manual `mv … "history/…"` of `docs/switch-room.md`
+    and `docs/playstation.md` fails when `history/` does not exist, which is
+    now common, since « nouvelle partie » moves nothing.
+12. Recorded, not counted: a `chosen-save` that is a link, a pipe, over
+    4 KiB or invalid UTF-8 still reads as absent, so `0`, save 1, and not
+    the menu of §2.5 (`Together::undo`, Decision 3 above).
+
+**The labs** (`~/nel3ab-labo/sauvegardes-multiples/labo-{dol,sw,ps3}/`,
+each on a frozen copy of 305c24c, the worker built from it, the lobby's code
+from it, Chrome with real clicks, containers under a lab prefix, never a
+production room).
+
+- Dolphin, 06:46 to 07:20 UTC. GameCube saves 1 and 2 each wrote their
+  `.gci` into their own slot and resumed it. The Wii NAND link pointed at
+  save 2, but nothing wrote: the EXDEV defect, older than D86, now the
+  amendment of « 10 November 2026: imported saves and account ownership ».
+  A Wii device change after « nouvelle partie » n°n resumed save n from the
+  real page, and its reloaded twin refused. Two rooms of one person were
+  refused by the lobby, and by the worker's lock for a line sent by hand. A
+  GameCube and a Wii file with one cleaned key were listed together.
+  `Absent` kept a room on its menu; a worker killed on `0-3` came back on
+  save 3; a new lobby before an old worker refused every new game, as
+  **Going live** says.
+- Switch, 06:50 to 07:23 UTC, Mario Kart 8 Deluxe. The nine points of
+  §7.6: `-s2` born from the template with save 1's tree unchanged, each save
+  resumed with its own Mii, the rename in the card and never on Bo's page, a
+  restarted worker back on `-s2`, the cap greyed and refused (the page of
+  11c44e2 sent `save: 0`, and the lobby refused it). Found: a page flagged
+  « banc » escaped `DEJA_EN_JEU`, which read `lancement.par`, empty for such
+  a page, while the line still carried the proxy's login (the worker's lock
+  held); an old race, `pads.py` writing `devices.json` with `write_text`
+  (empty, then filled) while `serve` read it as soon as it existed, which
+  stopped a room with `JSONDecodeError` before its engine on a loaded
+  machine; the launcher's page left on « … démarre » after the worker
+  refused; and a slot born from the template that the game never wrote,
+  listed « écrite le 8 septembre », since `copytree` keeps the template's
+  dates.
+- PS3, 06:47 to 07:50 UTC, LittleBigPlanet 2 against a lab Refresh on other
+  subnets than production's. A new game made `-s2`, online under the
+  person's account with no `-s2` account file, the lab's levels on screen;
+  save 1's profile and its 489 files unchanged, and save 1 online again
+  after; two saves of one person in one game refused by the lobby (ordinary
+  pages) and by the worker's lock, while Bo played the same game in the
+  second room; the room script killed by SIGKILL during save 2 with its loan
+  out, and the next start stopped the orphan and returned the loan to
+  `-s2`. Found: the same « banc » gap; one RPCS3 crash on the first start
+  after the orphan's stop (« RSX Worker 7: … Unimplemented BEM class
+  instruction », exit 154), cause not established, nothing linking it to
+  numbered saves, and the next identical start played; and a page that
+  never learnt its room was back on its menu (« Aucune image en 6 min 06 »).
+
+**Measured in the labs** (2026-12-08, the three labs at once on one
+machine, CPU pressure avg10 up to 85 to 87 %: orders of magnitude, not
+comparisons).
+
+- A new Switch save weighs about 455 MB on disk (455.1 to 458.0 MB per
+  slot), nearly all of it the template's copy (452.8 MB, 240 files). Mario
+  Kart 8 Deluxe's save itself is 263,264 bytes at birth and 951,264 once
+  written. Five saves of one title: about 2.3 GB per person. This is the
+  latest figure for the « about 452 MB » measured on 2026-11-20.
+- Copying the template (`initialise` of the frozen copy, 7 runs on
+  throwaway slots): 0.275 to 0.304 s, median 0.293 s, for 452.7 MB, with the
+  page cache warm (seven starts had just read the template). A cold cache was
+  not measured: emptying it needs root. In the real rooms, from the script's
+  start to its first `docker`: 0.27 to 0.58 s when the slot is born, 0.03 to
+  0.07 s when it exists.
+- A new LittleBigPlanet 2 save in layout C (D77): 1.24 GB on disk
+  (1,240,133,632 bytes at the lab's end), mostly `dev_hdd0/game/NPEA00243`,
+  1.1 GB that RPCS3 installs from the disc into the new slot at its first
+  start; that first start reached RPCN after 2 min 33 s. The same save 2 in
+  the room that writes the share weighed 23 MB after its first game. One
+  measurement, LittleBigPlanet 2 only.
+
+**Corrected** on two branches from 305c24c, each fix with its failing test
+first, its twin and its mutants seen red.
+
+- `chantier/sm-corrections-wii`. The Wii NAND (638d3a7, the amendment named
+  above). And `devices.json` (88a668d): `pads.py` publishes it under a fresh
+  name created from the folder's descriptor (`O_EXCL | O_NOFOLLOW`), then
+  `os.replace`, which replaces a link instead of writing through it;
+  `read_devices`, in `docker/switch-room.py` and in the socle's
+  `lancement.py`, rereads a missing, empty or unfinished file every 50 ms
+  until its 10 s deadline, without following a link or waiting on a pipe, at
+  most 64 KiB, and `test_differentiel` keeps the two copies equal. On the
+  code of 305c24c the new test fails with the lab's very trace,
+  `JSONDecodeError: Expecting value: line 1 column 1 (char 0)`. Sixteen
+  mutants: N1 to N8 for the NAND (N8 red in the lab only), W1 to W3, R1,
+  R2, D1, S1 and S2 for `devices.json`, all red. `just switch-controls-test` ran the real helper
+  with this `pads.py`: `devices.json` was a regular file of root in mode
+  644, with no leftover.
+- `chantier/sm-corrections-salon`, the lobby. Defect 1: only an absent
+  folder is empty; any other error raises `DossierIllisible`, so `begin`
+  and the launch answer `DOSSIER_INCONNU`, the strict list answers 503
+  naming the console family (the journal's WARNING names nothing), and the
+  carnet skips that game; the review's two `chmod 0311` reproductions are
+  tests, by function and by the real socket. Defect 3: a test of `begin`
+  without `direct`. Defect 4 and the labs' « banc » gap: a launch keeps
+  `personne`, the digest of the identity the worker received, only for a
+  personal save, in memory and never published or written, and
+  `deja_en_jeu` compares it; the lobby refuses only what the worker would
+  refuse, and a bench page's journal stays empty. Defect 5: renaming to
+  the same name, or changing its case, answers 200. Defect 6: rules 5 and
+  6 compare under NFKC, case folded, every decimal digit brought to ASCII,
+  blanks reduced to one space, up to 99; the kept name stays as written.
+  Defect 7: `retirer_provisoires`, at the lobby's start, removes only
+  regular files named exactly `.<name>.<12 hex>`. Defect 9: `POST
+  /api/salles` with `cle` answers 409 `DEJA_EN_JEU` under the person's
+  lock. The template's dates: a file with the template's path, size and
+  nanosecond date counts in the size, not in the last write; the template
+  is the `template` key of the room's configuration, read by `lstat`
+  without following links. « Older than the slot's birth » was rejected:
+  Python does not read a birth time on Linux, and a restore
+  (`switch-saves.py restore`) copies dates too, so a restored save would
+  call itself empty. The preparation's save: `Room.numero_prepare`, only on
+  the preparer's page; the published preparation does not change. A launch
+  the worker did not start: each `booting` carries a launch identifier, and
+  `Room.demarrage_rate` publishes the failed one to every page when a new
+  worker, started after the agreement, serves its menu or another game, the
+  rule `Demarrages.vu` already held for the start habit (D43, point D05);
+  it now answers `"ailleurs"`, and `follow_seats` broadcasts when it
+  changes.
+- The same branch, the page. Defect 2: `Room.lancement.numero`, filled only
+  by `Room.vue_par` for the launcher's own page (Bo reads `null`); the page
+  relaunches that number after a reload too, refuses a present field it
+  cannot read (`null`, 0, 100, a boolean, a text), and relaunches save 1
+  only for a lobby of before whose list does not number. The preparation
+  line names the save on the preparer's page (« Run 100 % »,
+  « Sauvegarde 1 », « ma sauvegarde » without a list) and reads « la
+  sauvegarde de Bo » elsewhere. The loading screen says at once « Le jeu
+  n'a pas démarré : la salle est revenue sur son menu. », with « Choisir un
+  jeu » for whoever chooses. Defect 10: `crochets.test.tsx`. Chrome:
+  `relance-numerotee` rewritten for the review's three cases,
+  `preparation-numerotee` and `chargement-revenu` new.
+- Forty-one mutants on that branch, each red on its named test, five of
+  them page mutants built apart and run in Chrome. One was green first:
+  « the broadcast follows the game only », hidden by `follow_seats`'s first
+  broadcast; the test now waits two rounds before changing `/roms`, and a
+  unit test in `test_idle_room.py` joined it.
+- Defect 11: `mkdir -p history` before the `mv` in both guides.
+
+**Integration** (2026-12-08). Merge commits again, no rebase, so the red
+pages named in the `justfile` keep their hashes: f478ead merged
+`chantier/sm-corrections-wii`, 309d603 `chantier/sm-corrections-salon`. No
+conflict, since the two branches share no file; `just contract-check`
+changed nothing and the page's stamp was up to date, so nothing generated
+had to be remade. b247865 adds the page of 305c24c to
+`parcours-navigateur-rouge` for `relance-numerotee`,
+`preparation-numerotee` and `chargement-revenu`. The whole gate, `just
+--timestamp`, on b247865: exit 0, 10:07:48 to 10:43:37 UTC (35 min 49 s).
+Rust 735 tests passed, 1 ignored (653 in the workspace, 81 GPU, 1 clip,
+counted as above); the lobby 2,208; Vitest 2,748 in 200 files;
+`salles-dore` 24; `moteurs-test` 732; `switch-capture-test` 112, with
+`test_pads_devices.py`; `gpu-test`, `clip-audio-test`, the Switch saves,
+Xbox 360, PlayStation and `abri` tests green; `deploy-check` green, saying
+this worktree is not the tree the services run. The Chrome proofs ran (77
+files they read differ from `main`): 186 steps launched, none failed, the
+three new ones among them. `just save-options-test` passed, 10:45:19 to
+10:45:38. Then, one by one, the red controls whose driver or bench changed
+(`parcours.mjs`, and `parcours-banc.mjs`, which `reglage.mjs` and
+`cadre.mjs` read too): parcours 27 passes (58 steps), controls 6 (13),
+frame 14 (31, and its guard `garde-voit` green on 03b21c0, as it must be),
+mascot 2 (5), each red on its named defect, 10:45:44 to 11:05:06. The
+documentation commit after b247865 changes only `docs/`, which no recipe of
+the gate reads. Conditions: no production room container and no active
+`nel3ab-worker@N` before or during (a watcher every 30 s, 111 readings from
+10:07:47 to 11:04:56, all empty; `nel3ab-worker@1` failed, @2 and @3
+inactive); Jellyfin from 0.00 to 2.99 % of a core during the gate, up to
+20.09 % during the red controls, not touched; load average up to 7.39, CPU
+pressure avg10 up to 29.6 %. The red controls are not timing proofs.
+
+**What remains.**
+
+- Defect 8: the worker's numbered open order still has no test of its own;
+  no page calls that route yet.
+- Defect 12, as recorded.
+- The reason of a worker's refusal (the person's lock, a missing save, the
+  Switch held, a crash before the engine) is written only in the worker's
+  journal: `/roms` does not publish it, and publishing it needs a field on
+  the core side. A page that launches outside a preparation (an unknown
+  console) has no launch identifier for its own screen. The path « refusal,
+  then the worker serves its menu, then `demarrage_rate` » was seen only
+  against a fake `/roms`; it depends on the machine's two wall clocks; the
+  few milliseconds where a new worker publishes the game as `current`
+  before `mark_idle` are not measured; and an engine that crashes after its
+  start, as in the PS3 lab, was not tried against it.
+- After a lobby restart during a game, the lobby no longer knows who plays:
+  `DEJA_EN_JEU` falls back on the worker's lock, without a word to the page.
+- A reloaded bench page refuses the Wii relaunch: its launch has no marker.
+- The template rule holds for Switch only. PS3's LittleBigPlanet model is
+  written with fresh dates, so a PS3 slot never played reads as written on
+  the day it was born; and a remade Switch template would give older slots
+  the old template's dates back.
+- The Wii limits written in the amendment above.
+- The `devices.json` race is reproduced on a fake clock with a slow writer,
+  not on a really loaded machine; the socle's copy of `read_devices` is held
+  by the equality of its syntax tree with switch-room's, not by a test of
+  its own `serve`.
+- The RPCS3 RSX crash; the template's copy with a cold cache; LittleBigPlanet
+  1 and 3 on a numbered save; Switch 2, Xbox 360, PS2 and PS4 numbered saves
+  in a real room; phone sizes (D82).
+- « Ranger », the second step.
+
+**Going live** does not change. The Wii fix is in the worker; `pads.py` is
+mounted from the main tree at each room start (`TOOLS`); the lobby's new
+fields (`lancement.numero`, `numero_prepare`, `demarrage_rate`, the launch
+identifier of `booting`) are absent from a lobby of before, and the new page
+then does what it did: save 1 when the list does not number, and the loading
+screen of before.

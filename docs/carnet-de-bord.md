@@ -41840,6 +41840,234 @@ déjà une sauvegarde, puisque le worker d'avant refuse `0-2`. Les trois
 défauts de la veille entrent avec elle, et leur étape aussi : remonter les
 listes Switch au niveau du titre avant la première salle Switch.
 
+### 8 décembre 2026, la matinée : une relecture et trois labos sur les sauvegardes multiples, puis deux branches de corrections
+
+La branche `integration/sauvegardes-multiples` (entrée précédente, ADR D86)
+avait sa porte verte depuis 05h58 UTC. Avant de la proposer au propriétaire,
+quatre travaux l'ont regardée en même temps, chacun sur une copie figée de son
+commit 305c24c, sans toucher au dossier de travail : une relecture du code,
+et trois labos. Un labo, ici, est une salle d'essai qui fait tourner le vrai
+worker, le vrai salon et de vrais jeux, sous des noms de conteneur à lui,
+sans jamais lancer une salle de production.
+
+**La relecture** (06h45 à 07h17 UTC) a relevé douze points, dont deux
+comptaient.
+
+- Un dossier de jeu qui existe mais que le salon ne peut pas lister (un
+  droit de lecture retiré, une erreur du disque, trop de fichiers ouverts)
+  passait pour vide. « Nouvelle partie » envoyait alors `0`, et le worker
+  répond à `0` en rangeant la sauvegarde n°1 dans l'historique : exactement
+  ce que le propriétaire avait refusé. Le plafond de cinq sautait aussi.
+- La relance Wii après un rechargement, le trou déjà écrit dans D86 : dans
+  trois cas, la page reprenait la n°1 au lieu de la sauvegarde en cours.
+
+Les autres points étaient surtout des gardes sans essai à elles. Le plus
+instructif : le salon refuse le plafond à deux endroits, à l'ouverture de la
+préparation et au lancement. Retirer le premier refus laissait tous les
+essais verts, parce que le second refusait aussi. Le mutant que les chantiers
+avaient compté pour « le plafond » changeait les deux à la fois : il ne
+prouvait pas que chacun tient seul. C'est la règle de CLAUDE.md, « Two
+guards that each suffice hide each other's mutant », et D86 en disait trop.
+Un dernier point touchait la documentation : la commande donnée au
+propriétaire pour libérer une place, `mv … history/…`, échoue quand le
+dossier `history` n'existe pas encore. C'est désormais le cas courant, puisque
+« nouvelle partie » n'y range plus rien.
+
+**Les trois labos** (06h46 à 07h50 UTC).
+
+- Switch, avec Mario Kart 8 Deluxe. Son premier départ demande de choisir
+  un Mii, ce qui rend une partie neuve visible à l'écran. Les neuf points
+  attendus sont vus : la n°2 naît du gabarit, la n°1 ne bouge pas, chaque
+  sauvegarde reprend avec son propre Mii, le nom choisi dans le carnet
+  n'apparaît jamais sur la page de Bo, un worker relancé revient sur la n°2,
+  et le plafond refuse.
+- PS3, avec LittleBigPlanet 2 en ligne contre un Refresh de labo. La n°2
+  joue en ligne sous le compte de la personne, la n°1 ne bouge pas et se
+  reconnecte ensuite, et un dossier prêté au partage pendant qu'un script de
+  salle était tué revient bien à la n°2.
+- Dolphin. Le GameCube marche. Mais aucune sauvegarde Wii personnelle ne
+  s'écrit, n°1 comprise, et cela depuis le 21 novembre : c'est l'entrée
+  suivante.
+
+Ils ont aussi trouvé quatre choses que personne n'attendait.
+
+- Une page de banc échappait au refus « tu joues déjà à ce jeu dans une
+  autre salle ». Le salon comparait la personne du journal des parties, vide
+  pour une telle page, alors que la ligne envoyée au worker portait bien
+  l'identité. Le verrou du worker tenait, mais la page restait sur son écran
+  de chargement sans un mot.
+- Une course ancienne au départ d'une salle Switch. L'aide des manettes
+  écrivait `devices.json` en deux temps, le fichier vide puis son contenu, et
+  la salle le lisait dès qu'il existait. Sur une machine chargée, elle a lu
+  le fichier vide et s'est arrêtée sur une erreur de lecture JSON, avant même
+  de lancer le jeu.
+- Après un refus du worker, la page de qui lance restait sur « … démarre »,
+  puis finissait par « Aucune image en 6 min ».
+- Un emplacement Switch né du gabarit et jamais écrit par le jeu se disait
+  « écrite le 8 septembre » : la copie du gabarit garde les dates de ses
+  fichiers.
+
+**Les mesures des labos.** Une sauvegarde Switch neuve pèse environ 455 Mo,
+presque tout la copie du gabarit ; la partie elle-même pèse moins d'un Mo.
+Copier le gabarit prend de 0,28 à 0,30 s, mesuré sept fois quand il venait
+d'être lu, donc encore en mémoire (cache chaud). Vider ce cache demande les
+droits de root : la copie à froid n'est pas mesurée. Une sauvegarde neuve de
+LittleBigPlanet 2 jouée dans une deuxième salle pèse 1,24 Go, parce que
+RPCS3 y réinstalle 1,1 Go du disque à son premier départ ; jouée dans la
+salle qui écrit le partage, elle pesait 23 Mo. La machine portait les trois
+labos à la fois : ce sont des ordres de grandeur, pas des comparaisons.
+
+**Les corrections**, sur deux branches parties de 305c24c, chacune avec son
+essai rouge d'abord, son jumeau et ses mutants vus rouges.
+
+- Le salon ne lit plus un refus de lister comme un dossier vide. Seule
+  l'absence compte pour vide ; toute autre erreur refuse le lancement en le
+  disant. Les deux reproductions de la relecture sont devenues des essais.
+- La salle dit maintenant son numéro à la seule page de qui a lancé, dans ce
+  qu'elle lui publie. Une page rechargée le relit, et la relance Wii reprend
+  la bonne sauvegarde dans les trois cas. La ligne de la préparation nomme la
+  sauvegarde sur la page de qui prépare (« Run 100 % ») et dit « la
+  sauvegarde de Bo » sur les autres, au lieu de « ma sauvegarde » partout.
+- Pour chaque lancement, le salon garde en mémoire l'empreinte de la
+  personne que le worker a reçue, et compare celle-là. Il ne refuse que ce
+  que le worker refuserait, et une page de banc ne s'en échappe plus.
+- Quand un worker parti après l'accord sert son menu ou un autre jeu, le
+  salon publie que ce lancement n'a pas démarré. L'écran de chargement le dit
+  tout de suite, « Le jeu n'a pas démarré : la salle est revenue sur son
+  menu. », et propose « Choisir un jeu ». La raison du refus, elle, reste au
+  journal du worker.
+- Un fichier encore tel que le gabarit l'a posé (même chemin, même taille,
+  même date à la nanoseconde) compte dans la taille, plus dans la date de
+  dernière écriture. Une règle plus simple, « tout fichier plus vieux que la
+  naissance de l'emplacement », a été écartée : Linux ne donne pas cette date
+  à Python, et une restauration copie aussi les dates, si bien qu'une partie
+  restaurée se serait dite vide.
+- Un nom qui imite « Sauvegarde 4 » avec une espace insécable, deux espaces
+  ou un chiffre pleine chasse est réservé, jusqu'à 99 : la comparaison passe
+  par NFKC.
+- Le fichier provisoire qu'un arrêt brutal laissait à côté du fichier des
+  noms est retiré au départ du salon.
+- L'aide des manettes écrit `devices.json` sous un nom provisoire, puis le
+  renomme d'un coup, et la salle attend un fichier entier, 10 s au plus.
+  L'essai rejoue un écrivain lent sur une fausse horloge ; sur le code
+  d'avant, il échoue avec la trace même du labo.
+- Les deux guides ajoutent `mkdir -p history` avant le `mv`.
+
+**Un essai qui passait sur son défaut.** Parmi les 41 mutants de la branche
+du salon, un est d'abord resté vert : « la diffusion ne suit que le jeu ».
+Le premier envoi de l'état de la salle, qui part de toute façon, cachait le
+défaut. L'essai attend maintenant deux tours avant de changer ce que le
+worker publie, et un essai unitaire s'y ajoute : les deux rougissent alors.
+Sans ce mutant vu vert, l'essai aurait affiché une preuve qu'il ne donnait
+pas.
+
+**L'intégration et la porte.** Les deux branches sont entrées par deux
+commits de fusion, sans remise sur `main` : les pages rouges que cite le
+`justfile` gardent ainsi leur nom. Elles ne partageaient aucun fichier :
+aucun conflit, et rien de généré à refaire, le contrat de l'API et le tampon
+de la page étant à jour. La page d'intégration 305c24c rejoint le contrôle
+rouge des parcours pour les trois étapes nouvelles ou réécrites. La porte
+entière, `just --timestamp`, est verte en 35 min 49 s, de 10h07 à 10h43 UTC :
+735 essais Rust, 2 208 essais du salon, 2 748 essais de la page, 732 des
+moteurs, 112 de la capture Switch, et 186 étapes Chrome, aucune en défaut.
+`just save-options-test` est vert. Puis les quatre contrôles rouges dont le
+pilote ou le banc a changé, un par un : 49 passages, chacun rouge sur son
+défaut nommé, de 10h45 à 11h05. Aucune salle de production n'a tourné avant
+ni pendant (111 relevés, un toutes les 30 secondes). Jellyfin a pris jusqu'à
+20 % d'un cœur pendant les contrôles rouges, sans qu'on y touche.
+
+**Ce qui reste.**
+
+- Côté worker, un ordre d'ouverture numéroté n'a toujours pas d'essai
+  (défaut 8 de la relecture) ; aucune page n'appelle encore cette route.
+- La page ne sait pas pourquoi le worker a refusé. La raison (le verrou de
+  la personne, une sauvegarde absente, la Switch prise, un plantage) n'est
+  écrite qu'au journal du worker ; la publier demanderait un champ du worker.
+- Après un redémarrage du salon pendant une partie, le salon ne sait plus qui
+  joue : le refus « déjà en jeu » retombe alors sur le verrou du worker, sans
+  un mot pour la page.
+- Un emplacement PS3 jamais joué se dit écrit le jour de sa naissance : le
+  modèle LittleBigPlanet est écrit avec des dates neuves.
+- Chaque partie d'une sauvegarde Wii personnelle part maintenant d'une
+  console neuve (entrée suivante).
+- Le plantage de RPCS3 vu une fois au labo PS3, au départ qui suivait l'arrêt
+  d'un conteneur orphelin, n'a pas de cause établie.
+- « Ranger », la deuxième étape.
+
+### 8 décembre 2026 : la sauvegarde Wii personnelle ne s'écrivait pas depuis le 21 novembre, et aucun essai sans vrai jeu ne pouvait le voir
+
+**Le symptôme.** Au labo Dolphin du matin, Mario Kart Wii lancé sur la
+sauvegarde d'une personne affichait au bout de 40 secondes « Could not write
+to/read from Wii System Memory. » : le jeu ne pouvait pas écrire dans la
+mémoire de la console. Mario Party 9 ne disait rien, mais ne sauvegardait
+rien non plus. La n°1 échouait comme la n°2. Le même essai sur `main`, sans
+les sauvegardes multiples, échouait pareil : le défaut datait du 21 novembre
+(50597e6), quand les sauvegardes personnelles de Dolphin ont quitté les
+salles pour suivre la personne d'une salle à l'autre. La production n'avait
+aucun dossier Wii personnel : personne n'avait encore joué à un jeu Wii avec
+une identité, et aucune partie n'a été perdue.
+
+**La cause.** La Wii garde ses parties dans sa NAND, sa mémoire interne, que
+Dolphin imite avec un dossier. Un jeu Wii n'écrit pas sa partie directement
+à sa place. Il l'écrit d'abord dans le dossier `/tmp` de la NAND, puis la
+renomme vers son dossier de données : la partie passe ainsi d'un coup de
+l'ancienne version à la nouvelle, jamais à moitié écrite. Depuis le
+21 novembre, le dossier de la personne était monté à part dans le conteneur
+de Dolphin (un montage Docker), et le dossier de données du jeu y menait par
+un lien. `/tmp` restait dans le montage de la salle, les données dans celui
+de la personne. Or un renommage ne copie aucun octet : il ne marche qu'à
+l'intérieur d'un même montage. Entre deux montages, Linux répond EXDEV, même
+quand les deux viennent du même disque.
+
+**Le même piège, déjà vu une fois.** Le 5 décembre, LittleBigPlanet 3 à jour
+s'arrêtait à 2 min 02 s pour la même raison : un dossier de la personne
+monté par-dessus le partage, et un renommage du jeu entre les deux (« 5
+décembre 2026, le soir »). Le glossaire a gagné le mot EXDEV ce jour-là.
+Personne n'a relu le montage de Dolphin sous cet angle, alors qu'il avait la
+même forme.
+
+**Pourquoi aucun essai ne le voyait.** Les essais du worker vérifiaient que
+le lien de la NAND menait au bon dossier, et les fichiers dorés que le bon
+dossier était monté. Tout cela était vrai. Le renommage, lui, se fait dans
+le jeu, au moment où il sauvegarde : seul un vrai jeu Wii, dans un vrai
+conteneur, le fait. La leçon : quand un dossier est monté à part dans un
+conteneur, chercher ce que le programme renomme d'un endroit à l'autre, et
+l'éprouver avec le vrai programme qui écrit, pas seulement avec les chemins.
+
+**La correction.** Le code de Dolphin, dans la version de nos salles, dit
+trois choses. Le dossier `/tmp` ne peut pas être un lien : Dolphin l'efface
+et le recrée à chaque démarrage de la console. Il sert aussi aux réglages de
+la console et à la fiche du disque, pas seulement aux parties. Et Dolphin ne
+copie à la place de renommer que dans une configuration qu'aucune salle
+n'emploie. Toute la NAND doit donc vivre sur le montage de la personne. Une
+sauvegarde Wii personnelle reçoit maintenant sa propre NAND, dans son
+emplacement (`<emplacement>/Wii`), que Dolphin reçoit par son réglage
+`NANDRootPath`. La partie est à sa place naturelle, sans aucun lien. À la fin
+de la partie, le worker retire ce que Dolphin recrée à chaque départ et ne
+garde que les données des jeux : sinon la fiche du salon, qui compte chaque
+fichier, dirait « écrite » une sauvegarde que le jeu n'a pas touchée. Ce
+rangement ne suit aucun lien (ADR D36). Le GameCube et la partie commune ne
+changent pas. L'ADR le dit sous « 10 November 2026: imported saves and
+account ownership ».
+
+**Ce que le labo a vu ensuite** (08h29 à 08h53 UTC). Mario Kart Wii : la n°1
+et la n°2 créent chacune leur licence avec un Mii différent, et chacune
+retrouve le sien à la reprise. Mario Party 9 : « Creating save data » au
+premier départ, « Loading save data » à la reprise, pour chacune. Le
+GameCube et la partie commune écrivent comme avant. Le worker d'avant,
+relancé en jumeau, montre l'erreur à nouveau. Un seul défaut réintroduit est
+vu rouge dans le labo et pas par un essai : la ligne qui passe le réglage à
+Dolphin, retirée. Aucun essai Rust ne fait tourner la partie du worker qui
+lance Docker.
+
+**Ce qui change pour un joueur, et ce qui n'est pas prouvé.** Chaque partie
+d'une sauvegarde Wii personnelle part d'une console neuve. Elle ne voit ni
+les données des autres jeux de la salle (les bonus qu'un jeu donne quand il
+trouve la sauvegarde d'un autre), ni les Mii de la salle, dont aucune salle
+de production n'a. Pendant une partie, et après un worker tué net, son
+emplacement porte encore la NAND de Dolphin, et la fiche la compte comme
+écrite ; la partie suivante de cette sauvegarde la range.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -41898,7 +42126,9 @@ contraste WCAG utilisent, de 0 pour le noir à 1 pour le blanc. Un contraste de
 **Mesa** : ensemble libre de pilotes graphiques pour Linux, dont RADV.
 
 **NAND** : mémoire persistante de la console émulée, où vivent les
-sauvegardes Switch 2.
+sauvegardes Switch 2 et les parties Wii. Dolphin l'imite avec un dossier ;
+depuis le 8 décembre 2026, une sauvegarde Wii personnelle a la sienne dans
+son emplacement.
 
 **Pipeline graphique** : programme complet que la carte exécute pour un type
 de dessin, compilé par le pilote la première fois qu'il sert.
@@ -44974,3 +45204,32 @@ porte aucun.
 même temps, qui fixe ce que chacun écrit de son côté, les fichiers qu'il
 partage avec les autres et qui en est le seul écrivain. Chaque chantier
 avance sans attendre les autres ; l'intégration les réunit.
+
+**Labo (de ce projet)** : une salle d'essai montée à côté de la production,
+sur une copie figée d'une branche : le vrai worker, le vrai salon et de vrais
+jeux, sous des noms de conteneur à part, avec une garde qui arrête tout si
+une salle de production démarre. Ses règles sont écrites dans le cahier du
+labo LittleBigPlanet.
+
+**Page de banc** : une page qu'un pilote d'essai marque dans le stockage du
+navigateur (`nel3ab:banc`), pour que le journal des parties ne compte pas ses
+lancements. Elle joue pourtant sous la vraie identité du proxy.
+
+**Mii** : le petit personnage qui représente un joueur sur Wii et sur
+Switch. Mario Kart Wii et Mario Kart 8 Deluxe en demandent un au premier
+départ, ce qui rend une partie neuve visible à l'écran.
+
+**Gabarit (d'une sauvegarde Switch)** : la configuration système privée de
+Ryubing, clés comprises (`template` dans la configuration de la salle), que
+la salle copie pour faire naître une sauvegarde neuve : environ 453 Mo et
+240 fichiers au labo du 8 décembre 2026. La copie garde les dates de ses
+fichiers.
+
+**Cache chaud** : un fichier que Linux garde encore en mémoire parce qu'on
+vient de le lire. Le relire ne touche pas le disque, et une mesure faite
+ainsi donne un temps plus court que la première lecture, à froid.
+
+**NFKC (forme normale d'Unicode, compatible)** : comme NFC, elle ramène deux
+écritures d'une même lettre à une seule ; elle ramène en plus des variantes
+d'affichage à leur forme simple, par exemple un chiffre pleine chasse
+(« ４ ») à « 4 » ou une espace insécable à une espace.

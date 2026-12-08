@@ -1321,16 +1321,35 @@ du socle acceptait déjà ces noms.
 
 Ce qui le prouve aujourd'hui : sept fichiers dorés, un `*-joueur-numerote`
 par console et `ps3-lbp-en-ligne-numerote`, qui part en ligne sous le compte
-de la personne et laisse le profil du n°1 intact. Aucune vraie salle PS2,
-PS3 ou PS4 n'a joué une sauvegarde numérotée. Le labo PS3 (une sauvegarde
-`-s2` connectée à un Refresh de labo, le n°1 reconnecté après elle, un prêt
-rendu à `-s2` après une salle tuée) est à venir ; il prend d'autres
-sous-réseaux que ceux de la production LittleBigPlanet.
+de la personne et laisse le profil du n°1 intact. Le labo PS3 du 8 décembre
+2026 (LittleBigPlanet 2, sur une copie figée de la branche, contre un Refresh
+de labo sur d'autres sous-réseaux que ceux de la production) a vu un `-s2` en
+ligne sous le compte de la personne, le profil du n°1 intact et le n°1
+reconnecté après lui, une deuxième sauvegarde de la même personne refusée
+pendant que la première jouait, et un prêt rendu à `-s2` après un script de
+salle tué (ADR D86, « review and labs »). Aucune salle de production PS2, PS3
+ou PS4 n'a encore joué une sauvegarde numérotée ; LittleBigPlanet 1 et 3
+n'ont pas eu de `-s2`.
 
 À cinq sauvegardes vivantes, « nouvelle partie » est grisée et le salon la
 refuse. Libérer une place se fait à la main jusqu'à « Ranger », sans salle de
-cette personne ouverte sur ce jeu : `mv joueur-<clé>-s3
-"history/joueur-<clé>-s3-$(date +%s%N)"` dans `<state>/<titre>/`.
+cette personne ouverte sur ce jeu, dans `<state>/<titre>/` :
+
+```sh
+mkdir -p history
+mv joueur-<clé>-s3 "history/joueur-<clé>-s3-$(date +%s%N)"
+```
+
+`history/` n'existe pas tant que rien n'y a été rangé, et « nouvelle partie »
+n'y range plus rien : sans le `mkdir -p`, le `mv` échoue (relecture du
+8 décembre 2026, défaut 11).
+
+Une sauvegarde neuve de LittleBigPlanet 2 jouée dans une deuxième salle, en
+disposition C, pèse 1,24 Go sur le disque (labo PS3 du 8 décembre 2026,
+1 240 133 632 octets) : RPCS3 installe `NPEA00243` du disque, 1,1 Go, dans
+l'emplacement neuf à son premier départ, qui atteint alors RPCN en 2 min 33 s.
+La même sauvegarde jouée dans la salle qui écrit le partage pesait 23 Mo après
+sa première partie. Une seule mesure, sur LittleBigPlanet 2 seulement.
 
 ## Ce qu'une partie laisse dans son emplacement
 

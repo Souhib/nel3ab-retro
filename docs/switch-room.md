@@ -175,8 +175,16 @@ les fichiers de progression.
 ## Plusieurs sauvegardes par jeu (depuis le 8 décembre 2026, ADR D86)
 
 Sur la branche `integration/sauvegardes-multiples`, ni fusionnée ni en
-service au 8 décembre. Aucune vraie salle Switch n'a encore joué une
-sauvegarde numérotée : le labo Switch est à venir.
+service au 8 décembre. Le labo Switch du 8 décembre (Mario Kart 8 Deluxe, sur
+une copie figée de la branche, salles de labo) a vu `-s2` naître du gabarit
+avec le n°1 intact, chaque sauvegarde reprise avec son propre Mii, un worker
+relancé revenir sur `-s2`, et le plafond refusé (ADR D86, « review and
+labs »). Aucune salle de production n'en a encore joué une.
+
+Une salle Switch qui plantait au départ sur `JSONDecodeError` en lisant
+`devices.json` (une course ancienne entre l'aide des manettes et la salle,
+vue par ce labo sur une machine chargée) ne le fait plus sur cette branche :
+le fichier paraît entier, et la salle l'attend entier.
 
 Une personne connue peut avoir jusqu'à cinq sauvegardes vivantes d'un même
 titre. La n°1 garde le nom d'avant, `joueur-<clé>` ; les suivantes
@@ -213,12 +221,20 @@ worker donnerait.
 
 ```sh
 cd <state>/<titre>
+mkdir -p history
 mv joueur-<clé>-s3 "history/joueur-<clé>-s3-$(date +%s%N)"
 ```
 
+`history/` n'existe pas tant que rien n'y a été rangé, et « nouvelle partie »
+n'y range plus rien : sans le `mkdir -p`, le `mv` échoue (relecture du
+8 décembre 2026, défaut 11).
+
 Le numéro 3 ne resservira pas, et le nom choisi reste attaché à lui. Chaque
-sauvegarde Switch pèse environ 452 Mo même vide (mesuré le 20 novembre) :
-cinq font environ 2,3 Go par personne et par titre.
+sauvegarde Switch pèse environ 455 Mo même vide (labo Switch du 8 décembre
+2026, 455,1 à 458,0 Mo par emplacement, presque tout la copie du gabarit ;
+452 Mo mesurés le 20 novembre) : cinq font environ 2,3 Go par personne et
+par titre. La copie du gabarit prend environ 0,3 s quand il vient d'être lu
+(0,28 à 0,30 s, sept fois, cache chaud) ; à froid, ce n'est pas mesuré.
 
 ## Mario Tennis : sauvegarde communautaire
 

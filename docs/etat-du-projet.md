@@ -6,6 +6,45 @@ et leurs limites. Le [carnet](carnet-de-bord.md#11-septembre-ce-que-le-mois-a-ap
 conserve leur déroulement ; l'[ADR](adr/0001-architecture.md) conserve les règles
 qui en résultent. Les anciens plans M1 à M3 sont des archives de conception.
 
+**Au 8 décembre, à midi : la relecture et les trois labos des sauvegardes
+multiples faits, leurs corrections réunies sur
+`integration/sauvegardes-multiples`, toujours ni fusionnée ni en service.**
+(Carnet : « 8 décembre 2026, la matinée : une relecture et trois labos sur
+les sauvegardes multiples » et « 8 décembre 2026 : la sauvegarde Wii
+personnelle ne s'écrivait pas depuis le 21 novembre ». ADR D86, « review and
+labs », et l'amendement du 8 décembre sous « 10 November 2026: imported
+saves and account ownership ».) Les labos Switch (Mario Kart 8 Deluxe), PS3
+(LittleBigPlanet 2 en ligne contre un Refresh de labo) et Dolphin ont joué
+des sauvegardes numérotées dans des salles de labo, sur une copie figée de la
+branche. Ils ont trouvé un défaut ancien : depuis le 21 novembre (50597e6),
+aucune sauvegarde Wii personnelle ne s'écrivait, n°1 comprise, parce qu'un
+jeu Wii renomme sa partie entre deux montages du conteneur (EXDEV). La
+production n'avait aucun dossier Wii personnel. Une sauvegarde Wii
+personnelle garde maintenant toute sa NAND dans son emplacement ; Mario Kart
+Wii et Mario Party 9 y écrivent et reprennent leur partie au labo. Corrigés
+aussi : un dossier de jeu que le salon ne peut pas lister ne passe plus pour
+vide (« nouvelle partie » aurait rangé la n°1) ; la relance Wii après un
+rechargement reprend la sauvegarde en cours ; une page de banc n'échappe plus
+au refus « déjà en jeu » ; l'écran de chargement dit tout de suite quand la
+salle est revenue sur son menu ; la préparation nomme la sauvegarde sur la
+page de qui prépare ; un emplacement Switch jamais écrit se dit « encore
+vide » ; les noms qui imitent « Sauvegarde n » sont réservés ; et
+`devices.json`, qui pouvait arrêter une salle Switch à son départ sur une
+machine chargée, paraît entier. Mesures des labos : une sauvegarde Switch
+neuve environ 455 Mo, une sauvegarde LittleBigPlanet 2 neuve 1,24 Go en
+disposition C, la copie du gabarit Switch 0,28 à 0,30 s cache chaud.
+La porte entière (`just --timestamp`) verte de 10h07 à 10h43 UTC (35 min
+49 s), les épreuves Chrome comprises (186 étapes, aucune en défaut) ;
+`just save-options-test` vert ; les quatre contrôles rouges dont le pilote
+ou le banc a changé, rouges comme attendu à chacun de leurs 49 passages
+(10h45 à 11h05 UTC). Aucune salle de production n'a tourné pendant ces
+travaux. La mise en service ne change pas : aucune salle ouverte, fusion
+`--ff-only`, les listes Switch remontées au titre, le worker reconstruit
+d'abord, puis le salon par `sudo bash deploy/mettre-en-service.sh`.
+`pads.py` est lu dans l'arbre principal au départ de chaque salle : rien à
+construire pour lui. Ce qui reste est au tableau, ligne « Sauvegardes
+multiples ».
+
 **Au 8 décembre, le matin : les sauvegardes multiples réunies sur la branche
 `integration/sauvegardes-multiples`, ni fusionnées ni en service.** (Carnet :
 « 8 décembre 2026, le matin : plusieurs sauvegardes par jeu ». ADR D86.) Une
@@ -4616,7 +4655,7 @@ d'une option réfutée par une expérience.
 | Switch ralentie en cours de partie | Le 14 septembre 2026, Mario Tennis à quatre passe de 60 à 40 images/s en 45 minutes. Le fil de rendu de Ryujinx crée 600 à 1 000 objets GPU de 4 Kio par seconde, et `drm_buddy` du noyau 6.8 les range dans une liste triée dont la longueur suit la fragmentation de la VRAM (16,3 % du temps de rendu à 6 457 blocs libres, 3 % à 3 240). `RADV_PERFTEST=nosam` est écarté (57 img/s au témoin, 56 avec). Le noyau 7.0.0-31 remplace cette liste par un arbre. Installé le 14 septembre 2026 avec l'accord de Souhib (`linux-generic-hwe-24.04`) ; le 6.8.0-139 reste dans GRUB. Mesuré après redémarrage : 59 img/s sur le même banc (57 au témoin du 6.8), allocation de la VRAM ramenée à 1,79 % du fil de rendu. Reste à vérifier sur une vraie soirée à quatre que la cadence ne baisse plus au bout de 45 minutes. La boîte noire relèvera cette soirée : `just boite-noire <jour> <plage>` montre la cadence, le fil de rendu et les captures. Le pilote de fréquence est passé à `amd-pstate-epp`, et l'audio HDMI du GPU est signalé non opérationnel (inutilisé par les salles). Preuves : Carnet, « Mario Tennis à quatre ralentit en cours de partie » ; relevés dans `~/.local/state/nel3ab/diagnostics/2026-09-14-lenteur-tennis/`. |
 | Attente du disque pendant les parties | Le 30 novembre 2026, Smash a gelé 56 s pendant que la machine attendait le disque (SSD ou NAS : on ne savait pas) ; ce jour-là, les attentes de plusieurs secondes en partie tombaient à 1 h 42 (48 s), 1 h 59, 10 h 36, 12 h 16 et 16 h 05. Depuis D70, la boîte noire dit le SSD, le NAS et qui attend : lire le prochain gel avec `just chronologie`. Seuls 2,5 à 5 % du fichier de Smash étaient en mémoire. Le 1er décembre, deux gels de Smash ont compté 135 et 502 ms « de disque » pour la salle, sans lecture pour le premier et une seule de 128 Kio pour le second, le SSD à 1 % : Linux compte aussi comme disque une page verrouillée ou en cours de déplacement (compactage, mesuré). Depuis D71, les relevés comptent les pages déplacées et nomment qui d'autre prend un cœur ; la cause n'est pas établie. |
 | Sauvegardes « tout débloqué » GameCube et Wii, par salle | Elles vivent dans `salles/N/saves/<jeu>/debloquee` ; le 30 novembre 2026, celles de la salle 1 ont été copiées dans les salles 2 et 3. Un nouvel import doit être posé dans chaque salle (`tools/save-unlocked.py` dans chacune), ou devenir commun avec une copie au lancement. |
-| Sauvegardes multiples (ADR D86) | Sur `integration/sauvegardes-multiples` au 8 décembre 2026, ni fusionnées ni en service. Les labos de `contrats.md` §7.6 sont à faire sur une copie figée de la branche : Switch (`-s2` né du gabarit, le n°1 intact, la reprise de chacun, le renommage absent de la page de Bo, deux salles d'une même personne, un worker redémarré qui revient sur le n°2, le plafond), PS3 (un `-s2` en ligne sur un Refresh de labo, sur d'autres sous-réseaux que la production, le `_USER1` du n°1 intact, un prêt rendu à `-s2` après une salle tuée), Dolphin (le `.gci` dans `-s2`, la NAND Wii, la relance Wii sur le n°n). Le câblage de `run()` (menu sur `Busy` ou `Absent`, nom `-s<n>` passé au script, montage Dolphin) n'est tenu par aucun essai. Une page rechargée avant que sa liste réponde relance encore le n°1 sur un changement d'appareil Wii ; le salon pourrait dire le numéro à la seule page de qui lance dans `Room.lancement`. « Ranger » est la deuxième étape ; d'ici là, une place se libère à la main (`switch-room.md`, « Plusieurs sauvegardes par jeu »). |
+| Sauvegardes multiples (ADR D86) | Sur `integration/sauvegardes-multiples` au 8 décembre 2026, ni fusionnées ni en service. Les labos Switch, PS3 et Dolphin du 8 décembre ont joué des sauvegardes numérotées dans des salles de labo, et leurs défauts sont corrigés sur la branche (ADR D86, « review and labs »). Reste : la raison d'un refus du worker (verrou de la personne, sauvegarde absente, Switch prise, plantage) n'est écrite qu'à son journal, et la page dit seulement que la salle est revenue sur son menu ; après un redémarrage du salon pendant une partie, le refus « déjà en jeu » retombe sur le verrou du worker, sans un mot ; un ordre d'ouverture numéroté du worker (D17) n'a pas d'essai ; une page de banc rechargée refuse la relance Wii ; un emplacement PS3 jamais joué se dit écrit le jour de sa naissance ; une sauvegarde Wii personnelle part d'une NAND neuve à chaque partie, sans les Mii de la salle ni les données des autres jeux, et l'emplacement garde la NAND de Dolphin jusqu'à la partie suivante après un worker tué net ; le plantage de RPCS3 vu une fois au labo PS3 n'a pas de cause établie ; la copie du gabarit à froid, LittleBigPlanet 1 et 3, la Switch 2, la Xbox 360, la PS2 et la PS4 numérotées ne sont pas essayés. « Ranger » est la deuxième étape ; d'ici là, une place se libère à la main, `history/` créé d'abord (`switch-room.md`, « Plusieurs sauvegardes par jeu »). |
 | Lancement annulé sans un mot | Depuis le 7 décembre 2026 (défaut 1.8 c), un `chosen-save` ou un `chosen-person` qui ne s'écrit pas annule le lancement, comme `chosen-rom` depuis toujours ; depuis le 8, les fichiers déjà écrits reprennent leur valeur d'avant. Le worker a déjà accepté ce lancement sur son port de contrôle, et le salon l'a annoncé : la raison va au journal du worker, la page attend jusqu'à la limite de son écran de chargement. La porter jusqu'à la page demanderait un chemin du worker au salon puis à la page. |
 | Lancement Switch refusé sans un mot | Une salle qui demande un jeu Switch pendant qu'une autre tient la Switch reste sur son menu (30 novembre 2026, Mario Kart 8 Deluxe en salle 2, Smash en salle 1 vide depuis 73 s). Le journal du worker le dit, la page non. Le menu des jeux pourrait dire quelle salle tient la Switch. |
 | Arrêts de Smash (code 134), 30 novembre 2026 | Le second arrêt est une lecture par le système de la console émulée (`nn::ro::detail::GetExceptionInfo`) d'une adresse que Ryubing ne connaît pas, refusée en mode HostMapped ; la cause du premier n'est pas établie. La prochaine fois, lire `plantages/<heure>-emulator.log` dans le dossier de la partie (sortie d'erreur du moteur) avec le journal de Ryubing de la même heure. Un abandon natif muet reste muet : seul un vidage complet de la mémoire le dirait, à mesurer d'abord (taille, durée de l'arrêt). Changer de mode mémoire ou de ramasse-miettes serait un essai à mesurer, pas un correctif. |

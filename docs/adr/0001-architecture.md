@@ -12817,3 +12817,14 @@ from an open order each failed the new worker test. Restoring the direct
 write of `devices.json` in the helper's entry point failed the atomic
 publication test. The tests of the bad NAND path and unreadable save
 choice also failed before their respective corrections.
+
+**In service, 2026-12-08 at 22:01 UTC.** Main advanced to 6b1e2fb while
+the lobby was stopped and no room was running. The six Switch update lists
+and the two add-on lists were installed and read back at title level
+(99 add-ons for Smash, one for Mario Kart 8 Deluxe). The three personal
+Smash saves and their per-slot lists had the same bytes before and after the
+deployment. Each slot takes the new lists at its next launch. The worker
+was rebuilt before the lobby restarted at 22:01:04 UTC. `deploy-check`
+passed and the deployed HTTPS endpoint answered 200. The same release
+worker served the new save cards in an isolated browser test with
+disposable saves. Production saves were observed without launching a game.

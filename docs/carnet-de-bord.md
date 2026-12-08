@@ -42086,6 +42086,23 @@ puis le refus du chemin inutilisable. Un autre essai démarre le lanceur de
 manettes avec quatre périphériques simulés. Il vérifie que le fichier
 apparaît entier avant que le lanceur accepte la moindre commande.
 
+### 8 décembre 2026 à 22h01 UTC : les sauvegardes multiples entrent en service
+
+Avec l'accord du propriétaire, le salon a été arrêté le temps de la
+bascule. Aucune salle ne jouait. Après la fusion, les six listes de
+mise à jour Switch ont été installées au niveau du titre. L'outil a
+recalculé les listes de Mario Kart 8 Deluxe et de Smash à partir des
+fichiers du jeu. La lecture a retrouvé le contenu attendu, un pour Mario
+Kart et 99 pour Smash.
+
+Les trois sauvegardes personnelles de Smash ont gardé les mêmes fichiers
+pendant la mise en service. Chacune recevra les listes et passera de la
+version 1.0.0 à la 13.0.5 à son prochain lancement. Le worker a été
+reconstruit avant le redémarrage du salon. Le même programme a servi les
+fiches de jeu et le menu dans Chrome sur une salle isolée, avec des
+sauvegardes jetables. L'accueil en production répond en HTTPS et la
+vérification des services passe.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

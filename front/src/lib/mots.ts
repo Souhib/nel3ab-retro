@@ -1326,6 +1326,22 @@ export const NOUVELLE_PARTIE = {
   peutEtre: `${SAUVEGARDES.neuve} pour ton compte ; si tu en avais une, elle reste conservée`,
 } as const;
 
+/** Tes sauvegardes dans la fiche d'un jeu, face à un salon qui les numérote
+ * (sauvegardes multiples, 8 décembre 2026, contrats §5.2). Le nom de chaque
+ * ligne vient du salon (`nom`, sinon « Sauvegarde n ») : il n'est pas ici.
+ * `MA_SAUVEGARDE` et `NOUVELLE_PARTIE` restent pour un jeu sans sauvegarde,
+ * une liste qui ne répond pas, et un salon d'avant. */
+export const MES_SAUVEGARDES = {
+  /** Sous une de tes sauvegardes : quand elle a été écrite (`moment`). */
+  ecrite: (quand: string) => `écrite ${quand}`,
+  vide: "encore vide : le jeu n'y a rien écrit",
+  sansDate: "sans date d'écriture lisible",
+  /** Sous « nouvelle partie », quand tu as déjà une sauvegarde de ce jeu. */
+  enPlus: `${SAUVEGARDES.neuve} pour ton compte : une sauvegarde de plus, les autres restent`,
+  /** « nouvelle partie » grisée au plafond (question 1, réponse a). */
+  plafond: (n: number) => `tu as déjà ${n} sauvegardes de ce jeu : reprends-en une`,
+} as const;
+
 /** La bibliothèque : les rangées de l'écran éteint et la fiche d'un jeu
  * (B1 à B11, `lib/bibliotheque`). */
 export const BIBLIO = {

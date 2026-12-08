@@ -128,6 +128,12 @@ function contraste(a, b) {
   const [hi, lo] = [l(a), l(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
+/** Un identifiant de choix (« 2-3 ») tel qu'il s'écrit dans un sélecteur
+ * `#ficheJeu-…` : chiffres et tirets n'y demandent rien d'autre. */
+const CSS_ID = (id) => {
+  if (!/^[0-9-]+$/.test(id)) throw new Error(`identifiant de choix inattendu : ${id}`);
+  return id;
+};
 /** Le centre d'un élément, en nombres (un DOMRect arrive vide de `evaluate`). */
 const centreDe = (page, sel) =>
   page.$eval(sel, (el) => {
@@ -2008,6 +2014,417 @@ const ETAPES = {
     if (defauts.length > 0) throw new Defaut(defauts.join(" ; "));
   },
 
+  /** Sauvegardes multiples (8 décembre 2026, contrats §5.1, §3.3, §3.10) : la
+   * fiche d'un jeu face à un salon qui numérote. Mario Party 4 a trois
+   * sauvegardes d'Ami (le n°3 « Run 100 % » écrit le 7 décembre, le n°2
+   * nommé « <b>x</b> », le n°1), Mario Kart Wii en a quatre, puis cinq.
+   *
+   * Mario Party 4 : « nouvelle partie », les trois de la plus récente à la
+   * plus ancienne sous leur nom, « tout débloqué » en dernier ; le nom
+   * `<b>x</b>` se lit en texte ; un vrai clic au centre de « Run 100 % »
+   * (vérifié par `elementFromPoint`) la coche, et « Lancer » envoie
+   * `{save: 2, numero: 3}` ; le n°1 part en `{save: 2}`, sans numéro ; qui
+   * lance lit « Sur « Run 100 % ». » quand le salon lui annonce le n°3.
+   * Mario Kart Wii à 4 sauvegardes : « nouvelle partie » se coche d'office et
+   * part en `{save: 0}`. Une autre salle crée la cinquième, la fiche se
+   * rouvre : « nouvelle partie », cochée à l'ouverture d'après la liste
+   * d'avant, devient grisée à la relecture et dit pourquoi ; la plus récente
+   * est cochée à sa place, et « Lancer » la reprend ; un vrai clic sur la
+   * ligne grisée ne la coche pas, et les flèches la sautent. Le salon d'avant
+   * (la liste sans numéro) : la fiche de D83, et rien ne part avec `numero`.
+   * La page lit la liste avec `numeros=1`. Rouge sur la page de 11c44e2, qui
+   * lit la liste sans `numeros` et ne connaît qu'une sauvegarde par jeu. */
+  async "fiche-numerotee"() {
+    const HIER = "2026-12-07T20:00:00Z";
+    const MP4 = [
+      { jeu: 0, numero: 3, nom: "Run 100 %", ecrite: HIER },
+      { jeu: 0, numero: 2, nom: "<b>x</b>", ecrite: "2026-12-07T08:00:00Z" },
+      { jeu: 0, numero: 1 },
+    ];
+    const MKW = (combien) => Array.from({ length: combien }, (_, i) => ({ jeu: 2, numero: combien - i }));
+    const page = await nouvelle(PC, { salle: { jeu: null, sauvegardes: [...MP4, ...MKW(4)] } });
+    await entrer(page);
+    if (!(await jusqua(() => page.$("#rayonnage [data-jeu]").then(Boolean), 5000)))
+      throw new Precondition("la salle sans jeu ne montre pas ses jeux (#rayonnage absent)");
+    const defauts = [];
+    const ouvrir = async (jeu) => {
+      if (await page.$("#ficheJeu")) {
+        await page.keyboard.press("Escape");
+        await jusqua(() => page.$("#ficheJeu").then((f) => !f), 2000);
+      }
+      await page.click(`#rayonnage [data-jeu="${jeu}"]`);
+      if (!(await jusqua(() => page.$("#ficheJeu").then(Boolean), 3000)))
+        throw new Precondition(`la cartouche ${jeu} n'ouvre pas la fiche du jeu`);
+      if (!(await jusqua(() => page.$eval("#ficheJeuAgir", (b) => !b.disabled).catch(() => false), 5000)))
+        throw new Precondition(`la fiche du jeu ${jeu} reste grisée : ses sauvegardes ne se lisent pas`);
+      await sleep(200);
+    };
+    /** Les choix de la fiche, dans l'ordre du rendu. */
+    const choix = () =>
+      page.$$eval("#ficheJeuChoix input[type=radio]", (radios) =>
+        radios.map((r) => {
+          const label = r.closest("label");
+          const spans = label.querySelectorAll("span.flex > span");
+          return {
+            id: r.id.replace(/^ficheJeu-/, ""),
+            nom: spans[0]?.textContent ?? "",
+            aide: spans[1]?.textContent ?? "",
+            grise: r.disabled,
+            coche: r.checked,
+            balises: label.querySelectorAll("b, i, img, script").length,
+          };
+        }),
+      );
+    const lances = () =>
+      banc.journal.evenements
+        .filter((e) => Array.isArray(e.quoi) && e.quoi[0] === "preparation" && e.quoi[1]?.action === "begin")
+        .map((e) => e.quoi[1]);
+    /** Un vrai clic au centre du libellé d'un choix : amené en vue, et son
+     * centre rend bien ce libellé (`elementFromPoint`). */
+    const cliquerChoix = async (id) => {
+      const sel = `#ficheJeu-${CSS_ID(id)}`;
+      if (!(await page.$(sel))) throw new Precondition(`le choix ${id} n'est pas dans la fiche`);
+      await page.$eval(sel, (n) => n.closest("label").scrollIntoView({ block: "center" }));
+      await sleep(100);
+      const c = await page.$eval(sel, (n) => {
+        const label = n.closest("label");
+        const r = label.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        const ici = document.elementFromPoint(x, y);
+        return { x, y, touche: ici !== null && label.contains(ici) };
+      });
+      if (!c.touche) throw new Precondition(`le centre du choix ${id} ne le touche pas (elementFromPoint)`);
+      await page.mouse.click(c.x, c.y);
+      await sleep(150);
+    };
+    /** « Lancer », et le `begin` qu'il envoie, ou `null` s'il n'envoie rien. */
+    const lancer = async () => {
+      const avant = lances().length;
+      await page.click("#rayonnage [data-lancer] #ficheJeuAgir");
+      return (await jusqua(() => lances().length > avant, 3000)) ? lances()[avant] : null;
+    };
+
+    // Mario Party 4 : trois sauvegardes numérotées.
+    await ouvrir(0);
+    const mp4 = await choix();
+    const ids = mp4.map((c) => c.id).join(",");
+    if (ids !== "0,2-3,2-2,2,1")
+      defauts.push(`Mario Party 4 montre les choix ${ids || "(aucun)"}, pas « nouvelle partie », les n°3, 2, 1, puis « tout débloqué »`);
+    const noms = mp4.map((c) => c.nom);
+    if (noms.join("|") !== "nouvelle partie|Run 100 %|<b>x</b>|Sauvegarde 1|tout débloqué")
+      defauts.push(`les noms lus : ${JSON.stringify(noms)}`);
+    if (mp4.some((c) => c.balises > 0)) defauts.push("un nom de sauvegarde est rendu en HTML");
+    if (mp4[0] && mp4[0].aide !== "nouvelle partie pour ton compte : une sauvegarde de plus, les autres restent")
+      defauts.push(`« nouvelle partie » dit « ${mp4[0].aide} »`);
+    if (!banc.journal.adressesListes.length) throw new Precondition("la fiche n'a pas lu la liste du salon");
+    const adresses = banc.journal.adressesListes.map((a) => new URLSearchParams(a));
+    if (!adresses.every((a) => a.get("numeros") === "1" && a.get("strict") === "1"))
+      defauts.push(`la liste est lue sans numeros=1 ou strict=1 (${banc.journal.adressesListes.join(" ")})`);
+    if (defauts.length === 0) {
+      await cliquerChoix("2-3");
+      if (!(await choix()).find((c) => c.id === "2-3")?.coche) defauts.push("un vrai clic ne coche pas « Run 100 % »");
+      const n3 = await lancer();
+      if (n3 === null) throw new Precondition("« Lancer » n'envoie rien au salon");
+      if (n3.save !== 2 || n3.numero !== 3 || n3.game !== 0 || n3.key !== "mp4.iso")
+        defauts.push(`« Run 100 % » part sur ${JSON.stringify(n3)}, pas {save: 2, numero: 3}`);
+      await cliquerChoix("2");
+      const n1 = await lancer();
+      if (n1 === null) throw new Precondition("« Lancer » n'envoie rien au salon");
+      if (n1.save !== 2 || "numero" in n1) defauts.push(`« Sauvegarde 1 » part sur ${JSON.stringify(n1)}, pas {save: 2} sans numéro`);
+      await capture(page, "fiche-numerotee-mp4");
+    }
+
+    // Mario Kart Wii à 4 sauvegardes : « nouvelle partie » se coche
+    // d'office et part.
+    await ouvrir(2);
+    const quatre = (await choix()).find((c) => c.id === "0");
+    if (!quatre || quatre.grise) defauts.push("à 4 sauvegardes, « nouvelle partie » ne se choisit plus");
+    else if (!quatre.coche) defauts.push("à 4 sauvegardes, « nouvelle partie » n'est pas cochée d'office");
+    else {
+      const neuve4 = await lancer();
+      if (neuve4 === null) throw new Precondition("« Lancer » n'envoie rien au salon");
+      if (neuve4.save !== 0 || "numero" in neuve4 || neuve4.game !== 2)
+        defauts.push(`à 4 sauvegardes, « nouvelle partie » part sur ${JSON.stringify(neuve4)}`);
+    }
+
+    // Une autre salle crée la cinquième ; la fiche se rouvre et relit la
+    // liste. Elle s'ouvre d'après la liste d'avant, « nouvelle partie »
+    // cochée, et la relecture la grise.
+    await page.keyboard.press("Escape");
+    await jusqua(() => page.$("#ficheJeu").then((f) => !f), 2000);
+    banc.regler({ sauvegardes: [...MP4, ...MKW(5)] });
+    const listes = banc.journal.listes;
+    await ouvrir(2);
+    if (banc.journal.listes <= listes) throw new Precondition("rouvrir la fiche n'a pas relu la liste du salon");
+    const mkw = await choix();
+    const neuve = mkw.find((c) => c.id === "0");
+    if (!neuve) defauts.push("au plafond, « nouvelle partie » disparaît de la fiche au lieu de dire pourquoi");
+    else {
+      if (!neuve.grise) defauts.push(`à 5 sauvegardes, « nouvelle partie » se coche encore (« ${neuve.aide} »)`);
+      if (neuve.aide !== "tu as déjà 5 sauvegardes de ce jeu : reprends-en une")
+        defauts.push(`à 5 sauvegardes, « nouvelle partie » dit « ${neuve.aide} »`);
+    }
+    if (mkw.map((c) => c.id).join(",") !== "0,2-5,2-4,2-3,2-2,2,1")
+      defauts.push(`Mario Kart Wii montre ${mkw.map((c) => c.id).join(",")}`);
+    if (neuve?.grise) {
+      const coche = mkw.find((c) => c.coche)?.id ?? null;
+      if (coche !== "2-5") defauts.push(`au plafond, la fiche coche ${coche === null ? "rien" : `« ${coche} »`} au lieu de la plus récente`);
+      const plafond = await lancer();
+      if (plafond === null) defauts.push("au plafond, « Lancer » n'envoie rien");
+      else if (plafond.save !== 2 || plafond.numero !== 5 || plafond.game !== 2)
+        defauts.push(`au plafond, « Lancer » envoie ${JSON.stringify(plafond)}, pas {save: 2, numero: 5}`);
+      await cliquerChoix("0");
+      if ((await choix()).find((c) => c.id === "0")?.coche) defauts.push("un vrai clic coche « nouvelle partie » grisée");
+      // Les flèches parcourent les choix et sautent la ligne grisée.
+      await cliquerChoix("2-4");
+      await page.focus("#ficheJeu-2-4");
+      const poses = [];
+      for (const touche of ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"]) {
+        await page.keyboard.press(touche);
+        poses.push(await page.evaluate(() => document.activeElement?.id ?? ""));
+      }
+      if (!poses.every((id) => id.startsWith("ficheJeu-")))
+        throw new Precondition(`les flèches sortent des choix (${poses.join(", ")})`);
+      if (poses.includes("ficheJeu-0")) defauts.push(`les flèches se posent sur « nouvelle partie » grisée (${poses.join(", ")})`);
+      if (new Set(poses).size < 4) throw new Precondition(`les flèches ne parcourent pas les choix (${poses.join(", ")})`);
+      await capture(page, "fiche-numerotee-plafond");
+    }
+
+    // Qui lance « Run 100 % » lit son nom sur l'écran de chargement, quand
+    // le salon lui annonce le n°3 (`saveNumero`, à sa page seule).
+    await page.keyboard.press("Escape");
+    banc.annoncer({ game: "Mario Party 4", save: "la sauvegarde d'Ami", saveSlot: 2, saveNumero: 3, starter: MOI });
+    if (!(await jusqua(() => page.$("#booting").then(Boolean), 3000)))
+      throw new Precondition("l'annonce ne montre pas l'écran de chargement");
+    const ecran = await texte(page, "#booting");
+    if (!ecran.includes("Sur « Run 100 % ».")) defauts.push(`qui lance « Run 100 % » lit « ${ecran} »`);
+    await capture(page, "fiche-numerotee-chargement");
+    await page.close();
+
+    // Le salon d'avant : sa liste ne porte pas de numéro. La fiche de D83,
+    // et la reprise part sans `numero`.
+    const avant = await nouvelle(PC, { salle: { jeu: null, sauvegardes: [0] } });
+    await entrer(avant);
+    if (!(await jusqua(() => avant.$("#rayonnage [data-jeu]").then(Boolean), 5000)))
+      throw new Precondition("la salle sans jeu ne montre pas ses jeux (#rayonnage absent)");
+    await avant.click('#rayonnage [data-jeu="0"]');
+    if (!(await jusqua(() => avant.$eval("#ficheJeuAgir", (b) => !b.disabled).catch(() => false), 5000)))
+      throw new Precondition("la fiche de Mario Party 4 reste grisée face au salon d'avant");
+    await sleep(200);
+    const d83 = await avant.$$eval("#ficheJeuChoix input[type=radio]", (rs) =>
+      rs.map((r) => `${r.id.replace(/^ficheJeu-/, "")}:${r.closest("label").querySelector("span.flex > span")?.textContent}`),
+    );
+    if (d83.join(",") !== "0:nouvelle partie,2:ma sauvegarde,1:tout débloqué")
+      defauts.push(`face au salon d'avant, la fiche montre ${d83.join(", ")}`);
+    const avantLances = banc.journal.evenements.length;
+    await avant.$eval("#ficheJeu-2", (n) => n.closest("label").scrollIntoView({ block: "center" }));
+    const c2 = await avant.$eval("#ficheJeu-2", (n) => {
+      const r = n.closest("label").getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+    await avant.mouse.click(c2.x, c2.y);
+    await sleep(150);
+    await avant.click("#rayonnage [data-lancer] #ficheJeuAgir");
+    const begin = () =>
+      banc.journal.evenements
+        .slice(avantLances)
+        .map((e) => e.quoi)
+        .find((q) => Array.isArray(q) && q[0] === "preparation" && q[1]?.action === "begin")?.[1];
+    if (!(await jusqua(() => begin() !== undefined, 3000))) throw new Precondition("« Lancer » n'envoie rien au salon d'avant");
+    if (begin().save !== 2 || "numero" in begin())
+      defauts.push(`face au salon d'avant, « ma sauvegarde » part sur ${JSON.stringify(begin())}`);
+    await avant.close();
+    if (defauts.length > 0) throw new Defaut(defauts.join(" ; "));
+  },
+
+  /** Sauvegardes multiples (contrats §5.1, §3.5) : un nom de 32 caractères,
+   * la limite du salon, tient dans la fiche d'un jeu aux sept tailles de
+   * bureau, dans le rayonnage de l'écran éteint comme dans le menu. Aucun
+   * débordement : le libellé reste dans sa ligne, la ligne dans la fiche,
+   * et rien ne défile de côté. Les tailles de téléphone sont sorties de la
+   * porte (ADR D82). Mesuré avec 32 « W », le plus large sans coupure
+   * possible, et un nom de 32 caractères avec ses espaces. Chaque mesure est
+   * écrite au journal de l'étape. */
+  async "fiche-nom-32"() {
+    const NOMS = ["W".repeat(32), "Run 100 % sans dégâts, tout seul"];
+    for (const nom of NOMS)
+      if ([...nom].length !== 32) throw new Error(`le nom « ${nom} » ne fait pas 32 caractères`);
+    const BUREAUX = [
+      { width: 1024, height: 640 },
+      { width: 1280, height: 720 },
+      { width: 1280, height: 800 },
+      { width: 1366, height: 768 },
+      { width: 1440, height: 900 },
+      { width: 1680, height: 1050 },
+      { width: 1920, height: 1080 },
+    ];
+    const sauvegardes = [
+      { jeu: 2, numero: 3, nom: NOMS[0], ecrite: "2026-12-07T20:00:00Z" },
+      { jeu: 2, numero: 2, nom: NOMS[1], ecrite: "2026-12-07T08:00:00Z" },
+      { jeu: 2, numero: 1 },
+    ];
+    /** La fiche ouverte : chaque libellé, sa ligne, la fiche, et ce qui
+     * défilerait de côté. Des nombres, pas un DOMRect (il arrive vide). */
+    const mesurer = (page, base) =>
+      page.evaluate((b) => {
+        const fiche = document.getElementById(b);
+        const f = fiche.getBoundingClientRect();
+        const lignes = [...fiche.querySelectorAll(`#${b}Choix label`)].map((label) => {
+          const nom = label.querySelector("span.flex > span");
+          const l = label.getBoundingClientRect();
+          const n = nom.getBoundingClientRect();
+          return {
+            nom: nom.textContent,
+            nomDeborde: nom.scrollWidth - nom.clientWidth,
+            ligneDeborde: label.scrollWidth - label.clientWidth,
+            horsDeLaFiche: Math.max(l.right - f.right, f.left - l.left, n.right - f.right),
+            hauteur: Math.round(l.height),
+            largeurNom: Math.round(n.width),
+          };
+        });
+        const deborde = [];
+        for (let el = fiche; el; el = el.parentElement)
+          if (el.scrollWidth - el.clientWidth > 1 && getComputedStyle(el).overflowX !== "hidden")
+            deborde.push(`${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}:${el.scrollWidth - el.clientWidth}`);
+        return { largeurFiche: Math.round(f.width), lignes, deborde, pageDeborde: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      }, base);
+    const defauts = [];
+    const mesures = [];
+    const juger = (vue, ou, m) => {
+      for (const l of m.lignes.filter((x) => NOMS.includes(x.nom))) {
+        const quoi = `${vue.width}×${vue.height}, ${ou}, « ${l.nom.slice(0, 8)}… »`;
+        if (l.nomDeborde > 1) defauts.push(`${quoi} : le nom déborde de ${l.nomDeborde} px`);
+        if (l.ligneDeborde > 1) defauts.push(`${quoi} : la ligne déborde de ${l.ligneDeborde} px`);
+        if (l.horsDeLaFiche > 1) defauts.push(`${quoi} : la ligne sort de la fiche de ${Math.round(l.horsDeLaFiche)} px`);
+      }
+      if (m.deborde.length) defauts.push(`${vue.width}×${vue.height}, ${ou} : défile de côté (${m.deborde.join(", ")})`);
+      if (m.pageDeborde > 1) defauts.push(`${vue.width}×${vue.height}, ${ou} : la page défile de côté de ${m.pageDeborde} px`);
+      const vus = m.lignes.filter((x) => NOMS.includes(x.nom)).length;
+      if (vus !== NOMS.length) throw new Precondition(`${vue.width}×${vue.height}, ${ou} : ${vus} nom(s) long(s) dans la fiche sur ${NOMS.length}`);
+      mesures.push({
+        vue: `${vue.width}x${vue.height}`,
+        ou,
+        largeurFiche: m.largeurFiche,
+        hauteurs: m.lignes.filter((x) => NOMS.includes(x.nom)).map((x) => x.hauteur),
+        largeursNom: m.lignes.filter((x) => NOMS.includes(x.nom)).map((x) => x.largeurNom),
+      });
+    };
+    for (const vue of BUREAUX) {
+      // Le rayonnage de l'écran éteint.
+      const page = await nouvelle(vue, { salle: { jeu: null, sauvegardes } });
+      await entrer(page);
+      if (!(await jusqua(() => page.$("#rayonnage [data-jeu]").then(Boolean), 5000)))
+        throw new Precondition(`${vue.width} px : la salle sans jeu ne montre pas ses jeux`);
+      await page.click('#rayonnage [data-jeu="2"]');
+      if (!(await jusqua(() => page.$eval("#ficheJeuAgir", (b) => !b.disabled).catch(() => false), 5000)))
+        throw new Precondition(`${vue.width} px : la fiche reste grisée`);
+      await sleep(300);
+      juger(vue, "rayonnage", await mesurer(page, "ficheJeu"));
+      await capture(page, `fiche-nom-32-rayonnage-${vue.width}`);
+      await page.close();
+      // Le menu, un jeu en cours : la fiche dans la colonne.
+      const menuPage = await nouvelle(vue, { salle: { jeu: 0, sauvegardes } });
+      await entrer(menuPage);
+      await imageEnPlace(menuPage);
+      await menu(menuPage, "jeux");
+      const ligne = await menuPage.$("#item-game2");
+      if (!ligne) {
+        // Plusieurs consoles : la Wii s'ouvre sous son en-tête.
+        await menuPage.evaluate(() => document.getElementById("item-console-wii")?.click());
+        await sleep(300);
+      }
+      if (!(await jusqua(() => menuPage.$eval("#item-game2", (n) => n.getAttribute("aria-disabled") !== "true").catch(() => false), 5000)))
+        throw new Precondition(`${vue.width} px : Mario Kart Wii ne se choisit pas dans le menu`);
+      await menuPage.evaluate(() => document.getElementById("item-game2")?.click());
+      if (!(await jusqua(() => menuPage.$eval("#ficheAgir", (b) => !b.disabled).catch(() => false), 5000)))
+        throw new Precondition(`${vue.width} px : la fiche du menu reste grisée`);
+      await sleep(300);
+      juger(vue, "menu", await mesurer(menuPage, "fiche"));
+      await capture(menuPage, `fiche-nom-32-menu-${vue.width}`);
+      await menuPage.close();
+    }
+    console.log(JSON.stringify({ "fiche-nom-32": mesures }));
+    if (defauts.length > 0) throw new Defaut(defauts.join(" ; "));
+  },
+
+  /** Sauvegardes multiples (contrats §5.1, §3.5) : après le lancement d'une
+   * sauvegarde numérotée, changer d'appareil Wii reprend CETTE sauvegarde.
+   * Le salon dit son numéro à la page de qui lance (`saveNumero`) : après une
+   * « nouvelle partie » n°3 ou la reprise du n°2, la relance envoie
+   * `{save: 2, numero}` ; après la première sauvegarde (n°1), `{save: 2}`
+   * sans numéro. Une page qui n'a reçu aucune annonce (rechargée) face à un
+   * salon qui numérote ne sait pas laquelle : elle refuse et renvoie à la
+   * bibliothèque, au lieu de reprendre le n°1. Le cas du salon d'avant
+   * (aucun numéro, relance 2) est `relance-nouvelle-partie`. Rouge sur la
+   * page de 11c44e2, qui relance `{save: 2}` quoi que dise le salon. */
+  async "relance-numerotee"() {
+    const AMI = { name: "Ami", id: "a", moi: true, seat: null, seat_pending: false };
+    const SAUVEGARDES = [
+      { jeu: 2, numero: 3, ecrite: "2026-12-07T20:00:00Z" },
+      { jeu: 2, numero: 2, nom: "Avec Bo", ecrite: "2026-12-07T08:00:00Z" },
+      { jeu: 2, numero: 1 },
+    ];
+    const CAS = [
+      { nom: "1, sa nouvelle partie n°3", annonce: { save: "nouvelle partie", saveSlot: 0, saveNumero: 3 }, attendu: { save: 2, numero: 3 } },
+      { nom: "2, sa première sauvegarde (n°1)", annonce: { save: "nouvelle partie", saveSlot: 0, saveNumero: 1 }, attendu: { save: 2 } },
+      { nom: "3, la reprise de son n°2", annonce: { save: "la sauvegarde d'Ami", saveSlot: 2, saveNumero: 2 }, attendu: { save: 2, numero: 2 } },
+      { nom: "4, rechargée, sans annonce", annonce: null, attendu: null },
+    ];
+    const defauts = [];
+    for (const cas of CAS) {
+      const page = await nouvelle(PC, {
+        salle: { jeu: 2, chef: "moi", sauvegardes: SAUVEGARDES, lancement: { par: AMI, sauvegarde: "lanceur" } },
+        stockage: { "nel3ab:name": "Ami", "nel3ab:pad": "1" },
+      });
+      await entrer(page);
+      await imageEnPlace(page);
+      if (cas.annonce) {
+        banc.annoncer({ game: "Mario Kart Wii", starter: MOI, pads: { [MOI]: 1 }, ...cas.annonce });
+        if (!(await jusqua(() => page.$("#booting").then(Boolean), 3000)))
+          throw new Precondition(`${cas.nom} : l'annonce ne montre pas l'écran de chargement`);
+        banc.redemarrer();
+        if (!(await jusqua(() => page.$("#booting").then((b) => !b), 15000)))
+          throw new Precondition(`${cas.nom} : l'écran de chargement ne s'en va pas après le redémarrage`);
+        await imageEnPlace(page);
+      }
+      const listes = banc.journal.listes;
+      await menu(page, "manettes");
+      // La liste se relit à l'ouverture du menu : la page sait alors que le
+      // salon numérote.
+      if (!(await jusqua(() => banc.journal.listes > listes, 3000)))
+        throw new Precondition(`${cas.nom} : l'ouverture du menu ne relit pas la liste`);
+      await sleep(300);
+      const coche = await page.evaluate(() => document.querySelector("#pick-pad-1")?.checked ?? null);
+      if (coche !== true) throw new Precondition(`${cas.nom} : la Wiimote n'est pas l'appareil coché (${coche})`);
+      const avant = banc.journal.evenements.length;
+      await cliquer(page, "label:has(#pick-pad-0)");
+      const begin = () =>
+        banc.journal.evenements
+          .slice(avant)
+          .map((e) => e.quoi)
+          .find((q) => Array.isArray(q) && q[0] === "preparation" && q[1]?.action === "begin");
+      const refus = () => page.evaluate(() => document.querySelector(".n3-preparation-error")?.textContent ?? "");
+      await jusqua(async () => begin() !== undefined || (await refus()) !== "", 4000);
+      const envoye = begin()?.[1];
+      if (cas.attendu === null) {
+        if (envoye) defauts.push(`${cas.nom} : la page relance ${JSON.stringify(envoye)} sans savoir laquelle`);
+        else if (!/bibliothèque/.test(await refus()))
+          defauts.push(`${cas.nom} : la page ne dit pas de passer par la bibliothèque (« ${await refus()} »)`);
+      } else if (!envoye) {
+        const dit = await refus();
+        if (dit === "") throw new Precondition(`${cas.nom} : ni begin envoyé, ni refus`);
+        defauts.push(`${cas.nom} : la page refuse (« ${dit} ») au lieu de relancer ${JSON.stringify(cas.attendu)}`);
+      } else {
+        const recu = { save: envoye.save, ...("numero" in envoye ? { numero: envoye.numero } : {}) };
+        if (JSON.stringify(recu) !== JSON.stringify(cas.attendu) || envoye.key !== "mkw.rvz")
+          defauts.push(`${cas.nom} : la relance demande ${JSON.stringify(envoye)}, pas ${JSON.stringify(cas.attendu)}`);
+      }
+      await page.close();
+    }
+    if (defauts.length > 0) throw new Defaut(defauts.join(" ; "));
+  },
+
   /** C10 (chantier menus) : entrer dans une salle où un jeu tourne ne montre
    * jamais l'écran de chargement ; une annonce de démarrage le montre. */
   async "arrivee-sans-chargement"() {
@@ -2300,6 +2717,9 @@ const SORTES = {
   "preparation-telephone": "tenu",
   "lanceur-ma-sauvegarde": "bureau",
   "relance-nouvelle-partie": "bureau",
+  "fiche-numerotee": "bureau",
+  "fiche-nom-32": "bureau",
+  "relance-numerotee": "bureau",
   "arrivee-sans-chargement": "bureau",
   // Au doigt, 44 px.
   "cibles-tactiles": "tenu",

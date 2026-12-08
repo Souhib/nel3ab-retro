@@ -23,6 +23,7 @@ import {
   scenePret,
   titreDuBloc,
 } from "./lancement";
+import { champsDuBegin, numeroLu, NUMERO_UN, type Numero } from "./saves";
 
 const AMI = "a".repeat(32) + "-1";
 const BO = "b".repeat(32) + "-2";
@@ -222,7 +223,10 @@ describe("la sauvegarde d'une relance", () => {
   // celle qui enverra la relance : une route `/api/me` sans identité n'y
   // change rien (relecture du 8 décembre 2026).
   it("reprend la sauvegarde de qui a lancé, depuis sa page", () => {
-    expect(sauvegardeRelancee({ lancement: lance("lanceur", true), people: IDENTIFIEE })).toBe(2);
+    expect(sauvegardeRelancee({ lancement: lance("lanceur", true), people: IDENTIFIEE })).toEqual({
+      save: 2,
+      numero: NUMERO_UN,
+    });
   });
 
   // Depuis une autre personne, 2 ouvrirait sa propre sauvegarde, et 0 une
@@ -239,7 +243,9 @@ describe("la sauvegarde d'une relance", () => {
   // la reprend. Depuis une page identifiée, 0 commencerait une partie au nom
   // de cette personne et rangerait la sienne dans l'historique.
   it("relance la partie neuve commune seulement depuis une page sans identité", () => {
-    expect(sauvegardeRelancee({ lancement: lance("neuve", false), people: ANONYME })).toBe(0);
+    expect(sauvegardeRelancee({ lancement: lance("neuve", false), people: ANONYME })).toEqual({
+      save: 0,
+    });
     expect(sauvegardeRelancee({ lancement: lance("neuve", false), people: IDENTIFIEE })).toBeNull();
   });
 
@@ -255,8 +261,12 @@ describe("la sauvegarde d'une relance", () => {
   });
 
   it("garde « tout débloqué », commun à tous", () => {
-    expect(sauvegardeRelancee({ lancement: lance("commune", false), people: ANONYME })).toBe(1);
-    expect(sauvegardeRelancee({ lancement: lance("commune", true), people: IDENTIFIEE })).toBe(1);
+    expect(sauvegardeRelancee({ lancement: lance("commune", false), people: ANONYME })).toEqual({
+      save: 1,
+    });
+    expect(sauvegardeRelancee({ lancement: lance("commune", true), people: IDENTIFIEE })).toEqual({
+      save: 1,
+    });
   });
 
   // Le salon a redémarré, ou le jeu est revenu par un autre chemin : la page
@@ -268,6 +278,53 @@ describe("la sauvegarde d'une relance", () => {
     expect(sauvegardeRelancee({ lancement: null, people: ANONYME })).toBeNull();
     expect(sauvegardeRelancee({ people: ANONYME })).toBeNull();
     expect(sauvegardeRelancee(undefined)).toBeNull();
+  });
+
+  // Sauvegardes multiples (8 décembre 2026, contrats §5.1) : le salon dit à
+  // la page de qui lance le numéro de la sauvegarde lancée (`saveNumero`).
+  // Après une « nouvelle partie » n°3, relancer 2 seul reprendrait le n°1.
+  describe("le numéro que le salon a dit à cette page", () => {
+    const n = (x: number) => numeroLu(x) as Numero;
+    const SIENNE = { lancement: lance("lanceur", true), people: IDENTIFIEE };
+
+    it("reprend la sauvegarde numérotée que la personne vient de lancer", () => {
+      expect(sauvegardeRelancee(SIENNE, n(3), true)).toEqual({ save: 2, numero: 3 });
+      expect(champsDuBegin(sauvegardeRelancee(SIENNE, n(3), true)!)).toEqual({
+        save: 2,
+        numero: 3,
+      });
+      // Même face à une liste lue d'avant (ou pas encore lue) : le numéro
+      // vient du salon lui-même.
+      expect(sauvegardeRelancee(SIENNE, n(42), false)).toEqual({ save: 2, numero: 42 });
+    });
+
+    it("le n°1 se relance sans numéro, comme avant", () => {
+      const relance = sauvegardeRelancee(SIENNE, NUMERO_UN, true);
+      expect(relance).toEqual({ save: 2, numero: NUMERO_UN });
+      expect(champsDuBegin(relance!)).toEqual({ save: 2 });
+    });
+
+    it("sans numéro, face à un salon qui numérote, la page refuse plutôt que de reprendre le n°1", () => {
+      // Une page rechargée, ou un autre onglet de la même personne : elle ne
+      // sait pas laquelle de ses sauvegardes tourne.
+      expect(sauvegardeRelancee(SIENNE, null, true)).toBeNull();
+      // Le jumeau : face à un salon d'avant, il n'y a que le n°1.
+      expect(sauvegardeRelancee(SIENNE, null, false)).toEqual({ save: 2, numero: NUMERO_UN });
+    });
+
+    it("un numéro ne change rien à la sauvegarde d'un autre, ni aux sauvegardes communes", () => {
+      const autre = { lancement: lance("lanceur", false), people: IDENTIFIEE };
+      expect(sauvegardeRelancee(autre, n(3), true)).toBeNull();
+      expect(
+        sauvegardeRelancee({ lancement: lance("commune", true), people: IDENTIFIEE }, n(3), true),
+      ).toEqual({ save: 1 });
+      expect(
+        sauvegardeRelancee({ lancement: lance("neuve", false), people: ANONYME }, n(3), true),
+      ).toEqual({ save: 0 });
+      expect(
+        sauvegardeRelancee({ lancement: lance("inconnue", true), people: IDENTIFIEE }, n(3), true),
+      ).toBeNull();
+    });
   });
 });
 
@@ -391,6 +448,32 @@ describe("qui a lancé, sur quoi (C6)", () => {
       texte: "l'a lancé sur sa sauvegarde.",
     });
     expect(sauvegardeDuLancement(annonce, null, sieges)).toMatchObject({ qui: "autre", nom: "Bo" });
+  });
+
+  it("à qui a lancé une sauvegarde numérotée : son nom, que sa page connaît", () => {
+    // Contrats §5.1 : « Sur « Run 100 % ». ». Les autres ne reçoivent ni le
+    // nom ni le numéro, et lisent toujours l'étiquette de qui a lancé.
+    expect(sauvegardeDuLancement(annonce, BO, sieges, "Run 100 %")).toEqual({
+      qui: "moi",
+      texte: "Sur « Run 100 % ».",
+    });
+    expect(sauvegardeDuLancement(annonce, AMI, sieges, "Run 100 %")).toEqual({
+      qui: "autre",
+      nom: "Bo",
+      place: 3,
+      texte: "l'a lancé sur sa sauvegarde.",
+    });
+    // Le jumeau : sans nom connu, « Sur ta sauvegarde. », comme avant.
+    expect(sauvegardeDuLancement(annonce, BO, sieges, null)?.texte).toBe("Sur ta sauvegarde.");
+    // Et une nouvelle partie se dit toujours par le mot du salon.
+    expect(
+      sauvegardeDuLancement(
+        { save: "nouvelle partie", saveSlot: 0, starter: BO },
+        BO,
+        sieges,
+        "Run 100 %",
+      ),
+    ).toEqual({ qui: "salon", texte: "Sur « nouvelle partie »." });
   });
 
   it("le mot du salon tel quel, sans étiquette, quand la page ne sait pas qui", () => {

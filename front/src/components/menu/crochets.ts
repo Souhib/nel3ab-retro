@@ -23,6 +23,10 @@ export function useLectureDesSauvegardes(
   /** `null` tant que la liste n'a pas répondu pour la lecture en cours, et
    * toujours sans identité : le salon ne la donne qu'à son nom. */
   miennes: MesSauvegardes | null;
+  /** La dernière liste lue pour cette identité, menu fermé compris : ce que
+   * cette page sait du salon (s'il numérote) et des noms de tes sauvegardes,
+   * entre deux lectures. Jamais une liste lue pour une autre identité. */
+  derniere: MesSauvegardes | null;
   relireLaBibliotheque: () => void;
 } {
   /* Les sauvegardes débloquées et l'identité se lisent quand une fiche de
@@ -74,21 +78,27 @@ export function useLectureDesSauvegardes(
     cleDesSauvegardes !== null && login !== null ? `${cleDesSauvegardes}:${login}` : null;
   const [miennesLues, setMiennesLues] = useState<{
     cle: string;
+    login: string;
     miennes: MesSauvegardes;
   } | null>(null);
   useEffect(() => {
-    if (cleDesMiennes === null) return;
+    if (cleDesMiennes === null || login === null) return;
     let current = true;
     void readMine().then((miennes) => {
-      if (current) setMiennesLues({ cle: cleDesMiennes, miennes });
+      if (current) setMiennesLues({ cle: cleDesMiennes, login, miennes });
     });
     return () => {
       current = false;
     };
-  }, [cleDesMiennes]);
+    // `login` est déjà dans la clé : il ne déclenche aucune lecture de plus.
+  }, [cleDesMiennes, login]);
   const miennes =
     miennesLues !== null && miennesLues.cle === cleDesMiennes ? miennesLues.miennes : null;
-  return { unlockedSaves, checkingIdentity, miennes, relireLaBibliotheque };
+  const derniere =
+    miennesLues !== null && login !== null && miennesLues.login === login
+      ? miennesLues.miennes
+      : null;
+  return { unlockedSaves, checkingIdentity, miennes, derniere, relireLaBibliotheque };
 }
 
 /** La colonne repliée par Ctrl se déplie quand le menu s'y ouvre, et se

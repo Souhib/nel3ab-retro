@@ -10,14 +10,14 @@
  * une page en feraient une seule pour un lecteur d'écran et pour un pilote.
  */
 import type { ReactNode } from "react";
-import type { FicheDeLigne } from "../../lib/menu";
+import { choixCoche, type FicheDeLigne } from "../../lib/menu";
 import { FICHE } from "../../lib/mots";
 import { sonMenu } from "../../retro";
 
 export function Fiche({
   titre,
   fiche,
-  coche,
+  coche: cocheDemande,
   onCocher,
   onRevenir,
   base = "fiche",
@@ -33,6 +33,9 @@ export function Fiche({
    * l'écran éteint seulement (29 novembre 2026). Le menu n'en a pas. */
   entete?: ReactNode;
 }) {
+  // Le choix coché tant qu'il se coche, sinon le premier qui se coche : les
+  // choix ont pu changer depuis l'ouverture (`choixCoche`).
+  const coche = choixCoche(fiche, cocheDemande);
   return (
     <div id={base} role="group" aria-labelledby={`${base}Titre`} className="n3-menu-fiche">
       {entete}

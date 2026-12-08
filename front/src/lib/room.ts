@@ -142,6 +142,11 @@ export type Booting = {
   /** L'attribution de qui a lancé: celui-là lit « ma sauvegarde », les autres
    * « la sauvegarde de … » (audit T06). Absente d'un salon d'avant. */
   starter?: string;
+  /** Le numéro de la sauvegarde personnelle lancée, de 1 à 99, envoyé par le
+   * salon à la page de qui lance et à elle seule (sauvegardes multiples,
+   * contrats §3.5). Absent pour les autres pages, pour une partie qui n'est
+   * pas personnelle, et d'un salon d'avant. Lu par `numeroLu`. */
+  saveNumero?: unknown;
   pads?: Record<string, number>;
   /** Choisi par le salon pour cette connexion lors d'un lancement solo. */
   solo?: boolean;

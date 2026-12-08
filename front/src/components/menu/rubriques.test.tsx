@@ -8,8 +8,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Game } from "../../client";
 import { act, renderHook } from "@testing-library/react";
-import { BIBLIO, MA_SAUVEGARDE, MENU } from "../../lib/mots";
-import type { MesSauvegardes } from "../../lib/saves";
+import { BIBLIO, MA_SAUVEGARDE, MENU, MES_SAUVEGARDES } from "../../lib/mots";
+import { numeroLu, type MesSauvegardes, type RangeeNumerotee } from "../../lib/saves";
 import {
   aideDesJeux,
   consoleParDefaut,
@@ -57,7 +57,7 @@ describe("la fiche d'un jeu", () => {
     expect(fiche.refus).toBeUndefined();
     expect(fiche.occupe).toBe(false);
     fiche.onAgir("0");
-    expect(lancerJeu).toHaveBeenCalledWith(ZELDA, 0);
+    expect(lancerJeu).toHaveBeenCalledWith(ZELDA, { save: 0 });
     fiche.onAgir("inconnu");
     expect(lancerJeu).toHaveBeenCalledTimes(1);
   });
@@ -93,7 +93,7 @@ describe("la fiche d'un jeu", () => {
     });
     expect(fiche.note).toBeUndefined();
     fiche.onAgir("2");
-    expect(lancerJeu).toHaveBeenCalledWith(MARIO, 2);
+    expect(lancerJeu).toHaveBeenCalledWith(MARIO, { save: 2, numero: 1 });
   });
 
   it("le jumeau d'un AUTRE jeu qui en a une : grisée, elle dit pourquoi, et rien ne part", () => {
@@ -104,7 +104,7 @@ describe("la fiche d'un jeu", () => {
     expect(lancerJeu).not.toHaveBeenCalled();
     // « nouvelle partie » part, elle.
     fiche.onAgir("0");
-    expect(lancerJeu).toHaveBeenCalledWith(ZELDA, 0);
+    expect(lancerJeu).toHaveBeenCalledWith(ZELDA, { save: 0 });
   });
 
   it("la liste ne répond pas : pas de « ma sauvegarde », la fiche le dit, le reste part", () => {
@@ -116,7 +116,7 @@ describe("la fiche d'un jeu", () => {
     fiche.onAgir("2");
     expect(lancerJeu).not.toHaveBeenCalled();
     fiche.onAgir("0");
-    expect(lancerJeu).toHaveBeenCalledWith(ZELDA, 0);
+    expect(lancerJeu).toHaveBeenCalledWith(ZELDA, { save: 0 });
   });
 
   it("un jeu sans clé : la fiche dit sa vraie raison, pas une liste muette", () => {
@@ -160,6 +160,54 @@ describe("la fiche d'un jeu", () => {
     expect(fiche.occupe).toBe(false);
     // Même si une liste traîne d'une identité d'avant.
     expect(ficheDuJeu(MARIO, entree({ login: null, miennes: MARIO_SEUL })).choix).toHaveLength(1);
+  });
+
+  /** Un salon qui numérote : Mario a « Run 100 % » (n°3) et son n°1. */
+  const numerotees = (combien: number): MesSauvegardes => ({
+    etat: "numerotees",
+    parCle: new Map([
+      [
+        "m.iso",
+        Array.from({ length: combien }, (_, i): RangeeNumerotee => ({
+          derniereEcriture: null,
+          numero: numeroLu(combien - i)!,
+          nom: combien - i === 3 ? "Run 100 %" : `Sauvegarde ${combien - i}`,
+          famille: "dolphin",
+        })),
+      ],
+    ]),
+  });
+
+  it("une sauvegarde numérotée part avec son numéro, le n°1 sans (sauvegardes multiples)", () => {
+    const lancerJeu = vi.fn();
+    const fiche = ficheDuJeu(MARIO, entree({ ...ALICE, miennes: numerotees(3), lancerJeu }));
+    expect(fiche.choix?.map((c) => c.id)).toEqual(["0", "2-3", "2-2", "2"]);
+    expect(fiche.choix?.[1]?.label).toBe("Run 100 %");
+    fiche.onAgir("2-3");
+    expect(lancerJeu).toHaveBeenLastCalledWith(MARIO, { save: 2, numero: 3 });
+    fiche.onAgir("2");
+    expect(lancerJeu).toHaveBeenLastCalledWith(MARIO, { save: 2, numero: 1 });
+    // Le jumeau : un numéro que la fiche n'offre pas ne part pas, même bien
+    // écrit, et un identifiant hors de la grammaire non plus.
+    lancerJeu.mockClear();
+    for (const id of ["2-4", "2-1", "2-03", "0-3"]) fiche.onAgir(id);
+    expect(lancerJeu).not.toHaveBeenCalled();
+  });
+
+  it("au plafond, « nouvelle partie » grisée ne part pas ; à 4, elle part", () => {
+    const lancerJeu = vi.fn();
+    const cinq = ficheDuJeu(MARIO, entree({ ...ALICE, miennes: numerotees(5), lancerJeu }));
+    expect(cinq.choix?.[0]).toMatchObject({
+      id: "0",
+      disabled: true,
+      hint: MES_SAUVEGARDES.plafond(5),
+    });
+    cinq.onAgir("0");
+    expect(lancerJeu).not.toHaveBeenCalled();
+    const quatre = ficheDuJeu(MARIO, entree({ ...ALICE, miennes: numerotees(4), lancerJeu }));
+    expect(quatre.choix?.[0]?.disabled).toBeUndefined();
+    quatre.onAgir("0");
+    expect(lancerJeu).toHaveBeenCalledWith(MARIO, { save: 0 });
   });
 
   it("pour qui ne choisit pas, dit qui choisit à la place du bouton (B8)", () => {

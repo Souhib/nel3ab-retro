@@ -117,14 +117,27 @@ try {
   // an identity, and `listMute` makes it answer 503.
   const WITH_SAVE = new Set(["gc", "switch"]);
   let listMute = false, listRequests = 0, anonymousListRequests = 0;
-  const listBody = () => JSON.stringify(fixtures.filter(f => WITH_SAVE.has(f.code))
-    .map(f => emplacement({ name: f.name, key: f.file, console: f.code }, ECRITE)));
+  // Sauvegardes multiples (8 décembre 2026, contrats §3.1) : `listNumbered`
+  // fait répondre un salon qui numérote. La GameCube a « Run 100 % » (n°3)
+  // et son n°1 ; la Switch en a cinq, le plafond. Sans `numeros=1`, ce
+  // salon ne rend que les n°1.
+  let listNumbered = false;
+  const listAddresses = [];
+  const NUMBERED = { gc: [{ numero: 3, nom: "Run 100 %" }, { numero: 1 }], switch: [5, 4, 3, 2, 1].map(numero => ({ numero })) };
+  const listBody = url => JSON.stringify(fixtures.filter(f => WITH_SAVE.has(f.code)).flatMap(f => {
+    const jeu = { name: f.name, key: f.file, console: f.code };
+    if (!listNumbered) return [emplacement(jeu, ECRITE)];
+    return NUMBERED[f.code]
+      .filter(une => url.searchParams.get("numeros") === "1" || une.numero === 1)
+      .map(une => emplacement(jeu, ECRITE, { numero: une.numero, nom: une.nom ?? null }));
+  }));
   page.on("request", request => {
     if (new URL(request.url()).pathname === "/api/me/sauvegardes") {
       listRequests++;
+      listAddresses.push(new URL(request.url()).search);
       if (!identityAvailable) { anonymousListRequests++; return void request.respond({ status: 401, contentType: "application/json", body: "{}" }); }
       if (listMute) return void request.respond({ status: 503, contentType: "application/json", body: "{}" });
-      return void request.respond({ status: 200, contentType: "application/json", body: listBody() });
+      return void request.respond({ status: 200, contentType: "application/json", body: listBody(new URL(request.url())) });
     }
     if (new URL(request.url()).pathname === "/saves" && holdSaves) { heldSaves = request; return; }
     if (new URL(request.url()).pathname === "/api/me") {
@@ -256,6 +269,56 @@ try {
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await page.waitForSelector("#menu", { hidden: true });
+  // Sauvegardes multiples : un salon qui numérote. Le contenu débloqué de la
+  // GameCube revient, pour voir « tout débloqué » en dernier. Chaque
+  // sauvegarde a sa ligne, de la plus récente à la plus ancienne ; au
+  // plafond de la Switch, « nouvelle partie » est grisée et la plus récente
+  // est cochée. Dans le rayonnage comme dans le menu. Aucun jeu ne part.
+  await writeFile(join(gc.slot, "progress.fixture"), "declared complete fixture");
+  listNumbered = true;
+  const radios = base => page.$$eval(`#${base}Choix input[type=radio]`, nodes => nodes.map(node => ({
+    id: node.id.replace(/^ficheJeu-|^fiche-/, ""), disabled: node.disabled, checked: node.checked,
+    label: node.closest("label").textContent })));
+  const before = listAddresses.length;
+  await ficheLibre(gc.index);
+  const numberedGc = await radios("ficheJeu");
+  assert.deepEqual(numberedGc.map(r => r.id), ["0", "2-3", "2", "1"], "GameCube: new game, its saves, then unlocked last");
+  assert.match(numberedGc[1].label, /Run 100 %/);
+  assert.match(numberedGc[2].label, /Sauvegarde 1/);
+  assert.match(numberedGc[0].label, /une sauvegarde de plus, les autres restent/);
+  assert.ok(listAddresses.slice(before).length > 0, "The card did not read the numbered list");
+  for (const address of listAddresses.slice(before)) {
+    assert.equal(new URLSearchParams(address).get("numeros"), "1", `The list was read without numeros=1 (${address})`);
+    assert.equal(new URLSearchParams(address).get("strict"), "1", `The list was read without strict=1 (${address})`);
+  }
+  checks.push({ console: gc.code, from: "rayonnage", numbered: true, lines: numberedGc.map(r => r.id) });
+  await fermerFiche();
+  const sw = fixtures.find(fixture => fixture.code === "switch");
+  await ficheLibre(sw.index);
+  const numberedSwitch = await radios("ficheJeu");
+  assert.deepEqual(numberedSwitch.map(r => r.id), ["0", "2-5", "2-4", "2-3", "2-2", "2"], "Switch: five saves");
+  assert.equal(numberedSwitch[0].disabled, true, "New game stays choosable at five saves");
+  assert.match(numberedSwitch[0].label, /tu as déjà 5 sauvegardes de ce jeu/);
+  assert.equal(numberedSwitch.find(r => r.checked)?.id, "2-5", "At the cap, the most recent save is not the checked one");
+  checks.push({ console: sw.code, from: "rayonnage", numbered: true, cap: 5, newGameGreyed: true });
+  await fermerFiche();
+  // Le menu de la salle montre la même fiche.
+  await page.click("#openMenu");
+  await page.waitForSelector("#menu");
+  await page.click("#ray-jeux");
+  await page.waitForSelector(`#item-game${gc.index}`);
+  await page.waitForFunction(index => {
+    const node = document.getElementById(`item-game${index}`); return node && node.getAttribute("aria-disabled") !== "true";
+  }, {}, gc.index);
+  await page.click(`#item-game${gc.index}`);
+  await page.waitForSelector("#fiche-2-3");
+  assert.deepEqual((await radios("fiche")).map(r => r.id), ["0", "2-3", "2", "1"], "The menu card lists the same saves");
+  checks.push({ console: gc.code, from: "menu", numbered: true });
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#menu", { hidden: true });
+  listNumbered = false;
+  await rm(join(gc.slot, "progress.fixture"));
   // A lobby whose list does not answer: no personal line, and the card says so.
   listMute = true;
   await ficheLibre(gc.index);
@@ -270,6 +333,7 @@ try {
     saveChoicesWaitForIdentity: true, nicknameAloneNeverOffersResume: true,
     refreshedCardWaitsForCatalogue: true, refreshedMenuWaitsForCatalogue: true, noGameStarted: true,
     personalSaveFollowsLobbyList: true, muteListSaysSo: true,
+    numberedSavesListedInLobbyOrder: true, newGameGreyedAtFive: true, numberedListAskedWithNumeros: true,
     scope: "Real idle worker, Python receipts, browser choices; synthetic payloads do not prove game unlocks or the original user session's cause." }, null, 2));
   console.log("PASS: receipt/payload detection and personal resume in all four console cards, and in the menu", root);
 } finally {

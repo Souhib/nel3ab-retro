@@ -137,12 +137,16 @@ describe("Fiche", () => {
     );
     fireEvent.click(mienne.closest("label")!);
     expect(onCocher).not.toHaveBeenCalled();
-    // Le jumeau : le choix voisin se coche et n'est pas marqué.
+    // Le jumeau : le choix voisin se coche, n'est pas marqué, et c'est lui
+    // qui part. Coché à la place du grisé depuis le 8 décembre 2026
+    // (`choixCoche`) : avant, rien n'était coché et « Lancer » ne lançait
+    // rien.
     const neuve = document.getElementById("fiche-neuve") as HTMLInputElement;
     expect(neuve.disabled).toBe(false);
+    expect(neuve.checked).toBe(true);
     expect(neuve.closest("label")?.hasAttribute("data-indisponible")).toBe(false);
-    fireEvent.click(neuve.closest("label")!);
-    expect(onCocher).toHaveBeenCalledWith("neuve");
+    fireEvent.click(document.getElementById("ficheAgir")!);
+    expect(f.onAgir).toHaveBeenCalledWith("neuve");
   });
 
   it("dit sous ses choix ce qu'elle ne propose pas, et le relie au groupe", () => {

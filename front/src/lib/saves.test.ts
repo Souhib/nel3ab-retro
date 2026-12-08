@@ -13,19 +13,29 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import emplacements from "../test/emplacements-salon.json";
-import { MA_SAUVEGARDE, NOUVELLE_PARTIE } from "./mots";
+import { MELEE, NUMEROTEES, TENNIS, numerotee } from "../test/salon-numerote";
+import { premierChoix } from "./menu";
+import { MA_SAUVEGARDE, MES_SAUVEGARDES, NOUVELLE_PARTIE } from "./mots";
 import {
   LISTE_DELAI_MS,
   MA_LISTE,
+  NUMERO_UN,
   PERSONAL,
+  PLAFOND,
   SLOTS,
+  champsDuBegin,
+  demandeLue,
+  idDuChoix,
   launchPicks,
+  nomDeLaSauvegarde,
   noteDeSauvegarde,
+  numeroLu,
   padLabel,
   personnellesDuJeu,
   readMine,
   readUnlocked,
-  slotFromPick,
+  type Demande,
+  type Numerotee,
   type Personnelles,
 } from "./saves";
 
@@ -48,15 +58,16 @@ it("lit un catalogue booléen frais et refuse une ancienne page HTML ou des code
 });
 
 describe("le panneau de lancement", () => {
-  it("ne propose tout débloqué que si le worker trouve un import disponible", () => {
+  it("ne propose tout débloqué que si le worker trouve un import disponible, et en dernier", () => {
     expect(launchPicks(AVEC, false).map((pick) => pick.id)).toEqual(["0", "2"]);
     expect(launchPicks(null, false).map((pick) => pick.id)).toEqual(["0"]);
-    expect(launchPicks(AVEC, true).map((pick) => pick.id)).toEqual(["0", "1", "2"]);
+    // « tout débloqué » en dernier depuis le 8 décembre 2026 (question 3
+    // des sauvegardes multiples) : D83 le mettait avant « ma sauvegarde ».
+    expect(launchPicks(AVEC, true).map((pick) => pick.id)).toEqual(["0", "2", "1"]);
     expect(launchPicks(null, true).map((pick) => pick.id)).toEqual(["0", "1"]);
-    expect(slotFromPick("1", false)).toBeNull();
-    expect(slotFromPick("1", true)).toBe(1);
-    expect(slotFromPick("0", false)).toBe(0);
-    expect(slotFromPick("2", false)).toBe(PERSONAL);
+    expect(demandeLue("1")).toEqual({ save: 1 });
+    expect(demandeLue("0")).toEqual({ save: 0 });
+    expect(demandeLue("2")).toEqual({ save: PERSONAL, numero: 1 });
   });
 
   it("propose une entrée par emplacement, et rien de plus", () => {
@@ -86,22 +97,22 @@ describe("le panneau de lancement", () => {
     // se tromperait rendrait ici l'emplacement d'à côté.
     for (const pick of launchPicks(AVEC, true)) {
       const wanted = SLOTS.find((choice) => choice.label === pick.label);
-      expect(slotFromPick(pick.id, true), pick.label).toBe(wanted?.id);
+      expect(demandeLue(pick.id)?.save, pick.label).toBe(wanted?.id);
     }
     // Et les deux entrées ne désignent pas le même emplacement, sinon un lecteur
     // qui rendrait toujours zéro passerait la boucle sur un panneau à une entrée.
-    const seen = new Set(launchPicks(AVEC, true).map((pick) => slotFromPick(pick.id, true)));
+    const seen = new Set(launchPicks(AVEC, true).map((pick) => demandeLue(pick.id)?.save));
     expect(seen.size).toBe(SLOTS.length);
   });
 
   it("ne lance rien sur un identifiant qu'il ne connaît pas", () => {
     // Le jumeau négatif, et la forme exacte du défaut: l'ancien lecteur repliait
     // tout inconnu sur zéro, donc « 1-1 » lançait une partie neuve en silence.
-    expect(slotFromPick("1-1")).toBeNull();
-    expect(slotFromPick("")).toBeNull();
+    expect(demandeLue("1-1")).toBeNull();
+    expect(demandeLue("")).toBeNull();
     // Deux est l'emplacement personnel depuis le 12 septembre 2026: l'inconnu
     // commence après lui, et cet essai a signalé le changement.
-    expect(slotFromPick("3")).toBeNull();
+    expect(demandeLue("3")).toBeNull();
   });
 });
 
@@ -215,11 +226,9 @@ describe("« ma sauvegarde » d'après la liste du salon (ADR D83)", () => {
     const fetcher = servir(emplacements);
     const mes = await readMine();
     // La liste stricte : le salon refuse une liste qu'il sait incomplète.
-    expect(MA_LISTE).toBe("/api/me/sauvegardes?strict=1");
-    expect(fetcher).toHaveBeenCalledWith(
-      "/api/me/sauvegardes?strict=1",
-      expect.objectContaining({ cache: "no-store" }),
-    );
+    // Numérotée depuis le 8 décembre 2026 (sauvegardes multiples).
+    expect(new URL(MA_LISTE, "http://salle.invalid").searchParams.get("strict")).toBe("1");
+    expect(fetcher).toHaveBeenCalledWith(MA_LISTE, expect.objectContaining({ cache: "no-store" }));
     const date = "2026-12-06T20:00:00Z";
     // Un titre Switch en deux formats : le worker reprend le même dossier.
     expect(personnellesDuJeu(mes, "Tennis.nsp", "switch")).toEqual(lue(date));
@@ -351,5 +360,298 @@ describe("« ma sauvegarde » d'après la liste du salon (ADR D83)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("les sauvegardes numérotées (sauvegardes multiples, 8 décembre 2026)", () => {
+  /** Le 8 décembre 2026 à 10 h, à l'heure de l'appareil. */
+  const MAINTENANT = new Date(2026, 11, 8, 10, 0);
+  const n = (x: number) => numeroLu(x)!;
+  const servir = (corps: unknown, status = 200) => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(corps), { status }));
+    vi.stubGlobal("fetch", fetcher);
+    return fetcher;
+  };
+  const miennes = (
+    sauvegardes: readonly Numerotee[],
+  ): Extract<Personnelles, { etat: "numerotees" }> => ({ etat: "numerotees", sauvegardes });
+  const une = (numero: number, nom: string, quand: string | null = null): Numerotee => ({
+    numero: n(numero),
+    nom,
+    derniereEcriture: quand,
+  });
+
+  it("lit l'adresse avec `numeros=1` : sans lui, le salon ne rend que les n°1", async () => {
+    // Le salon nouveau, lu sans `numeros`, rend une liste de n°1 seulement
+    // (§3.1) : la fiche lirait « Sauvegarde 1 » seule d'un jeu qui en a trois.
+    expect(MA_LISTE).toBe("/api/me/sauvegardes?strict=1&numeros=1");
+    const adresse = new URL(MA_LISTE, "http://salle.invalid");
+    expect(adresse.searchParams.get("numeros")).toBe("1");
+    expect(adresse.searchParams.get("strict")).toBe("1");
+    const fetcher = servir(NUMEROTEES);
+    await readMine();
+    expect(fetcher).toHaveBeenCalledWith(MA_LISTE, expect.objectContaining({ cache: "no-store" }));
+  });
+
+  it("une liste qui porte des numéros se lit numérotée, dans l'ordre du salon", async () => {
+    servir(NUMEROTEES);
+    const mes = await readMine();
+    expect(mes.etat).toBe("numerotees");
+    // Les deux clés de Tennis, un seul dossier : les mêmes lignes.
+    for (const cle of ["Tennis.xci", "Tennis.nsp"])
+      expect(personnellesDuJeu(mes, cle, "switch")).toEqual(
+        miennes([
+          une(3, "Run 100 %", "2026-12-07T20:00:00Z"),
+          une(1, "Sauvegarde 1", "2026-12-06T20:00:00Z"),
+        ]),
+      );
+    // Melee : le n°2 écrit, puis le n°1 encore vide, rangé en dernier.
+    expect(personnellesDuJeu(mes, "Melee.iso", "gc")).toEqual(
+      miennes([une(2, "Sauvegarde 2", "2026-12-03T20:00:00Z"), une(1, "Sauvegarde 1")]),
+    );
+    // Le jumeau : un jeu sans sauvegarde, la liste numérotée vide pour lui.
+    expect(personnellesDuJeu(mes, "Smash.xci", "switch")).toEqual(miennes([]));
+    expect(nomDeLaSauvegarde(mes, "Tennis.nsp", "switch", n(3))).toBe("Run 100 %");
+    expect(nomDeLaSauvegarde(mes, "Tennis.nsp", "switch", n(2))).toBeNull();
+  });
+
+  it("le jumeau : une liste sans numéro reste une liste d'avant (ADR D83)", async () => {
+    servir(emplacements);
+    const mes = await readMine();
+    expect(mes.etat).toBe("lues");
+    expect(personnellesDuJeu(mes, "Tennis.xci", "switch")).toEqual({
+      etat: "lues",
+      sauvegardes: [{ derniereEcriture: "2026-12-06T20:00:00Z" }],
+    });
+    // Rien ne se nomme d'après une liste qui ne numérote pas.
+    expect(nomDeLaSauvegarde(mes, "Tennis.xci", "switch", NUMERO_UN)).toBeNull();
+  });
+
+  it("une liste mêlée, avec et sans numéros, est muette en entier", async () => {
+    // Elle ne dit pas si « ma sauvegarde » reprend le n°1 ou une autre
+    // (contrats §3.10).
+    for (const melee of [
+      [...NUMEROTEES, MELEE],
+      [TENNIS, ...NUMEROTEES],
+    ]) {
+      servir(melee);
+      expect(await readMine()).toEqual({ etat: "muettes" });
+    }
+  });
+
+  it("une entrée numérotée mal formée rend la liste muette", async () => {
+    const bonne = numerotee(TENNIS, 3, "Run 100 %");
+    const { nom_par_defaut: _defaut, ...sansDefaut } = bonne;
+    const { id: _id, ...sansId } = bonne;
+    const { nom: _nom, ...sansNom } = bonne;
+    const fautes: [string, unknown][] = [
+      ["numéro 0", { ...bonne, numero: 0 }],
+      ["numéro 100", { ...bonne, numero: 100 }],
+      ["numéro 2,5", { ...bonne, numero: 2.5 }],
+      ["numéro en texte", { ...bonne, numero: "3" }],
+      ["numéro booléen", { ...bonne, numero: true }],
+      ["numéro nul", { ...bonne, numero: null }],
+      ["sans nom par défaut", sansDefaut],
+      ["sans id", sansId],
+      ["sans nom", sansNom],
+      ["nom vide", { ...bonne, nom: "" }],
+      ["nom par défaut vide", { ...bonne, nom_par_defaut: "" }],
+      ["id en capitales", { ...bonne, id: "00000000000000AB" }],
+      ["id de 15 chiffres", { ...bonne, id: "000000000000003" }],
+      ["nom qui n'est pas un texte", { ...bonne, nom: 3 }],
+    ];
+    for (const [quoi, entree] of fautes) {
+      servir([entree]);
+      expect(await readMine(), quoi).toEqual({ etat: "muettes" });
+    }
+    // Le jumeau : la même entrée bien formée se lit.
+    servir([bonne]);
+    expect((await readMine()).etat).toBe("numerotees");
+    // Et un nom nul se lit, sous son nom par défaut.
+    servir([numerotee(TENNIS, 3, null)]);
+    expect(personnellesDuJeu(await readMine(), "Tennis.xci", "switch")).toEqual(
+      miennes([une(3, "Sauvegarde 3", "2026-12-06T20:00:00Z")]),
+    );
+  });
+
+  it("deux entrées d'un même dossier au même numéro rendent la liste muette", async () => {
+    servir([numerotee(TENNIS, 3, "A"), numerotee(TENNIS, 3, "B")]);
+    expect(await readMine()).toEqual({ etat: "muettes" });
+    // Le jumeau : le même numéro pour deux jeux, ou pour deux dossiers
+    // d'une même clé (une Switch et une PS4 nommées pareil), se lit.
+    servir([
+      numerotee(TENNIS, 3, "A"),
+      numerotee(MELEE, 3, "B"),
+      { ...numerotee(TENNIS, 3, "C"), console: { ...TENNIS.console, code: "ps4" } },
+    ]);
+    expect((await readMine()).etat).toBe("numerotees");
+  });
+
+  it("la fiche : « nouvelle partie », tes sauvegardes de la plus récente à la plus ancienne, puis « tout débloqué »", () => {
+    const tennis = miennes([
+      une(3, "Run 100 %", new Date(2026, 11, 7, 21, 30).toISOString()),
+      une(1, "Sauvegarde 1", new Date(2026, 10, 28, 15, 0).toISOString()),
+    ]);
+    expect(launchPicks(tennis, true, MAINTENANT)).toEqual([
+      { id: "0", label: "nouvelle partie", hint: MES_SAUVEGARDES.enPlus },
+      { id: "2-3", label: "Run 100 %", hint: MES_SAUVEGARDES.ecrite("hier soir") },
+      { id: "2", label: "Sauvegarde 1", hint: MES_SAUVEGARDES.ecrite("le 28 novembre") },
+      { id: "1", label: "tout débloqué", hint: SLOTS[1].note },
+    ]);
+    expect(MES_SAUVEGARDES.enPlus).toBe(
+      "nouvelle partie pour ton compte : une sauvegarde de plus, les autres restent",
+    );
+    // Chaque identifiant désigne la sauvegarde de sa ligne.
+    expect(launchPicks(tennis, true, MAINTENANT).map((pick) => demandeLue(pick.id))).toEqual([
+      { save: 0 },
+      { save: 2, numero: 3 },
+      { save: 2, numero: 1 },
+      { save: 1 },
+    ]);
+    // L'ordre est celui du salon : la page ne le refait pas.
+    const inverse = miennes([...tennis.sauvegardes].reverse());
+    expect(launchPicks(inverse, false, MAINTENANT).map((pick) => pick.id)).toEqual([
+      "0",
+      "2",
+      "2-3",
+    ]);
+  });
+
+  it("une sauvegarde vide ou sans date lisible le dit, sans « ta progression »", () => {
+    const lignes = launchPicks(
+      miennes([une(2, "Sauvegarde 2"), une(1, "Sauvegarde 1", "pas une date")]),
+      false,
+      MAINTENANT,
+    );
+    expect(lignes.map((l) => l.hint)).toEqual([
+      MES_SAUVEGARDES.enPlus,
+      MES_SAUVEGARDES.vide,
+      MES_SAUVEGARDES.sansDate,
+    ]);
+  });
+
+  it("au plafond de 5, « nouvelle partie » reste à sa place, grisée, et dit pourquoi", () => {
+    expect(PLAFOND).toBe(5);
+    const cinq = miennes([5, 4, 3, 2, 1].map((k) => une(k, `Sauvegarde ${k}`)));
+    const lignes = launchPicks(cinq, true, MAINTENANT);
+    expect(lignes[0]).toEqual({
+      id: "0",
+      label: "nouvelle partie",
+      hint: "tu as déjà 5 sauvegardes de ce jeu : reprends-en une",
+      disabled: true,
+    });
+    expect(lignes.map((l) => l.id)).toEqual(["0", "2-5", "2-4", "2-3", "2-2", "2", "1"]);
+    // Le curseur part sur la première ligne qui se coche : la plus récente.
+    const fiche = { consequence: "", agir: "", annuler: "", onAgir: () => {}, choix: lignes };
+    expect(premierChoix(fiche)).toBe("2-5");
+    // Au-delà (une sauvegarde rangée à la main revenue), le compte se dit.
+    const six = miennes([6, 5, 4, 3, 2, 1].map((k) => une(k, `Sauvegarde ${k}`)));
+    expect(launchPicks(six, false, MAINTENANT)[0]).toMatchObject({
+      disabled: true,
+      hint: MES_SAUVEGARDES.plafond(6),
+    });
+  });
+
+  it("le jumeau : à 4, « nouvelle partie » reste choisissable", () => {
+    const quatre = miennes([4, 3, 2, 1].map((k) => une(k, `Sauvegarde ${k}`)));
+    const [neuve] = launchPicks(quatre, false, MAINTENANT);
+    expect(neuve).toEqual({ id: "0", label: "nouvelle partie", hint: MES_SAUVEGARDES.enPlus });
+    const fiche = { consequence: "", agir: "", annuler: "", onAgir: () => {}, choix: [neuve!] };
+    expect(premierChoix(fiche)).toBe("0");
+  });
+
+  it("aucune sauvegarde de ce jeu : la même fiche qu'un salon d'avant", () => {
+    // Une liste vide ne dit rien du salon (contrats §3.10, §5.1 cas 2).
+    for (const unlocked of [false, true])
+      expect(launchPicks(miennes([]), unlocked, MAINTENANT)).toEqual(
+        launchPicks({ etat: "lues", sauvegardes: [] }, unlocked, MAINTENANT),
+      );
+    expect(launchPicks(miennes([]), true, MAINTENANT)).toEqual([
+      { id: "0", label: "nouvelle partie", hint: NOUVELLE_PARTIE.premiere },
+      { id: "2", label: "ma sauvegarde", hint: MA_SAUVEGARDE.aucune, disabled: true },
+      { id: "1", label: "tout débloqué", hint: SLOTS[1].note },
+    ]);
+  });
+
+  it("face à un salon d'avant, la fiche de D83, et « tout débloqué » en dernier", () => {
+    const avant: Personnelles = {
+      etat: "lues",
+      sauvegardes: [{ derniereEcriture: new Date(2026, 11, 7, 21, 30).toISOString() }],
+    };
+    expect(launchPicks(avant, true, MAINTENANT)).toEqual([
+      { id: "0", label: "nouvelle partie", hint: NOUVELLE_PARTIE.gardee },
+      { id: "2", label: "ma sauvegarde", hint: MA_SAUVEGARDE.ecrite("hier soir") },
+      { id: "1", label: "tout débloqué", hint: SLOTS[1].note },
+    ]);
+  });
+
+  it("une demande n'a qu'une écriture, et le n°1 part sans numéro", () => {
+    const demandes: [Demande, string][] = [
+      [{ save: 0 }, "0"],
+      [{ save: 1 }, "1"],
+      [{ save: 2, numero: NUMERO_UN }, "2"],
+      [{ save: 2, numero: n(2) }, "2-2"],
+      [{ save: 2, numero: n(10) }, "2-10"],
+      [{ save: 2, numero: n(99) }, "2-99"],
+    ];
+    for (const [demande, id] of demandes) {
+      expect(idDuChoix(demande)).toBe(id);
+      expect(demandeLue(id)).toEqual(demande);
+    }
+    expect(champsDuBegin({ save: 2, numero: NUMERO_UN })).toEqual({ save: 2 });
+    expect(champsDuBegin({ save: 2, numero: NUMERO_UN })).not.toHaveProperty("numero");
+    expect(champsDuBegin({ save: 0 })).toEqual({ save: 0 });
+    expect(champsDuBegin({ save: 1 })).toEqual({ save: 1 });
+    // Le jumeau : de 2 à 99, le numéro part.
+    expect(champsDuBegin({ save: 2, numero: n(3) })).toEqual({ save: 2, numero: 3 });
+    expect(champsDuBegin({ save: 2, numero: n(99) })).toEqual({ save: 2, numero: 99 });
+  });
+
+  it("refuse tout identifiant hors de la grammaire, sans repli", () => {
+    // La liste du §2.1, et `0-<n>`, que la page n'écrit jamais : le salon
+    // choisit le numéro d'une nouvelle partie.
+    for (const id of [
+      "",
+      "3",
+      "9",
+      "00",
+      "01",
+      "02",
+      "+2",
+      "-2",
+      " 2",
+      "2 ",
+      "2\n",
+      "2-",
+      "-3",
+      "2-0",
+      "2-1",
+      "0-1",
+      "0-2",
+      "0-99",
+      "1-1",
+      "1-2",
+      "1-3",
+      "2-07",
+      "2-100",
+      "2-+3",
+      "2--3",
+      "2-3-4",
+      "2-x",
+      "2-3 ",
+      "٢",
+      "2-٣",
+      "2−3",
+      "2_3",
+      "2.0",
+      "1-1",
+    ])
+      expect(demandeLue(id), JSON.stringify(id)).toBeNull();
+  });
+
+  it("un numéro va de 1 à 99, entier, et un booléen n'en est pas un", () => {
+    for (const bon of [1, 2, 9, 10, 42, 99]) expect(numeroLu(bon)).toBe(bon);
+    for (const mauvais of [0, 100, -1, 2.5, Number.NaN, true, "3", null, undefined, [3]])
+      expect(numeroLu(mauvais), String(mauvais)).toBeNull();
   });
 });

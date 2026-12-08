@@ -39,6 +39,7 @@ from nel3ab_control.parties import Fin, Sauvegarde
 from nel3ab_control.personnes import NUMERO_MAX, dossier_personnel, empreinte
 from nel3ab_control.sauvegardes import PLAFOND as PLAFOND_SAUVEGARDES
 from nel3ab_control.sauvegardes import (
+    DossierIllisible,
     NouvellePartieRefusee,
     dossier_du_jeu,
     numero_de_nouvelle_partie,
@@ -1097,9 +1098,15 @@ async def _refus_tot(
         return None
     if ailleurs := await deja_en_jeu(_salons(sid), salle, settings, login, jeu):
         return DEJA_EN_JEU.format(n=ailleurs)
-    if save == 0 and len(await to_thread.run_sync(vivantes, login, jeu)) >= PLAFOND_SAUVEGARDES:
-        return PLAFOND
-    return None
+    if save != 0:
+        return None
+    # Un dossier de jeu qui ne se liste pas ne compte pas pour vide: le salon
+    # n'y voit ni le plafond ni les numéros (relecture du 8 décembre 2026).
+    try:
+        compte = len(await to_thread.run_sync(vivantes, login, jeu))
+    except DossierIllisible:
+        return DOSSIER_INCONNU
+    return PLAFOND if compte >= PLAFOND_SAUVEGARDES else None
 
 
 async def _choisir(

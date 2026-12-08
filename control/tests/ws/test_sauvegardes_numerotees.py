@@ -10,9 +10,10 @@ le worker aurait fait, et la seule preuve qu'un refus n'a rien envoyé.
 
 import asyncio
 import json
+import os
 import shlex
 import socket
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -499,3 +500,92 @@ async def test_un_lancement_en_route_compte_jusqu_a_son_delai(salon: Salon) -> N
         assert salon.workers[2].champs() == ["2"]
     finally:
         await fermer(ana1, ana2)
+
+
+# ---- Un dossier de jeu qui ne se liste pas (relecture du 8 décembre 2026, défaut 1) ----
+
+
+@pytest.fixture
+def lisible_a_la_fin(salon: Salon) -> Iterator[None]:
+    """Rend lisible chaque dossier de jeu à la fin, pour que pytest l'efface."""
+    yield
+    racine = salon.settings.personal_save_root
+    for dossier in [racine, *racine.rglob("*")] if racine.exists() else []:
+        if dossier.is_dir() and not dossier.is_symlink():
+            dossier.chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    ("vivantes", "lisible", "attendu"),
+    [
+        pytest.param(1, True, ["0-2"], id="un-lisible"),
+        pytest.param(1, False, handlers.DOSSIER_INCONNU, id="un-illisible"),
+        pytest.param(5, True, handlers.PLAFOND, id="cinq-lisible"),
+        pytest.param(5, False, handlers.DOSSIER_INCONNU, id="cinq-illisible"),
+    ],
+)
+@pytest.mark.usefixtures("lisible_a_la_fin")
+async def test_un_dossier_de_jeu_illisible_n_envoie_ni_zero_ni_une_sixieme(
+    salon: Salon, vivantes: int, lisible: bool, attendu: object
+) -> None:
+    """Les deux reproductions de la relecture, par la vraie socket: le dossier
+    du jeu en mode 0311 (traversable, pas listable). Le salon envoyait `0`
+    pour le n°1 vivant (le worker l'aurait rangé), et `0-7` pour cinq
+    vivantes et une archive du n°6 (une sixième). Il refuse avec
+    `DOSSIER_INCONNU`, et rien n'atteint le worker. Les jumeaux: lisible,
+    `0-2`, et le plafond."""
+    for numero in range(1, vivantes + 1):
+        sauvegarde(salon, ANA, numero)
+    jeu = salon.settings.personal_save_root / "melee-iso"
+    if vivantes == 5:
+        nom = dossier_personnel(ANA["Tailscale-User-Login"], 6)
+        (jeu / "history" / f"{nom}-1").mkdir(parents=True)
+    if not lisible:
+        jeu.chmod(0o311)
+        with pytest.raises(PermissionError):
+            os.listdir(jeu)
+    ana = await page(salon, 1, ANA, place=1)
+    try:
+        reponse = await lancer(ana, save=0)
+        if isinstance(attendu, list):
+            assert reponse == {"ok": True, "lance": True}
+            assert salon.workers[1].champs() == attendu
+        else:
+            assert reponse == {"error": attendu}
+            assert salon.workers[1].lancements == []
+            # Le refus de `begin` n'ouvre rien; celui de `lancer` est essayé
+            # par une préparation qui passe `begin` (essai suivant).
+            assert salon.salles[1].preparation is None
+    finally:
+        await fermer(ana)
+
+
+@pytest.mark.usefixtures("lisible_a_la_fin")
+async def test_un_dossier_devenu_illisible_apres_begin_est_refuse_au_lancement(
+    salon: Salon,
+) -> None:
+    """`begin` lit un dossier lisible et ouvre la préparation; le dossier ne
+    se lit plus au moment de « Lancer »: `lancer` refuse à son tour, sous le
+    verrou, et la préparation reste ouverte. Le jumeau: le dossier relu, le
+    même « Lancer » part en `0-2`."""
+    sauvegarde(salon, ANA, 1)
+    jeu = salon.settings.personal_save_root / "melee-iso"
+    ana = await page(salon, 1, ANA, place=1)
+    try:
+        assert await ana.client.call(
+            "preparation", {"action": "begin", "key": "Melee.iso", "save": 0}
+        ) == {"ok": True}
+        preparation = salon.salles[1].preparation
+        assert preparation is not None
+        jeu.chmod(0o311)
+        lancement = {"action": "launch", "id": preparation.id, "pad": 0}
+        assert await ana.client.call("preparation", lancement) == {
+            "error": handlers.DOSSIER_INCONNU
+        }
+        assert salon.workers[1].lancements == []
+        assert salon.salles[1].preparation is not None
+        jeu.chmod(0o755)
+        assert await ana.client.call("preparation", lancement) == {"ok": True}
+        assert salon.workers[1].champs() == ["0-2"]
+    finally:
+        await fermer(ana)

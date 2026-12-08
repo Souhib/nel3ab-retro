@@ -50,7 +50,15 @@ from nel3ab_control.noms_sauvegardes import (
 from nel3ab_control.parties import JeuJoue, Parties
 from nel3ab_control.personnes import empreinte
 from nel3ab_control.reperes import Reperes
-from nel3ab_control.sauvegardes import Trouvee, liste_incomplete, mesurer, racines, trouver
+from nel3ab_control.sauvegardes import (
+    DossierIllisible,
+    Trouvee,
+    dossier_illisible,
+    liste_incomplete,
+    mesurer,
+    racines,
+    trouver,
+)
 from nel3ab_control.settings import Settings
 
 LOG = logging.getLogger(__name__)
@@ -126,7 +134,17 @@ def _assembler(
         # dernier recours de Python écrit sur stderr, donc au journal.
         LOG.warning("liste stricte des sauvegardes refusée (503): %s", pourquoi)
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=pourquoi)
-    trouvees = trouver(login, settings.personal_save_root, adaptateurs)
+    try:
+        trouvees = trouver(login, settings.personal_save_root, adaptateurs, strict=strict)
+    except DossierIllisible as illisible:
+        # Un dossier de jeu qui existe et ne se liste pas cache toutes ses
+        # sauvegardes (relecture du 8 décembre 2026, défaut 1): la fiche
+        # dirait « aucune sauvegarde ». Le détail ne nomme que la console.
+        pourquoi = dossier_illisible(illisible.famille)
+        LOG.warning("liste stricte des sauvegardes refusée (503): %s", pourquoi)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=pourquoi
+        ) from illisible
     jeux = (
         [
             JeuJoue(cle=jeu.key, console=jeu.console, titre=jeu.name, titre_id=jeu.title_id)
@@ -230,8 +248,8 @@ async def read_my_plays(
     responses={
         status.HTTP_503_SERVICE_UNAVAILABLE: {
             "description": "Avec `strict`: le salon ne lit pas la racine des sauvegardes "
-            "d'une console de la bibliothèque, ou ne lit aucune bibliothèque. Le détail "
-            "nomme la console."
+            "d'une console de la bibliothèque, ne lit aucune bibliothèque, ou ne liste "
+            "pas le dossier d'un jeu. Le détail nomme la console."
         }
     },
 )

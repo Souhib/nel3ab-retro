@@ -2237,3 +2237,70 @@ async def test_renommer_hors_d_une_page_du_salon_est_refuse(
         )
         assert reponse.status_code == 403, reponse.text
     assert not settings.noms_sauvegardes_file.exists()
+
+
+# ---- Un dossier de jeu qui ne se liste pas (relecture du 8 décembre 2026, défaut 1) ----
+
+
+@pytest.mark.parametrize("famille", ["dolphin", "switch"])
+async def test_la_liste_stricte_refuse_un_dossier_de_jeu_que_le_salon_ne_liste_pas(
+    client: httpx.AsyncClient,
+    settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+    famille: str,
+) -> None:
+    """Le dossier du jeu traversable mais illisible (0311): `trouver` y lisait
+    zéro sauvegarde, et la fiche disait « aucune sauvegarde » d'un jeu qui a
+    son n°1, alors que 74ec223 le trouvait par son nom. La liste stricte
+    refuse (503) et nomme la console; le carnet saute ce jeu et garde
+    l'autre. Le jumeau: le même dossier lisible, les deux listes le donnent.
+    Le journal du salon ne nomme ni la personne ni un chemin."""
+    alice = "alice@example.com"
+    if famille == "dolphin":
+        catalogue_de(
+            settings, ("Melee", "gc", "Melee.iso", None), ("Mario Kart", "gc", "Kart.iso", None)
+        )
+        jeu = sauvegarde(settings, alice, "melee-iso").parent
+        sauvegarde(settings, alice, "kart-iso")
+        console, autre, detail = "gc", ["Kart.iso"], "GameCube ou Wii"
+    else:
+        catalogue_de(
+            settings,
+            ("Mario Tennis Aces", "switch", "Tennis.xci", "0100bde00862a000"),
+            ("Mario Kart 8 Deluxe", "switch", "MK8.nsp", "0100152000022000"),
+        )
+        (switch(settings, alice, "0100bde00862a000") / "data/bis/user").mkdir(parents=True)
+        (switch(settings, alice, "0100152000022000") / "data/bis/user").mkdir(parents=True)
+        jeu = switch(settings, alice, "0100bde00862a000").parent
+        console, autre, detail = "switch", ["MK8.nsp"], "Switch"
+    attendu = sorted(
+        [(console, autre), (console, ["Melee.iso"] if famille == "dolphin" else ["Tennis.xci"])]
+    )
+
+    lisible = await client.get("/api/me/sauvegardes", params={"strict": 1}, headers=ALICE)
+    code, vues = _resume(lisible)
+    assert isinstance(vues, list), vues
+    assert (code, sorted(vues)) == (200, attendu)
+
+    jeu.chmod(0o311)
+    try:
+        with pytest.raises(PermissionError):
+            os.listdir(jeu)
+        with caplog.at_level(logging.WARNING, logger="nel3ab_control"):
+            stricte = await client.get("/api/me/sauvegardes", params={"strict": 1}, headers=ALICE)
+        carnet = await client.get("/api/me/sauvegardes", headers=ALICE)
+    finally:
+        jeu.chmod(0o755)
+
+    assert stricte.status_code == 503, stricte.text
+    assert stricte.json()["detail"] == (
+        f"le salon ne lit pas le dossier d'un jeu de: {detail}. La liste dirait "
+        "« aucune sauvegarde » d'un jeu qui en a une"
+    )
+    assert _resume(carnet) == (200, [(console, autre)])
+    ecrit = " ".join(une.getMessage() for une in caplog.records)
+    assert "liste stricte des sauvegardes refusée (503)" in ecrit
+    nom = dossier_personnel(alice)
+    assert nom is not None
+    for personnel in ("alice", "@", nom, "joueur-", empreinte(alice), str(jeu)):
+        assert personnel not in ecrit, personnel

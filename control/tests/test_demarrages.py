@@ -290,3 +290,48 @@ def test_un_gros_fichier_est_lu_par_sa_fin(
 
     assert relue is not None
     assert (relue.mediane_s, relue.p90_s, relue.n) == (50.0, 50.0, comptes)
+
+
+# ---- Le lancement que le nouveau worker n'a pas démarré (labos du 8 décembre 2026) ----
+
+
+@pytest.mark.parametrize(
+    ("cle_vue", "attendu"),
+    [
+        pytest.param(None, "ailleurs", id="menu"),
+        pytest.param("Kart.rvz", "ailleurs", id="autre-jeu"),
+        pytest.param("Melee.rvz", None, id="le-jeu-sans-image"),
+    ],
+)
+def test_vu_dit_quand_le_nouveau_worker_revient_sur_son_menu(
+    tmp_path: Path, cle_vue: str | None, attendu: str | None
+) -> None:
+    """Après un refus du worker (le verrou de la personne, une sauvegarde
+    absente, une Switch déjà prise) ou un plantage avant la première image,
+    le nouveau worker sert son menu: `vu` le dit (« ailleurs »), pour que la
+    salle le publie. Le jumeau: le nouveau worker sur le jeu attendu, sans
+    image encore, n'est pas un échec."""
+    murale = Murale()
+    demarrages = Demarrages(tmp_path / "d.jsonl", murale)
+    demarrages.lance(1, "Melee.rvz", "gc")
+    lance_ms = murale.ms()
+    # L'ancien worker, encore sur son menu: rien n'est conclu sur lui.
+    assert demarrages.vu(1, None, lance_ms - 60_000, None) is None
+    murale.maintenant += 3.0
+
+    assert demarrages.vu(1, cle_vue, lance_ms + 2_500, None) == attendu
+
+
+def test_vu_dit_l_image_et_le_delai_sans_les_confondre_avec_le_menu(tmp_path: Path) -> None:
+    """Les deux autres issues: la première image (« image »), et dix minutes
+    sans image (« delai »), qui ne disent pas que la salle est sur son menu."""
+    murale = Murale()
+    demarrages = Demarrages(tmp_path / "d.jsonl", murale)
+    demarrages.lance(1, "Melee.rvz", "gc")
+    lance_ms = murale.ms()
+    murale.maintenant += 20.0
+    assert demarrages.vu(1, "Melee.rvz", lance_ms + 2_000, murale.ms()) == "image"
+    demarrages.lance(2, "Zelda.rvz", "wii")
+    murale.maintenant += ABANDON_S + 1
+    assert demarrages.vu(2, "Zelda.rvz", murale.ms() - 1000, None) == "delai"
+    assert demarrages.vu(2, None, murale.ms(), None) is None, "plus rien n'est attendu"

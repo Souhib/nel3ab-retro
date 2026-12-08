@@ -76,7 +76,10 @@ async def follow_seats(state) -> None:
     # Import local : ces événements utilisent le serveur une fois construit.
     from nel3ab_control.api.ws.recovery import expire
 
-    known_game: dict[int, int | None] = {}
+    #: Par salle: le jeu qui tourne et le lancement que le worker n'a pas
+    #: démarré. Un lancement raté ne change pas le jeu (la salle était et reste
+    #: sur son menu): sans le second, aucune page n'apprenait l'échec.
+    known_game: dict[int, tuple[int | None, str | None]] = {}
     while True:
         await anyio.sleep(1)
         try:
@@ -90,7 +93,7 @@ async def follow_seats(state) -> None:
                     continue
                 changed = await rooms.synchronise()
                 _, running = await rooms.library()
-                current = running.index if running else None
+                current = (running.index if running else None, rooms.demarrage_rate)
                 if changed or current != known_game.get(salle):
                     await broadcast(rooms, state.people, state.journal)
                 known_game[salle] = current

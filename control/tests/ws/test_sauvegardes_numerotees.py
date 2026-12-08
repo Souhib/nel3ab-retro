@@ -13,7 +13,7 @@ import json
 import os
 import shlex
 import socket
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -85,6 +85,9 @@ class Salon:
     salles: dict[int, RoomController]
     workers: dict[int, FauxWorker]
     jeux: list[dict]
+    #: Ce que `/roms` publie en plus des jeux: le jeu qui tourne (`current`),
+    #: et les jalons du worker (`depuis_ms`, `moteur`), quand un essai les pose.
+    roms: dict = field(default_factory=lambda: {"current": None})
 
 
 @pytest.fixture
@@ -98,12 +101,13 @@ async def salon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
         salles_dir=tmp_path / "salles",
     )
     jeux = [MELEE, KART]
+    roms: dict = {"current": None}
 
     def bibliotheque(demande: httpx.Request) -> httpx.Response:
         # « tout débloqué » est disponible pour chaque jeu: le choix 1 part.
         if demande.url.path == "/saves":
             return httpx.Response(200, json=[True] * len(jeux))
-        return httpx.Response(200, json={"current": None, "roms": jeux})
+        return httpx.Response(200, json={**roms, "roms": jeux})
 
     app = create_app(settings)
     port = _port_libre()
@@ -131,7 +135,7 @@ async def salon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
         salles[numero] = RoomController(propres, client, numero, app.state.parties)
         app.state.salons.poser(numero, salles[numero])
     try:
-        yield Salon(f"http://127.0.0.1:{port}", settings, salles, workers, jeux)
+        yield Salon(f"http://127.0.0.1:{port}", settings, salles, workers, jeux, roms)
     finally:
         for ecoute, servie in ecoutes:
             servie.cancel()
@@ -705,3 +709,173 @@ async def test_une_page_de_banc_sur_tout_debloque_ne_bloque_rien(salon: Salon) -
         assert await lancer(ana2, save=2) == {"ok": True, "lance": True}
     finally:
         await fermer(ana1, ana2)
+
+
+# ---- Le numéro du jeu en cours, à la seule page de qui l'a lancé (relecture, défaut 2) ----
+
+
+async def _derniere_salle(vue: Page, condition: Callable[[dict], object], essais: int = 80) -> dict:
+    """La dernière salle reçue par cette page qui remplit `condition`."""
+    for _ in range(essais):
+        trouvees = [room for room in vue.rooms if condition(room)]
+        if trouvees:
+            return trouvees[-1]
+        await asyncio.sleep(0.05)
+    raise AssertionError("la page n'a pas reçu la salle attendue")
+
+
+@pytest.mark.parametrize(
+    ("demande", "attendu"),
+    [
+        pytest.param({"save": 2, "numero": 3}, 3, id="reprise-n3"),
+        pytest.param({"save": 0}, 4, id="nouvelle-n4"),
+        pytest.param({"save": 2}, 1, id="reprise-n1"),
+        pytest.param({"save": 1}, None, id="tout-debloque"),
+    ],
+)
+async def test_la_salle_dit_le_numero_du_jeu_en_cours_a_la_seule_page_de_qui_l_a_lance(
+    salon: Salon, demande: dict, attendu: int | None
+) -> None:
+    """Une page rechargée pendant que la salle joue le n°3 n'a plus l'annonce
+    `saveNumero`: sa relance Wii reprenait le n°1. Le salon dit le numéro dans
+    la salle qu'il publie, `lancement.numero`, à la page de qui a lancé et à
+    elle seule (réponse 6 du propriétaire), sur la socket comme sur
+    `GET /api/room`. Les jumeaux: Bo, dans la même salle, lit `null`; « tout
+    débloqué » n'est la sauvegarde de personne."""
+    for numero in (1, 3):
+        sauvegarde(salon, ANA, numero)
+    ana = await page(salon, 1, ANA, place=1)
+    bo = await page(salon, 1, BO)
+    try:
+        assert await lancer(ana, **demande) == {"ok": True, "lance": True}
+        salon.roms["current"] = 0
+        pour_ana = await _derniere_salle(ana, lambda room: room.get("lancement"))
+        pour_bo = await _derniere_salle(bo, lambda room: room.get("lancement"))
+        assert pour_ana["lancement"]["par"]["moi"] is True
+        assert pour_ana["lancement"]["numero"] == attendu
+        assert pour_bo["lancement"]["par"]["moi"] is False
+        assert pour_bo["lancement"]["numero"] is None
+        async with httpx.AsyncClient(base_url=salon.url) as http:
+            for qui, numero in ((ANA, attendu), (BO, None)):
+                lue = (await http.get("/api/room", headers=qui)).json()
+                assert lue["lancement"]["numero"] == numero, qui
+    finally:
+        await fermer(ana, bo)
+
+
+async def test_le_numero_de_la_preparation_va_a_la_seule_page_de_qui_la_prepare(
+    salon: Salon,
+) -> None:
+    """La ligne « Sauvegarde : ma sauvegarde » de la préparation ne nommait pas
+    la sauvegarde numérotée: la préparation publiée ne porte que le code. Le
+    salon dit le numéro à la page de qui prépare (`numero_prepare`), et à elle
+    seule; Bo lit `null`, et la préparation elle-même ne change pas. Le
+    jumeau: une nouvelle partie ne porte aucun numéro tant qu'elle n'est pas
+    lancée."""
+    for numero in (1, 3):
+        sauvegarde(salon, ANA, numero)
+    ana = await page(salon, 1, ANA, place=1)
+    bo = await page(salon, 1, BO)
+    try:
+        for demande, attendu in (({"save": 2, "numero": 3}, 3), ({"save": 0}, None)):
+            ana.rooms.clear()
+            bo.rooms.clear()
+            assert await ana.client.call(
+                "preparation", {"action": "begin", "key": "Melee.iso", **demande}
+            ) == {"ok": True}
+            pour_ana = await _derniere_salle(ana, lambda room: room.get("preparation"))
+            pour_bo = await _derniere_salle(bo, lambda room: room.get("preparation"))
+            assert pour_ana["numero_prepare"] == attendu
+            assert pour_bo["numero_prepare"] is None
+            assert "numero" not in json.dumps(pour_bo["preparation"])
+            preparation = salon.salles[1].preparation
+            assert preparation is not None
+            await ana.client.call("preparation", {"action": "cancel", "id": preparation.id})
+    finally:
+        await fermer(ana, bo)
+
+
+# ---- La salle revenue sur son menu sans démarrer le jeu (labos du 8 décembre 2026) ----
+
+
+@pytest.mark.parametrize(
+    ("apres", "rate"),
+    [
+        pytest.param({"current": None, "depuis": 2_000}, True, id="menu-du-nouveau-worker"),
+        pytest.param({"current": 0, "depuis": 2_000}, False, id="jeu-du-nouveau-worker"),
+        pytest.param({"current": None, "depuis": -60_000}, False, id="menu-de-l-ancien-worker"),
+    ],
+)
+async def test_la_salle_dit_le_lancement_que_le_worker_n_a_pas_demarre(
+    salon: Salon, apres: dict, rate: bool
+) -> None:
+    """Après un refus du worker (verrou de la personne, plantage avant le
+    moteur), la page de qui lance restait sur « … démarre », puis « Aucune
+    image en 6 min ». Le salon le sait: le nouveau worker, parti après
+    l'accord du lancement, sert son menu. Chaque annonce `booting` porte
+    l'identifiant du lancement, et la salle publie `demarrage_rate` à toutes
+    les pages. Les jumeaux: le nouveau worker sur le jeu; l'ancien worker
+    encore sur son menu."""
+    import time
+
+    sauvegarde(salon, ANA, 1)
+    ana = await page(salon, 1, ANA, place=1)
+    bo = await page(salon, 1, BO)
+    try:
+        assert await lancer(ana, save=2) == {"ok": True, "lance": True}
+        for _ in range(50):
+            if ana.booting and bo.booting:
+                break
+            await asyncio.sleep(0.05)
+        (pour_ana,) = ana.booting
+        (pour_bo,) = bo.booting
+        ident = pour_ana["lancement"]
+        assert isinstance(ident, str) and ident, pour_ana
+        assert pour_bo["lancement"] == ident
+        # Deux tours de la lecture des places (une par seconde): la première
+        # diffusion de la salle est passée, et seul le changement que l'essai
+        # fait ensuite peut en provoquer une autre.
+        await asyncio.sleep(2.5)
+        assert all(room.get("demarrage_rate") is None for room in ana.rooms + bo.rooms)
+        salon.roms.update(
+            current=apres["current"], depuis_ms=int(time.time() * 1000) + apres["depuis"]
+        )
+        if rate:
+            for vue in (ana, bo):
+                vu = await _derniere_salle(vue, lambda room: room.get("demarrage_rate"))
+                assert vu["demarrage_rate"] == ident
+        else:
+            # Deux tours encore, puis la salle telle que la route la rend.
+            await asyncio.sleep(2.5)
+            assert all(room.get("demarrage_rate") is None for room in ana.rooms + bo.rooms)
+            async with httpx.AsyncClient(base_url=salon.url) as http:
+                assert (await http.get("/api/room", headers=ANA)).json()["demarrage_rate"] is None
+    finally:
+        await fermer(ana, bo)
+
+
+async def test_un_nouveau_lancement_efface_le_lancement_rate(salon: Salon) -> None:
+    """Le lancement suivant porte un autre identifiant, et la salle cesse de
+    publier l'ancien: une page qui relance ne lit pas l'échec du précédent."""
+    import time
+
+    sauvegarde(salon, ANA, 1)
+    ana = await page(salon, 1, ANA, place=1)
+    try:
+        assert await lancer(ana, save=2) == {"ok": True, "lance": True}
+        salon.roms.update(current=None, depuis_ms=int(time.time() * 1000) + 2_000)
+        vu = await _derniere_salle(ana, lambda room: room.get("demarrage_rate"))
+        premier = vu["demarrage_rate"]
+        salon.roms.update(depuis_ms=int(time.time() * 1000) - 60_000)
+        ana.booting.clear()
+        ana.rooms.clear()
+        assert await lancer(ana, save=2) == {"ok": True, "lance": True}
+        for _ in range(50):
+            if ana.booting:
+                break
+            await asyncio.sleep(0.05)
+        assert ana.booting[0]["lancement"] != premier
+        apres = await _derniere_salle(ana, lambda room: "demarrage_rate" in room)
+        assert apres["demarrage_rate"] is None
+    finally:
+        await fermer(ana)

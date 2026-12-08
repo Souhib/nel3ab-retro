@@ -33,6 +33,14 @@ from tests.conftest import PAGE
 LIBRARY = {"current": 0, "roms": ["Super Smash Bros Melee"]}
 
 
+def sans_lancement(annonces: list[dict]) -> list[dict]:
+    """Les annonces sans l'identifiant du lancement, qui change à chaque fois;
+    chacune doit le porter (labos du 8 décembre 2026, `demarrage_rate`)."""
+    for annonce in annonces:
+        assert isinstance(annonce.get("lancement"), str) and annonce["lancement"], annonce
+    return [{k: v for k, v in annonce.items() if k != "lancement"} for annonce in annonces]
+
+
 def _free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -885,7 +893,9 @@ async def test_a_game_change_is_announced_to_everybody_else(
 
     # Le NOM vient de la bibliothèque du serveur, pas de la page: une page
     # n'écrit pas le texte que les autres liront.
-    assert told == [{"game": "Super Smash Bros Melee", "save": "tout débloqué", "saveSlot": 1}]
+    assert sans_lancement(told) == [
+        {"game": "Super Smash Bros Melee", "save": "tout débloqué", "saveSlot": 1}
+    ]
     # Et pas à l'auteur: sa page a déjà posé l'écran sans attendre le salon, et
     # le lui renvoyer remettrait son compteur d'images à zéro.
     assert mine == []
@@ -968,7 +978,9 @@ async def test_the_worker_decides_who_may_warn_the_room(
             await other.disconnect()
             group.cancel_scope.cancel()
 
-    assert told == [{"game": "Super Smash Bros Melee", "save": "tout débloqué", "saveSlot": 1}]
+    assert sans_lancement(told) == [
+        {"game": "Super Smash Bros Melee", "save": "tout débloqué", "saveSlot": 1}
+    ]
 
 
 async def test_a_worker_that_refuses_stops_the_announcement(
@@ -1095,7 +1107,9 @@ async def test_only_the_one_who_decides_can_announce(
     # cette moitié, un gestionnaire qui refuserait TOUT satisferait le test.
     await owner.emit("booting", {"jeu": 0, "sauvegarde": 0})
     await asyncio.sleep(0.4)
-    assert told == [{"game": "Super Smash Bros Melee", "save": "nouvelle partie", "saveSlot": 0}]
+    assert sans_lancement(told) == [
+        {"game": "Super Smash Bros Melee", "save": "nouvelle partie", "saveSlot": 0}
+    ]
 
     await owner.disconnect()
     await other.disconnect()

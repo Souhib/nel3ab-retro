@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 from nel3ab_control.api.controllers.preparation import Preparation
 from nel3ab_control.api.schemas.player import Person
@@ -160,6 +160,21 @@ class LancementVu(BaseModel):
             "dit pas la sauvegarde."
         )
     )
+    numero: int | None = Field(
+        default=None,
+        ge=1,
+        le=99,
+        description=(
+            "Le numéro de la sauvegarde où le jeu écrit, de 1 à 99, quand c'est "
+            "« lanceur ». Seulement sur la page de qui a lancé (`par.moi`): les "
+            "autres ne voient ni le nom ni le numéro d'une sauvegarde (réponse 6 "
+            "du propriétaire). Une page rechargée y relit la sauvegarde qu'une "
+            "relance doit reprendre. Rien partout ailleurs."
+        ),
+    )
+    #: Le numéro, gardé hors de ce qui part: `Room.vue_par` le pose dans
+    #: `numero` pour la page de qui a lancé, et pour elle seule.
+    _numero: int | None = PrivateAttr(default=None)
 
 
 class Room(BaseModel):
@@ -227,6 +242,32 @@ class Room(BaseModel):
             "means the page's own origin."
         )
     )
+    demarrage_rate: str | None = Field(
+        default=None,
+        description=(
+            "L'identifiant du dernier lancement (`lancement` de l'annonce "
+            "`booting`) que le worker n'a pas démarré: son nouveau processus, "
+            "parti après l'accord, sert son menu ou un autre jeu (un refus du "
+            "worker, ou un plantage avant la première image). La page qui attend "
+            "ce lancement le dit et propose de choisir un jeu. Ne dit pas "
+            "pourquoi: le worker ne publie pas la raison. Rien jusqu'à un tel "
+            "échec, et de nouveau rien au lancement suivant."
+        ),
+    )
+    numero_prepare: int | None = Field(
+        default=None,
+        ge=1,
+        le=99,
+        description=(
+            "Le numéro de la sauvegarde que la préparation ouverte reprend "
+            "(« ma sauvegarde », `save` 2), seulement sur la page de qui la "
+            "prépare: elle y nomme sa sauvegarde. Rien pour les autres pages, "
+            "pour une nouvelle partie (le salon choisit son numéro au lancement) "
+            "et sans préparation. La préparation elle-même ne le porte jamais."
+        ),
+    )
+    #: (repère de qui prépare, numéro repris), hors de ce qui part: voir `vue_par`.
+    _preparation_de: tuple[str, int] | None = PrivateAttr(default=None)
 
     def vue_par(self, repere: str | None) -> "Room":
         """La même salle, telle que la voit la personne de ce repère.
@@ -239,12 +280,21 @@ class Room(BaseModel):
         def marque(person: Person) -> Person:
             return person.model_copy(update={"moi": repere is not None and person.id == repere})
 
+        lancement = None
+        if self.lancement:
+            par = marque(self.lancement.par)
+            # Le numéro de la sauvegarde, à la page de qui a lancé seulement.
+            lancement = self.lancement.model_copy(
+                update={"par": par, "numero": self.lancement._numero if par.moi else None}
+            )
+        prepare = self._preparation_de
         return self.model_copy(
             update={
                 "owner": marque(self.owner) if self.owner else None,
                 "people": [marque(person) for person in self.people],
-                "lancement": self.lancement.model_copy(update={"par": marque(self.lancement.par)})
-                if self.lancement
+                "lancement": lancement,
+                "numero_prepare": prepare[1]
+                if prepare is not None and repere is not None and prepare[0] == repere
                 else None,
             }
         )

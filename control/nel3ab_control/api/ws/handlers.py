@@ -1090,7 +1090,7 @@ async def booting(sid: str, data: dict[str, Any]) -> None:
     game = library[index].name
     # Ce chemin ne passe pas par la préparation et ne nomme personne au
     # worker: la sauvegarde que le jeu prendra n'est pas connue ici.
-    rooms.lance(_joueur(session), session["name"], jeu_joue(library[index]), None)
+    lancement = rooms.lance(_joueur(session), session["name"], jeu_joue(library[index]), None)
     journal.write(
         "changement",
         **_who(sid, session),
@@ -1103,7 +1103,12 @@ async def booting(sid: str, data: dict[str, Any]) -> None:
     # à zéro son compteur d'images, donc allonger son attente.
     await sio.emit(
         "booting",
-        {"game": game, "save": annonce_de(slot, str(session["name"])), "saveSlot": slot},
+        {
+            "game": game,
+            "save": annonce_de(slot, str(session["name"])),
+            "saveSlot": slot,
+            "lancement": lancement,
+        },
         room=piece(salle),
         skip_sid=sid,
     )
@@ -1274,7 +1279,7 @@ async def preparation(sid: str, data: object = None) -> dict[str, str | bool]:
                 # lancement refusé n'a choisi la sauvegarde de personne.
                 # Le journal sous `_joueur` (rien pour une page de banc), le
                 # refus « déjà en jeu » sous l'identité que le worker a reçue.
-                rooms.lance(
+                lancement = rooms.lance(
                     _joueur(session),
                     session["name"],
                     jeu_joue(game),
@@ -1298,6 +1303,10 @@ async def preparation(sid: str, data: object = None) -> dict[str, str | bool]:
                 "starter": pending.starter,
                 "pads": {p.claim: p.pad for p in pending.players},
                 **({"soloStarter": sid} if CONSOLES.solo(game.console) else {}),
+                # L'identifiant de CE lancement: la salle le publie
+                # (`demarrage_rate`) si le worker revient sur son menu sans
+                # le démarrer, et chaque page qui l'attend le dit.
+                "lancement": lancement,
             }
             # Aux autres, le message d'avant les numéros: ni le nom ni le
             # numéro d'une sauvegarde ne partent vers une autre page (réponse
@@ -1406,7 +1415,7 @@ async def preparation(sid: str, data: object = None) -> dict[str, str | bool]:
                 )
                 pending = rooms.preparation
                 if save == 2:
-                    pending.reprend(numero)
+                    pending.reprend(numero, session.get("login") or None)
                 if data.get("direct") is True and pending.directe():
                     pending.choose(seat.claim, pending.allowed[0], True)
                     try:

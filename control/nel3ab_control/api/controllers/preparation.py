@@ -66,6 +66,9 @@ class Preparation(BaseModel):
     #: voient ni le nom ni le numéro d'une sauvegarde (contrats.md §3.6). Une
     #: « nouvelle partie » n'en a pas ici: le salon le choisit au lancement.
     _numero: int = PrivateAttr(default=1)
+    #: L'identité du proxy de qui prépare, en mémoire seulement: la salle dit
+    #: le numéro repris à SA page (`Room.numero_prepare`), et à elle seule.
+    _par: str | None = PrivateAttr(default=None)
 
     @property
     def ouverte_a(self) -> float:
@@ -77,11 +80,17 @@ class Preparation(BaseModel):
         """Le numéro de la sauvegarde reprise, pour le lancement seulement."""
         return self._numero
 
-    def reprend(self, numero: int) -> None:
-        """La sauvegarde n°`numero` de qui lance, avec `save: 2` seulement."""
+    def reprend(self, numero: int, par: str | None = None) -> None:
+        """La sauvegarde n°`numero` de `par`, qui prépare, avec `save: 2` seulement."""
         if self.save != 2 or type(numero) is not int or not 1 <= numero <= 99:
             raise ValueError("Le jeu ou la sauvegarde est invalide.")
         self._numero = numero
+        self._par = par
+
+    @property
+    def par(self) -> str | None:
+        """L'identité de qui reprend sa sauvegarde, ou rien (nouvelle partie, sans identité)."""
+        return self._par
 
     def names(self, game: "GameLike") -> bool:
         """Ce jeu est-il celui qu'on prépare ? Par sa clé quand on la connaît."""

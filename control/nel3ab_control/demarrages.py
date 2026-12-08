@@ -49,6 +49,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -90,6 +91,10 @@ class Demarrage(BaseModel):
     n: int = Field(ge=MINIMUM, le=GARDES, description="Sur combien de démarrages.")
 
 
+#: Comment se clôt un lancement attendu (`Demarrages.vu`).
+Issue = Literal["image", "ailleurs", "delai"]
+
+
 @dataclass(frozen=True)
 class Attente:
     """Un lancement accepté dont la première image n'est pas encore vue."""
@@ -126,33 +131,41 @@ class Demarrages:
 
     def vu(
         self, salle: int, cle_courante: str | None, depuis_ms: int | None, image_ms: int | None
-    ) -> None:
-        """Ce que `/roms` dit maintenant de cette salle.
+    ) -> Issue | None:
+        """Ce que `/roms` dit maintenant de cette salle; rend l'issue du lancement attendu.
 
         Tant que l'ANCIEN worker répond (il a démarré avant le lancement), rien:
         relancer le jeu qui tourne déjà le montrerait avec l'image d'avant.
+
+        L'issue, quand ce `/roms` clôt le lancement attendu: « image » (sa
+        première image), « ailleurs » (le nouveau worker sert son menu ou un
+        autre jeu: un refus du worker, ou un plantage avant la première image),
+        « delai » (`ABANDON_S` sans image). Rien tant que rien n'est conclu.
+        La salle publie « ailleurs » aux pages qui attendent ce lancement
+        (`RoomController.library`, labos du 8 décembre 2026).
         """
         attente = self._attentes.get(salle)
         if attente is None:
-            return
+            return None
         if self._ms() - attente.quand_ms > ABANDON_S * 1000:
             self._ecrire(self._attentes.pop(salle), None, "abandon")
-            return
+            return "delai"
         if depuis_ms is None or depuis_ms < attente.quand_ms:
-            return
+            return None
         if cle_courante != attente.cle:
             # Le nouveau worker tourne sur un autre jeu, ou sur son menu: ce
             # lancement n'a pas abouti.
             self._ecrire(self._attentes.pop(salle), None, "abandon")
-            return
+            return "ailleurs"
         if image_ms is None:
-            return
+            return None
         del self._attentes[salle]
         secondes = (image_ms - attente.quand_ms) / 1000
         if not 0 < secondes <= ABANDON_S:
             LOG.warning("démarrage de %s mesuré à %.1f s: écarté", attente.cle, secondes)
-            return
+            return "image"
         self._ecrire(attente, secondes, "image")
+        return "image"
 
     def habituel(self, cle: str | None) -> Demarrage | None:
         """L'habitude de ce jeu, ou rien avant `MINIMUM` démarrages réussis."""

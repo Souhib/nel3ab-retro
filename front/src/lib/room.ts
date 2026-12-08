@@ -147,6 +147,10 @@ export type Booting = {
    * contrats §3.5). Absent pour les autres pages, pour une partie qui n'est
    * pas personnelle, et d'un salon d'avant. Lu par `numeroLu`. */
   saveNumero?: unknown;
+  /** L'identifiant de ce lancement, que la salle publie dans
+   * `demarrage_rate` si le worker revient sur son menu sans le démarrer
+   * (labos du 8 décembre 2026). Absent d'un salon d'avant. */
+  lancement?: unknown;
   pads?: Record<string, number>;
   /** Choisi par le salon pour cette connexion lors d'un lancement solo. */
   solo?: boolean;

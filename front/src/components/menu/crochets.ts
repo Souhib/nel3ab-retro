@@ -17,6 +17,11 @@ export function useLectureDesSauvegardes(
   menu: boolean,
   idle: boolean,
   login: string | null,
+  /** Cette page prépare la reprise d'une de ses sauvegardes numérotées
+   * (`Room.numero_prepare`) : la ligne de la préparation la nomme d'après la
+   * liste, à lire même menu fermé (une page rechargée pendant la préparation
+   * n'en a aucune, D86, trou connu). */
+  preparationAMoi = false,
 ): {
   unlockedSaves: readonly boolean[] | null;
   checkingIdentity: boolean;
@@ -35,6 +40,7 @@ export function useLectureDesSauvegardes(
      (B6a, 24 novembre 2026). */
   const bibliotheque = menu || idle;
   const checkingIdentity = useMenuIdentity(bibliotheque);
+  const lire = bibliotheque || preparationAMoi;
   /* Et elles se RELISENT à chaque ouverture du menu et de chaque fiche du
      rayonnage. Au repos, le rayonnage reste à l'écran : lues une fois à
      l'arrivée, elles proposaient encore une sauvegarde débloquée dont le
@@ -48,7 +54,9 @@ export function useLectureDesSauvegardes(
     setRelecture((n) => n + 1);
     relireIdentite();
   };
-  const cleDesSauvegardes = bibliotheque ? `${menu ? "menu" : "repos"}:${relecture}` : null;
+  const cleDesSauvegardes = lire
+    ? `${menu ? "menu" : idle ? "repos" : "preparation"}:${relecture}`
+    : null;
   const [sauvegardesLues, setSauvegardesLues] = useState<{
     cle: string;
     debloquees: readonly boolean[];

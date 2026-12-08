@@ -9,6 +9,7 @@ import {
   gestesDuLancement,
   lancerEnChef,
   ligneDuJeu,
+  sauvegardePreparee,
   ligneJoueur,
   nomAppareil,
   scenePret,
@@ -140,6 +141,7 @@ export function Preparation({
   onEssayer,
   enCours = null,
   annoncer,
+  nomDuMien = null,
 }: {
   pending: Pending;
   game?: Game;
@@ -154,6 +156,10 @@ export function Preparation({
   enCours?: string | null;
   /** La ligne parlée de la salle, seule région polie (P10). */
   annoncer?: (texte: string) => void;
+  /** Le nom de la sauvegarde que CETTE page reprend, quand elle prépare :
+   * lu dans sa liste par le numéro que le salon ne dit qu'à elle
+   * (`Room.numero_prepare`). Rien ailleurs (`sauvegardePreparee`). */
+  nomDuMien?: string | null;
 }) {
   const bloc = useRef<HTMLElement | null>(null);
   // Après chaque rendu : l'avis du clavier né du focus a pu pousser le bloc.
@@ -211,7 +217,9 @@ export function Preparation({
       </h2>
       <p className="n3-prep-jeu">
         {game ? <strong>{game.name}</strong> : null}
-        <span>{ligneDuJeu(console, pending.save)}</span>
+        <span>
+          {ligneDuJeu(console, pending.save, sauvegardePreparee(pending, moi, nomDuMien))}
+        </span>
       </p>
       <ul className="n3-prep-joueurs" aria-label="Joueurs">
         {pending.players.map((p) => (

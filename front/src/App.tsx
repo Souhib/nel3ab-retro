@@ -757,7 +757,9 @@ function Room({
   /* Les sauvegardes débloquées et l'identité, lues quand une fiche de jeu
      peut s'ouvrir, et relues à chaque ouverture (chantier menus). */
   const { unlockedSaves, checkingIdentity, miennes, derniere, relireLaBibliotheque } =
-    useLectureDesSauvegardes(menu, idle, login);
+    // Le salon ne dit `numero_prepare` qu'à la page de qui prépare : la
+    // liste s'y lit pour nommer la sauvegarde reprise.
+    useLectureDesSauvegardes(menu, idle, login, numeroLu(room?.numero_prepare) !== null);
   /** Le jeu ARMÉ, pour ceux qui n'ont pas de choix de sauvegarde.
    *
    * Un jeu de carte mémoire se confirme par son panneau de sauvegarde. Un jeu
@@ -803,7 +805,15 @@ function Room({
     index?: number;
     /** La sauvegarde annoncée et qui a lancé (C6), relue au rendu contre les
      * places du moment : une place peut arriver après l'annonce. */
-    annonce: { save: string; saveSlot?: number; starter?: string; saveNumero?: Numero };
+    annonce: {
+      save: string;
+      saveSlot?: number;
+      starter?: string;
+      saveNumero?: Numero;
+      /** L'identifiant du lancement annoncé, que `Room.demarrage_rate`
+       * publie si le worker revient sur son menu sans le démarrer. */
+      lancement?: string;
+    };
     /** Quand on a lancé, pour ne pas rester coincé si rien n'arrive jamais. */
     at: number;
     /** Vrai quand le plafond est atteint: on a cessé d'attendre, et l'écran
@@ -823,25 +833,21 @@ function Room({
   /** L'instant de lancement du jeu en cours, d'après l'âge que le salon
    * publie (`Room.partie.depuis_s`, ADR D43) : le temps de jeu du panneau. */
   const lancement = useLancement(room?.partie, enPartie);
-  /** Le numéro de la sauvegarde que la dernière annonce de lancement a dit à
-   * CETTE page, `null` quand elle n'en portait pas. Le salon ne l'envoie qu'à
-   * la page de qui lance (`saveNumero`, contrats §3.5) : une annonce reçue par
-   * une autre page, ou d'un salon d'avant, le remet à `null`. */
-  const [numeroAnnonce, setNumeroAnnonce] = useState<Numero | null>(null);
   /** L'emplacement qu'une relance du jeu en cours demande, depuis CETTE page,
    * pour changer d'appareil Wii.
    *
    * Lu dans ce que le salon dit du lancement en cours et de cette page
    * (`sauvegardeRelancee`, 8 décembre 2026), et non plus retenu depuis
    * l'annonce : le salon compose la sauvegarde depuis la session de la
-   * socket, celle même qui enverra la relance. L'annonce envoyait zéro en
+   * socket, celle même qui enverra la relance, et dit son numéro à la seule
+   * page de qui a lancé (`lancement.numero`). L'annonce envoyait zéro en
    * dur, donc affichait le mauvais nom de sauvegarde sur l'écran de
    * chargement des autres pages.
    *
    * `null` quand la page ne peut pas reprendre cette sauvegarde : on ne
    * devine pas.
    */
-  const ranWith = sauvegardeRelancee(room, numeroAnnonce, derniere?.etat === "numerotees");
+  const ranWith = sauvegardeRelancee(room, derniere?.etat === "numerotees");
 
   const { ref, session } = useSession(volume, deviceRate, announceSeat, watching);
   useEffect(() => {
@@ -1109,12 +1115,18 @@ function Room({
   const placesTenues = (room?.seats ?? [])
     .filter((seat) => seat.held === true || Boolean(seat.player))
     .map((seat) => seat.port);
+  /** Le salon dit que la salle est revenue sur son menu sans démarrer CE
+   * lancement : son identifiant, que l'annonce a porté, est celui que la
+   * salle publie (`demarrage_rate`, labos du 8 décembre 2026). Un lancement
+   * d'avant, ou une annonce sans identifiant, ne compte pas. */
+  const chargementRevenu =
+    booting?.annonce.lancement !== undefined && room?.demarrage_rate === booting.annonce.lancement;
   /** Où en est l'attente du chargement montré, comme l'écran et la ligne
    * parlée la lisent : normale, longue ou perdue. */
   const attenteDuChargement = booting
     ? attenteDemarrage(
         (performance.now() - booting.at) / 1000,
-        booting.stalled ?? false,
+        (booting.stalled ?? false) || chargementRevenu,
         seuilLong(habitudeDuChargement),
       )
     : undefined;
@@ -1280,10 +1292,10 @@ function Room({
           setPad(kind);
         }
         session?.video.expectRestart();
-        // Chaque annonce dit le numéro de CE lancement, ou rien : un numéro
-        // d'une annonce d'avant ne doit pas survivre au lancement suivant.
+        // Chaque annonce dit le numéro de CE lancement, ou rien : le nom que
+        // l'écran de chargement montre. La relance Wii le relit dans la
+        // salle (`lancement.numero`), qui survit à un rechargement.
         const saveNumero = numeroLu(told.saveNumero);
-        setNumeroAnnonce(saveNumero);
         setBooting({
           game: told.game,
           // Le salon écrit « la sauvegarde de Bo » pour tout le monde ; qui a
@@ -1294,6 +1306,9 @@ function Room({
             saveSlot: told.saveSlot,
             starter: told.starter,
             ...(saveNumero === null ? {} : { saveNumero }),
+            ...(typeof told.lancement === "string" && told.lancement !== ""
+              ? { lancement: told.lancement }
+              : {}),
           },
           at: performance.now(),
         });
@@ -1421,6 +1436,14 @@ function Room({
   const setupGame = room?.library.find((game) =>
     pendingSetup?.key ? game.key === pendingSetup.key : game.index === pendingSetup?.game,
   );
+  /** Le nom de la sauvegarde que CETTE page reprend dans la préparation,
+   * lu dans sa dernière liste par le numéro que le salon ne dit qu'à elle
+   * (`numero_prepare`, D86, trou connu). Rien pour les autres pages. */
+  const numeroPrepare = numeroLu(room?.numero_prepare);
+  const nomPrepare =
+    pendingSetup?.save === 2 && numeroPrepare !== null
+      ? nomDeLaSauvegarde(derniere, setupGame?.key, setupGame?.console, numeroPrepare)
+      : null;
   const configuringSwitch = usesProInput(setupGame?.console ?? room?.game?.console);
   /** Un écran couvre toute l'image: la salle au repos, un chargement, ou le
    * rideau d'une arrivée sans image. Personne n'y joue, et ces écrans
@@ -1677,9 +1700,6 @@ function Room({
     // La vidéo doit savoir qu'un redémarrage arrive, et les autres
     // l'apprennent par le salon : le worker part avec ses sockets.
     session.video.expectRestart();
-    // Aucune annonce du salon ne revient à cette page pour ce lancement : le
-    // numéro d'un lancement d'avant ne vaut plus.
-    setNumeroAnnonce(null);
     tell.booting(game.index, slot ?? 0);
     setBooting({
       game: game.name,
@@ -2598,6 +2618,7 @@ function Room({
         onEssayer={port === null ? undefined : () => ouvrirLesTouches("manette")}
         enCours={room?.game?.name ?? null}
         annoncer={(texte) => annoncer(texte, "ordinaire")}
+        nomDuMien={nomPrepare}
       />
     ) : null;
   /** Le menu unique, jamais sur l'image (`placeDuMenu`, ADR D30 amendé) :
@@ -3057,6 +3078,7 @@ function Room({
                 nomDuChargement,
               )}
               stalled={booting.stalled ?? false}
+              revenu={chargementRevenu}
               // Les gestes par rôle (C7a) : qui choisit le jeu arrête le
               // lancement, ou en choisit un autre ; tout le monde signale, et
               // la colonne cache alors son propre Signaler (K25).

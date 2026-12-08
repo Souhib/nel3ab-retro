@@ -26,7 +26,7 @@ import type { Participant, Preparation } from "../client";
 import { consoleName } from "./consoles";
 import { deviceLabel } from "./faces";
 import { CHARGEMENT, de, PREPARATION } from "./mots";
-import { NUMERO_UN, padLabel, slotLabel, type Demande, type Numero, type Slot } from "./saves";
+import { NUMERO_UN, numeroLu, padLabel, slotLabel, type Demande, type Slot } from "./saves";
 
 /** Après combien de temps le chef peut lancer sans un joueur.
  *
@@ -131,9 +131,10 @@ export function sauvegardeDuLancement(
 
 /** Ce que le salon dit du jeu qui tourne et de cette page (`Room`, vu par
  * cette page) : la sauvegarde où le jeu écrit et si cette personne l'a lancé
- * (`lancement`), et si cette page a une identité (une personne `moi`). */
+ * (`lancement`), son numéro à la seule page de qui l'a lancé (`numero`), et
+ * si cette page a une identité (une personne `moi`). */
 export type SalleRelancee = {
-  lancement?: { sauvegarde: string; par: { moi?: boolean } } | null;
+  lancement?: { sauvegarde: string; par: { moi?: boolean }; numero?: unknown } | null;
   people?: readonly { moi?: boolean }[];
 };
 
@@ -174,24 +175,21 @@ export type SalleRelancee = {
  *
  * # Laquelle de tes sauvegardes (sauvegardes multiples, 8 décembre 2026)
  *
- * « lanceur » ne dit pas laquelle. Le salon dit son numéro à la page de qui
- * lance, et à elle seule (`saveNumero`, contrats §3.5) : après une
- * « nouvelle partie » n°3 comme après la reprise du n°3, la relance reprend
- * le n°3, et pour le n°1 elle s'écrit `2` sans numéro, comme avant.
- * `numeroAnnonce` est celui de la dernière annonce que cette page a reçue,
- * `null` quand elle n'en portait pas.
+ * « lanceur » ne dit pas laquelle. Le salon dit son numéro dans la salle
+ * qu'il publie à la page de qui a lancé, et à elle seule
+ * (`lancement.numero`) : après une « nouvelle partie » n°3 comme après la
+ * reprise du n°3, la relance reprend le n°3, et pour le n°1 elle s'écrit `2`
+ * sans numéro, comme avant. Une page rechargée le relit avec la salle.
  *
- * Sans numéro annoncé, la page ne sait pas laquelle : elle a été rechargée,
- * ou le jeu a été lancé depuis un autre onglet de la même personne. Face à un
- * salon d'avant (sa liste ne numérote pas), il n'y a que le n°1, et la
- * relance reste 2. Face à un salon qui numérote (`numerotees`, la dernière
- * liste lue par cette page), 2 reprendrait le n°1 à la place d'une autre :
- * refusé, plutôt que de changer de partie sans le dire. Cette garde n'est pas
- * dans les contrats, qui ne prévoient que le cas où l'annonce porte le
- * numéro. */
+ * La page le tenait d'abord de l'annonce `saveNumero`, qu'une page rechargée
+ * n'a plus : elle relançait alors le n°1 quand sa liste n'avait pas encore
+ * répondu, était muette, ou que sa route n'avait pas d'identité (relecture
+ * du 8 décembre 2026, défaut 2). Un salon qui numérote écrit toujours le
+ * champ : sans numéro lisible, la page refuse au lieu de reprendre le n°1.
+ * Un salon d'avant ne l'écrit jamais et n'a que le n°1 : la relance reste 2,
+ * sauf si la dernière liste lue (`numerotees`) dit le contraire. */
 export function sauvegardeRelancee(
   salle: SalleRelancee | null | undefined,
-  numeroAnnonce: Numero | null = null,
   numerotees = false,
 ): Demande | null {
   const lancement = salle?.lancement;
@@ -199,7 +197,10 @@ export function sauvegardeRelancee(
   if (lancement.sauvegarde === "commune") return { save: 1 };
   if (lancement.sauvegarde === "lanceur") {
     if (lancement.par.moi !== true) return null;
-    if (numeroAnnonce !== null) return { save: 2, numero: numeroAnnonce };
+    if ("numero" in lancement) {
+      const numero = numeroLu(lancement.numero);
+      return numero === null ? null : { save: 2, numero };
+    }
     return numerotees ? null : { save: 2, numero: NUMERO_UN };
   }
   if (lancement.sauvegarde === "neuve") {
@@ -354,11 +355,36 @@ export function titreDuBloc(pending: Preparation, moi: string | null): string {
 }
 
 /** La ligne sous le titre : la console du jeu préparé et sa sauvegarde
- * (P4, P5). Une console inconnue de la page ne se nomme pas. */
-export function ligneDuJeu(console: string | undefined, save: number): string {
-  const sauvegarde = PREPARATION.sauvegarde(slotLabel(save as Slot));
+ * (P4, P5). Une console inconnue de la page ne se nomme pas. `sauvegarde`
+ * remplace le mot du code quand la page en sait plus (`sauvegardePreparee`). */
+export function ligneDuJeu(
+  console: string | undefined,
+  save: number,
+  sauvegarde: string = slotLabel(save as Slot),
+): string {
+  const ligne = PREPARATION.sauvegarde(sauvegarde);
   const nom = consoleName(console);
-  return nom ? `${nom} · ${sauvegarde}` : sauvegarde;
+  return nom ? `${nom} · ${ligne}` : ligne;
+}
+
+/** La sauvegarde que la ligne du jeu nomme, pour CETTE page (D86, trou connu).
+ *
+ * « ma sauvegarde » (2) est celle de qui lance. Sa page lit son nom,
+ * `nomDuMien`, tiré de sa liste par le numéro que le salon ne dit qu'à elle
+ * (`Room.numero_prepare`) : le nom choisi, sinon « Sauvegarde n ». Sans lui,
+ * son mot d'avant. Les autres pages lisent « la sauvegarde de … », jamais un
+ * nom ni un numéro (réponse 6 du propriétaire) : elles lisaient « ma
+ * sauvegarde » jusqu'au 8 décembre 2026. Les autres codes gardent leur mot. */
+export function sauvegardePreparee(
+  pending: Pick<Preparation, "save" | "starter" | "players">,
+  moi: string | null,
+  nomDuMien: string | null,
+): string {
+  const mot = slotLabel(pending.save as Slot);
+  if (pending.save !== 2) return mot;
+  if (moi !== null && pending.starter === moi) return nomDuMien ?? mot;
+  const chef = pending.players.find((p) => p.claim === pending.starter);
+  return PREPARATION.saSauvegarde(chef?.name ?? null);
 }
 
 /** Ce que dit le bouton START d'une place pendant une préparation (P3) :

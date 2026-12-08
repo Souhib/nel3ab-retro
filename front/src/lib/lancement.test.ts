@@ -19,11 +19,13 @@ import {
   ligneJoueur,
   retenirArrivees,
   sauvegardeDuLancement,
+  sauvegardePreparee,
   sauvegardeRelancee,
   scenePret,
   titreDuBloc,
+  type SalleRelancee,
 } from "./lancement";
-import { champsDuBegin, numeroLu, NUMERO_UN, type Numero } from "./saves";
+import { champsDuBegin, NUMERO_UN, slotLabel, type Slot } from "./saves";
 
 const AMI = "a".repeat(32) + "-1";
 const BO = "b".repeat(32) + "-2";
@@ -280,49 +282,75 @@ describe("la sauvegarde d'une relance", () => {
     expect(sauvegardeRelancee(undefined)).toBeNull();
   });
 
-  // Sauvegardes multiples (8 décembre 2026, contrats §5.1) : le salon dit à
-  // la page de qui lance le numéro de la sauvegarde lancée (`saveNumero`).
-  // Après une « nouvelle partie » n°3, relancer 2 seul reprendrait le n°1.
-  describe("le numéro que le salon a dit à cette page", () => {
-    const n = (x: number) => numeroLu(x) as Numero;
-    const SIENNE = { lancement: lance("lanceur", true), people: IDENTIFIEE };
+  // Sauvegardes multiples (8 décembre 2026) : le salon dit à la page de qui a
+  // lancé, et à elle seule, le numéro de la sauvegarde où le jeu écrit
+  // (`lancement.numero` de la salle qu'il lui publie). Après une « nouvelle
+  // partie » n°3, relancer 2 seul reprendrait le n°1. Jusqu'à la relecture du
+  // 8 décembre, la page le tenait de l'annonce `saveNumero`, qu'une page
+  // rechargée n'a plus : elle relançait le n°1 quand la liste n'avait pas
+  // encore répondu, était muette, ou que la route n'avait pas d'identité.
+  describe("le numéro que la salle dit à la page de qui a lancé", () => {
+    const sienne = (numero: unknown) => ({
+      lancement: { ...lance("lanceur", true), numero } as SalleRelancee["lancement"],
+      people: IDENTIFIEE,
+    });
 
-    it("reprend la sauvegarde numérotée que la personne vient de lancer", () => {
-      expect(sauvegardeRelancee(SIENNE, n(3), true)).toEqual({ save: 2, numero: 3 });
-      expect(champsDuBegin(sauvegardeRelancee(SIENNE, n(3), true)!)).toEqual({
-        save: 2,
-        numero: 3,
-      });
-      // Même face à une liste lue d'avant (ou pas encore lue) : le numéro
-      // vient du salon lui-même.
-      expect(sauvegardeRelancee(SIENNE, n(42), false)).toEqual({ save: 2, numero: 42 });
+    it("reprend la sauvegarde numérotée en cours, liste lue ou non", () => {
+      // Les trois cas de la relecture : la liste pas encore lue, muette, ou
+      // jamais lue faute d'identité sur la route ; tous lisent `false`.
+      for (const numerotees of [false, true]) {
+        expect(sauvegardeRelancee(sienne(3), numerotees)).toEqual({ save: 2, numero: 3 });
+        expect(champsDuBegin(sauvegardeRelancee(sienne(3), numerotees)!)).toEqual({
+          save: 2,
+          numero: 3,
+        });
+        expect(sauvegardeRelancee(sienne(42), numerotees)).toEqual({ save: 2, numero: 42 });
+      }
     });
 
     it("le n°1 se relance sans numéro, comme avant", () => {
-      const relance = sauvegardeRelancee(SIENNE, NUMERO_UN, true);
+      const relance = sauvegardeRelancee(sienne(1), true);
       expect(relance).toEqual({ save: 2, numero: NUMERO_UN });
       expect(champsDuBegin(relance!)).toEqual({ save: 2 });
     });
 
-    it("sans numéro, face à un salon qui numérote, la page refuse plutôt que de reprendre le n°1", () => {
-      // Une page rechargée, ou un autre onglet de la même personne : elle ne
-      // sait pas laquelle de ses sauvegardes tourne.
-      expect(sauvegardeRelancee(SIENNE, null, true)).toBeNull();
-      // Le jumeau : face à un salon d'avant, il n'y a que le n°1.
-      expect(sauvegardeRelancee(SIENNE, null, false)).toEqual({ save: 2, numero: NUMERO_UN });
+    it("sans numéro lisible d'un salon qui numérote, la page refuse plutôt que de reprendre le n°1", () => {
+      for (const numerotees of [false, true]) {
+        for (const numero of [null, 0, 100, 2.5, true, "3"]) {
+          expect(sauvegardeRelancee(sienne(numero), numerotees), String(numero)).toBeNull();
+        }
+      }
+    });
+
+    it("face à un salon d'avant, sans le champ, il n'y a que le n°1 ; une liste qui numérote dit le contraire", () => {
+      const avant = { lancement: lance("lanceur", true), people: IDENTIFIEE };
+      expect(sauvegardeRelancee(avant, false)).toEqual({ save: 2, numero: NUMERO_UN });
+      expect(sauvegardeRelancee(avant, true)).toBeNull();
     });
 
     it("un numéro ne change rien à la sauvegarde d'un autre, ni aux sauvegardes communes", () => {
-      const autre = { lancement: lance("lanceur", false), people: IDENTIFIEE };
-      expect(sauvegardeRelancee(autre, n(3), true)).toBeNull();
+      const autre = {
+        lancement: { ...lance("lanceur", false), numero: 3 },
+        people: IDENTIFIEE,
+      };
+      expect(sauvegardeRelancee(autre, true)).toBeNull();
       expect(
-        sauvegardeRelancee({ lancement: lance("commune", true), people: IDENTIFIEE }, n(3), true),
+        sauvegardeRelancee(
+          { lancement: { ...lance("commune", true), numero: null }, people: IDENTIFIEE },
+          true,
+        ),
       ).toEqual({ save: 1 });
       expect(
-        sauvegardeRelancee({ lancement: lance("neuve", false), people: ANONYME }, n(3), true),
+        sauvegardeRelancee(
+          { lancement: { ...lance("neuve", false), numero: null }, people: ANONYME },
+          true,
+        ),
       ).toEqual({ save: 0 });
       expect(
-        sauvegardeRelancee({ lancement: lance("inconnue", true), people: IDENTIFIEE }, n(3), true),
+        sauvegardeRelancee(
+          { lancement: { ...lance("inconnue", true), numero: 3 }, people: IDENTIFIEE },
+          true,
+        ),
       ).toBeNull();
     });
   });
@@ -407,6 +435,40 @@ describe("le bloc de préparation (P3, P4, P9)", () => {
     // Le jumeau : une console inconnue de la page ne s'invente pas un nom.
     expect(ligneDuJeu("inconnue", 0)).toMatch(/^Sauvegarde : /);
     expect(ligneDuJeu("gc", 0)).not.toContain("Avant de jouer");
+  });
+
+  // D86, trou connu : la ligne disait « Sauvegarde : ma sauvegarde » sur
+  // chaque page, celle de qui lance comme celles des autres, et ne nommait
+  // pas une sauvegarde numérotée (la préparation publiée ne porte que le code).
+  describe("la sauvegarde de la ligne du jeu", () => {
+    const reprise = (): Preparation => ({ ...preparation([0]), save: 2 });
+
+    it("nomme la sauvegarde numérotée sur la page de qui lance", () => {
+      expect(ligneDuJeu("gc", 2, sauvegardePreparee(reprise(), AMI, "Run 100 %"))).toBe(
+        "GameCube · Sauvegarde : Run 100 %",
+      );
+      expect(ligneDuJeu("gc", 2, sauvegardePreparee(reprise(), AMI, "Sauvegarde 3"))).toBe(
+        "GameCube · Sauvegarde : Sauvegarde 3",
+      );
+      // Sans nom connu (une liste pas lue, un salon d'avant) : son mot d'avant.
+      expect(sauvegardePreparee(reprise(), AMI, null)).toBe("ma sauvegarde");
+    });
+
+    it("dit « la sauvegarde de … » aux autres, sans nom ni numéro", () => {
+      expect(sauvegardePreparee(reprise(), BO, "Run 100 %")).toBe("la sauvegarde d'Ami");
+      expect(sauvegardePreparee(reprise(), null, null)).toBe("la sauvegarde d'Ami");
+      const sansNom = reprise();
+      sansNom.players = sansNom.players.map((p) => ({ ...p, name: null }));
+      expect(sauvegardePreparee(sansNom, BO, null)).toBe("la sauvegarde de qui lance");
+    });
+
+    it("une nouvelle partie et tout débloqué gardent leur mot, sur toutes les pages", () => {
+      for (const save of [0, 1]) {
+        const p = { ...preparation([0]), save };
+        expect(sauvegardePreparee(p, AMI, "Run 100 %")).toBe(slotLabel(save as Slot));
+        expect(sauvegardePreparee(p, BO, "Run 100 %")).toBe(slotLabel(save as Slot));
+      }
+    });
   });
 
   it("donne à chaque place de la préparation « pret » ou « choisit », et rien aux autres", () => {

@@ -309,7 +309,7 @@
  "sortie": 0,
  "flux": {
   "stdout": "",
-  "stderr": ""
+  "stderr": "{\"listes_gardees_sans_titre\": [\"updates.json\", \"dlc.json\"]}\n"
  },
  "arbre": [
   "f 644 19593a2b701c38fc config.json",

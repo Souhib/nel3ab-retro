@@ -135,7 +135,7 @@ def _comme_un_defaut(nom: str) -> str:
     """La forme sous laquelle un nom se compare aux noms par défaut (règles 5 et 6).
 
     `_meme` ne voyait que la casse: « Sauvegarde 4 » écrit avec une espace
-    insécable, U+2007, deux espaces ou un ４ pleine chasse passait la règle 6,
+    insécable, U+2007, deux espaces ou un chiffre pleine chasse passait la règle 6,
     et le n°4 né plus tard se serait affiché comme le n°2 (relecture du
     8 décembre 2026, défaut 6). Ici: NFKC (les formes pleine chasse et les
     espaces de compatibilité), sans la casse, chaque chiffre décimal de

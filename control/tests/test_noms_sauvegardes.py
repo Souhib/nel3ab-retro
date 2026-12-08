@@ -9,6 +9,8 @@ quel que soit le masque du processus.
 
 import json
 import os
+import signal
+import subprocess
 import sys
 import threading
 from collections.abc import Iterator
@@ -17,6 +19,7 @@ from pathlib import Path
 import anyio
 import httpx
 import pytest
+from anyio import to_thread
 from asgi_lifespan import LifespanManager
 
 from nel3ab_control import noms_sauvegardes
@@ -237,21 +240,8 @@ noms_sauvegardes.ecrire(Path(sys.argv[1]), {"a" * 64: {"dolphin/melee-iso/2": "T
 """
 
 
-async def test_un_provisoire_laisse_par_un_salon_tue_est_retire_au_depart(
-    tmp_path: Path,
-) -> None:
-    """Un SIGKILL entre la création du provisoire et `os.replace` le laissait
-    pour toujours: rien ne le retirait. Le salon le retire à son départ.
-    Les jumeaux restent: un fichier qui n'a pas la forme du provisoire, un
-    dossier et un lien qui l'ont."""
-    import signal
-    import subprocess
-
-    etat = tmp_path / "etat"
-    etat.mkdir()
-    fichier = etat / "sauvegardes-noms.json"
-    script = tmp_path / "enfant.py"
-    script.write_text(ENFANT, encoding="utf-8")
+def _tuer_pendant_l_ecriture(script: Path, fichier: Path) -> None:
+    """Lance l'enfant, attend qu'il tienne son provisoire, et le tue (SIGKILL)."""
     enfant = subprocess.Popen(  # noqa: S603 - l'interpréteur de l'essai, un script de l'essai
         [sys.executable, str(script), str(fichier)],
         stdout=subprocess.PIPE,
@@ -263,6 +253,21 @@ async def test_un_provisoire_laisse_par_un_salon_tue_est_retire_au_depart(
     finally:
         enfant.send_signal(signal.SIGKILL)
         enfant.wait(10)
+
+
+async def test_un_provisoire_laisse_par_un_salon_tue_est_retire_au_depart(
+    tmp_path: Path,
+) -> None:
+    """Un SIGKILL entre la création du provisoire et `os.replace` le laissait
+    pour toujours: rien ne le retirait. Le salon le retire à son départ.
+    Les jumeaux restent: un fichier qui n'a pas la forme du provisoire, un
+    dossier et un lien qui l'ont."""
+    etat = tmp_path / "etat"
+    etat.mkdir()
+    fichier = etat / "sauvegardes-noms.json"
+    script = tmp_path / "enfant.py"
+    script.write_text(ENFANT, encoding="utf-8")
+    await to_thread.run_sync(_tuer_pendant_l_ecriture, script, fichier)
     laisses = [nom.name for nom in etat.iterdir() if nom.name.startswith(".sauvegardes-noms.json.")]
     assert len(laisses) == 1, laisses
     (etat / ".sauvegardes-noms.json.bak").write_text("garde")

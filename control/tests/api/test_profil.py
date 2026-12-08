@@ -2332,24 +2332,24 @@ async def test_renommer_sans_rien_changer_ou_en_changeant_sa_casse_est_garde(
 @pytest.mark.parametrize(
     "nom",
     [
-        "Sauvegarde 4",
-        "Sauvegarde 4",
+        "Sauvegarde\u00a04",
+        "Sauvegarde\u20074",
         "Sauvegarde  4",
-        "Sauvegarde　　 4",
-        "Sauvegarde ４",
-        "ＳＡＵＶＥＧＡＲＤＥ 4",
-        "Sauvegarde ٤",
+        "Sauvegarde\u3000\u3000 4",
+        "Sauvegarde \uff14",
+        "\uff33\uff21\uff35\uff36\uff25\uff27\uff21\uff32\uff24\uff25 4",
+        "Sauvegarde \u0664",
         "Sauvegarde 42",
         "Sauvegarde 99",
-        "sauvegarde ９９",
+        "sauvegarde\u00a0\uff19\uff19",
     ],
 )
 async def test_un_nom_qui_imite_un_nom_par_defaut_est_reserve(
     client: httpx.AsyncClient, settings: Settings, nom: str
 ) -> None:
     """La règle 6 comparait après NFC et `casefold` seulement: « Sauvegarde 4 »
-    écrit avec une espace insécable, U+2007, deux espaces ou un ４ pleine
-    chasse passait, et le n°4 né plus tard aurait eu le même nom affiché
+    écrit avec une espace insécable, U+2007, deux espaces ou un chiffre
+    pleine chasse passait, et le n°4 né plus tard aurait eu le même nom affiché
     (défaut 6). Les numéros jusqu'à 99, pas seulement 1 à 9 (mutant B5)."""
     alice = ALICE["Tailscale-User-Login"]
     numerotee(settings, alice, "melee-iso", 2, 1_796_000_000)
@@ -2364,10 +2364,10 @@ async def test_un_nom_qui_imite_un_nom_par_defaut_est_reserve(
 @pytest.mark.parametrize(
     ("nom", "garde"),
     [
-        pytest.param("Sauvegarde 2", None, id="son-propre-nom-insecable"),
-        pytest.param("SAUVEGARDE ２", None, id="son-propre-nom-pleine-chasse"),
+        pytest.param("Sauvegarde\u00a02", None, id="son-propre-nom-insecable"),
+        pytest.param("SAUVEGARDE \uff12", None, id="son-propre-nom-pleine-chasse"),
         pytest.param("Sauvegarde 100", "Sauvegarde 100", id="cent"),
-        pytest.param("Sauvegarde 100", "Sauvegarde 100", id="cent-insecable"),
+        pytest.param("Sauvegarde\u00a0100", "Sauvegarde\u00a0100", id="cent-insecable"),
         pytest.param("Sauvegarde 4b", "Sauvegarde 4b", id="pas-un-numero"),
         pytest.param("Sauvegarde 04", "Sauvegarde 04", id="zero-devant"),
     ],

@@ -551,3 +551,57 @@ async def test_une_partie_neuve_au_plafond_n_ouvre_pas_la_salle(
         json={"cle": "Melee.rvz", "sauvegarde": 2, "numero_sauvegarde": 5},
     )
     assert reprise.status_code == 201, reprise.text
+
+
+# ---- Le même jeu dans une autre salle (relecture du 8 décembre 2026, défaut 9) ----
+
+
+@pytest.mark.parametrize(
+    ("qui", "emplacement", "refusee"),
+    [
+        pytest.param(VINCENT, 2, True, id="sa-sauvegarde"),
+        pytest.param(VINCENT, 1, False, id="tout-debloque"),
+        pytest.param(YASSINE, 2, False, id="quelqu-un-d-autre"),
+    ],
+)
+async def test_ouvrir_sur_un_jeu_deja_joue_ailleurs_dit_deja_en_jeu(
+    client: httpx.AsyncClient,
+    app: FastAPI,
+    settings: Settings,
+    systeme: FauxSysteme,
+    qui: dict,
+    emplacement: int,
+    refusee: bool,
+) -> None:
+    """`begin` refuse à Vincent le jeu qu'il joue déjà sur sa sauvegarde dans
+    une autre salle; `POST /api/salles` avec `cle` ne le disait pas, et seul le
+    verrou du worker laissait la salle ouverte sur son menu, sans un mot. Il
+    répond 409 avec la phrase de la socket, sans ordre ni journal. Les
+    jumeaux: Vincent sur « tout débloqué » en salle 2, qui ne prend pas son
+    verrou, et Yassine, une autre personne."""
+    from nel3ab_control.api.ws.handlers import DEJA_EN_JEU
+
+    _bibliotheque(settings)
+    _sienne(settings, "vincent@example.com", 1)
+    login = qui["Tailscale-User-Login"]
+    app.state.salons.pour(2).lance(
+        login,
+        qui["Tailscale-User-Name"],
+        JeuJoue(cle="Melee.rvz", console="gc", titre="Super Smash Bros Melee"),
+        emplacement,
+        1 if emplacement == 2 else None,
+    )
+    avant = app.state.parties.lire("vincent@example.com")
+
+    answer = await client.post(
+        "/api/salles", headers=VINCENT, json={"cle": "Melee.rvz", "sauvegarde": 2}
+    )
+
+    if refusee:
+        assert (answer.status_code, answer.json()) == (409, {"detail": DEJA_EN_JEU.format(n=2)})
+        assert _ordres(systeme) == []
+        assert not (settings.salles_dir / "1" / "ouvrir-sur").exists()
+        assert app.state.parties.lire("vincent@example.com") == avant
+    else:
+        assert answer.status_code == 201, answer.text
+        assert (settings.salles_dir / "1" / "ouvrir-sur").exists()

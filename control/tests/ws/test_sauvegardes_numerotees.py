@@ -99,7 +99,10 @@ async def salon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
     )
     jeux = [MELEE, KART]
 
-    def bibliotheque(_demande: httpx.Request) -> httpx.Response:
+    def bibliotheque(demande: httpx.Request) -> httpx.Response:
+        # « tout débloqué » est disponible pour chaque jeu: le choix 1 part.
+        if demande.url.path == "/saves":
+            return httpx.Response(200, json=[True] * len(jeux))
         return httpx.Response(200, json={"current": None, "roms": jeux})
 
     app = create_app(settings)
@@ -146,14 +149,24 @@ class Page:
 
 
 async def page(
-    salon: Salon, salle: int, qui: dict[str, str] | None, place: int | None = None
+    salon: Salon,
+    salle: int,
+    qui: dict[str, str] | None,
+    place: int | None = None,
+    banc: bool = False,
 ) -> Page:
-    """Une page dans cette salle, assise à `place` si elle est donnée."""
+    """Une page dans cette salle, assise à `place` si elle est donnée.
+
+    `banc`: la page porte le drapeau des pilotes d'essai (`nel3ab:banc`, posé
+    par `seedName` de `open.mjs`), avec la même identité du proxy."""
     vue = Page(socketio.AsyncClient())
     vue.client.on("booting", vue.booting.append)
     vue.client.on("room", vue.rooms.append)
     nom = (qui or {}).get("Tailscale-User-Name", "Anonyme")
-    await vue.client.connect(salon.url, headers=qui or {}, auth={"name": nom, "salle": salle})
+    auth: dict[str, object] = {"name": nom, "salle": salle}
+    if banc:
+        auth["banc"] = True
+    await vue.client.connect(salon.url, headers=qui or {}, auth=auth)
     if place is not None:
         claim = f"{'abcd'[place - 1] * 32}-{salle}{place}"
         salon.workers[salle].places[place - 1] = claim
@@ -589,3 +602,106 @@ async def test_un_dossier_devenu_illisible_apres_begin_est_refuse_au_lancement(
         assert salon.workers[1].champs() == ["0-2"]
     finally:
         await fermer(ana)
+
+
+# ---- Les refus tôt et leurs filtres (relecture du 8 décembre 2026, défauts 3 et 4) ----
+
+
+@pytest.mark.parametrize("vivantes", [4, 5])
+async def test_begin_sans_lancement_direct_refuse_le_plafond_lui_meme(
+    salon: Salon, vivantes: int
+) -> None:
+    """Le refus tôt du plafond, seul: `begin` sans `direct` n'appelle pas
+    `lancer`, dont le second refus cachait le premier (défaut 3, mutant B3
+    vert). À cinq, `begin` refuse et n'ouvre aucune préparation; le jumeau, à
+    quatre, l'ouvre."""
+    for numero in range(1, vivantes + 1):
+        sauvegarde(salon, ANA, numero)
+    ana = await page(salon, 1, ANA, place=1)
+    try:
+        reponse = await ana.client.call(
+            "preparation", {"action": "begin", "key": "Melee.iso", "save": 0}
+        )
+        if vivantes == 5:
+            assert reponse == {"error": handlers.PLAFOND}
+            assert salon.salles[1].preparation is None
+        else:
+            assert reponse == {"ok": True}
+            assert salon.salles[1].preparation is not None
+        assert salon.workers[1].lancements == []
+    finally:
+        await fermer(ana)
+
+
+async def test_tout_debloque_dans_une_salle_ne_bloque_pas_sa_sauvegarde_dans_l_autre(
+    salon: Salon,
+) -> None:
+    """Le filtre « sauvegarde du lanceur » de `deja_en_jeu` (défaut 4): Ana
+    joue Melee sur « tout débloqué » en salle 1, qui ne prend pas son verrou
+    de personne. En salle 2, sa propre sauvegarde part. Le jumeau est
+    `test_la_meme_personne_ne_lance_pas_le_meme_jeu_dans_une_autre_salle`:
+    sur sa sauvegarde en salle 1, la salle 2 lui est refusée."""
+    sauvegarde(salon, ANA, 1)
+    ana1 = await page(salon, 1, ANA, place=1)
+    ana2 = await page(salon, 2, ANA, place=1)
+    try:
+        assert await lancer(ana1, save=1) == {"ok": True, "lance": True}
+        assert salon.workers[1].champs() == ["1"]
+        assert await lancer(ana2, save=2) == {"ok": True, "lance": True}
+        assert salon.workers[2].champs() == ["2"]
+    finally:
+        await fermer(ana1, ana2)
+
+
+# ---- Une page de banc (labo Switch du 8 décembre 2026, constat 1) ----
+
+
+async def test_une_page_de_banc_ne_relance_pas_le_meme_jeu_dans_une_autre_salle(
+    salon: Salon,
+) -> None:
+    """Le salon n'écrit pas au journal des parties le lancement d'une page de
+    banc (`_joueur`), et `deja_en_jeu` lisait ce même champ: Ana, depuis une
+    page de banc, lançait Melee en salle 2 pendant qu'elle le jouait en
+    salle 1, et seul le verrou du worker la gardait au menu, sans un mot. Le
+    worker a pourtant reçu son identité: le refus la voit. Le journal des
+    parties reste vide. Les jumeaux: Bo lance Melee en salle 2, et la même
+    page de banc d'Ana y lance Kart."""
+    sauvegarde(salon, ANA, 1)
+    ana1 = await page(salon, 1, ANA, place=1, banc=True)
+    ana2 = await page(salon, 2, ANA, place=1, banc=True)
+    try:
+        assert await lancer(ana1, save=2) == {"ok": True, "lance": True}
+        assert shlex.split(salon.workers[1].lancements[0])[-1] == ANA["Tailscale-User-Login"]
+        assert await lancer(ana2, save=2) == {"error": handlers.DEJA_EN_JEU.format(n=1)}
+        assert await lancer(ana2, save=0) == {"error": handlers.DEJA_EN_JEU.format(n=1)}
+        assert salon.workers[2].lancements == []
+        assert await lancer(ana2, save=0, key="Kart.iso") == {"ok": True, "lance": True}
+        parties = salon.salles[1].tablee.parties.lire(ANA["Tailscale-User-Login"])
+        assert [ligne for ligne in parties if ligne.get("quoi") == "lancement"] == []
+    finally:
+        await fermer(ana1, ana2)
+    salon.workers[2].places = ["-", "-", "-", "-"]
+    bo = await page(salon, 2, BO, place=2)
+    try:
+        assert await lancer(bo, save=0) == {"ok": True, "lance": True}
+        # Le jumeau du journal: une page ordinaire y écrit son lancement, lu
+        # par la même clé.
+        lignes = salon.salles[2].tablee.parties.lire(BO["Tailscale-User-Login"])
+        assert [ligne["quoi"] for ligne in lignes if ligne.get("quoi") == "lancement"] == [
+            "lancement"
+        ]
+    finally:
+        await fermer(bo)
+
+
+async def test_une_page_de_banc_sur_tout_debloque_ne_bloque_rien(salon: Salon) -> None:
+    """Le jumeau du filtre pour une page de banc: « tout débloqué » ne prend
+    pas le verrou de la personne, en banc comme ailleurs."""
+    sauvegarde(salon, ANA, 1)
+    ana1 = await page(salon, 1, ANA, place=1, banc=True)
+    ana2 = await page(salon, 2, ANA, place=1, banc=True)
+    try:
+        assert await lancer(ana1, save=1) == {"ok": True, "lance": True}
+        assert await lancer(ana2, save=2) == {"ok": True, "lance": True}
+    finally:
+        await fermer(ana1, ana2)

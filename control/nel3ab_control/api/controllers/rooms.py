@@ -242,14 +242,16 @@ class RoomController:
         jeu: JeuJoue,
         emplacement: int | None,
         numero: int | None = None,
+        personne: str | None = None,
     ) -> None:
         """Le worker vient d'accepter ce lancement: au journal des parties, et au chrono.
 
         Une seule entrée pour les deux chemins de lancement du salon, pour
         qu'aucun n'oublie de démarrer la mesure du démarrage (D05). `numero`:
-        celui de la sauvegarde de qui lance (`Tablee.lance`).
+        celui de la sauvegarde de qui lance; `personne`: l'identité reçue par
+        le worker, quand elle n'est pas `login` (`Tablee.lance`).
         """
-        self.tablee.lance(login, pseudo, jeu, emplacement, numero)
+        self.tablee.lance(login, pseudo, jeu, emplacement, numero, personne)
         self.demarrages.lance(self.numero, jeu.cle, jeu.console)
 
     def dernier_jeu(self, library: list[Game]) -> DernierJeu | None:

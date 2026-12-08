@@ -35,7 +35,7 @@ from nel3ab_control.connection import read_connection
 from nel3ab_control.consoles import CONSOLES
 from nel3ab_control.identity import caller_of
 from nel3ab_control.journal import Journal
-from nel3ab_control.parties import Fin, Sauvegarde
+from nel3ab_control.parties import Fin
 from nel3ab_control.personnes import NUMERO_MAX, dossier_personnel, empreinte
 from nel3ab_control.sauvegardes import PLAFOND as PLAFOND_SAUVEGARDES
 from nel3ab_control.sauvegardes import (
@@ -975,6 +975,11 @@ async def deja_en_jeu(
     même salle n'est pas « déjà »: le worker de la salle repart et rend son
     verrou. Une partie sur « tout débloqué », ou sur la sauvegarde de quelqu'un
     d'autre, ne prend pas le verrou de la personne: elle ne compte pas.
+
+    La personne est celle dont le worker écrit la sauvegarde
+    (`Lancement.personne`), et non celle du journal des parties: une page de
+    banc lance sous l'identité du proxy sans rien y écrire, et le worker en
+    prend pourtant le verrou (labo Switch du 8 décembre 2026, constat 1).
     """
     qui = empreinte(login)
     candidats = [
@@ -982,8 +987,7 @@ async def deja_en_jeu(
         for numero, rooms in salons.eveilles()
         if numero != salle
         and (lancement := rooms.tablee.lancement_actif()) is not None
-        and lancement.par == qui
-        and lancement.sauvegarde is Sauvegarde.LANCEUR
+        and lancement.personne == qui
     ]
     if not candidats:
         return None
@@ -995,6 +999,31 @@ async def deja_en_jeu(
         if dossier is not None and dossier == jeu:
             return numero
     return None
+
+
+async def deja_en_jeu_par_cle(
+    salons: Salons, salle: int, settings: Settings, login: str, cle: str
+) -> int | None:
+    """`deja_en_jeu` pour un jeu nommé par sa clé, sa console lue au catalogue.
+
+    Pour `POST /api/salles` avec `cle` (D17), qui suit la règle d'un lancement
+    (relecture du 8 décembre 2026, défaut 9). Rien pour une adresse sans
+    dossier personnel, ou un jeu dont le salon ne compose pas le dossier: le
+    verrou du worker reste la règle.
+    """
+    if dossier_personnel(login) is None:
+        return None
+
+    def lire() -> Path | None:
+        catalogue = freshest(settings.salles_dir)
+        console = next(
+            (jeu.console for jeu in (catalogue.games if catalogue else []) if jeu.key == cle),
+            None,
+        )
+        return dossier_de(settings, console, cle) if console else None
+
+    jeu = await to_thread.run_sync(lire)
+    return await deja_en_jeu(salons, salle, settings, login, jeu) if jeu is not None else None
 
 
 def annonce_de(slot: int, nom: str) -> str:
@@ -1243,8 +1272,15 @@ async def preparation(sid: str, data: object = None) -> dict[str, str | bool]:
                     )
                 # Au journal des parties, APRÈS l'accord du worker: un
                 # lancement refusé n'a choisi la sauvegarde de personne.
+                # Le journal sous `_joueur` (rien pour une page de banc), le
+                # refus « déjà en jeu » sous l'identité que le worker a reçue.
                 rooms.lance(
-                    _joueur(session), session["name"], jeu_joue(game), pending.save, choix.numero
+                    _joueur(session),
+                    session["name"],
+                    jeu_joue(game),
+                    pending.save,
+                    choix.numero,
+                    personne=login or None,
                 )
             journal.write(
                 "changement",

@@ -35,17 +35,26 @@ if [ "$GRAINE" != froid ]; then
   cp -a "$GRAINE/cache" "$ROOT/etat/$TITRE/cache"
   cp -a "$GRAINE/mesa" "$ROOT/etat/$TITRE/mesa"
 fi
-# MAJ=1 : l'emplacement neuf reçoit le gabarit de la salle et, lus dans
-# l'emplacement neuf réel, le choix de mise à jour et les contenus additionnels
-# du jeu (jamais une sauvegarde).
+# MAJ=1 : l'emplacement neuf reçoit le gabarit de la salle, et le titre du banc
+# le choix de mise à jour et les contenus additionnels du jeu (jamais une
+# sauvegarde). Depuis le 8 décembre 2026, une liste vit au titre
+# (`<état>/<titre>/`), et la salle la copie dans l'emplacement à chaque départ
+# (`contenus_du_titre`) : elle est lue là. Un titre dont les listes ne sont pas
+# encore remontées les a encore dans `neuve`, lues alors comme avant. Chacune
+# est aussi posée dans l'emplacement neuf du banc, pour un REPO d'avant ce jour,
+# dont la salle ne lit pas le titre.
 if [ "${MAJ:-0}" = 1 ]; then
   GABARIT=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["template"])' "$HOME/.config/nel3ab/switch.json")
   cp -a "$GABARIT" "$ROOT/etat/$TITRE/neuve.data"
   mkdir -p "$ROOT/etat/$TITRE/neuve"; mv "$ROOT/etat/$TITRE/neuve.data" "$ROOT/etat/$TITRE/neuve/data"
   mkdir -p "$ROOT/etat/$TITRE/neuve/data/games/$TITRE"
   for f in updates.json dlc.json; do
-    src="$HOME/.local/state/nel3ab/switch/$TITRE/neuve/data/games/$TITRE/$f"
-    [ -f "$src" ] && cp "$src" "$ROOT/etat/$TITRE/neuve/data/games/$TITRE/$f"
+    src="$HOME/.local/state/nel3ab/switch/$TITRE/$f"
+    [ -f "$src" ] || src="$HOME/.local/state/nel3ab/switch/$TITRE/neuve/data/games/$TITRE/$f"
+    if [ -f "$src" ]; then
+      cp "$src" "$ROOT/etat/$TITRE/$f"
+      cp "$src" "$ROOT/etat/$TITRE/neuve/data/games/$TITRE/$f"
+    fi
   done
 fi
 python3 - "$HOME/.config/nel3ab/switch.json" "$ROOT" "$EXTRA" <<'PY'

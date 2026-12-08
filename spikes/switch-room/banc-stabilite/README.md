@@ -43,9 +43,11 @@ sans les crochets.
 
 - `GRAINE` : `froid`, ou un dossier qui contient `cache/` et `mesa/`, copiés
   dans la phase. Le dossier d'une phase finie (`racine.txt`) en fournit une.
-- `MAJ=1` : l'emplacement neuf reçoit le gabarit de la salle et le choix de mise
-  à jour et de contenus additionnels de l'emplacement neuf réel. Sans lui, le
-  jeu tourne sans sa mise à jour : un emplacement neuf de banc n'a pas
+- `MAJ=1` : l'emplacement neuf reçoit le gabarit de la salle, et le titre du
+  banc le choix de mise à jour et de contenus additionnels du titre réel
+  (`<état>/<titre>/`, depuis le 8 décembre 2026), ou de l'emplacement neuf réel
+  pour un titre dont les listes ne sont pas encore remontées. Sans lui, le jeu
+  tourne sans sa mise à jour : un emplacement neuf de banc n'a pas
   `updates.json`.
 - `photos.sh SORTIE_PHASE PÉRIODE NOMBRE` prend une photo de l'écran (`grim`)
   toutes les PÉRIODE secondes, pour voir la scène.

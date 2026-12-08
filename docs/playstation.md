@@ -29,7 +29,10 @@ PlayStation » et « 3 décembre 2026 : la nuit des PlayStation ». Les
 décisions sont l'ADR D72, avec ses amendements, l'ADR D73 pour le partage
 d'un titre PS3, et l'ADR D75 pour les réglages par jeu de RPCS3. L'ADR D81,
 pas encore en service, met LittleBigPlanet en ligne sur un serveur local
-(section « LittleBigPlanet en ligne : l'atelier »).
+(section « LittleBigPlanet en ligne : l'atelier »). L'ADR D86, sur la
+branche `integration/sauvegardes-multiples` au 8 décembre, donne jusqu'à
+cinq sauvegardes par personne et par jeu (section « Plusieurs sauvegardes par
+jeu »).
 
 ## Vraie salle (3 décembre)
 
@@ -1289,6 +1292,45 @@ pour la PS3 les lignes « Evdev device N connected » ou « disconnected » de
 `home/.cache/rpcs3/RPCS3.log`. Le retour arrière est un `git revert` des
 onze commits du chantier (`git log --oneline 60f43c3..chantier/manettes-branchees`) :
 aucun état à défaire.
+
+## Plusieurs sauvegardes par jeu (depuis le 8 décembre 2026, ADR D86)
+
+Sur la branche `integration/sauvegardes-multiples`, ni fusionnée ni en
+service au 8 décembre. Une personne connue peut avoir jusqu'à cinq
+sauvegardes vivantes d'un même jeu : la n°1 garde son nom, `joueur-<clé>`, et
+les suivantes s'appellent `joueur-<clé>-s2` à `joueur-<clé>-s99`, à côté
+d'elle dans `<state>/<titre>/`. Aucun adaptateur n'a changé : le motif `SLOT`
+du socle acceptait déjà ces noms.
+
+- **PS2 et PS4** : chaque sauvegarde numérotée a ses cartes mémoire (PS2) ou
+  son `xdg/shadPS4/home` (PS4), comme un emplacement de plus.
+- **PS3** : le partage du titre (D73, D77) reste commun. Le registre des
+  prêts nomme l'emplacement exact, et l'archive d'une sauvegarde numérotée
+  s'écrit `history/joueur-<clé>-s2-<nanosecondes>`. D'après le code
+  (`archive_de` ancre le nom exact de l'emplacement), le rendu d'un prêt
+  interrompu cherche ce nom-là, jamais celui du n°1 ; aucun essai ne le
+  montre encore pour une sauvegarde numérotée.
+- **LittleBigPlanet en ligne** : une sauvegarde numérotée joue sous le compte
+  de sa personne, `comptes/joueur-<clé>.json`, sans fichier de compte par
+  numéro (condition 3 plus haut). Chaque sauvegarde neuve sans
+  `<profil>_USER1` reçoit le modèle. LittleBigPlanet 2 et 3 sont deux jeux :
+  une personne peut jouer aux deux en même temps, et la seconde salle part
+  hors ligne (condition 5).
+- Une personne ne joue qu'une sauvegarde d'un jeu à la fois : le worker prend
+  `.personal-locks/joueur-<clé>`, le nom du n°1, quel que soit le numéro.
+
+Ce qui le prouve aujourd'hui : sept fichiers dorés, un `*-joueur-numerote`
+par console et `ps3-lbp-en-ligne-numerote`, qui part en ligne sous le compte
+de la personne et laisse le profil du n°1 intact. Aucune vraie salle PS2,
+PS3 ou PS4 n'a joué une sauvegarde numérotée. Le labo PS3 (une sauvegarde
+`-s2` connectée à un Refresh de labo, le n°1 reconnecté après elle, un prêt
+rendu à `-s2` après une salle tuée) est à venir ; il prend d'autres
+sous-réseaux que ceux de la production LittleBigPlanet.
+
+À cinq sauvegardes vivantes, « nouvelle partie » est grisée et le salon la
+refuse. Libérer une place se fait à la main jusqu'à « Ranger », sans salle de
+cette personne ouverte sur ce jeu : `mv joueur-<clé>-s3
+"history/joueur-<clé>-s3-$(date +%s%N)"` dans `<state>/<titre>/`.
 
 ## Ce qu'une partie laisse dans son emplacement
 

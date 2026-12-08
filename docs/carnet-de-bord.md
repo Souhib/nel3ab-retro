@@ -41647,6 +41647,199 @@ connexion), le salon n'écrit pas l'identité au journal des parties, et
 une page de banc identifiée se voit refuser la relance Wii. Le refus est sans
 danger, et aucun pilote ne change d'appareil Wii dans une vraie salle.
 
+### 8 décembre 2026, le matin : plusieurs sauvegardes par jeu, écrites en cinq chantiers et réunies
+
+Jusqu'ici, une personne avait une seule sauvegarde par jeu. « Nouvelle
+partie » rangeait l'ancienne dans l'historique (le dossier `history`, qu'aucune
+page ne montre) et repartait de zéro. D83, la veille, avait rendu « ma
+sauvegarde » honnête : grisée quand on n'a rien. La demande du propriétaire
+avait une seconde moitié, « si on en a plusieurs, ça devrait afficher la liste
+des sauvegardes ». C'est elle qui est faite ici, sur la branche
+`integration/sauvegardes-multiples`, ni fusionnée ni en service (ADR D86).
+
+**Les réponses du propriétaire.** La proposition du 6 décembre posait dix
+questions. Les réponses, le 7 vers 23h20 UTC, mot pour mot : « nouvelle partie »
+crée une sauvegarde de plus, « oui » ; le nom par défaut, « numéro »
+(« Sauvegarde 2 ») ; renommer, « carnet seulement » ; ranger une sauvegarde
+dans l'historique, dans une deuxième étape, « oui » ; au plus cinq
+sauvegardes vivantes par jeu et par personne, « 5 c'est bien » ; les autres
+joueurs voient le nom de ta sauvegarde, « non » ; deux sauvegardes d'un même
+jeu en même temps dans deux salles, « non » ; le compte LittleBigPlanet,
+« laisse comme ca a été fait » ; et corriger d'abord les trois défauts,
+« oui règle les problèmes » (les deux entrées précédentes). Sur le plafond
+de cinq avant que « Ranger » existe, et sur deux autres points laissés
+ouverts : « applique juste la recommendation de l'agent ». Trois choses
+suivent donc la recommandation, et le propriétaire peut encore changer les
+deux dernières : le plafond vaut dès maintenant, le salon refuse en le
+disant un jeu que la même personne joue déjà dans une autre salle, et la
+fiche range les sauvegardes juste sous « nouvelle partie », « tout
+débloqué » en dernier.
+
+**Le nom des dossiers.** La sauvegarde n°1 garde le nom d'aujourd'hui à
+l'octet près, `joueur-<clé>` : rien ne bouge sur le disque, et ce que chacun a
+déjà devient « Sauvegarde 1 ». Les suivantes s'appellent
+`joueur-<clé>-s2`, `joueur-<clé>-s3`, jusqu'à 99, dans le même dossier du jeu.
+La clé finit toujours par 64 chiffres hexadécimaux (l'empreinte de
+l'adresse), et `s` n'en est pas un : le suffixe ne se confond jamais avec la
+clé. Les adaptateurs des consoles acceptaient déjà ces noms ; aucun n'a
+changé. Le verrou, qui empêche deux salles d'écrire la même sauvegarde,
+porte toujours le nom du n°1 : une personne ne joue qu'une sauvegarde d'un jeu
+à la fois, comme le propriétaire l'a voulu, et une autre personne joue le
+même jeu librement.
+
+**Comment le numéro voyage.** Le salon envoie au worker une ligne de
+lancement, et l'un de ses champs dit quelle sauvegarde ouvrir : `0` (nouvelle
+partie), `1` (tout débloqué) ou `2` (ma sauvegarde). Il vaut maintenant aussi
+`0-5` (nouvelle partie n°5) ou `2-3` (reprendre la n°3). Chaque valeur n'a
+qu'une écriture : `02`, `+2`, `2-1` ou `2-07` sont refusés. Avant, le worker
+lisait ce champ comme un nombre, qui acceptait `+2` et `02` ; personne ne les
+envoyait. Une seule écriture par valeur permet aux essais Rust et Python de
+comparer des textes exacts, octet pour octet. Un worker d'avant refuse les
+deux formes nouvelles au lieu de les lire de travers. La ligne la plus
+longue passe de
+866 à 869 octets, et la borne de lecture du worker avec elle (la règle
+« Measure a read bound on the longest legal message »).
+
+Le worker retient ce texte même dans le fichier `chosen-save`, d'un seul
+renommage. La proposition voulait un second fichier pour le numéro. Deux
+fichiers écrits l'un après l'autre peuvent se contredire si la machine
+s'arrête entre les deux ; un seul fichier ne le peut pas. Un `chosen-save`
+illisible laisse la salle sur son menu, au lieu de partir sur une partie
+neuve : seul le worker l'écrit, donc une valeur refusée est un fichier
+abîmé, et deviner serait pire. Reprendre une sauvegarde n°3 qui n'existe pas
+laisse aussi la salle sur son menu, et ne crée rien.
+
+**Le salon choisit le numéro, au lancement.** Pour « nouvelle partie », le
+salon prend le plus grand numéro déjà vu, vivant ou rangé dans l'historique,
+et ajoute un. Un numéro ne sert donc jamais deux fois : un nom choisi resterait
+collé à un numéro réutilisé. Il choisit au moment du lancement, pas à
+l'ouverture de la préparation, qui peut rester ouverte des minutes pendant
+qu'une autre salle crée une sauvegarde. Et il le fait sous un verrou par
+personne, pour que deux salles d'une même personne ne prennent pas le même
+numéro au même instant. Ce verrou seul ne suffisait pas : le worker ne crée le
+dossier qu'après son redémarrage, et le salon ne voit le jeu en cours qu'un
+peu plus tard. Le salon compte donc un lancement accepté comme « en route »
+pendant au plus 60 secondes. Ce chiffre est un choix, pas une mesure.
+
+À cinq sauvegardes, « nouvelle partie » est grisée dans la fiche et dit
+pourquoi : « tu as déjà 5 sauvegardes de ce jeu : reprends-en une ». Le salon
+refuse de toute façon, une page d'avant ne grisant rien. Jusqu'à « Ranger »,
+libérer une place revient au propriétaire : déplacer un dossier à la main
+dans l'historique, sans salle de cette personne ouverte sur ce jeu. Une
+sauvegarde Switch coûte environ 452 Mo même vide (mesuré le 20 novembre) :
+cinq font 2,3 Go par personne et par titre.
+
+**Les noms, dans le carnet seulement.** Le carnet (`/profil`) range les
+sauvegardes par jeu, chacune avec un bouton « Renommer ». Pour un lecteur
+d'écran, cinq boutons « Renommer » se ressemblent : chacun dit donc lequel il
+renomme (« Renommer « Run 100 % » »). Les noms vivent dans un fichier du
+salon, que le worker ne lit jamais. Le disque dit quelles sauvegardes
+existent, le fichier ne fait que les nommer : le perdre ne perd que des noms.
+Un nom fait au plus 32 caractères, sans caractère invisible ni retour à la
+ligne ; « Sauvegarde 4 » est réservé au n°4, pour que le n°4, créé plus tard,
+ne s'appelle pas comme le n°2. Un fichier de noms illisible montre les noms
+par défaut, le dit au journal, et n'est jamais réécrit. Les autres joueurs de
+la salle ne reçoivent ni le nom ni le numéro : seule la page de qui lance
+apprend le numéro, et son écran de chargement dit « Sur « Run 100 % ». ».
+
+**Cinq chantiers, un seul écrivain par fichier.** Le travail a été coupé en
+morceaux qui avancent en même temps, chacun dans son propre dossier de
+travail (un `worktree` de git). Un contrat écrit d'avance, `contrats.md`,
+fixait ce qui les liait. Un commit de base a d'abord posé deux fichiers de
+vecteurs, des exemples d'entrée avec la réponse attendue, que les essais Rust
+et Python lisent tous deux : le nom du dossier pour chaque numéro, et chaque
+écriture acceptée ou refusée du champ. C'est eux qui lient les deux langues
+sans lancer de processus. Puis quatre chantiers : le worker (Rust), le salon
+et son carnet (Python), la page de la salle, et les fichiers dorés des salles
+externes, ces essais qui figent la sortie attendue d'un script et refusent
+tout écart. Chaque fichier avait un seul écrivain. L'intégration les a
+fusionnés dans l'ordre socle, worker, salon, page.
+
+**Ce qui a résisté.**
+
+- Le contrat se contredisait sur un point. Le salon devait réécrire le
+  fichier de sa réponse que la page lit dans ses essais, et la page ne devait
+  pas y toucher avant l'intégration. Réécrit avec des numéros, ce fichier a
+  fait rougir quatre essais de la page et arrêté cinq pilotes Chrome dans la
+  branche du salon. Le contrat le prévoyait pour l'intégration ; c'est là que
+  ces essais ont été adaptés. Ils lisent maintenant la vraie réponse
+  numérotée, et la forme d'un salon d'avant en est tirée : les seules
+  sauvegardes n°1, sans les quatre champs nouveaux. Cette forme tirée est
+  égale à ce que le salon d'avant écrivait sur le même scénario, vérifié ce
+  matin. Six mutants vus rouges sur les essais adaptés, dont la règle de D83
+  (la clé ET la console) cassée dans le seul mode numéroté, qu'aucun essai ne
+  tenait avant.
+- Le contrat écrivait quatre fois le même reçu dans la ligne la plus longue.
+  Le salon refuse deux places attribuées au même reçu : la ligne ne partait
+  pas. Le commit de base a pris quatre reçus différents de la même longueur.
+- La fiche cochait son premier choix à l'ouverture. Au plafond, une relecture
+  grisait « nouvelle partie », restée cochée : rien n'était coché, et
+  « Lancer » ne lançait rien, sans rien dire. Cela arrive quand une autre
+  salle crée la cinquième sauvegarde entre deux ouvertures de la fiche. La
+  fiche garde maintenant le choix coché tant qu'il peut l'être, sinon elle
+  prend le premier choisissable.
+- Un nom de 32 « W » mesure 467 pixels, et la fiche s'élargissait pour lui :
+  elle sortait de 133 pixels à 1024 de large, et de 224 pixels dans le menu.
+  Une seule règle de style, qui laisse le navigateur couper un mot n'importe
+  où (`overflow-wrap: anywhere`), suffit : le nom passe sur deux lignes.
+- Un mutant reste vert dans Chrome : « la boîte de renommage ne rend pas le
+  focus au bouton ». Chrome le rend lui-même à la fermeture d'une boîte de
+  dialogue. Le mutant est rouge dans jsdom, qui ne le fait pas.
+
+**Les mesures, le 8 décembre.** La liste du carnet, sur des dossiers jetables
+(dix jeux Dolphin, dix titres Switch) : de 71 à 87 ms de médiane pour 20
+sauvegardes avant, de 73 à 75 ms après, et de 158 à 164 ms pour 100
+sauvegardes, cinq par jeu. La machine portait les autres chantiers (charge
+moyenne de 5 à 7) : c'est une tendance, pas une comparaison fine. Le fichier des noms est borné à
+1 Mio à la lecture ; le plus long nom légal y pèse 402 octets avec sa clé, et
+1 Mio en tient 2 608.
+
+**Les mutants.** Un mutant est une copie du code où l'on introduit exprès un
+défaut, pour vérifier qu'un essai le voit. Les chantiers en ont vu rougir
+91 : 24 dans le worker, 39 dans le salon, 25 dans la page (dont 8 pages
+mutées construites à part et pilotées dans Chrome) et 3 dans le socle.
+L'intégration en a vu rougir 6 de plus. Les pages d'avant ces changements
+sont ajoutées aux contrôles rouges de la porte : la page du commit de base pour la fiche
+numérotée et la relance Wii, celle d'avant la coupure du nom long, et le
+carnet d'avant pour « Renommer ».
+
+**Ce qui n'est pas prouvé.** Aucune vraie salle n'a encore joué une
+sauvegarde numérotée : les labos (Switch, PS3 avec LittleBigPlanet en ligne,
+GameCube et Wii) sont à venir, sur une copie figée de cette branche. Le
+salon et le worker ne se sont parlé que par les vecteurs et le vrai port de
+contrôle, jamais de bout en bout. La partie du worker qui lance Docker n'est
+tenue par aucun essai. La Switch 2, la Xbox 360, la PS2 et la PS4 n'ont que
+leurs fichiers dorés. Une page rechargée dont la liste n'a pas encore
+répondu relance encore la sauvegarde n°1 sur un changement d'appareil Wii.
+Les tailles de téléphone ne sont pas mesurées.
+
+**L'intégration et la porte.** Les quatre fusions n'ont buté que sur la page
+construite et son tampon, deux fichiers que la construction écrit : ils ont
+été refaits, jamais corrigés à la main. Le contrat de l'API du salon, refait,
+n'a pas changé ; les copies des mots du salon non plus. La porte entière,
+`just --timestamp`, est verte du premier coup en 36 min 6 s, de 05h21 à
+05h58 UTC : 728 essais Rust, 2 140 essais du salon, 2 741 essais de la page,
+732 essais des moteurs, et les épreuves Chrome, lancées parce que le worker,
+le salon, la page et les pilotes ont changé (184 étapes, aucune en défaut,
+les étapes nouvelles comprises). `just save-options-test`, qui lance un vrai
+worker sur des dossiers jetables, est vert. Puis les sept contrôles rouges un
+à un, parce que chacun lit un banc qui a changé : 82 passages, chacun rouge
+sur son défaut nommé, de 05h58 à 06h36. Aucune salle de production n'a
+tourné avant ni pendant (un relevé toutes les 30 secondes, 164 relevés), et
+Jellyfin était à 0,01 % du processeur. Un défaut de ma part pendant ces
+contrôles : une boucle d'attente mal écrite a occupé un cœur du processeur
+de 05h59 à 06h13. Ce ne sont pas des mesures de temps, et tous ont rougi
+comme attendu ; mais une attente se fait sur un événement, pas en lisant
+`/dev/zero`.
+
+**La mise en service**, par le propriétaire, aucune salle ouverte : la
+fusion `--ff-only`, le worker reconstruit d'abord, puis le salon par
+`deploy/mettre-en-service.sh`. Dans l'autre ordre, un salon nouveau devant un
+worker d'avant refuserait chaque « nouvelle partie » d'une personne qui a
+déjà une sauvegarde, puisque le worker d'avant refuse `0-2`. Les trois
+défauts de la veille entrent avec elle, et leur étape aussi : remonter les
+listes Switch au niveau du titre avant la première salle Switch.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un
@@ -44752,3 +44945,32 @@ au contraire d'un `worktree`, qui partage les branches du dépôt.
 **Flutter** : une boîte à outils pour écrire des applications ; ses essais,
 lancés par la CI d'un autre projet sur la même machine, chargent fortement le
 processeur.
+
+**Sauvegarde numérotée** : depuis D86, une des cinq sauvegardes qu'une
+personne peut garder d'un même jeu. La n°1 s'appelle `joueur-<clé>`, comme
+avant ; les suivantes `joueur-<clé>-s2` à `joueur-<clé>-s99`. Le salon donne
+le numéro, et ne le réutilise jamais.
+
+**Plafond (des sauvegardes)** : cinq sauvegardes vivantes par personne et
+par jeu. Au-delà, « nouvelle partie » est grisée et le salon la refuse ; les
+sauvegardes rangées dans l'historique ne comptent pas.
+
+**Point de code** : un caractère tel qu'Unicode le compte. « é » écrit d'un
+seul caractère en fait un ; un émoji peut en faire plusieurs. Un nom de
+sauvegarde en compte 32 au plus.
+
+**NFC (forme normale d'Unicode)** : une même lettre accentuée peut s'écrire
+d'un caractère ou de deux (la lettre, puis l'accent). La forme NFC choisit
+toujours la plus courte, pour que deux noms qui se lisent pareil s'écrivent
+pareil.
+
+**Catégorie Unicode (Cc, Cf, Zl, Zp…)** : la famille qu'Unicode donne à
+chaque caractère. Cc regroupe les caractères de commande (le retour à la
+ligne), Cf ceux qui ne s'affichent pas (l'inversion du sens d'écriture), Zl
+et Zp les séparateurs de ligne et de paragraphe. Un nom de sauvegarde n'en
+porte aucun.
+
+**Contrat (entre chantiers)** : un texte écrit avant des chantiers menés en
+même temps, qui fixe ce que chacun écrit de son côté, les fichiers qu'il
+partage avec les autres et qui en est le seul écrivain. Chaque chantier
+avance sans attendre les autres ; l'intégration les réunit.

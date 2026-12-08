@@ -10892,6 +10892,11 @@ needs sudo.
    `journalctl -u nel3ab-control | grep "liste stricte"` stays empty;
    otherwise it names the console whose root the lobby does not read.
 
+**Extended by D86 (2026-12-08):** a person keeps up to five numbered saves
+per game, and the card shows each one. « At most one save per game » above
+holds until D86 goes live; D83's strict list, its link by key and console
+family, and its grey line without a save stay as they are.
+
 ### D84: Our Refresh: the official v3.7.2 image with three rebuilt assemblies that add the 2023 archive's counters to level statistics, 2026-12-07
 
 The owner, 2026-12-07, word for word: « Oui je veux les chiffres de
@@ -12098,3 +12103,376 @@ next PS3, PS4 or Xbox 360 room, which reads its script from `main` when it
 starts. The owner kept the real-console behaviour on PS4 and Xbox 360 after
 reading the Xbox 360 profile risk: « On garde le comportement d'une vraie
 console ».
+
+### D86: A person keeps up to five numbered saves per game, `joueur-<key>-s<n>` beside the first, numbered by the lobby at launch and named in the carnet, 2026-12-08
+
+The request is D83's second half: « si on en a plusieurs, ça devrait afficher
+la liste des sauvegardes ». The proposal (`~/nel3ab-labo/sauvegardes-multiples/
+proposition.md`, 2026-12-06, on `main` 6a32a8b) asked the owner ten
+questions. The answers, 2026-12-07 around 23:20 UTC, word for word where
+there are words (`decisions.md` of the same folder):
+
+1. « nouvelle partie » creates one more save instead of moving the old one to
+   `history`: « oui ».
+2. The default name: « numéro » (« Sauvegarde 2 »).
+3. Where to rename: « carnet seulement ».
+4. « Ranger » (to `history`, never deleted), in a second step: « oui ».
+5. At most five live saves per game and per person: « 5 c'est bien ».
+6. Other players see the name of your save: « non ».
+7. Two saves of one game, for one person, in two rooms at once: « non ».
+8. The LittleBigPlanet account found from the person: « laisse comme ca a
+   été fait » (D81's `personne()` in `moteurs/socle/emplacement.py`).
+9. No answer. Each new LittleBigPlanet save already receives the model (D81).
+10. Fix the three defects first, apart: « oui règle les problèmes »
+    (`chantier/defauts-sauvegardes`, D32, D36 and D38 amended 2026-12-07 and
+    2026-12-08).
+
+On the cap of five in the first step, without « Ranger », the owner, around
+23:30 UTC: « applique juste la recommendation de l'agent ». Applied around
+00:45 UTC on 2026-12-08 under that instruction: the cap from the first step
+(question 1 of `contrats.md` §8), the lobby refusing, with its reason, a game
+the same person already plays in another room (question 2), and the card's
+order (question 3, the saves just under « nouvelle partie », « tout
+débloqué » last). The owner can change questions 2 and 3; nobody has asked
+yet.
+
+**What was there** (`main` 74ec223 plus the defects branch, 8b63f61). A
+person had at most one save per game, `joueur-<key>`. With an identity,
+« nouvelle partie » (code 0) moved it whole into `history/<folder>-<digits>`
+and began an empty one (`personal::begin`); no page showed `history`. The
+launch line carried the code as one digit, read by `parse::<u8>`, which also
+accepted `+2` and `02`.
+
+**Decision.** The contracts (`contrats.md`, 2026-12-07 at night, on 74ec223)
+are the law of the work site; each point cites its section.
+
+1. **The folder** (§1). The first save keeps today's name to the byte,
+   `joueur-<key>`: nothing moves on disk, and what each person has today
+   becomes « Sauvegarde 1 ». Saves 2 to 99 are `joueur-<key>-s<n>`, ASCII
+   digits, no leading zero, in the same game folder (Dolphin's
+   `<NEL3AB_PERSONAL_SAVE_ROOT>/<key>/`, an adapter's `<state>/<title>/`).
+   A real key ends in 64 hexadecimal digits, and `s` is not one: the suffix
+   never reads as a key. The longest name is 100 characters (120 with an
+   archive suffix). Save 1 without a usable person falls back to `neuve`, as
+   before; a number from 2 without a person has no folder and is refused, so
+   that « reprendre n°3 » never plays the common new game without a word.
+   Archives keep their form, `history/<folder>-<digits>`; today's readers
+   anchor the exact slot name and then require digits, so they never mix the
+   first save's archives with another's. The socle's `SLOT` pattern, its
+   copies and Dolphin's `saves/*/joueur-*` already accept these names.
+2. **The field « sauvegarde »** (§2). It is `0`, `1`, `2`, `0-<n>` or
+   `2-<n>` (n from 2 to 99), one writing per value, everything else refused
+   (31 refused values in `save-field-vectors.json`, `00`, `+2`, `2-1`,
+   `2-07`, `2−3` with a Unicode minus among them). It travels in the launch
+   line (fifth field, in the middle, so a cut cannot erase it and leave a
+   valid line), in the open order of D17 (third line), and in the session
+   file `chosen-save`, which now carries this very text in one rename. The
+   proposal wanted a second file, `chosen-save-number`; two files written one
+   after the other can disagree after a power cut between them, one cannot.
+   A number from 2 requires a person on the line and in the order. The worker
+   types it in `nel3ab_protocol` (`SaveNumber`, 1 to 99; `SaveChoice`, new
+   game n, unlocked, or resume n), parsed byte by byte without
+   `parse::<u8>`, written back by `Display`. `ORDER_MAX` goes from 866 to
+   869 bytes (`2-99` or `0-99` instead of `2`); `OPEN_ORDER_MAX` stays 512,
+   the longest order going from 339 to 342 bytes.
+3. **The worker** (§2.5, §6.1). `0-n` writes a new-game request that names
+   the numbered folder; `2-n` opens it if it exists. A missing save from 2 is
+   a third answer of `personal::begin`, `Absent`: the room stays on its menu
+   with a journal line that names the number only, never the address, and
+   nothing is created; an error would restart the worker on the same files in
+   a loop. A missing save 1 is still created on resume, because a lobby of
+   before counts on it. The lock is always `.personal-locks/<name of save 1>`,
+   computed apart and never cut from the folder name: one person never plays
+   two saves of one game at once (answer 7), and a worker of before holding
+   save 1 excludes them all. Another person plays the same game freely. A
+   `chosen-save` that the grammar refuses leaves the room on its menu instead
+   of falling back to `Fresh`: only the worker writes it, from a validated
+   choice, so a refused value is a damaged file, and a guess would be worse. A
+   link, a pipe, more than 4 KiB or invalid UTF-8 still read as absent, as
+   `Together::undo` (D38 amended) restores. The value is no longer trimmed:
+   a hand-written `2\n` now stays on the menu. A failed write of `chosen-save`
+   cancels the launch. `prepare_launch`'s guard `save > 2` disappears into
+   the type; a guard « a number without a person » replaces it, with its
+   test, and `remember_choice` refuses, before any write, a number whose
+   person has no usable key (`...`).
+4. **The lobby numbers, lists and names** (§3, §4). « nouvelle partie » for a
+   known person takes its number in `lancer`, at launch and not at `begin`
+   (a preparation can stay open for minutes), under one lock per person held
+   from the « already playing » check to `rooms.lance`: 1 + the largest number
+   ever seen, live or in `history`, so a number never serves twice and a
+   chosen name never sticks to a reused one. It sends `0` only when nothing
+   exists; when it cannot read the game folder it refuses
+   (`DOSSIER_INCONNU`) rather than send a bare `0` that would move save 1 to
+   `history`. Without an identity, `0` is the common new game, as before.
+   `begin` takes `numero` (an `int` from 2 to 99, with `save: 2` only;
+   `numero: 1`, a boolean or `null` are refused) and refuses early a missing
+   save (`REPRISE_INTROUVABLE`), the cap (`PLAFOND`) and the same game of the
+   same person in another room (`DEJA_EN_JEU`); `lancer` counts the cap
+   again under the lock and refuses past 99 (`NUMEROS_EPUISES`). The lock
+   alone was not enough: the worker creates the folder only after its
+   restart, and `lancement_courant` sees the game only once the library is
+   updated. `Tablee.lancement_actif` counts a launch the worker took as
+   « on its way » until the next game change, for at most `EN_ROUTE`, 60 s,
+   a chosen value and not a measurement. `booting` goes to the room without
+   the launcher's page and without number or name; the launcher's page gets
+   the same message plus `saveNumero`. `Preparation` keeps the number in a
+   private attribute. The play journal's `lancement` and `place_debut` lines
+   gain `numero` for the launcher's save (a line without it is save 1), and
+   `_meme_partie` compares it. `POST /api/salles` takes `numero_sauvegarde`
+   (`numero` was already the room's number) and follows the same rule under
+   the same lock.
+   `GET /api/me/sauvegardes?numeros=1` returns every live save with
+   `numero`, `nom` (or `null`), `nom_par_defaut` (« Sauvegarde n », the word
+   `carnet.sauvegardeN`) and `id`, 16 lowercase hexadecimal digits, an HMAC
+   under the `reperes` machine secret with the person's digest: opaque,
+   stable, different per person, and carrying no folder name. Order: last
+   written first, an empty save last, then the largest number first. Without
+   `numeros`, only the entries of save 1 come back: that is what a page of
+   before reads (it shows the first entry and resumes with `2`, save 1).
+   `Profil.sauvegardes` counts every live save, and `JeuProfil.sauvegarde`
+   shows the most recently written. `PUT /api/me/sauvegardes/nom`, called by
+   the carnet only (answer 3), answers 200 with the updated entry, 401, 403
+   (the origin guard), 404 `inconnue` (another person's `id` included), 409
+   `pris`, 422 `trop_long`, `caractere` or `reserve`, 503
+   `fichier_illisible`, and 503 `ecriture` when the write fails (the
+   contracts asked for an error without naming its code). The names live in
+   `NEL3AB_NOMS_SAUVEGARDES_FILE` (default
+   `~/.local/state/nel3ab/sauvegardes-noms.json`, so already in the NAS
+   copy), keyed by the person's digest and `<family>/<game folder>/<n>`; the
+   worker never reads it. The disk says which saves exist, the file only
+   names them: losing it loses names. A name is NFC, trimmed with Rust's
+   rule, at most 32 code points, without a character of the Cc, Cf, Cs, Co,
+   Cn, Zl or Zp categories; empty, or equal to its own default name, it is
+   removed; equal to another number's default name it is `reserve`; equal to
+   another live save's chosen name of the same game, ignoring case, it is
+   `pris`. Rules 1 to 4 make the file unreadable at reading; rules 5 to 7
+   depend on the other live saves, so two equal names stay legal when one of
+   the two saves is put away. Writes go one at a time under a lobby lock,
+   whole into a temporary file in mode 600, `fsync`, `os.replace`, `fsync` of
+   the folder. An unreadable file shows the default names, writes a WARNING
+   without name, address or path, and is never rewritten. Reading is bounded
+   at 1 MiB, without following a link and without waiting.
+   The carnet groups the saves by game, each with a « Renommer » button
+   whose accessible name says which save it renames (« Renommer « … » »),
+   and a dialog like the nickname's. Names are set as text, never HTML.
+5. **The page** (§5.1, §5.2, §3.10). The card reads
+   `?strict=1&numeros=1` and decides its mode on the list it read: at least
+   one entry with `numero`, numbered; none, D83's mode; both, the list is
+   refused whole, like a malformed entry, as are two entries of one folder
+   with the same number. A numbered card offers « nouvelle partie », then the
+   person's saves in the lobby's order under `nom` or `nom_par_defaut` with
+   their date, then « tout débloqué » last; at five saves « nouvelle partie »
+   is greyed and says why, and the cursor goes to the first choosable line.
+   The choices' identifiers are `0`, `1`, `2` and `2-<n>`, read strictly; an
+   identifier it does not know launches nothing. It sends `{save: 2}` for
+   save 1, `{save: 2, numero: n}` from 2, `{save: 0}` for a new game, and
+   `numero` only in numbered mode. The launcher's loading screen says « Sur
+   « Run 100 % ». »; the others still read « l'a lancé sur sa sauvegarde. ».
+   The Wii relaunch after the launcher's own launch uses `saveNumero`; without
+   it, facing a list that numbers, it refuses and sends to the library rather
+   than resume save 1. In D83's mode « tout débloqué » also goes last: an
+   empty list says nothing of the lobby, and both modes must then show the
+   same card (§3.10), which holds only with one order.
+6. **LittleBigPlanet and the socle** (§6.2). No code changes. `personne()`
+   of `joueur-<key>-s<n>` gives `joueur-<key>`, so a numbered save plays
+   online under its person's account, and each new save without
+   `<profile>_USER1` receives the model. LittleBigPlanet 2 and 3 are two
+   games: one person may play both at once, and D81's condition 5 sends the
+   second room offline.
+
+**Found on the way.**
+
+- §2.6 wrote the same receipt four times in the longest line. The lobby's
+  `seat_receipts` refuses two equal assignments, so `launch_prepared` sent
+  nothing. The base commit uses four different 53-byte receipts; the line
+  stays 869 bytes.
+- The card checked its first choice on opening, from the list it had. At the
+  cap, a re-read greyed « nouvelle partie », still checked: nothing was
+  checked and « Lancer » launched nothing, silently. In Chrome that happens
+  when another room creates the fifth save between two openings of the card,
+  or on a click before the first read. `choixCoche` keeps the checked choice
+  while it can be checked, otherwise takes `premierChoix`.
+- A 32-character name overflowed the card: 32 « W » measure 467 px, and the
+  fieldset kept that width. The card went out by 133 px at 1024, 1280×720 and
+  1280×800 on the shelf (a 352 px card), by 69 px from 1366 to 1680 (416 px),
+  and by 224 px in the menu at every size (261 px); 1920 held. `overflow-wrap:
+  anywhere` alone fixes it: the name takes two lines, 66 px instead of 42.
+  `min-width: 0` and `min-inline-size: 0` added nothing and were removed.
+- §3.11 and §7.2 together did not hold in B's branch: rewriting
+  `emplacements-salon.json` broke four of C's Vitest tests and the shape check
+  of `sauvegardes-banc.mjs`, which stopped five Chrome drivers. With the old
+  file put back for the run (SHA-256 checked), those five were green. At the
+  integration, C's bench accepts both shapes, and the page's D83 tests read
+  the numbered file as it is; the form of a lobby of before, `AVANT`, is
+  derived from it (save 1 entries without the four fields). On 2026-12-08 it
+  was equal, as read JSON, to the file the lobby wrote at 11c44e2.
+- The line splits on blanks: 5 of the 31 refused values (`""`, ` 2`, `2 `,
+  `2\n`, `2-3 `) cannot be tried in place on it. `SaveChoice::parse` refuses
+  them; the line test says it tries 26 and sets aside exactly those 5. The
+  open order tries all 31.
+
+**Proof.** Shared vectors written once by the base commit (11c44e2):
+`person-key-vectors.json` gains `numerotes` (21 folders: three addresses at
+numbers 1, 2, 9, 10, 42 and 99, plus `...`, `""` and `"   "` at number 2 with
+no folder, and 13 suffixes that are not a number), with `vecteurs` unchanged
+to the byte; `save-field-vectors.json` is new (9 accepted fields, 31 refused,
+9 refused combinations, 3 lines, 1 refused line, 2 orders, 2 refused orders).
+Rust (`saves.rs`, `control.rs`, `library.rs`, the protocol), the lobby
+(`test_personnes.py`, `test_champ_sauvegarde.py`) and the socle
+(`test_emplacement.py`) read them. The 869-byte line crosses the real
+control socket whole and each received field is compared; the lobby's
+`launch_prepared` writes every vector line exactly to a fake control port.
+Seven new golden files (`switch-`, `switch2-`, `x360-`, `ps2-`, `ps3-` and
+`ps4-joueur-numerote`, `ps3-lbp-en-ligne-numerote`) beside today's, which
+stayed identical to the byte (152 before, 159 after); a throwaway script
+showed that, apart from the slot path, each numbered golden equals its
+`*-joueur` one, except Switch's `save7.dat` digests (the preparation writes
+the slot name into it) and one stderr line for LBP's archives. Mutants seen
+red, each on its named test: 24 in the worker (the number ignored, 0 and 100
+accepted, `2-1`, `2-07`, `+2`, `1-1`, `2-` accepted, `ORDER_MAX` left at
+866, the lock on the numbered name, an absent save created, save 1 no longer
+created on resume, a damaged `chosen-save` falling to `Fresh`, a failed write
+not cancelling, a number without a person accepted by the line, the order or
+`prepare_launch`, save 1 written `0-1`, save 1's folder moved); 39 in the
+lobby, 38 in its script plus the origin guard (`trouver` taking `-s1`,
+`-s100`, a link or another person's folder, the next number forgetting
+`history`, the cap at six and its twin at five, the `inconnue` new game
+sending `0`, `saveNumero` to another page and its twin, the published
+preparation carrying the number, the per-person lock removed, another person's
+names read, a taken, reserved, too long, Cc or Cf name kept, an unreadable
+file rewritten, and the fixture without
+`NEL3AB_NOMS_SAUVEGARDES_FILE`); 25 in the page, 15 in Vitest, 8 page
+mutants built apart and run in Chrome (`relance-numerotee`,
+`fiche-numerotee`, `fiche-nom-32`) and 2 in `save-options.mjs` on the real
+worker; 3 in the socle (`NUMEROTE` accepting `-s1`, `personne`
+keeping the suffix, which sends the numbered LBP golden offline, and a room
+playing save 1 for a numbered name); 6 at the integration, on the adapted
+tests (the numbered mode no longer filtering the console, twice; a game
+without a key linked to nothing; `AVANT` keeping its numbers, twice; an
+empty numbered save's note). Red pages added to the gate's controls:
+11c44e2 for `fiche-numerotee` and `relance-numerotee`, 4e4d6c8 (the card
+without the cut) for `fiche-nom-32`, and 11c44e2 for the carnet's
+`renommer` step. One mutant stays green in Chrome: « the rename dialog does
+not give the focus back », because Chrome gives it back itself when a
+`<dialog>` closes; it is red in jsdom.
+
+**Integration** (2026-12-08). `integration/sauvegardes-multiples` starts at
+the base commit 11c44e2 and received E, A, B and C in that order, by merge
+commits, without rewriting theirs: the red pages named in the `justfile`
+(11c44e2, 4e4d6c8) keep their hashes as long as the branch is merged by
+fast-forward and not rebased. Only the built page and its stamp conflicted,
+at C; they were rebuilt, never edited (`just contract-check` changed nothing,
+`just front-build` left Aïn's bundle as it was). `N3_EMPLACEMENTS_ECRIRE=1`
+rewrote `emplacements-salon.json` with the same JSON, which `oxfmt` formats
+back to B's bytes, and `N3_SALON_ECRIRE=1` changed no copy. The page's D83
+tests were adapted as said above (d3f3e8a), and the red pages joined
+`parcours-navigateur-rouge` and `salon-navigateur-rouge` (087edcd). The whole
+gate, `just --timestamp`, on that tree: exit 0, 05:21:49 to 05:57:55 UTC
+(36 min 6 s). Rust 728 tests passed, 1 ignored; the lobby 2,140; Vitest
+2,741 in 199 files; `salles-dore` 24; `moteurs-test` 732; `gpu-test`,
+`clip-audio-test`, the Switch, Xbox 360, PlayStation and `abri` tests and
+`deploy-check` green (`deploy-check` reads the services of the main tree, not
+this worktree). The Chrome proofs ran, since `core/`, `control/`, `front/`
+and the drivers changed (D82): 184 steps launched, none failed,
+`fiche-numerotee`, `fiche-nom-32`, `relance-numerotee`, `renommer`,
+`relance-nouvelle-partie` and `fiche-ma-sauvegarde` among them. `just
+save-options-test` passed at 05:58 (20 s, the worker built from this tree).
+Then, one by one, the seven red controls, since every one of their drivers or
+benches changed (`sauvegardes-banc.mjs` is read through `etats-banc.mjs` and
+`parcours-banc.mjs`): parcours 26 passes, the lobby 10, focus 9, states 15,
+frame 14, mascot 2, controls 6, each red on its named defect, from 05:58:53 to
+06:36:15. Conditions: no production room container before or during (a
+watcher every 30 s, 164 readings from 05:21 to 06:43, all empty);
+`nel3ab-worker@1` failed, @2 and @3 inactive; the production LittleBigPlanet
+services ran; Jellyfin at 0.01 % CPU at 05:21 and 06:43; load average 0.1 to
+7.5, CPU pressure avg10 up to 31 % during the Rust build. A waiting loop of
+mine spun one core from about 05:59 to 06:13, during the first four red
+controls; they are not timing proofs, and all were red as expected.
+
+**Measured** (2026-12-08, UTC):
+
+- Lengths, by the tests: the longest launch line with `2-99` or `0-99`, 869
+  bytes (866 with `2`); the longest order, 342 bytes; the longest folder,
+  100 characters.
+- The names file: the longest legal name weighs 402 bytes with its key, an
+  ordinary one 42; 1 MiB holds 2,608 of the first and 24,966 of the second.
+- The carnet's list (`_assembler` then `emplacements`), on throwaway folders
+  (10 Dolphin games and 10 Switch titles, 400 files per Switch save, a
+  5,000-line journal, a 20-game catalogue), 20 runs per measure, 4
+  alternating rounds, 04:03:01 to 04:03:32. Medians: 11c44e2 with 20 saves,
+  86.5 / 72.7 / 71.2 / 73.6 ms; the branch with 20 saves, 75.2 / 74.5 / 72.7
+  / 74.6 ms; the branch with 100 saves (5 per game, the cap), 163.4 / 164.2 /
+  162.9 / 158.5 ms (max 204.6). Listing each game folder costs nothing
+  visible at an equal number of saves. The time doubles at five per game,
+  where five times more files are measured; the share of each step was not
+  separated. The machine was loaded by the other work sites (load average 5
+  to 7, CPU pressure avg10 from 0.5 to 21 %): a trend, not a fine comparison.
+- The card in Chrome after the fix: 352 px from 1024 to 1280×800 on the
+  shelf, 416 px from 1366 to 1680, 634 px at 1920; 261 px in the menu; a
+  32-character line 66 px high (72 px at 1920 on the shelf, on one line).
+
+**Not proven.** The labs of `contrats.md` §7.6 are still to come: no real
+room has played a numbered save. Nothing has run a real Ryubing, Dolphin or
+RPCS3 on `-s2`, nor sent a launch from the real lobby to the real worker: the
+two languages meet only through the vectors, and the Rust side through the
+real control socket. `run()`'s wiring is held by no test, because it starts
+Docker: `Busy` and `Absent` leading to the menu, the `-s<n>` name passed to an
+external room's script, Dolphin's mount of a `-s<n>`. The Switch lab must see
+`joueur-<a>-s2` born from the template with save 1's tree unchanged, the
+resume of each, the rename seen in the card and not on Bo's page, two rooms
+of one person refused, a restarted worker coming back on save 2 (after a new
+game n°2, `chosen-save` reads `0-2`, not `2-2`, and the room reopens `-s2`
+without putting anything away), and the cap. The PS3 lab must see a `-s2`
+online on a lab Refresh (D84's production holds 10.213.62.0/24 and
+10.213.63.0/24, so the lab takes other subnets and a lab patch), save 1's
+`_USER1` unchanged, and a killed room's loan returned to `-s2`. The Dolphin
+lab must see the `.gci` in `-s2`, the Wii NAND linked to save 2, and a device
+change after a new game n°n resuming save n. Switch 2, Xbox 360, PS2 and PS4
+have only E's golden files. Also not proven: going back to a worker of before
+with `chosen-save` at `2-3` (§7.5 excludes it); `spikes/switch-room/bridge`,
+which depends on the protocol for `PlayerSlot` only, was not rebuilt; phone
+sizes (D82), emoji and CJK names; the 60 s of `EN_ROUTE`; gitleaks did not
+run on this machine.
+
+Known gaps, outside the contracts: a reloaded page whose list has not
+answered yet, is mute, or has no identity on the route still relaunches
+`{save: 2}`, save 1, on a Wii device change. The lobby could tell the number
+to the launcher's page alone in `Room.lancement` (`vue_par`); §3.6 says
+nothing of it, and it is a question for the next step. The preparation line
+« Sauvegarde : ma sauvegarde » does not name a numbered save, since the
+published preparation carries the code only. `saves.mjs`, a live-room driver,
+targets `#picker` and has been stale since before this work; it was neither
+fixed nor run. A permanent test comparing each `*-numerote` golden to its
+`*-joueur` one, and the socle's mutants in `docker/test_salles_dore.py`'s
+`MUTANTS`, are left to decide.
+
+Until « Ranger » (answer 4, second step), freeing a place at the cap is the
+owner's: move the folder, with no room of that person open on that game, to
+`history/<its name>-<digits>`, the name `personal::begin` gives. Each Switch
+save costs about 452 MB even empty (measured 2026-11-20), five of them about
+2.3 GB per person and per title.
+
+**Going live** (`contrats.md` §7.5, by the owner; only step 4 needs sudo):
+
+1. No room open: no active `nel3ab-worker@N`, no room container. The
+   production LittleBigPlanet services (`nel3ab-lbp-*`) stay as they are.
+2. In `/home/souhib/nel3ab-retro`, on `main`: `git merge --ff-only
+   integration/sauvegardes-multiples`. The defects branch comes with it: its
+   own steps (D32, D36 amended; `docs/etat-du-projet.md`, 8 December) apply,
+   the Switch lists raised to the title level among them.
+3. **The worker first**: `cd core && cargo build --release -p nel3ab-worker`.
+   The page is inside it; the next start of a room takes it. A new worker in
+   front of the old lobby does what today's does (§3.10).
+4. **The lobby next**: `sudo bash deploy/mettre-en-service.sh`, which ends
+   with `just deploy-check`; go on only if it is green. In the other order, a
+   new lobby in front of an old worker would refuse every « nouvelle
+   partie » of a person who already has a save (`0-n` and `2-n` fail
+   `control::parse`).
+5. `just deploy-check` again.
+6. In a real room: a game with a save shows the list; « nouvelle partie »
+   creates `-s2`; `journalctl -u nel3ab-control | grep "liste stricte"` stays
+   empty.
+
+Rollback in the reverse order (the lobby first, then the worker), with no
+room open. No new dependency, so nothing to add to the Souverain environment
+(`deploy/salon-importable.sh` checks it anyway).

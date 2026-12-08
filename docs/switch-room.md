@@ -1,5 +1,10 @@
 # Jouer à la Switch dans la salle
 
+**Plusieurs sauvegardes par jeu, 8 décembre 2026.** Sur la branche
+`integration/sauvegardes-multiples`, pas encore sur `main` ni installée :
+jusqu'à cinq sauvegardes par personne et par titre, `joueur-<clé>-s<n>` à côté
+de la n°1 (section « Plusieurs sauvegardes par jeu », ADR D86).
+
 **Audit de la Switch 1, 27 novembre 2026.** Les sections datées de ce jour
 (ce que le worker écrit, la lecture d'une soirée côté page, l'appui court, les
 compilations d'une partie, les réglages du moteur, la capture et les manettes)
@@ -166,6 +171,54 @@ La restauration conserve aussi l'état remplacé. Ne pas supprimer les fichiers
 `ExtraData` ou les dossiers `0` et `1` : les index du système les référencent.
 La création d'un emplacement vierge conserve cette structure et vide seulement
 les fichiers de progression.
+
+## Plusieurs sauvegardes par jeu (depuis le 8 décembre 2026, ADR D86)
+
+Sur la branche `integration/sauvegardes-multiples`, ni fusionnée ni en
+service au 8 décembre. Aucune vraie salle Switch n'a encore joué une
+sauvegarde numérotée : le labo Switch est à venir.
+
+Une personne connue peut avoir jusqu'à cinq sauvegardes vivantes d'un même
+titre. La n°1 garde le nom d'avant, `joueur-<clé>` ; les suivantes
+s'appellent `joueur-<clé>-s2`, `joueur-<clé>-s3`, jusqu'à 99, à côté d'elle
+dans `<state>/<titre>/`. Chacune est un emplacement entier, né du gabarit
+comme la n°1, avec ses copies `backups/`, et chacune reçoit les listes du
+titre (mise à jour et contenus) à chaque départ. Les caches partagés `cache`
+et `mesa` restent ceux du titre.
+
+- « nouvelle partie » crée la sauvegarde suivante et ne range plus l'ancienne
+  dans `history`. Le salon choisit le numéro au lancement : un de plus que le
+  plus grand déjà vu, vivant ou rangé. Un numéro ne revient jamais.
+- La fiche du jeu montre chaque sauvegarde sous son nom, la plus récemment
+  écrite d'abord. Les noms se changent dans le carnet (`/profil`), jamais dans
+  la salle, et les autres joueurs ne les voient pas.
+- Une personne ne joue qu'une sauvegarde d'un titre à la fois : le verrou
+  `.personal-locks/joueur-<clé>` porte toujours le nom du n°1. Une autre
+  personne joue le même titre en même temps.
+
+Les commandes de `switch-saves.py` prennent le nom d'une sauvegarde
+numérotée comme celui de toute autre :
+
+```sh
+python3 docker/switch-saves.py ~/.config/nel3ab/switch.json 0100bde00862a000 joueur-<clé>-s2 list
+python3 docker/switch-saves.py ~/.config/nel3ab/switch.json 0100bde00862a000 joueur-<clé>-s2 backup
+```
+
+**Le plafond de cinq.** À cinq sauvegardes vivantes d'un titre, « nouvelle
+partie » est grisée dans la fiche, et le salon la refuse. Reprendre une des
+cinq marche toujours. Tant que « Ranger » n'existe pas (deuxième étape),
+libérer une place se fait à la main, sans salle de cette personne ouverte sur
+ce titre : déplacer le dossier dans l'historique du titre, sous le nom que le
+worker donnerait.
+
+```sh
+cd <state>/<titre>
+mv joueur-<clé>-s3 "history/joueur-<clé>-s3-$(date +%s%N)"
+```
+
+Le numéro 3 ne resservira pas, et le nom choisi reste attaché à lui. Chaque
+sauvegarde Switch pèse environ 452 Mo même vide (mesuré le 20 novembre) :
+cinq font environ 2,3 Go par personne et par titre.
 
 ## Mario Tennis : sauvegarde communautaire
 

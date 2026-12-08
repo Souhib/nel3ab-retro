@@ -24,9 +24,11 @@ Mise en service, dans cet ordre, aucune salle ouverte : fusion
 Kart 8 Deluxe, une copie de l'`updates.json` de `neuve` au niveau du titre pour
 les six titres ; tant que ce n'est pas fait, la salle laisse chaque emplacement
 tel qu'il est) ; reconstruire le worker, qui porte la page et prend effet à la
-salle suivante. Le salon ne change pas. Pas encore vu : une vraie salle sur un
-emplacement personnel après la remontée, et une relance Wii dans une vraie
-soirée.
+salle suivante. Le salon ne change pas. La porte entière est verte (35 min
+16 s, dans la nuit du 7 au 8 décembre, de 23h57 à 00h33 UTC), et les contrôles rouges des
+parcours, des réglages et du cadre rougissent comme attendu. Pas encore vu :
+une vraie salle sur un emplacement personnel après la remontée, et une relance
+Wii dans une vraie soirée.
 
 **Au 7 décembre, la nuit : notre version de Refresh en service depuis
 23h00 UTC.** (ADR D84.) Les classements de LittleBigPlanet (les plus aimés,

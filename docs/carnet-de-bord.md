@@ -41482,6 +41482,17 @@ chargement, puis propose ses sorties, sans la raison. Porter la raison
 jusqu'à la page demanderait un chemin du worker au salon puis à la page, qui
 n'existe pas.
 
+**La porte.** Entière, `just --timestamp`, sur le commit de la doc : verte du
+premier coup en 35 min 16 s, de 23h57 à 00h33 UTC, dont 5 min 30 s hors de
+Chrome et 29 min 46 s pour les sept épreuves (180 étapes lancées, l'étape
+`relance-nouvelle-partie` comprise). Les épreuves ont tourné parce que la
+branche touche la page et un pilote. Aucune salle de production ne tournait,
+ni avant ni pendant. Jellyfin n'a pas été relevé pendant la porte, seulement
+pendant le labo, où il ne transcodait pas. Le contrôle rouge des parcours a
+rougi comme attendu à ses 23 passages (2 min 12 s), la page de 74ec223
+comprise ; ceux des réglages (6 passages, 1 min) et du cadre (14 passages,
+8 min 49 s), qui lisent le même banc simulé, aussi.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

@@ -89,6 +89,15 @@ const DEPART = {
    * répond `login: null`, comme sans proxy, et la page prend le prénom gardé
    * dans le navigateur (7 décembre 2026, relance Wii). */
   identite: true,
+  /** Et à la socket du salon ? Le vrai salon demande l'identité à part pour
+   * la route et pour la socket (`caller_of`), et une réponse peut manquer.
+   * Sans, Ami n'est `moi` nulle part dans la salle (`Room.vue_par`), et le
+   * salon n'envoie aucune adresse au worker pour ses lancements (8 décembre
+   * 2026, relance Wii). */
+  identiteSocket: true,
+  /** Le lancement du jeu en cours tel que le salon le dit à cette page
+   * (`Room.lancement`, `{ par, sauvegarde }`), ou `null`. */
+  lancement: null,
 };
 
 export async function demarrerParcours({ port: demande, page, flux }) {
@@ -140,7 +149,9 @@ export async function demarrerParcours({ port: demande, page, flux }) {
       // banc l'omettait, et le schéma du salon lit un champ absent comme
       // « place à confirmer » (24 novembre 2026).
       people: [
-        { name: "Ami", id: "a", moi: true, seat: moi, seat_pending: false },
+        state.identiteSocket
+          ? { name: "Ami", id: "a", moi: true, seat: moi, seat_pending: false }
+          : { name: "Ami", id: null, moi: false, seat: moi, seat_pending: false },
         ...(state.bo ? [{ name: "Bo", id: "b", moi: false, seat: 2, seat_pending: false }] : []),
         ...state.autres,
       ],
@@ -148,6 +159,7 @@ export async function demarrerParcours({ port: demande, page, flux }) {
       media_url: "",
       preparation: state.preparation,
       ...(state.partie ? { partie: state.partie } : {}),
+      ...(state.lancement ? { lancement: state.lancement } : {}),
     };
   };
 

@@ -208,47 +208,66 @@ describe("le lancement du chef devant un salon d'avant", () => {
 });
 
 describe("la sauvegarde d'une relance", () => {
-  // Une annonce « ma sauvegarde » était ignorée: la page relançait alors un
-  // changement d'appareil Wii sur l'emplacement du lancement d'AVANT, une
-  // partie neuve si c'en était une (vérification finale du 22 novembre 2026).
-  it("retient « ma sauvegarde » quand cette page a lancé", () => {
-    expect(sauvegardeRelancee({ saveSlot: 2, starter: AMI }, AMI, true)).toBe(2);
+  /** Le lancement en cours tel que le salon le dit à cette page. */
+  const lance = (sauvegarde: string, parMoi: boolean) => ({ sauvegarde, par: { moi: parMoi } });
+  /** Cette page avec une identité : le salon la marque `moi` dans la salle. */
+  const IDENTIFIEE = [{ moi: false }, { moi: true }];
+  /** Sans identité : personne n'est `moi`, même avec d'autres identifiés. */
+  const ANONYME = [{ moi: false }, { moi: false }];
+
+  // Défaut 1.8 b, lu le 6 décembre 2026 : avec une identité, « nouvelle
+  // partie » (0) crée la sauvegarde de qui lance, et le salon la dit
+  // « lanceur ». Relancer 0 rangeait dans l'historique la partie qu'on venait
+  // de commencer. Le salon calcule `par.moi` depuis la session de la socket,
+  // celle qui enverra la relance : une route `/api/me` sans identité n'y
+  // change rien (relecture du 8 décembre 2026).
+  it("reprend la sauvegarde de qui a lancé, depuis sa page", () => {
+    expect(sauvegardeRelancee({ lancement: lance("lanceur", true), people: IDENTIFIEE })).toBe(2);
   });
 
-  it("ne relance pas sa propre sauvegarde pour celle d'un autre", () => {
-    // `save: 2` désigne la sauvegarde de qui lance: depuis la page de Bo, il
-    // ouvrirait celle de Bo et pas celle d'Ami. La page ne sait plus, et le dit.
-    expect(sauvegardeRelancee({ saveSlot: 2, starter: AMI }, BO, true)).toBeNull();
-    expect(sauvegardeRelancee({ saveSlot: 2 }, AMI, true)).toBeNull();
+  // Depuis une autre personne, 2 ouvrirait sa propre sauvegarde, et 0 une
+  // autre partie. Une page sans identité relançait 0 et passait la partie
+  // sur `neuve` sans le dire (relecture du 8 décembre 2026).
+  it("refuse la sauvegarde d'une autre personne, avec ou sans identité", () => {
+    expect(
+      sauvegardeRelancee({ lancement: lance("lanceur", false), people: IDENTIFIEE }),
+    ).toBeNull();
+    expect(sauvegardeRelancee({ lancement: lance("lanceur", false), people: ANONYME })).toBeNull();
   });
 
-  // Défaut 1.8 b, lu le 6 décembre 2026 et corrigé le 7 : avec une identité,
-  // « nouvelle partie » (0) crée la sauvegarde de qui lance (`folder_for`
-  // rend `joueur-…` pour 0 comme pour 2). Relancer avec 0 rangeait dans
-  // l'historique la partie qu'on venait de commencer, et repartait à vide.
-  it("après sa nouvelle partie, une page identifiée reprend la sauvegarde créée", () => {
-    expect(sauvegardeRelancee({ saveSlot: 0, starter: AMI }, AMI, true)).toBe(2);
+  // `neuve` : la partie commune, que rien ne remet à zéro ; 0 sans personne
+  // la reprend. Depuis une page identifiée, 0 commencerait une partie au nom
+  // de cette personne et rangerait la sienne dans l'historique.
+  it("relance la partie neuve commune seulement depuis une page sans identité", () => {
+    expect(sauvegardeRelancee({ lancement: lance("neuve", false), people: ANONYME })).toBe(0);
+    expect(sauvegardeRelancee({ lancement: lance("neuve", false), people: IDENTIFIEE })).toBeNull();
   });
 
-  it("sans identité, la partie neuve commune continue", () => {
-    // `folder_for(0, personne absente)` est `neuve`, que rien ne remet à zéro :
-    // relancer avec 0 reprend la même partie.
-    expect(sauvegardeRelancee({ saveSlot: 0, starter: AMI }, AMI, false)).toBe(0);
-    expect(sauvegardeRelancee({ saveSlot: 0, starter: AMI }, BO, false)).toBe(0);
+  // « Sans identité » se lit dans ce que le salon dit, pas dans un silence :
+  // une liste vide, ou une personne sans `moi`, ne dit pas que cette page
+  // n'a pas d'identité.
+  it("ne prend pas un silence du salon pour une page sans identité", () => {
+    expect(sauvegardeRelancee({ lancement: lance("neuve", false), people: [] })).toBeNull();
+    expect(sauvegardeRelancee({ lancement: lance("neuve", false) })).toBeNull();
+    expect(
+      sauvegardeRelancee({ lancement: lance("neuve", false), people: [{ moi: false }, {}] }),
+    ).toBeNull();
   });
 
-  it("la nouvelle partie d'un autre ne se relance pas depuis une page identifiée", () => {
-    // 0 depuis cette page commencerait une partie au nom de CETTE personne, et
-    // rangerait la sienne dans l'historique : la partie en cours est celle
-    // de qui a lancé, ou la partie commune. La page ne sait pas laquelle.
-    expect(sauvegardeRelancee({ saveSlot: 0, starter: AMI }, BO, true)).toBeNull();
-    expect(sauvegardeRelancee({ saveSlot: 0 }, AMI, true)).toBeNull();
+  it("garde « tout débloqué », commun à tous", () => {
+    expect(sauvegardeRelancee({ lancement: lance("commune", false), people: ANONYME })).toBe(1);
+    expect(sauvegardeRelancee({ lancement: lance("commune", true), people: IDENTIFIEE })).toBe(1);
   });
 
-  it("garde l'emplacement débloqué, et rien sans annonce", () => {
-    expect(sauvegardeRelancee({ saveSlot: 1 }, null, false)).toBe(1);
-    expect(sauvegardeRelancee({ saveSlot: 1, starter: BO }, AMI, true)).toBe(1);
-    expect(sauvegardeRelancee({}, AMI, true)).toBeUndefined();
+  // Le salon a redémarré, ou le jeu est revenu par un autre chemin : la page
+  // ne devine pas.
+  it("refuse quand le salon ne sait pas où le jeu écrit", () => {
+    expect(
+      sauvegardeRelancee({ lancement: lance("inconnue", true), people: IDENTIFIEE }),
+    ).toBeNull();
+    expect(sauvegardeRelancee({ lancement: null, people: ANONYME })).toBeNull();
+    expect(sauvegardeRelancee({ people: ANONYME })).toBeNull();
+    expect(sauvegardeRelancee(undefined)).toBeNull();
   });
 });
 

@@ -1915,22 +1915,50 @@ const ETAPES = {
   },
 
   /** Défaut 1.8 b (lu le 6 décembre 2026, corrigé le 7) : après une
-   * « nouvelle partie » lancée par cette page avec une identité, changer
+   * « nouvelle partie » lancée par cette personne avec une identité, changer
    * d'appareil Wii relance « ma sauvegarde » (2), la partie qu'elle vient de
    * créer. La page d'avant relançait 0 : le worker rangeait cette partie dans
-   * l'historique et repartait à vide. Les jumeaux : sans identité, la partie
-   * neuve commune (0) ; lancée par Bo, une page identifiée ne relance rien et
-   * le dit. Le câblage est celui d'`App.tsx` : l'annonce du salon, l'identité
-   * de `/api/me`, le choix d'appareil du menu et le `begin` envoyé. */
+   * l'historique et repartait à vide.
+   *
+   * Relecture du 8 décembre 2026 : la page décide d'après ce que le salon
+   * dit du lancement en cours (`Room.lancement`) et de sa socket (une personne
+   * `moi`), et non d'après `/api/me`. Le salon demande l'identité à part pour
+   * la route et pour la socket ; la socket est celle qui enverra la relance.
+   * Six cas, chacun avec l'annonce qu'un vrai salon aurait faite : la page de
+   * 74ec223 relançait 0 partout, celle de 567d602 relançait 0 quand `/api/me`
+   * n'avait pas d'identité (cas 2 et 4). Chaque cas est jugé, puis tous les
+   * défauts vus sont dits ensemble. Le câblage est celui d'`App.tsx` : l'état
+   * de la salle, le choix d'appareil du menu et le `begin` envoyé. */
   async "relance-nouvelle-partie"() {
+    const AMI = { name: "Ami", id: "a", moi: true, seat: null, seat_pending: false };
+    const BO_ID = { name: "Bo", id: "b", moi: false, seat: null, seat_pending: false };
+    const BO_ANONYME = { name: "Bo", id: null, moi: false, seat: null, seat_pending: false };
     const CAS = [
-      { nom: "identifiée", identite: true, starter: MOI, attendu: 2 },
-      { nom: "sans identité", identite: false, starter: MOI, attendu: 0 },
-      { nom: "lancée par Bo", identite: true, starter: BO, attendu: null },
+      { nom: "1, sa nouvelle partie", identite: true, socket: true, starter: MOI,
+        lancement: { par: AMI, sauvegarde: "lanceur" }, attendu: 2 },
+      { nom: "2, sa nouvelle partie, /api/me sans identité", identite: false, socket: true, starter: MOI,
+        lancement: { par: AMI, sauvegarde: "lanceur" }, attendu: 2 },
+      { nom: "3, la partie neuve commune, sans identité", identite: false, socket: false, starter: MOI,
+        lancement: { par: { ...AMI, id: null, moi: false }, sauvegarde: "neuve" }, attendu: 0 },
+      { nom: "4, la nouvelle partie de Bo, sans identité", identite: false, socket: false, starter: BO,
+        lancement: { par: BO_ID, sauvegarde: "lanceur" }, attendu: null },
+      { nom: "5, la nouvelle partie de Bo, identifiée", identite: true, socket: true, starter: BO,
+        lancement: { par: BO_ID, sauvegarde: "lanceur" }, attendu: null },
+      { nom: "6, la partie neuve commune de Bo, identifiée", identite: true, socket: true, starter: BO,
+        lancement: { par: BO_ANONYME, sauvegarde: "neuve" }, attendu: null },
     ];
+    const defauts = [];
     for (const cas of CAS) {
       const page = await nouvelle(PC, {
-        salle: { jeu: 2, identite: cas.identite, bo: cas.starter === BO },
+        salle: {
+          jeu: 2,
+          identite: cas.identite,
+          identiteSocket: cas.socket,
+          // Sans identité sur la socket, personne n'est chef (`people.owner`).
+          chef: cas.socket ? "moi" : null,
+          bo: cas.starter === BO,
+          lancement: cas.lancement,
+        },
         stockage: { "nel3ab:name": "Ami" },
       });
       await entrer(page);
@@ -1964,16 +1992,20 @@ const ETAPES = {
       await jusqua(async () => begin() !== undefined || (await refus()) !== "", 4000);
       const envoye = begin();
       if (cas.attendu === null) {
-        if (envoye) throw new Defaut(`${cas.nom} : la page relance ${JSON.stringify(envoye[1])}`);
-        if (!/bibliothèque/.test(await refus()))
-          throw new Defaut(`${cas.nom} : la page ne dit pas de passer par la bibliothèque (« ${await refus()} »)`);
-      } else {
-        if (!envoye) throw new Precondition(`${cas.nom} : aucun begin envoyé (« ${await refus()} »)`);
-        if (envoye[1].save !== cas.attendu || envoye[1].key !== "mkw.rvz")
-          throw new Defaut(`${cas.nom} : la relance demande ${JSON.stringify(envoye[1])}, pas la sauvegarde ${cas.attendu}`);
-      }
+        if (envoye) defauts.push(`${cas.nom} : la page relance ${JSON.stringify(envoye[1])}`);
+        else if (!/bibliothèque/.test(await refus()))
+          defauts.push(`${cas.nom} : la page ne dit pas de passer par la bibliothèque (« ${await refus()} »)`);
+      } else if (!envoye) {
+        // Un refus est un défaut quand une relance était attendue ; seul
+        // « rien du tout » est une précondition.
+        const dit = await refus();
+        if (dit === "") throw new Precondition(`${cas.nom} : ni begin envoyé, ni refus`);
+        defauts.push(`${cas.nom} : la page refuse (« ${dit} ») au lieu de relancer ${cas.attendu}`);
+      } else if (envoye[1].save !== cas.attendu || envoye[1].key !== "mkw.rvz")
+        defauts.push(`${cas.nom} : la relance demande ${JSON.stringify(envoye[1])}, pas la sauvegarde ${cas.attendu}`);
       await page.close();
     }
+    if (defauts.length > 0) throw new Defaut(defauts.join(" ; "));
   },
 
   /** C10 (chantier menus) : entrer dans une salle où un jeu tourne ne montre

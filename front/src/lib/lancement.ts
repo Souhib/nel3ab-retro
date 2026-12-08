@@ -117,40 +117,59 @@ export function sauvegardeDuLancement(
   return { qui: "autre", nom: place.player, place: place.port, texte: CHARGEMENT.saSauvegarde };
 }
 
-/** La sauvegarde qu'un changement d'appareil Wii relancera, d'après l'annonce
- * d'un lancement.
+/** Ce que le salon dit du jeu qui tourne et de cette page (`Room`, vu par
+ * cette page) : la sauvegarde où le jeu écrit et si cette personne l'a lancé
+ * (`lancement`), et si cette page a une identité (une personne `moi`). */
+export type SalleRelancee = {
+  lancement?: { sauvegarde: string; par: { moi?: boolean } } | null;
+  people?: readonly { moi?: boolean }[];
+};
+
+/** La sauvegarde qu'un changement d'appareil Wii relance, ou `null` quand
+ * cette page ne peut pas la reprendre : elle refuse alors, et demande de
+ * passer par la bibliothèque.
  *
- * « Ma sauvegarde » (2) est celle de qui lance: le salon la résout par la
- * session qui envoie `begin`. Elle n'est donc la bonne que si cette page a
- * lancé; depuis une autre page, relancer 2 ouvrirait la sauvegarde d'une autre
- * personne.
+ * Le salon la résout par la session de la socket qui envoie `begin` : « ma
+ * sauvegarde » (2) et « nouvelle partie » (0) vont dans le dossier de cette
+ * personne quand la socket a une identité, et 0 va dans la partie neuve
+ * commune, `neuve`, quand elle n'en a pas. La page lit donc ce que le salon
+ * sait, calculé depuis cette même session : la sauvegarde du lancement en
+ * cours (`lancement.sauvegarde`, que le salon compose comme le worker), si
+ * cette personne l'a lancé (`par.moi`), et si cette page a une identité.
  *
- * « Nouvelle partie » (0) dépend de l'identité (`identifiee`, la page connaît
- * son adresse). Avec une identité, le worker crée la sauvegarde de qui lance
- * (`folder_for` rend `joueur-…` pour 0 comme pour 2) : la relance qui suit la
- * nouvelle partie de CETTE page reprend cette sauvegarde (2). Relancer 0 la
- * rangeait dans l'historique et repartait à vide (défaut 1.8 b, corrigé le
- * 7 décembre 2026). Sans identité, 0 est la partie neuve commune de la salle,
- * `neuve`, que rien ne remet à zéro : la relancer reprend la même partie.
- * Lancée par une autre page, une page identifiée ne sait pas si la partie en
- * cours est la sauvegarde de qui a lancé ou la partie commune, et 0 en
- * commencerait une à son propre nom.
+ * - « commune » (tout débloqué) : 1, la même pour tous.
+ * - « lanceur » (le dossier de qui a lancé, après « nouvelle partie » comme
+ *   après « ma sauvegarde ») : 2 depuis la page de cette personne, la partie
+ *   qu'elle joue. Relancer 0 rangeait dans l'historique la partie qu'elle
+ *   venait de commencer (défaut 1.8 b, 7 décembre 2026). Depuis une autre
+ *   personne, 2 ouvrirait sa propre sauvegarde, et 0 passerait la partie sur
+ *   une autre : refusé.
+ * - « neuve » : 0 depuis une page sans identité, la même partie, que rien ne
+ *   remet à zéro. Depuis une page identifiée, 0 commencerait une partie au nom
+ *   de cette personne et rangerait la sienne dans l'historique : refusé. Sans
+ *   identité veut dire que le salon le dit : il marque `moi` sur chaque
+ *   personne de la salle, cette page comprise, et aucune ne l'est. Une liste
+ *   vide ou une personne sans ce mot ne disent rien : refusé.
+ * - « inconnue », ou rien (le salon a redémarré, ou le jeu est revenu par un
+ *   autre chemin) : refusé.
  *
- * `null`: la page ne sait pas, et demande de passer par la bibliothèque.
- * `undefined`: l'annonce n'en dit rien, la page garde ce qu'elle savait. */
-export function sauvegardeRelancee(
-  annonce: { saveSlot?: number; starter?: string },
-  moi: string | null | undefined,
-  identifiee: boolean,
-): Slot | null | undefined {
-  const parMoi = moi != null && annonce.starter === moi;
-  if (annonce.saveSlot === 1) return 1;
-  if (annonce.saveSlot === 0) {
-    if (!identifiee) return 0;
-    return parMoi ? 2 : null;
+ * Jusqu'au 8 décembre 2026, la page décidait d'après l'annonce du lancement
+ * et l'identité de `/api/me`. Le salon demande l'identité séparément pour la
+ * route et pour la socket, et une réponse peut manquer : une page dont la
+ * route n'avait pas d'identité relançait 0 au nom de sa socket identifiée, et
+ * une page sans identité relançait 0 après la nouvelle partie d'une personne
+ * identifiée, ce qui passait la partie sur `neuve` sans le dire. */
+export function sauvegardeRelancee(salle: SalleRelancee | null | undefined): Slot | null {
+  const lancement = salle?.lancement;
+  if (!lancement) return null;
+  if (lancement.sauvegarde === "commune") return 1;
+  if (lancement.sauvegarde === "lanceur") return lancement.par.moi === true ? 2 : null;
+  if (lancement.sauvegarde === "neuve") {
+    const people = salle?.people ?? [];
+    const sansIdentite = people.length > 0 && people.every((personne) => personne.moi === false);
+    return sansIdentite ? 0 : null;
   }
-  if (annonce.saveSlot !== 2) return undefined;
-  return parMoi ? 2 : null;
+  return null;
 }
 
 /** Ce qu'un salon d'avant le 22 novembre 2026 répond à un chef qui lance sans

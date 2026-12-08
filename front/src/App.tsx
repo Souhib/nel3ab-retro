@@ -219,6 +219,7 @@ import {
   DEMANDE,
   PLACES,
   PLACE,
+  PREPARATION,
   SANS_REPONSE,
   chefAbsent,
   chefChoisit,
@@ -806,27 +807,25 @@ function Room({
    * relancerait le flux à chaque changement d'étape. */
   const bootingNow = useRef(booting);
   bootingNow.current = booting;
-  /** Cette page connaît-elle son adresse, lu depuis l'effet des annonces sans
-   * l'y mettre en dépendance, comme `bootingNow`. Une relance après « nouvelle
-   * partie » en dépend (`sauvegardeRelancee`). */
-  const identifieeNow = useRef(login !== null);
-  identifieeNow.current = login !== null;
   /** Un jeu tourne et a fini de démarrer: la partie, au sens de la page. */
   const enPartie = playing === true && booting === null;
   /** L'instant de lancement du jeu en cours, d'après l'âge que le salon
    * publie (`Room.partie.depuis_s`, ADR D43) : le temps de jeu du panneau. */
   const lancement = useLancement(room?.partie, enPartie);
-  /** L'emplacement qu'une relance du jeu en cours demande, depuis CETTE page.
+  /** L'emplacement qu'une relance du jeu en cours demande, depuis CETTE page,
+   * pour changer d'appareil Wii.
    *
-   * Sert à relancer pour changer d'appareil Wii. L'annonce envoyait zéro en
-   * dur, donc affichait le mauvais nom de sauvegarde sur l'écran de chargement
-   * des autres pages. Après une « nouvelle partie » de cette page avec une
-   * identité, c'est « ma sauvegarde » : la partie qu'elle vient de créer
-   * (`sauvegardeRelancee`, 7 décembre 2026).
+   * Lu dans ce que le salon dit du lancement en cours et de cette page
+   * (`sauvegardeRelancee`, 8 décembre 2026), et non plus retenu depuis
+   * l'annonce : le salon compose la sauvegarde depuis la session de la
+   * socket, celle même qui enverra la relance. L'annonce envoyait zéro en
+   * dur, donc affichait le mauvais nom de sauvegarde sur l'écran de
+   * chargement des autres pages.
    *
-   * `null` quand la page ne sait pas quoi relancer: on ne devine pas.
+   * `null` quand la page ne peut pas reprendre cette sauvegarde : on ne
+   * devine pas.
    */
-  const [ranWith, setRanWith] = useState<Slot | null>(null);
+  const ranWith = sauvegardeRelancee(room);
 
   const { ref, session } = useSession(volume, deviceRate, announceSeat, watching);
   useEffect(() => {
@@ -1243,12 +1242,6 @@ function Room({
       (told) => {
         if (told.solo === true) session?.input.prepareSoloPlayer();
         else if (told.solo === false) session?.input.watchOnly();
-        const relance = sauvegardeRelancee(
-          told,
-          session?.input.attribution(),
-          identifieeNow.current,
-        );
-        if (relance !== undefined) setRanWith(relance);
         const chosen = told.pads?.[session?.input.attribution() ?? ""];
         if (chosen !== undefined && [0, 1, 2, 3].includes(chosen)) {
           const kind = chosen as Pad;
@@ -1477,9 +1470,7 @@ function Room({
     const game = room?.game;
     if (game?.console === "wii" && (wanted === 0 || pad === 0)) {
       if (ranWith === null) {
-        setPreparationError(
-          "Pour relancer avec cet appareil, ouvre ce jeu dans la bibliothèque et choisis sa sauvegarde avant la préparation. Cette page ne connaît pas l'emplacement du lancement précédent.",
-        );
+        setPreparationError(PREPARATION.relanceRefusee);
         return;
       }
       // Changer d'appareil nécessite un démarrage de Dolphin. Les quatre
@@ -1490,7 +1481,7 @@ function Room({
           action: "begin",
           game: game.index,
           key: game.key,
-          save: ranWith ?? 0,
+          save: ranWith,
         })
         .then(() => setMenu(false))
         .catch((error) =>
@@ -1638,7 +1629,6 @@ function Room({
     // La vidéo doit savoir qu'un redémarrage arrive, et les autres
     // l'apprennent par le salon : le worker part avec ses sockets.
     session.video.expectRestart();
-    setRanWith(slot);
     tell.booting(game.index, slot ?? 0);
     setBooting({
       game: game.name,

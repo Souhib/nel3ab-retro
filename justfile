@@ -1309,6 +1309,13 @@ parcours-navigateur-rouge *args:
     git show 74ec223:core/crates/worker/src/page/index.html > "$dossier/relance-74ec223.html"
     node parcours.mjs --page "$dossier/relance-74ec223.html" --flux "$dossier/flux.h264" \
         --etapes relance-nouvelle-partie --rouge-attendu relance-nouvelle-partie {{args}}
+    # 567d602, la première correction : elle décidait d'après `/api/me`, et
+    # relançait 0 quand la route n'avait pas d'identité, la socket identifiée
+    # (cas 2), et après la nouvelle partie de Bo depuis une page sans identité
+    # (cas 4). Relecture du 8 décembre 2026.
+    git show 567d602:core/crates/worker/src/page/index.html > "$dossier/relance-567d602.html"
+    node parcours.mjs --page "$dossier/relance-567d602.html" --flux "$dossier/flux.h264" \
+        --etapes relance-nouvelle-partie --rouge-attendu relance-nouvelle-partie {{args}}
 
 # Le focus, le clavier et les menus de la salle, dans un vrai navigateur.
 #

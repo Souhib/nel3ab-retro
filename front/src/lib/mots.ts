@@ -1360,6 +1360,12 @@ export const PREPARATION = {
    * bloc dans la feuille (P8). */
   choisir: "Choisir ma manette",
   voir: "Voir qui est prêt",
+  /** Changer d'appareil Wii relance le jeu, et cette page ne peut pas
+   * reprendre sa sauvegarde : le salon ne sait pas où il écrit, ou c'est
+   * celle d'une autre personne, ou la partie neuve commune qu'une page
+   * identifiée ne relance pas (`sauvegardeRelancee`, 8 décembre 2026). */
+  relanceRefusee:
+    "Pour relancer avec cet appareil, ouvre ce jeu dans la bibliothèque et choisis sa sauvegarde. D'ici, la page ne peut pas reprendre la sauvegarde du jeu en cours.",
 } as const;
 
 /** L'écran de chargement (`Booting`, C5, C12, D05). */

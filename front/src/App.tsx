@@ -212,7 +212,18 @@ import {
   preparable,
   usesProInput,
 } from "./lib/consoles";
-import { rememberPad, slotLabel, storedPad, type Pad, type Slot } from "./lib/saves";
+import {
+  champsDuBegin,
+  nomDeLaSauvegarde,
+  numeroLu,
+  rememberPad,
+  slotLabel,
+  storedPad,
+  NOUVELLE,
+  type Demande,
+  type Numero,
+  type Pad,
+} from "./lib/saves";
 import { useClip } from "./lib/useClip";
 import {
   CARTE,
@@ -745,7 +756,7 @@ function Room({
   }, [menu, asked]);
   /* Les sauvegardes débloquées et l'identité, lues quand une fiche de jeu
      peut s'ouvrir, et relues à chaque ouverture (chantier menus). */
-  const { unlockedSaves, checkingIdentity, miennes, relireLaBibliotheque } =
+  const { unlockedSaves, checkingIdentity, miennes, derniere, relireLaBibliotheque } =
     useLectureDesSauvegardes(menu, idle, login);
   /** Le jeu ARMÉ, pour ceux qui n'ont pas de choix de sauvegarde.
    *
@@ -792,7 +803,7 @@ function Room({
     index?: number;
     /** La sauvegarde annoncée et qui a lancé (C6), relue au rendu contre les
      * places du moment : une place peut arriver après l'annonce. */
-    annonce: { save: string; saveSlot?: number; starter?: string };
+    annonce: { save: string; saveSlot?: number; starter?: string; saveNumero?: Numero };
     /** Quand on a lancé, pour ne pas rester coincé si rien n'arrive jamais. */
     at: number;
     /** Vrai quand le plafond est atteint: on a cessé d'attendre, et l'écran
@@ -812,6 +823,11 @@ function Room({
   /** L'instant de lancement du jeu en cours, d'après l'âge que le salon
    * publie (`Room.partie.depuis_s`, ADR D43) : le temps de jeu du panneau. */
   const lancement = useLancement(room?.partie, enPartie);
+  /** Le numéro de la sauvegarde que la dernière annonce de lancement a dit à
+   * CETTE page, `null` quand elle n'en portait pas. Le salon ne l'envoie qu'à
+   * la page de qui lance (`saveNumero`, contrats §3.5) : une annonce reçue par
+   * une autre page, ou d'un salon d'avant, le remet à `null`. */
+  const [numeroAnnonce, setNumeroAnnonce] = useState<Numero | null>(null);
   /** L'emplacement qu'une relance du jeu en cours demande, depuis CETTE page,
    * pour changer d'appareil Wii.
    *
@@ -825,7 +841,7 @@ function Room({
    * `null` quand la page ne peut pas reprendre cette sauvegarde : on ne
    * devine pas.
    */
-  const ranWith = sauvegardeRelancee(room);
+  const ranWith = sauvegardeRelancee(room, numeroAnnonce, derniere?.etat === "numerotees");
 
   const { ref, session } = useSession(volume, deviceRate, announceSeat, watching);
   useEffect(() => {
@@ -1073,9 +1089,23 @@ function Room({
   /** La console du jeu qui démarre, pour la dessiner sur l'écran de
    * chargement (« lancement », ADR D58), et les places tenues, que la
    * console éclaire. */
-  const consoleDuChargement = booting
-    ? room?.library.find((one) => one.index === indexDemande)?.console
+  const jeuDuChargement = booting
+    ? room?.library.find((one) => one.index === indexDemande)
     : undefined;
+  const consoleDuChargement = jeuDuChargement?.console;
+  /** Le nom de ta sauvegarde numérotée que le jeu qui démarre reprend, lu
+   * dans la dernière liste de cette page par le numéro que le salon lui a
+   * dit (contrats §5.1). Rien pour une autre page, une nouvelle partie, ou un
+   * salon d'avant. */
+  const nomDuChargement =
+    booting?.annonce.saveSlot === 2 && booting.annonce.saveNumero !== undefined
+      ? nomDeLaSauvegarde(
+          derniere,
+          jeuDuChargement?.key,
+          jeuDuChargement?.console,
+          booting.annonce.saveNumero,
+        )
+      : null;
   const placesTenues = (room?.seats ?? [])
     .filter((seat) => seat.held === true || Boolean(seat.player))
     .map((seat) => seat.port);
@@ -1250,11 +1280,21 @@ function Room({
           setPad(kind);
         }
         session?.video.expectRestart();
+        // Chaque annonce dit le numéro de CE lancement, ou rien : un numéro
+        // d'une annonce d'avant ne doit pas survivre au lancement suivant.
+        const saveNumero = numeroLu(told.saveNumero);
+        setNumeroAnnonce(saveNumero);
         setBooting({
           game: told.game,
           // Le salon écrit « la sauvegarde de Bo » pour tout le monde ; qui a
-          // lancé lit « Sur ta sauvegarde. », les autres son étiquette (C6).
-          annonce: { save: told.save, saveSlot: told.saveSlot, starter: told.starter },
+          // lancé lit « Sur ta sauvegarde. », ou le nom de sa sauvegarde
+          // numérotée, les autres son étiquette (C6).
+          annonce: {
+            save: told.save,
+            saveSlot: told.saveSlot,
+            starter: told.starter,
+            ...(saveNumero === null ? {} : { saveNumero }),
+          },
           at: performance.now(),
         });
         // Le menu se ferme, comme sur le chemin local.
@@ -1481,7 +1521,9 @@ function Room({
           action: "begin",
           game: game.index,
           key: game.key,
-          save: ranWith,
+          // `{save: 2, numero}` pour une sauvegarde numérotée autre que le
+          // n°1 (`champsDuBegin`), comme le premier lancement.
+          ...champsDuBegin(ranWith),
         })
         .then(() => setMenu(false))
         .catch((error) =>
@@ -1593,7 +1635,7 @@ function Room({
   };
   /** Lancer un jeu, une fois la sauvegarde décidée quand il y en a une. Le
    * menu et le rayonnage de l'écran éteint passent par ici. */
-  const lancerJeu = (game: Game, slot: Slot | null) => {
+  const lancerJeu = (game: Game, demande: Demande | null) => {
     // La GameCube passe par la préparation elle aussi depuis le 12
     // septembre 2026 : seul le salon certifie QUI lance. Un disque de
     // console inconnue garde l'ancien chemin.
@@ -1606,7 +1648,10 @@ function Room({
           // position reste pour un salon d'avant (ADR D23).
           game: game.index,
           key: game.key,
-          save: slot ?? 0,
+          // `numero` seulement pour une sauvegarde numérotée autre que le
+          // n°1, qu'une fiche ne propose que d'après une liste qui en porte
+          // (contrats §5.1) : un salon d'avant ne le reçoit jamais.
+          ...champsDuBegin(demande ?? NOUVELLE),
           // Seul à jouer, sur un jeu à un seul appareil, le salon
           // lance tout de suite (audit P6).
           direct: true,
@@ -1618,7 +1663,10 @@ function Room({
       return;
     }
     // La sauvegarde et la manette AVANT le jeu : le worker retient, et
-    // c'est le changement de jeu qui agit.
+    // c'est le changement de jeu qui agit. Ce chemin ne porte ni personne ni
+    // numéro (il ne passe pas par le salon) ; une fiche ne le prend que pour
+    // un disque sans choix de sauvegarde, donc sans demande.
+    const slot = demande === null ? null : demande.save;
     if (slot !== null) session?.input.chooseSave(slot);
     session?.input.choosePad(storedPad());
     // Par sa clé quand la salle la publie, sinon par sa position.
@@ -1629,6 +1677,9 @@ function Room({
     // La vidéo doit savoir qu'un redémarrage arrive, et les autres
     // l'apprennent par le salon : le worker part avec ses sockets.
     session.video.expectRestart();
+    // Aucune annonce du salon ne revient à cette page pour ce lancement : le
+    // numéro d'un lancement d'avant ne vaut plus.
+    setNumeroAnnonce(null);
     tell.booting(game.index, slot ?? 0);
     setBooting({
       game: game.name,
@@ -3003,6 +3054,7 @@ function Room({
                 booting.annonce,
                 session?.input.attribution(),
                 room?.seats ?? [],
+                nomDuChargement,
               )}
               stalled={booting.stalled ?? false}
               // Les gestes par rôle (C7a) : qui choisit le jeu arrête le

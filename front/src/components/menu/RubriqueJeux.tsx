@@ -35,12 +35,12 @@ import { estDessinee } from "../../lib/dessin-consoles";
 import type { FicheDeLigne, Ligne } from "../../lib/menu";
 import { BIBLIO, FICHE, MA_SAUVEGARDE, MENU } from "../../lib/mots";
 import {
+  demandeLue,
   launchPicks,
   personnellesDuJeu,
-  slotFromPick,
+  type Demande,
   type MesSauvegardes,
   type Personnelles,
-  type Slot,
 } from "../../lib/saves";
 import { Art } from "../Art";
 import { IconeConsole } from "../ConsoleLancement";
@@ -76,7 +76,9 @@ export type EntreeJeux = {
   chef: string | null;
   /** Pourquoi cette page ne choisit pas, en une phrase. */
   whyNotChoose: string | null;
-  lancerJeu: (game: Game, slot: Slot | null) => void;
+  /** Lance un jeu : `null` pour un disque sans choix de sauvegarde, sinon la
+   * demande du choix coché (`demandeLue`). */
+  lancerJeu: (game: Game, demande: Demande | null) => void;
 };
 
 /** Ce que la fiche d'un jeu sait de « ma sauvegarde » : rien sans identité,
@@ -150,14 +152,16 @@ export function ficheDuJeu(game: Game, e: EntreeJeux): FicheDeLigne {
     // Un identifiant qu'on ne reconnaît pas ne lance RIEN, plutôt que de
     // retomber sur « partie neuve » : c'est ce repli silencieux qui a fait
     // démarrer tous les jeux Wii sur la mauvaise sauvegarde. Un choix grisé
-    // non plus : « ma sauvegarde » sans sauvegarde (ADR D83).
+    // non plus : « ma sauvegarde » sans sauvegarde (ADR D83), « nouvelle
+    // partie » au plafond (sauvegardes multiples). Ni un choix que la fiche
+    // ne montre pas : une demande ne part que si la fiche l'offre.
     onAgir: (id) => {
       if (!saves) return lancerJeu(game, null);
       if (occupe || id === null) return;
       const offert = choix?.find((c) => c.id === id);
       if (offert === undefined || offert.disabled === true) return;
-      const slot = slotFromPick(id, unlocked);
-      if (slot !== null) lancerJeu(game, slot);
+      const demande = demandeLue(id);
+      if (demande !== null) lancerJeu(game, demande);
     },
   };
 }

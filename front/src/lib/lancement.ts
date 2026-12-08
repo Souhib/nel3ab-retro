@@ -26,7 +26,7 @@ import type { Participant, Preparation } from "../client";
 import { consoleName } from "./consoles";
 import { deviceLabel } from "./faces";
 import { CHARGEMENT, de, PREPARATION } from "./mots";
-import { padLabel, slotLabel, type Slot } from "./saves";
+import { NUMERO_UN, padLabel, slotLabel, type Demande, type Numero, type Slot } from "./saves";
 
 /** Après combien de temps le chef peut lancer sans un joueur.
  *
@@ -102,16 +102,28 @@ export type SauvegardeDuLancement =
  * sauvegarde. » ; les autres lisent son étiquette, retrouvée par son
  * attribution dans les places. Quand la page ne sait pas qui (un salon
  * d'avant, ou qui a lancé n'a plus de place), le mot du salon tel quel, sans
- * étiquette : une étiquette devinée serait pire que pas d'étiquette. */
+ * étiquette : une étiquette devinée serait pire que pas d'étiquette.
+ *
+ * Depuis les sauvegardes multiples (8 décembre 2026, contrats §5.1), qui a
+ * lancé une de ses sauvegardes numérotées lit son nom, « Sur « Run 100 % ». »,
+ * quand sa page le connaît (`nomDuMien`, lu dans sa liste par le numéro que
+ * le salon lui a dit, `saveNumero`). Les autres ne reçoivent ni le nom ni le
+ * numéro (réponse 6 du propriétaire), et lisent toujours « l'a lancé sur sa
+ * sauvegarde. ». */
 export function sauvegardeDuLancement(
   annonce: { save: string; saveSlot?: number; starter?: string },
   moi: string | null | undefined,
   places: readonly { port: number; player?: string | null; claim?: string | null }[],
+  nomDuMien: string | null = null,
 ): SauvegardeDuLancement | null {
   if (annonce.save === "") return null;
   const salon = { qui: "salon", texte: CHARGEMENT.sur(annonce.save) } as const;
   if (annonce.saveSlot !== 2 || annonce.starter === undefined) return salon;
-  if (moi != null && annonce.starter === moi) return { qui: "moi", texte: CHARGEMENT.taSauvegarde };
+  if (moi != null && annonce.starter === moi)
+    return {
+      qui: "moi",
+      texte: nomDuMien === null ? CHARGEMENT.taSauvegarde : CHARGEMENT.sur(nomDuMien),
+    };
   const place = places.find((p) => p.claim === annonce.starter && p.player);
   if (!place?.player) return salon;
   return { qui: "autre", nom: place.player, place: place.port, texte: CHARGEMENT.saSauvegarde };
@@ -158,16 +170,42 @@ export type SalleRelancee = {
  * route et pour la socket, et une réponse peut manquer : une page dont la
  * route n'avait pas d'identité relançait 0 au nom de sa socket identifiée, et
  * une page sans identité relançait 0 après la nouvelle partie d'une personne
- * identifiée, ce qui passait la partie sur `neuve` sans le dire. */
-export function sauvegardeRelancee(salle: SalleRelancee | null | undefined): Slot | null {
+ * identifiée, ce qui passait la partie sur `neuve` sans le dire.
+ *
+ * # Laquelle de tes sauvegardes (sauvegardes multiples, 8 décembre 2026)
+ *
+ * « lanceur » ne dit pas laquelle. Le salon dit son numéro à la page de qui
+ * lance, et à elle seule (`saveNumero`, contrats §3.5) : après une
+ * « nouvelle partie » n°3 comme après la reprise du n°3, la relance reprend
+ * le n°3, et pour le n°1 elle s'écrit `2` sans numéro, comme avant.
+ * `numeroAnnonce` est celui de la dernière annonce que cette page a reçue,
+ * `null` quand elle n'en portait pas.
+ *
+ * Sans numéro annoncé, la page ne sait pas laquelle : elle a été rechargée,
+ * ou le jeu a été lancé depuis un autre onglet de la même personne. Face à un
+ * salon d'avant (sa liste ne numérote pas), il n'y a que le n°1, et la
+ * relance reste 2. Face à un salon qui numérote (`numerotees`, la dernière
+ * liste lue par cette page), 2 reprendrait le n°1 à la place d'une autre :
+ * refusé, plutôt que de changer de partie sans le dire. Cette garde n'est pas
+ * dans les contrats, qui ne prévoient que le cas où l'annonce porte le
+ * numéro. */
+export function sauvegardeRelancee(
+  salle: SalleRelancee | null | undefined,
+  numeroAnnonce: Numero | null = null,
+  numerotees = false,
+): Demande | null {
   const lancement = salle?.lancement;
   if (!lancement) return null;
-  if (lancement.sauvegarde === "commune") return 1;
-  if (lancement.sauvegarde === "lanceur") return lancement.par.moi === true ? 2 : null;
+  if (lancement.sauvegarde === "commune") return { save: 1 };
+  if (lancement.sauvegarde === "lanceur") {
+    if (lancement.par.moi !== true) return null;
+    if (numeroAnnonce !== null) return { save: 2, numero: numeroAnnonce };
+    return numerotees ? null : { save: 2, numero: NUMERO_UN };
+  }
   if (lancement.sauvegarde === "neuve") {
     const people = salle?.people ?? [];
     const sansIdentite = people.length > 0 && people.every((personne) => personne.moi === false);
-    return sansIdentite ? 0 : null;
+    return sansIdentite ? { save: 0 } : null;
   }
   return null;
 }

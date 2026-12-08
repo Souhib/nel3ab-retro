@@ -12,15 +12,18 @@ import {
   aidesTropLongues,
   BANDE_MIN,
   HAUTEUR_MIN,
+  choixCoche,
   enGroupes,
   formeDe,
   ICONE_DE_RUBRIQUE,
   pas,
   ordonnerRubriques,
   placeDuMenu,
+  premierChoix,
   RUBRIQUE_DU_MENU,
   RUBRIQUES,
   voisin,
+  type FicheDeLigne,
   type Ligne,
   type Rubrique,
 } from "./menu";
@@ -93,6 +96,40 @@ describe("la forme d'une ligne", () => {
     expect(formeDe(ligne({ fiche, picks: [{ id: "a", label: "a" }], onEnter: () => {} }))).toBe(
       "fiche",
     );
+  });
+});
+
+describe("le choix coché d'une fiche", () => {
+  const fiche = (choix: FicheDeLigne["choix"]): FicheDeLigne => ({
+    consequence: "",
+    agir: "Lancer",
+    annuler: "Revenir",
+    choix,
+    onAgir: () => {},
+  });
+  const avant = fiche([
+    { id: "0", label: "nouvelle partie" },
+    { id: "2-3", label: "Run 100 %" },
+  ]);
+  /** La même fiche après la lecture de la liste : au plafond, « nouvelle
+   * partie » est grisée (sauvegardes multiples, 8 décembre 2026). */
+  const apres = fiche([
+    { id: "0", label: "nouvelle partie", disabled: true },
+    { id: "2-3", label: "Run 100 %" },
+  ]);
+
+  it("garde celui qu'on a coché tant qu'il se coche", () => {
+    expect(choixCoche(avant, "0")).toBe("0");
+    expect(choixCoche(avant, "2-3")).toBe("2-3");
+    expect(choixCoche(apres, "2-3")).toBe("2-3");
+  });
+
+  it("le jumeau : un choix devenu grisé, ou parti, laisse place au premier qui se coche", () => {
+    expect(premierChoix(avant)).toBe("0");
+    expect(choixCoche(apres, "0")).toBe("2-3");
+    expect(choixCoche(avant, "2-9")).toBe("0");
+    expect(choixCoche(avant, null)).toBe("0");
+    expect(choixCoche(fiche([{ id: "0", label: "x", disabled: true }]), "0")).toBeNull();
   });
 });
 

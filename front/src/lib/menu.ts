@@ -94,6 +94,19 @@ export function premierChoix(fiche: FicheDeLigne): string | null {
   return sien?.id ?? choix.find((c) => c.disabled !== true)?.id ?? null;
 }
 
+/** Le choix coché d'une fiche ouverte : celui qu'on a coché, tant qu'il se
+ * coche encore, sinon `premierChoix`.
+ *
+ * Les choix changent sous une fiche ouverte : sa liste de sauvegardes se lit
+ * après l'ouverture. Au plafond des sauvegardes multiples (8 décembre 2026),
+ * « nouvelle partie », cochée d'office pendant la lecture, devient grisée à
+ * sa réponse : rien ne restait coché, et « Lancer » ne lançait rien, sans le
+ * dire (`ma-sauvegarde.test.tsx`). */
+export function choixCoche(fiche: FicheDeLigne, coche: string | null): string | null {
+  const choix = fiche.choix ?? [];
+  return choix.some((c) => c.id === coche && c.disabled !== true) ? coche : premierChoix(fiche);
+}
+
 /** Une ligne d'une rubrique. */
 export type Ligne = {
   id: string;

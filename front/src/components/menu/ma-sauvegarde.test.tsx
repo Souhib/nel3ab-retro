@@ -16,8 +16,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Game } from "../../client";
 import { moment } from "../../lib/bibliotheque";
 import { ME_KEY } from "../../lib/me";
-import { MA_SAUVEGARDE, NOUVELLE_PARTIE } from "../../lib/mots";
+import { MA_SAUVEGARDE, MES_SAUVEGARDES, NOUVELLE_PARTIE } from "../../lib/mots";
 import emplacements from "../../test/emplacements-salon.json";
+import { NUMEROTEES, TENNIS, numerotee } from "../../test/salon-numerote";
 import { Rayonnage } from "../Rayonnage";
 import { useLectureDesSauvegardes } from "./crochets";
 import { ficheDuJeu, type EntreeJeux } from "./RubriqueJeux";
@@ -137,7 +138,7 @@ describe("« ma sauvegarde » dans la fiche réelle", () => {
     expect(mienne()?.closest("label")?.textContent).toContain(MA_SAUVEGARDE.ecrite(quand!));
     fireEvent.click(mienne()!.closest("label")!);
     lancer();
-    expect(lancerJeu).toHaveBeenCalledWith(LIBRARY[0], 2);
+    expect(lancerJeu).toHaveBeenCalledWith(LIBRARY[0], { save: 2, numero: 1 });
   });
 
   it("le jumeau, un jeu sans sauvegarde : la ligne grisée dit pourquoi, et un clic ne la coche pas", async () => {
@@ -149,7 +150,7 @@ describe("« ma sauvegarde » dans la fiche réelle", () => {
     fireEvent.click(mienne()!.closest("label")!);
     expect(mienne()?.checked).toBe(false);
     lancer();
-    expect(lancerJeu).toHaveBeenCalledWith(LIBRARY[1], 0);
+    expect(lancerJeu).toHaveBeenCalledWith(LIBRARY[1], { save: 0 });
   });
 
   it("un dossier encore vide : la ligne se propose, avec sa note honnête", async () => {
@@ -167,7 +168,7 @@ describe("« ma sauvegarde » dans la fiche réelle", () => {
     expect(mienne()).toBeNull();
     expect(document.getElementById("ficheJeuNote")?.textContent).toBe(MA_SAUVEGARDE.muettes);
     lancer();
-    expect(lancerJeu).toHaveBeenCalledWith(LIBRARY[0], 0);
+    expect(lancerJeu).toHaveBeenCalledWith(LIBRARY[0], { save: 0 });
   });
 
   it("le salon ne lit pas la racine Switch : la fiche de Tennis ne grise rien et ne conseille rien", async () => {
@@ -185,7 +186,7 @@ describe("« ma sauvegarde » dans la fiche réelle", () => {
     // « nouvelle partie » reste, au conditionnel : la page ne sait pas.
     expect(fiche).toContain(NOUVELLE_PARTIE.peutEtre);
     lancer();
-    expect(lancerJeu).toHaveBeenCalledWith(LIBRARY[0], 0);
+    expect(lancerJeu).toHaveBeenCalledWith(LIBRARY[0], { save: 0 });
   });
 
   it("le jumeau, la racine lue : « ma sauvegarde » se propose pour Tennis", async () => {
@@ -245,5 +246,96 @@ describe("« ma sauvegarde » dans la fiche réelle", () => {
     fireEvent.keyDown(document.getElementById("ficheJeu")!, { key: "Escape" });
     await ouvrir(1);
     expect(appels.filter((c) => c === "/api/me/sauvegardes").length).toBeGreaterThan(avant);
+  });
+});
+
+describe("tes sauvegardes numérotées dans la fiche réelle (sauvegardes multiples)", () => {
+  const radio = (id: string) =>
+    document.getElementById(`ficheJeu-${id}`) as HTMLInputElement | null;
+  const lignes = () =>
+    [...document.querySelectorAll<HTMLInputElement>("#ficheJeuChoix input[type=radio]")].map((r) =>
+      r.id.replace("ficheJeu-", ""),
+    );
+  /** Un salon nouveau : sans `numeros=1`, il ne rend que les n°1 (§3.1). */
+  const salonNouveau = (liste: readonly { numero: number }[]) => (adresse: URL) =>
+    reponse(
+      adresse.searchParams.get("numeros") === "1" ? liste : liste.filter((u) => u.numero === 1),
+    );
+
+  it("une ligne par sauvegarde, dans l'ordre du salon, et la choisie part avec son numéro", async () => {
+    const appels: URL[] = [];
+    servir((adresse) => {
+      appels.push(adresse);
+      return salonNouveau(NUMEROTEES)(adresse);
+    });
+    const lancerJeu = monter("alice@example.com");
+    await ouvrir(0);
+    // L'adresse lue porte `numeros=1`, et `strict=1`.
+    expect(appels.length).toBeGreaterThan(0);
+    for (const adresse of appels) {
+      expect(adresse.searchParams.get("numeros")).toBe("1");
+      expect(adresse.searchParams.get("strict")).toBe("1");
+    }
+    expect(lignes()).toEqual(["0", "2-3", "2"]);
+    expect(radio("0")?.closest("label")?.textContent).toContain(MES_SAUVEGARDES.enPlus);
+    expect(radio("2-3")?.closest("label")?.textContent).toContain("Run 100 %");
+    expect(radio("2")?.closest("label")?.textContent).toContain("Sauvegarde 1");
+    fireEvent.click(radio("2-3")!.closest("label")!);
+    lancer();
+    expect(lancerJeu).toHaveBeenLastCalledWith(LIBRARY[0], { save: 2, numero: 3 });
+    // Le jumeau : le n°1 part sans numéro.
+    fireEvent.click(radio("2")!.closest("label")!);
+    lancer();
+    expect(lancerJeu).toHaveBeenLastCalledWith(LIBRARY[0], { save: 2, numero: 1 });
+  });
+
+  it("un nom choisi est du texte, jamais du HTML", async () => {
+    const piege = "<b>x</b><img src=x onerror=alert(1)>";
+    servir(() => reponse([numerotee(TENNIS, 3, piege), numerotee(TENNIS, 1, null)]));
+    monter("alice@example.com");
+    await ouvrir(0);
+    const label = radio("2-3")!.closest("label")!;
+    expect(label.textContent).toContain(piege);
+    expect(document.querySelector("#ficheJeu b, #ficheJeu img[src='x']")).toBeNull();
+  });
+
+  it("au plafond, « nouvelle partie » est grisée et le curseur part sur la plus récente", async () => {
+    const cinq = [5, 4, 3, 2, 1].map((n) => numerotee(TENNIS, n, null));
+    servir(() => reponse(cinq));
+    const lancerJeu = monter("alice@example.com");
+    await ouvrir(0);
+    expect(lignes()).toEqual(["0", "2-5", "2-4", "2-3", "2-2", "2"]);
+    expect(radio("0")?.disabled).toBe(true);
+    expect(radio("0")?.closest("label")?.textContent).toContain(MES_SAUVEGARDES.plafond(5));
+    expect(radio("2-5")?.checked).toBe(true);
+    // Un clic sur la ligne grisée ne la coche pas, et « Lancer » reprend la
+    // plus récente.
+    fireEvent.click(radio("0")!.closest("label")!);
+    expect(radio("0")?.checked).toBe(false);
+    lancer();
+    expect(lancerJeu).toHaveBeenCalledWith(LIBRARY[0], { save: 2, numero: 5 });
+  });
+
+  it("le jumeau : à 4, « nouvelle partie » reste cochée d'office et part", async () => {
+    servir(() => reponse([4, 3, 2, 1].map((n) => numerotee(TENNIS, n, null))));
+    const lancerJeu = monter("alice@example.com");
+    await ouvrir(0);
+    expect(radio("0")?.disabled).toBe(false);
+    expect(radio("0")?.checked).toBe(true);
+    lancer();
+    expect(lancerJeu).toHaveBeenCalledWith(LIBRARY[0], { save: 0 });
+  });
+
+  it("face à un salon d'avant, la fiche de D83 : « ma sauvegarde », sans numéro", async () => {
+    // Un salon d'avant ignore `numeros` et rend sa liste sans numéro.
+    servir(() => reponse(emplacements));
+    const lancerJeu = monter("alice@example.com");
+    await ouvrir(0);
+    expect(lignes()).toEqual(["0", "2"]);
+    expect(mienne()?.closest("label")?.textContent).toContain("ma sauvegarde");
+    expect(radio("0")?.closest("label")?.textContent).toContain(NOUVELLE_PARTIE.gardee);
+    fireEvent.click(mienne()!.closest("label")!);
+    lancer();
+    expect(lancerJeu).toHaveBeenCalledWith(LIBRARY[0], { save: 2, numero: 1 });
   });
 });

@@ -55,6 +55,7 @@ from moteurs.socle.lancement import (
     dans_le_porteur,
     lancer_le_porteur,
     pad_command,
+    read_devices,
     retirer_le_porteur,
     room_held,
     run,
@@ -230,11 +231,7 @@ def serve(
         )
         started_helper = True
         deadline = time.monotonic() + 10
-        while not (pads / "devices.json").exists():
-            if time.monotonic() >= deadline:
-                raise RuntimeError("Virtual controllers did not start")
-            time.sleep(0.05)
-        devices = json.loads((pads / "devices.json").read_text())
+        devices = read_devices(pads, deadline)
         if len(devices) != 4:
             raise RuntimeError("Virtual controller helper did not create four devices")
         args = [

@@ -262,6 +262,9 @@ class MemeTexte(unittest.TestCase):
             # Le 7 décembre 2026: les manettes d'un moteur SDL débranchées par lien
             # (ADR D85), que la salle Xbox 360 en service demande par switch-room.py.
             "controller_devices",
+            # Le 8 décembre 2026: devices.json lu entier, après le renommage de
+            # l'aide des manettes (labo Switch, §10).
+            "read_devices",
             # Le 27 novembre 2026: la règle des relances de capture (CAP-7), le
             # `docker wait` du moteur (MACH-2), et les orphelins de la salle
             # arrêtés sous son verrou.

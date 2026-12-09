@@ -14,13 +14,14 @@ bibliothèque, qui ne veulent rien dire pour la salle d'à côté.
 """
 
 import httpx
-from anyio import Lock
+from anyio import Lock, create_task_group
 
 from nel3ab_control.api.controllers.rooms import RoomController
 from nel3ab_control.api.controllers.salles import SALLES, SalleInconnue, adresse, controle
 from nel3ab_control.demarrages import Demarrages
 from nel3ab_control.parties import Parties
 from nel3ab_control.settings import Settings
+from nel3ab_control.worker import tient_verrou
 
 
 class Salons:
@@ -102,6 +103,25 @@ class Salons:
         seconde, pour rien.
         """
         return sorted(self._par_numero.items())
+
+    async def salle_tenant_verrou(self, sauf: int, dev: int, ino: int) -> int | None:
+        """Interroge les workers sans réveiller les contrôleurs après un redémarrage."""
+        trouve = None
+
+        async def lire(numero: int, port: str) -> None:
+            nonlocal trouve
+            if await tient_verrou(port, dev, ino):
+                trouve = numero
+                groupe.cancel_scope.cancel()
+
+        async with create_task_group() as groupe:
+            for numero in SALLES:
+                if numero == sauf:
+                    continue
+                connue = self._par_numero.get(numero)
+                port = connue.settings.worker_control if connue is not None else controle(numero)
+                groupe.start_soon(lire, numero, port)
+        return trouve
 
     def verrou(self, empreinte: str) -> Lock:
         """Le verrou de cette personne, le même pour toutes les salles (contrats.md §3.4).

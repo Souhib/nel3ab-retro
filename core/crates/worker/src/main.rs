@@ -19,7 +19,7 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -1274,6 +1274,17 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
     let seated = Arc::clone(&server);
     let launching = Arc::clone(&server);
     let stopping_game = Arc::clone(&server);
+    // Le port privé ne prolonge pas la vie de la sauvegarde. Lorsque le
+    // worker la rend, le salon ne peut plus la retrouver dans cette salle.
+    let active_save = Arc::new(OnceLock::new());
+    let observed_save = Arc::clone(&active_save);
+    let publier = |held: nel3ab_emulator::personal::Personal| {
+        let held = Arc::new(held);
+        if let Some(identity) = held.lock_identity() {
+            let _ = active_save.set((identity, Arc::downgrade(&held)));
+        }
+        held
+    };
     nel3ab_transport::control::serve(
         settings.control_bind,
         Arc::clone(&owner),
@@ -1281,6 +1292,13 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
         Box::new(move || seated.seat_receipts()),
         Box::new(move |seat, claim, choice| launching.prepare_launch(seat, claim, choice)),
         Box::new(move |expected| stopping_game.request_stop(&expected)),
+        Box::new(move |dev, ino| {
+            // `upgrade` ferait potentiellement ranger la NAND par ce fil
+            // au lieu du fil qui attend la fin de Dolphin.
+            observed_save
+                .get()
+                .is_some_and(|(identity, held)| *identity == (dev, ino) && held.strong_count() != 0)
+        }),
     )?;
 
     // Le fil qui ferme une salle que plus personne ne touche.
@@ -1378,7 +1396,7 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
                 &settings.session_dir,
                 &rom_file,
             )? {
-                nel3ab_emulator::personal::Begun::Held(held) => Some(held),
+                nel3ab_emulator::personal::Begun::Held(held) => Some(publier(held)),
                 refused => {
                     say_why_not(&refused, save.choice);
                     nel3ab_emulator::playback::Playback::Idle.store(&settings.session_dir)?;
@@ -1493,7 +1511,7 @@ fn run(settings: &Settings, stopping: &Arc<std::sync::atomic::AtomicBool>) -> Re
         // Monté, l'emplacement se range quand il est rendu: déclaré avant la
         // session de Dolphin, il est rendu après l'arrêt de son conteneur.
         nel3ab_emulator::personal::mount(&settings.session_dir, &local, &mut held)?;
-        Some(held)
+        Some(publier(held))
     } else {
         None
     };

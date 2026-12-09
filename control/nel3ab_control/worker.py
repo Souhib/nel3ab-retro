@@ -1,17 +1,11 @@
-"""Ce que le plan de contrôle dit au worker, et ce qu'il lui demande.
+"""Les ordres et les questions du salon au worker.
 
-Deux messages. Le premier DIT quelle place a le droit de changer de jeu. Le
-second DEMANDE si une place a ce droit maintenant, ce qui n'est pas la même
-question: le worker sait une chose que le plan de contrôle ne peut pas savoir,
-depuis quand le propriétaire n'a rien touché.
+Le salon lui donne le propriétaire et les choix du prochain lancement. Le
+worker répond selon l'état de sa salle, entre autres le droit de changer de
+jeu à cet instant et le verrou de la sauvegarde en cours.
 
-Les deux partent sur un port que le proxy ne relaie pas, donc que seul un
-processus de cette machine peut atteindre — c'est ce qui fait la différence entre
-une règle et une convention d'affichage.
-
-Une ligne de texte plutôt qu'une requête HTTP: deux messages, et une
-bibliothèque de plus pour les écrire serait une dépendance à tenir à jour pour
-trois mots.
+Chaque message tient sur une ligne de texte, sur le port local que le proxy
+ne relaie pas. Un navigateur ne peut pas envoyer ces ordres.
 """
 
 import re
@@ -121,6 +115,21 @@ async def may_decide(address: str, seat: int) -> bool | None:
     if said == b"yes":
         return True
     return False if said == b"no" else None
+
+
+async def tient_verrou(address: str, dev: int, ino: int) -> bool:
+    """Un oui entier sur le port privé confirme que ce worker tient le verrou."""
+    host, _, port = address.rpartition(":")
+    try:
+        with anyio.fail_after(2):
+            async with await anyio.connect_tcp(host or "127.0.0.1", int(port)) as stream:
+                await stream.send(f"save-lock {dev} {ino}\n".encode())
+                answer = b""
+                while b"\n" not in answer and len(answer) < 4:
+                    answer += await stream.receive(4 - len(answer))
+                return answer == b"yes\n"
+    except MUTE:
+        return False
 
 
 #: La plus longue clé qu'un nom de fichier Linux permet, en octets (`NAME_MAX`).

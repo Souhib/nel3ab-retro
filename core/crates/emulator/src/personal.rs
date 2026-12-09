@@ -16,13 +16,21 @@ pub const MOUNT: &str = "personal-save-mount";
 /// The guard outlives the emulator, so a second room cannot write the same save.
 #[derive(Debug)]
 pub struct Personal {
-    _held: crate::lock::Held,
+    held: crate::lock::Held,
     /// Persistent payload directory, independent of the numbered room.
     directory: PathBuf,
     /// Mounted into Dolphin's container ([`mount`]): a Wii game keeps its
     /// whole NAND in this folder, and what Dolphin rebuilds at each start is
     /// removed when the save is released ([`crate::nand::tidy`]).
     dolphin: bool,
+}
+
+impl Personal {
+    /// L'identité du fichier verrou que cet emplacement tient.
+    #[must_use]
+    pub fn lock_identity(&self) -> Option<(u64, u64)> {
+        self.held.identity()
+    }
 }
 
 /// Released: a save Dolphin played is tidied first, while its lock is still
@@ -161,7 +169,7 @@ pub fn begin(
         std::fs::create_dir_all(&directory)?;
     }
     Ok(Begun::Held(Personal {
-        _held: held,
+        held,
         directory,
         dolphin: false,
     }))

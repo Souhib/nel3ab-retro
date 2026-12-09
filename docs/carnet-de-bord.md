@@ -42103,6 +42103,69 @@ fiches de jeu et le menu dans Chrome sur une salle isolée, avec des
 sauvegardes jetables. L'accueil en production répond en HTTPS et la
 vérification des services passe.
 
+### 8 décembre 2026, retrouver la salle qui joue déjà après la mise en service
+
+Quand le salon redémarrait alors qu'une partie tournait, sa mémoire des
+lancements repartait de zéro. Le worker tenait toujours le verrou commun
+aux sauvegardes d'une même personne et d'un même jeu. Au deuxième lancement,
+le worker pouvait donc refuser, mais le salon avait déjà laissé la page
+partir vers le chargement.
+
+Le salon peut maintenant demander aux autres workers lequel tient ce verrou,
+même avant qu'une page de la première salle ne se reconnecte. La réponse
+nomme la salle dans le message déjà affiché par la page. L'essai passe par
+un vrai client Socket.IO et par les ports de contrôle de workers simulés.
+Il a d'abord échoué en envoyant le lancement à la deuxième salle. Avec le
+correctif, la page obtient le refus et aucun ordre ne part. Quand l'autre
+salle libère le verrou, le même fichier reste présent et le lancement passe.
+L'essai de salle utilise aussi le vrai worker et vérifie qu'il répond oui pour
+le verrou qu'il tient et non pour un autre inode.
+
+Le journal complet de LittleBigPlanet 2 (`BCES00850`) du labo précédent
+nomme l'instruction `TEXBEM` juste avant que le même fil RSX s'arrête.
+Le [code de RPCS3 26c0f450](https://github.com/RPCS3/rpcs3/blob/26c0f450/rpcs3/Emu/RSX/Program/Assembler/FPOpcodes.cpp#L142-L153)
+lève une exception à cet endroit. La capture n'explique pas pourquoi
+le décodeur a lu cette instruction. Le même moteur a démarré trois fois
+hors ligne avec les fichiers de jeu et caches partagés du premier labo.
+Le scénario initial, une reprise en ligne après récupération d'un
+conteneur orphelin, reste à reproduire. Le moteur garde sa configuration.
+
+Sur PS2, PS4, Xbox 360 et Switch 2, le vrai worker a lancé une première
+sauvegarde, créé la n°2, puis lancé de nouveau cette n°2. L'inspection du
+conteneur a retrouvé le dossier demandé à chaque fois et les données de
+l'autre emplacement ont gardé les mêmes empreintes. Sur PlayStation 3,
+trois départs hors ligne par jeu ont aussi vérifié le montage de la n°2
+pour LittleBigPlanet et LittleBigPlanet 3. Ces constats portent sur le
+choix de l'emplacement. Une partie sauvegardée et retrouvée se vérifie
+avec ce que le jeu affiche et écrit.
+
+Sur Xbox 360, Sonic a proposé de créer un fichier de partie sur la n°2,
+puis a accédé à son menu principal. À la réouverture de la n°2, le jeu a
+accédé au même menu sans demander de créer un fichier. Le journal de Xenia
+confirme l'ouverture de `SonicNextSaveData.bin`. La n°1 n'a pas reçu ce
+fichier. Le premier essai avait vérifié les montages avec une clé fictive
+que Xenia ne reconnaissait pas. Cette vérification a repris avec la clé
+attendue par le moteur, des profils jetables et des dossiers privés.
+
+Sur PS2, Budokai Tenkaichi 3 a affiché « Sauvegarde réussie » après avoir
+formaté la carte de la n°2. Le fichier de cette carte contient le
+répertoire du jeu et celui de la n°1 a gardé son empreinte. PCSX2 a rouvert
+cette même carte formatée et le jeu a retrouvé son écran titre. Sur PS4,
+Cuphead a écrit puis modifié `memory.dat` dans la n°2 en passant du menu
+des fichiers au début du jeu. Sur Switch 2, Zelda a atteint son titre,
+commencé une partie et écrit `account.sav` dans la NAND du jeu, dans la
+n°2. L'essai de reprise a retrouvé le titre et proposait « New Game ».
+
+Les reçus et images sont rangés dans
+`~/nel3ab-labo/sauvegardes-multiples/suite.oG2qpc`.
+
+Le 9 décembre, la porte locale entière est passée de 00h14m53 à 00h50m44
+UTC, avec 2 209 tests du salon et 186 étapes dans Chrome. Un premier
+`just check` pendant les labos avait échoué sur un essai du rythme des
+manettes. Le serveur avait mesuré 115,76 ms pour un silence demandé de
+120 ms. Le passage complet, lancé après la fermeture des salles de labo,
+a réussi cet essai aussi.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

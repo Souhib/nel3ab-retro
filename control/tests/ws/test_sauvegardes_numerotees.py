@@ -9,6 +9,7 @@ le worker aurait fait, et la seule preuve qu'un refus n'a rien envoyé.
 """
 
 import asyncio
+import fcntl
 import json
 import os
 import shlex
@@ -25,6 +26,7 @@ import uvicorn
 from anyio.abc import SocketAttribute, SocketStream
 
 from nel3ab_control.api.controllers.rooms import RoomController
+from nel3ab_control.api.controllers.salons import Salons
 from nel3ab_control.api.ws import handlers
 from nel3ab_control.app import create_app
 from nel3ab_control.personnes import dossier_personnel
@@ -49,6 +51,7 @@ class FauxWorker:
 
     places: list[str] = field(default_factory=lambda: ["-", "-", "-", "-"])
     lancements: list[str] = field(default_factory=list)
+    verrou: tuple[int, int] | None = None
     #: Combien de secondes il met à accepter un lancement: assez pour que deux
     #: lancements simultanés se croisent quand rien ne les sépare.
     delai: float = 0.0
@@ -64,6 +67,9 @@ class FauxWorker:
             ordre = ligne.decode().strip()
             if ordre == "seats":
                 await flux.send((" ".join(self.places) + "\n").encode())
+            elif ordre.startswith("save-lock "):
+                attendu = f"save-lock {self.verrou[0]} {self.verrou[1]}" if self.verrou else ""
+                await flux.send(b"yes\n" if ordre == attendu else b"no\n")
             elif ordre.startswith("decides"):
                 await flux.send(b"yes\n")
             elif ordre.startswith("launch"):
@@ -85,6 +91,7 @@ class Salon:
     salles: dict[int, RoomController]
     workers: dict[int, FauxWorker]
     jeux: list[dict]
+    redemarrer: Callable[[], Salons]
     #: Ce que `/roms` publie en plus des jeux: le jeu qui tourne (`current`),
     #: et les jalons du worker (`depuis_ms`, `moteur`), quand un essai les pose.
     roms: dict = field(default_factory=lambda: {"current": None})
@@ -134,8 +141,20 @@ async def salon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
         propres = settings.model_copy(update={"worker_control": f"127.0.0.1:{adresse}"})
         salles[numero] = RoomController(propres, client, numero, app.state.parties)
         app.state.salons.poser(numero, salles[numero])
+    adresses = {numero: salle.settings.worker_control for numero, salle in salles.items()}
+    monkeypatch.setattr(
+        "nel3ab_control.api.controllers.salons.controle",
+        lambda numero: adresses.get(numero, "127.0.0.1:1"),
+    )
+
+    def redemarrer() -> Salons:
+        # Le nouveau salon n'a ni la table ni le lancement. Les workers qui
+        # lui répondent, eux, n'ont pas bougé.
+        app.state.salons = Salons(settings, client, app.state.parties)
+        return app.state.salons
+
     try:
-        yield Salon(f"http://127.0.0.1:{port}", settings, salles, workers, jeux, roms)
+        yield Salon(f"http://127.0.0.1:{port}", settings, salles, workers, jeux, redemarrer, roms)
     finally:
         for ecoute, servie in ecoutes:
             servie.cancel()
@@ -473,6 +492,35 @@ async def test_la_meme_personne_ne_lance_pas_le_meme_jeu_dans_une_autre_salle(
         assert salon.workers[2].champs() == ["0", "0"]
     finally:
         await fermer(bo)
+
+
+async def test_apres_redemarrage_le_salon_retrouve_le_verrou_dans_une_salle_sans_page(
+    salon: Salon,
+) -> None:
+    premiere = sauvegarde(salon, ANA, 1)
+    sauvegarde(salon, ANA, 2)
+    verrou = premiere.parent / ".personal-locks" / premiere.name
+    verrou.parent.mkdir()
+    registre = salon.redemarrer()
+    assert registre.eveilles() == []
+    ana = await page(salon, 2, ANA, place=1)
+    try:
+        with verrou.open("wb") as fd:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            info = os.fstat(fd.fileno())
+            salon.workers[1].verrou = info.st_dev, info.st_ino
+            assert await lancer(ana, save=2, numero=2) == {
+                "error": handlers.DEJA_EN_JEU.format(n=1)
+            }
+            assert salon.workers[2].lancements == []
+            assert [n for n, _ in registre.eveilles()] == [2]
+        # Le fichier est encore là, mais aucune salle ne tient plus ce verrou.
+        assert verrou.is_file()
+        salon.workers[1].verrou = None
+        assert await lancer(ana, save=2, numero=2) == {"ok": True, "lance": True}
+        assert salon.workers[2].champs() == ["2-2"]
+    finally:
+        await fermer(ana)
 
 
 async def test_deux_lancements_simultanes_ne_prennent_pas_le_meme_numero(salon: Salon) -> None:

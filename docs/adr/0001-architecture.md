@@ -12828,3 +12828,25 @@ was rebuilt before the lobby restarted at 22:01:04 UTC. `deploy-check`
 passed and the deployed HTTPS endpoint answered 200. The same release
 worker served the new save cards in an isolated browser test with
 disposable saves. Production saves were observed without launching a game.
+
+#### D86, recovering a personal-save refusal after a lobby restart
+
+The worker holds the same file lock for all saves of one person and game.
+Restarting the lobby used to lose its in-memory launch record. Someone asking
+to play that game from a second room could get as far as the loading screen
+before the worker refused the duplicate. The lobby now reads the device and
+inode of that person's first-save lock and asks the other numbered rooms
+which worker holds it. The query goes through the worker's private control
+port and also reaches rooms whose players have yet to reconnect to the lobby.
+An old lock file is insufficient. The answer comes from the lock file
+descriptor still held by the worker. The control thread reads its identity
+without extending the life of the save or taking over Dolphin's cleanup.
+The browser uses the existing refusal message. The original launch record
+still covers the interval before the worker takes its lock.
+
+The regression starts a new lobby registry with the first room's worker still
+holding save 2, then tries to resume from the second room. It expects the
+first room's number and no launch order sent. Releasing the lock while
+leaving its file in place lets the second room resume. The new private query
+works after the worker upgrade. An old worker keeps the existing launch
+behavior and safety lock.

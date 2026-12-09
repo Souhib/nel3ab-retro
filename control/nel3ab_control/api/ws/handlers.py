@@ -11,6 +11,7 @@ ressemble à cet instant. Un contrôleur ne connaît qu'un tiers de la ligne.
 
 import json
 import logging
+import stat
 from collections.abc import Awaitable, Callable
 from contextlib import nullcontext, suppress
 from functools import wraps
@@ -980,6 +981,11 @@ async def deja_en_jeu(
     (`Lancement.personne`), et non celle du journal des parties: une page de
     banc lance sous l'identité du proxy sans rien y écrire, et le worker en
     prend pourtant le verrou (labo Switch du 8 décembre 2026, constat 1).
+
+    Si le salon a perdu ce lancement, le fichier du verrou identifie la
+    sauvegarde à demander aux workers sur leur port privé. Un fichier laissé
+    par une partie terminée ne suffit pas. Le worker compare le fichier qu'il
+    tient effectivement.
     """
     qui = empreinte(login)
     candidats = [
@@ -989,16 +995,26 @@ async def deja_en_jeu(
         and (lancement := rooms.tablee.lancement_actif()) is not None
         and lancement.personne == qui
     ]
-    if not candidats:
-        return None
 
     def lire() -> list[Path | None]:
         return [dossier_de(settings, jeu.console, jeu.cle) for _, jeu in candidats]
 
-    for (numero, _), dossier in zip(candidats, await to_thread.run_sync(lire), strict=True):
-        if dossier is not None and dossier == jeu:
-            return numero
-    return None
+    if candidats:
+        for (numero, _), dossier in zip(candidats, await to_thread.run_sync(lire), strict=True):
+            if dossier == jeu:
+                return numero
+
+    nom = dossier_personnel(login)
+    if nom is None:
+        return None
+    verrou = jeu / ".personal-locks" / nom
+    try:
+        info = await to_thread.run_sync(verrou.lstat)
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    return await salons.salle_tenant_verrou(salle, info.st_dev, info.st_ino)
 
 
 async def deja_en_jeu_par_cle(

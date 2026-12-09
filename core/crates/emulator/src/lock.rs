@@ -17,6 +17,7 @@
 
 use std::fs::File;
 use std::io;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -28,12 +29,14 @@ const LOCK: &str = "room.lock";
 /// Rien à appeler pour le rendre: la fermeture du fichier le relâche, y compris
 /// si le worker meurt sans passer par son arrêt propre.
 #[derive(Debug)]
-pub struct Held(
-    // Le fichier n'est jamais relu: c'est sa DURÉE DE VIE qui est le verrou, et
-    // le noyau le relâche à sa fermeture. `expect` plutôt qu'`allow` pour que
-    // l'avertissement revienne si un jour quelqu'un s'en sert vraiment.
-    #[expect(dead_code, reason = "tenu pour son Drop, jamais lu")] File,
-);
+pub struct Held(File);
+
+impl Held {
+    /// L'identité du fichier ouvert sur lequel le verrou est tenu.
+    pub(crate) fn identity(&self) -> Option<(u64, u64)> {
+        self.0.metadata().ok().map(|info| (info.dev(), info.ino()))
+    }
+}
 
 /// Prend le répertoire de session pour cette salle.
 ///

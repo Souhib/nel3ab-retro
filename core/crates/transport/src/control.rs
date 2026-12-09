@@ -25,6 +25,10 @@
 //! question, le plan de contrôle refusait de relayer « je change de jeu » venant
 //! de quelqu'un que le worker, lui, laissait décider — et tout le monde sauf
 //! celui qui avait cliqué regardait dix secondes de noir.
+//!
+//! `save-lock <dev> <ino>\n` permet au salon redémarré de retrouver la salle
+//! qui tient un verrou personnel. Le port répond seulement `yes` ou `no`.
+//! Le worker compare le fichier ouvert, dont le verrou survit au salon.
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{SocketAddr, TcpListener};
@@ -57,6 +61,13 @@ pub enum Order {
     MayDecide(PlayerSlot),
     /// Les quatre attributions actuelles, sans noms de personne.
     Seats,
+    /// Demande si ce worker tient le verrou de sauvegarde désigné sur l'hôte.
+    HoldsSaveLock {
+        /// Identifiant du système de fichiers.
+        dev: u64,
+        /// Inode du fichier verrou sur ce système de fichiers.
+        ino: u64,
+    },
     /// Fermer le jeu, après autorisation du chef par le plan de contrôle privé.
     Stop([String; 4]),
     /// Un lancement et ses quatre choix, remis ensemble au worker.
@@ -172,6 +183,19 @@ pub fn receipt(claim: u64) -> String {
 #[must_use]
 pub fn parse(line: &str) -> Option<Order> {
     let line = line.trim();
+    if let Some(rest) = line.strip_prefix("save-lock ") {
+        let (dev, ino) = rest.split_once(' ')?;
+        if [dev, ino]
+            .into_iter()
+            .any(|field| !field.bytes().all(|byte| byte.is_ascii_digit()))
+        {
+            return None;
+        }
+        return Some(Order::HoldsSaveLock {
+            dev: dev.parse().ok()?,
+            ino: ino.parse().ok()?,
+        });
+    }
     if let Some(rest) = line.strip_prefix("stop ") {
         let parts: Vec<_> = rest.split_whitespace().collect();
         let [a, b, c, d] = parts.as_slice() else {
@@ -319,6 +343,9 @@ pub type Launcher = Box<dyn Fn(PlayerSlot, &str, PreparedLaunch) -> bool + Send>
 /// Interroge la règle actuelle du worker.
 pub type Decider = Box<dyn Fn(PlayerSlot) -> bool + Send>;
 
+/// Interroge le verrou personnel tenu par ce worker.
+pub type SaveLockProbe = Box<dyn Fn(u64, u64) -> bool + Send>;
+
 /// Écoute les ordres du plan de contrôle jusqu'à l'arrêt du processus.
 ///
 /// # Errors
@@ -330,6 +357,7 @@ pub fn serve(
     seats: Box<dyn Fn() -> [String; 4] + Send>,
     launch: Launcher,
     stop: Box<dyn Fn([String; 4]) -> bool + Send>,
+    save_lock: SaveLockProbe,
 ) -> Result<JoinHandle<()>, TransportError> {
     let listener =
         TcpListener::bind(address).map_err(|source| TransportError::Bind { address, source })?;
@@ -411,6 +439,9 @@ pub fn serve(
                                 }
                             }
                             Order::Seats => format!("{}\n", seats().join(" ")),
+                            Order::HoldsSaveLock { dev, ino } => {
+                                if save_lock(dev, ino) { "yes\n" } else { "no\n" }.to_owned()
+                            }
                         },
                     );
                 let _ = stream.write_all(answer.as_bytes());
@@ -487,10 +518,14 @@ mod tests {
             Box::new(move || seated.seat_receipts()),
             Box::new(move |seat, claim, choice| launching.prepare_launch(seat, claim, choice)),
             Box::new(move |expected| stopping.request_stop(&expected)),
+            Box::new(|dev, ino| (dev, ino) == (42, 71)),
         )
         .unwrap();
         let receipts = server.seat_receipts();
         assert_eq!(ask(address, "seats\n"), Some(receipts.join(" ")));
+        assert_eq!(ask(address, "save-lock 42 71\n"), Some("yes".into()));
+        assert_eq!(ask(address, "save-lock 42 72\n"), Some("no".into()));
+        assert_eq!(ask(address, "save-lock +42 71\n"), Some("no".into()));
         assert_eq!(ask(address, "stop - - - -\n"), Some("no".into()));
         assert!(!server.stop_requested());
         assert_eq!(
@@ -778,6 +813,7 @@ mod tests {
                 true
             }),
             Box::new(|_| false),
+            Box::new(|_, _| false),
         )
         .unwrap();
         (address, received)
@@ -978,6 +1014,7 @@ mod tests {
             Box::new(|| std::array::from_fn(|_| "-".to_owned())),
             Box::new(|_, _, _| false),
             Box::new(|_| false),
+            Box::new(|_, _| false),
         )
         .unwrap();
         address
@@ -1119,6 +1156,7 @@ mod tests {
             Box::new(|| std::array::from_fn(|_| "-".to_owned())),
             Box::new(|_, _, _| false),
             Box::new(|_| false),
+            Box::new(|_, _| false),
         )
         .unwrap();
 

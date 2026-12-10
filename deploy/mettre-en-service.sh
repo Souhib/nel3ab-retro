@@ -40,6 +40,7 @@ install -m 644 deploy/nel3ab-control.service /etc/systemd/system/nel3ab-control.
 # fermeture, la suivante démarre avec celle-ci (dossier et réglage Xbox 360
 # depuis le 21 novembre 2026).
 install -m 644 deploy/nel3ab-worker@.service /etc/systemd/system/nel3ab-worker@.service
+install -m 644 deploy/nel3ab-sante.{service,timer} /etc/systemd/system/
 systemctl daemon-reload
 
 echo "3. Le salon s'importe avec l'interpréteur que systemd va lancer"
@@ -50,6 +51,7 @@ sudo -u "$proprietaire" bash deploy/salon-importable.sh
 
 echo "4. Salon, boîte noire et Caddy redémarrés"
 systemctl restart nel3ab-control nel3ab-boite-noire nel3ab-caddy
+systemctl enable --now nel3ab-sante.timer
 
 echo "5. Les anciennes portes .ts.net renvoient vers nel3ab.app"
 tailscale serve --https=8443 off >/dev/null 2>&1 || true

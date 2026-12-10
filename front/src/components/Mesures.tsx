@@ -73,14 +73,23 @@ function useTrajet(lire: LireTrajet): Trajet {
  * cadence gardait sa dernière valeur, « 60 images peintes par seconde » à
  * côté d'une image figée (relecture du 24 novembre 2026). Une fenêtre sans
  * image compte zéro : un nombre d'événements, pas une valeur de repli. */
-function useCadence(video: VideoStats, horloge: () => number): number | null {
+function useCadence(video: VideoStats | null, horloge: () => number): number | null {
   const avant = useRef<Releve | null>(null);
   const [dite, setDite] = useState<number | null>(null);
   useEffect(() => {
+    if (video === null) {
+      avant.current = null;
+      setDite(null);
+      return;
+    }
     const maintenant = { a: horloge(), peintes: video.painted };
+    if (avant.current === null || maintenant.peintes < avant.current.peintes) {
+      avant.current = maintenant;
+      setDite(null);
+      return;
+    }
     const lue = cadence(avant.current, maintenant);
-    if (avant.current === null) avant.current = maintenant;
-    else if (lue !== null) {
+    if (lue !== null) {
       avant.current = maintenant;
       setDite(lue);
     }
@@ -89,6 +98,54 @@ function useCadence(video: VideoStats, horloge: () => number): number | null {
 }
 
 const parDefaut = () => Date.now();
+
+/** Le bouton de la colonne. Les instantanés existants donnent les deux chiffres. */
+export function IndicateursRapides({
+  visibles,
+  onBasculer,
+  video,
+  allerRetourMs,
+  horloge = parDefaut,
+}: {
+  visibles: boolean;
+  onBasculer: () => void;
+  video: VideoStats | null;
+  allerRetourMs: number | null;
+  horloge?: () => number;
+}) {
+  const fps = useCadence(visibles ? video : null, horloge);
+  const latence = allerRetourMs === null ? null : Math.round(allerRetourMs);
+  const precisions = [
+    fps === null ? `${MESURES.peintesSans} (${MESURES.pasEncore})` : MESURES.peintes(fps),
+    latence === null
+      ? `${MESURES.allerRetourSans} (${MESURES.pasEncore})`
+      : MESURES.allerRetour(latence),
+  ].join(". ");
+  return (
+    <button
+      type="button"
+      id="indicateursRapides"
+      data-rend-le-jeu=""
+      className="n3-coin-ligne n3-coin-indicateurs"
+      aria-label={MESURES.indicateurs}
+      aria-pressed={visibles}
+      aria-describedby={visibles ? "valeursIndicateurs" : undefined}
+      title={visibles ? precisions : undefined}
+      onClick={onBasculer}
+    >
+      {/* Le clic atteint le gestionnaire de focus du document après React.
+          L'élément visé doit rester attaché au bouton quand les chiffres paraissent. */}
+      <span aria-hidden="true" className={visibles ? "tabular-nums font-medium" : undefined}>
+        {visibles ? `${MESURES.fps(fps)} · ${MESURES.latence(latence)}` : MESURES.indicateurs}
+      </span>
+      {visibles ? (
+        <span id="valeursIndicateurs" className="sr-only">
+          {precisions}
+        </span>
+      ) : null}
+    </button>
+  );
+}
 
 export function Mesures({
   video,

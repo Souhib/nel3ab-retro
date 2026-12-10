@@ -96,6 +96,23 @@ export const themeLabel = (theme: Theme): string =>
 export type Mode = "normal" | "details";
 
 const MODE = "nel3ab:mode";
+const INDICATEURS = "nel3ab:indicateurs";
+
+export function storedIndicateurs(): boolean {
+  try {
+    return localStorage.getItem(INDICATEURS) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function rememberIndicateurs(visibles: boolean): void {
+  try {
+    localStorage.setItem(INDICATEURS, visibles ? "1" : "0");
+  } catch {
+    /* navigation privée */
+  }
+}
 
 export function storedMode(): Mode {
   try {

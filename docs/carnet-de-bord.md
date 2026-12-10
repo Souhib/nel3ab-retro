@@ -45331,3 +45331,21 @@ ainsi donne un temps plus court que la première lecture, à froid.
 écritures d'une même lettre à une seule ; elle ramène en plus des variantes
 d'affichage à leur forme simple, par exemple un chiffre pleine chasse
 (« ４ ») à « 4 » ou une espace insécable à une espace.
+
+### 10 décembre 2026, FPS, latence et surveillance du salon
+
+Le bouton « FPS et latence », à côté de l’état de la liaison, donne la cadence
+d'affichage du navigateur et le temps d'un aller-retour réseau. Il reprend les
+mesures déjà calculées. Le navigateur peut afficher 0 FPS pendant une image
+figée. Tant qu'une mesure manque, il montre un tiret. Il garde le choix pour
+les prochaines visites. Le banc Chrome a vérifié l'activation, la mesure,
+l'image figée et la désactivation.
+
+La boîte noire enregistre déjà les parties et les compteurs de la machine.
+Une autre unité vérifie chaque minute si le catalogue répond des deux côtés
+de la porte HTTPS, si une salle ouverte répond au salon, s'il reste de la
+place pour enregistrer, si la boîte noire écrit et si la dernière copie NAS
+est récente et complète. Elle note la confirmation d'un défaut au second
+passage et son retour à la normale. Sur lgf au repos, cinq passages ont pris
+131 à 141 ms, dont environ 112 ms pour demander l'état des salles au salon.
+Les détails et les commandes de lecture sont dans [Surveillance](surveillance.md).

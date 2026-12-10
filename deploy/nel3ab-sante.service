@@ -1,0 +1,18 @@
+[Unit]
+Description=nel3ab vérifie le salon, les salles et les sauvegardes
+After=network-online.target nel3ab-control.service nel3ab-caddy.service
+
+[Service]
+Type=oneshot
+User=souhib
+WorkingDirectory=/home/souhib/nel3ab-retro/control
+ExecStart=/usr/bin/python3 -m nel3ab_control.sante
+StateDirectory=nel3ab-sante
+StateDirectoryMode=0750
+# Trois requêtes, chacune bornée à 3 s, plus l'écriture locale du rapport.
+TimeoutStartSec=20s
+ProtectSystem=strict
+ProtectHome=read-only
+NoNewPrivileges=yes
+PrivateTmp=yes
+Nice=10

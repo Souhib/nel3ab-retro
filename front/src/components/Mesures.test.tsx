@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { IMAGE, MESURES } from "../lib/mots";
 import type { Liaison } from "../media/liaison";
 import { VideoStream, type VideoStats } from "../media/video";
-import { Mesures, type LireTrajet, type Trajet } from "./Mesures";
+import { IndicateursRapides, Mesures, type LireTrajet, type Trajet } from "./Mesures";
 
 const sample = (extra: Partial<VideoStats> = {}): VideoStats => ({
   ...new VideoStream(document.createElement("canvas"), (p) => p).stats(),
@@ -149,5 +149,49 @@ describe("le trajet et l'image", () => {
     const pli = screen.getByText(MESURES.technique).closest("details");
     expect(pli).not.toHaveAttribute("open");
     expect(pli).toHaveTextContent("pli");
+  });
+});
+
+describe("les indicateurs rapides", () => {
+  it("affiche les mesures sur demande et les retire au second clic", () => {
+    let t = 10_000;
+    const regarder = vi.fn();
+    const props = { horloge: () => t, onBasculer: regarder };
+    const vue = (visibles: boolean, painted: number, allerRetourMs: number | null) => (
+      <IndicateursRapides
+        {...props}
+        visibles={visibles}
+        video={sample({ painted })}
+        allerRetourMs={allerRetourMs}
+      />
+    );
+    const rendu = render(vue(false, 500, 19.8));
+    const bouton = screen.getByRole("button", { name: MESURES.indicateurs });
+    expect(bouton).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByText(/20 ms/)).toBeNull();
+
+    fireEvent.click(bouton);
+    expect(regarder).toHaveBeenCalledTimes(1);
+    rendu.rerender(vue(true, 500, null));
+    expect(bouton).toHaveAttribute("aria-pressed", "true");
+    expect(bouton).toHaveTextContent("– FPS · – ms");
+
+    t += 1_000;
+    rendu.rerender(vue(true, 550, 19.8));
+    expect(bouton).toHaveAccessibleDescription(
+      "50 images peintes par seconde. 20 ms d'aller-retour de la liaison",
+    );
+    expect(bouton).toHaveTextContent("50 FPS · 20 ms");
+
+    t += 1_000;
+    rendu.rerender(vue(true, 550, null));
+    expect(bouton).toHaveTextContent("0 FPS · – ms");
+
+    fireEvent.click(bouton);
+    expect(regarder).toHaveBeenCalledTimes(2);
+    rendu.rerender(vue(false, 550, null));
+    expect(bouton).toHaveTextContent(MESURES.indicateurs);
+    expect(bouton).not.toHaveAttribute("aria-describedby");
+    expect(bouton).not.toHaveTextContent("0 FPS");
   });
 });

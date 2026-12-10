@@ -12,7 +12,7 @@
  * mascotte (`data-hote="coin"`) est trouvé par l'arbitre des scènes du cadre
  * (`useArbitre`, K10) ; rien n'y joue tant qu'aucune scène n'est demandée.
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { COLONNE, MASCOTTE } from "../lib/mots";
 import { poserMascotte } from "../mascotte";
@@ -30,12 +30,14 @@ export function Coin({
   mesures,
   onMesures,
   ligne,
+  indicateurs,
 }: {
   /** Les mesures sont ouvertes dans la colonne. */
   mesures: boolean;
   onMesures: () => void;
   /** La ligne d'état ; vide quand une fiche d'état parle. */
   ligne?: string;
+  indicateurs?: ReactNode;
 }) {
   const maison = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -43,27 +45,30 @@ export function Coin({
   }, []);
   return (
     <div id="coin" className="n3-coin">
-      <button
-        type="button"
-        id="mesures"
-        // Un clic de souris rend le clavier au jeu (`lib/focus-jeu`).
-        data-rend-le-jeu=""
-        // Il déplie les mesures (`#stats`) à la place des rangs : un bouton qui
-        // ouvre, pas un interrupteur (plan personnes, mesures 0).
-        aria-expanded={mesures}
-        aria-controls={mesures ? "stats" : undefined}
-        onClick={onMesures}
-        className="n3-coin-ligne"
-      >
-        <IconeRang nom="horloge" />
-        <span className="flex-1 truncate">{ligne ?? COLONNE.mesures}</span>
-        {/* L'état en clair ne dit pas ce que la ligne ouvre : son nom le dit,
-            et une ligne tue (`ligne=""`) garde un nom. */}
-        {ligne === undefined ? null : (
-          <span className="sr-only">{ligne ? ` : ${COLONNE.mesures}` : COLONNE.mesures}</span>
-        )}
-        {mesures ? <span className="text-faint">{COLONNE.revenir}</span> : null}
-      </button>
+      <div className="flex items-stretch gap-1">
+        <button
+          type="button"
+          id="mesures"
+          // Un clic de souris rend le clavier au jeu (`lib/focus-jeu`).
+          data-rend-le-jeu=""
+          // Il déplie les mesures (`#stats`) à la place des rangs : un bouton qui
+          // ouvre, pas un interrupteur (plan personnes, mesures 0).
+          aria-expanded={mesures}
+          aria-controls={mesures ? "stats" : undefined}
+          onClick={onMesures}
+          className="n3-coin-ligne min-w-0 flex-1"
+        >
+          <IconeRang nom="horloge" />
+          <span className="flex-1 truncate">{ligne ?? COLONNE.mesures}</span>
+          {/* L'état en clair ne dit pas ce que la ligne ouvre : son nom le dit,
+              et une ligne tue (`ligne=""`) garde un nom. */}
+          {ligne === undefined ? null : (
+            <span className="sr-only">{ligne ? ` : ${COLONNE.mesures}` : COLONNE.mesures}</span>
+          )}
+          {mesures ? <span className="text-faint">{COLONNE.revenir}</span> : null}
+        </button>
+        {indicateurs}
+      </div>
       {/* Le logo dit le nom du site, comme celui de l'en-tête avant lui ; ce
           qu'Aïn y peint reste muet (`role="img"`), sans prendre le focus. */}
       <div

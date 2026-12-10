@@ -111,7 +111,7 @@ import { Places } from "./components/Places";
 import { CartePlace } from "./components/CartePlace";
 import { DemandeRecue, type DemandeEnCours } from "./components/DemandeRecue";
 import { IlsRegardent } from "./components/IlsRegardent";
-import { Mesures } from "./components/Mesures";
+import { IndicateursRapides, Mesures } from "./components/Mesures";
 import { ligneDeLaLiaison } from "./lib/mesures";
 import { SuiviPlaces } from "./components/SuiviPlaces";
 import { encreDuJoueur } from "./lib/etiquette";
@@ -133,8 +133,10 @@ import {
 import { forgetName, rememberedName } from "./lib/name";
 import {
   applyTheme,
+  rememberIndicateurs,
   rememberMode,
   rememberTheme,
+  storedIndicateurs,
   storedMode,
   looksLikeAPhone,
   rememberTouch,
@@ -777,6 +779,7 @@ function Room({
   /** Ce que la colonne montre. Retenu, parce que quelqu'un qui veut les mesures
    * les veut encore au prochain chargement. */
   const [mode, setMode] = useState(storedMode);
+  const [indicateurs, setIndicateurs] = useState(storedIndicateurs);
   /** Comment l'image est posée à l'écran. Séparé du format transporté: le
    * premier se choisit sur le débit qu'on a, le second sur ce qu'on aime voir. */
   const [fit, setFit] = useState(storedFit);
@@ -793,6 +796,7 @@ function Room({
   useEffect(() => rememberTouch(touchPref), [touchPref]);
   useEffect(() => retenirVibration(vibration), [vibration]);
   useEffect(() => rememberMode(mode), [mode]);
+  useEffect(() => rememberIndicateurs(indicateurs), [indicateurs]);
   /** Le jeu demandé et l'image peinte au moment où on l'a demandé.
    *
    * Deux choses parce que la fin du chargement se reconnaît à une IMAGE, pas à
@@ -2941,6 +2945,16 @@ function Room({
         <Coin
           mesures={mode === "details"}
           onMesures={() => setMode(mode === "details" ? "normal" : "details")}
+          indicateurs={
+            room?.game && !idle && !salleFermee ? (
+              <IndicateursRapides
+                visibles={indicateurs}
+                onBasculer={() => setIndicateurs((visibles) => !visibles)}
+                video={liaison.etat === "cachee" ? null : (shot?.video ?? null)}
+                allerRetourMs={shot?.input.roundTripMs ?? null}
+              />
+            ) : null
+          }
           // L'état de la liaison en clair (chantier personnes).
           // Elle se tait quand une fiche dit déjà l'état (`ligneCoin`).
           ligne={

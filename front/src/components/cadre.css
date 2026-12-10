@@ -145,6 +145,17 @@
 .n3-coin-ligne[aria-pressed="true"] {
   color: var(--encre);
 }
+.n3-coin-indicateurs {
+  flex-shrink: 0;
+  border-inline-start: 1px solid var(--filet);
+  padding-inline-start: 0.5rem;
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .n3-coin-indicateurs {
+    min-height: 2.75rem;
+  }
+}
 .n3-coin-scene {
   position: relative;
   overflow: hidden;

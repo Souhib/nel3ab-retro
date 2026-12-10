@@ -586,6 +586,9 @@ export const REGARDENT = {
  * sous le pli des mesures techniques. */
 export const MESURES = {
   titre: "Ta liaison",
+  indicateurs: "FPS et latence",
+  fps: (n: number | null) => `${n ?? "–"} FPS`,
+  latence: (ms: number | null) => `${ms ?? "–"} ms`,
   /** La ligne du coin et « Ta liaison », quand rien ne manque. */
   toutArrive: "Tout arrive",
   saute: "L'image saute",

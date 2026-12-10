@@ -3,7 +3,9 @@ import {
   CLE_DE_LA_COQUE,
   THEMES,
   applyTheme,
+  rememberIndicateurs,
   rememberTheme,
+  storedIndicateurs,
   oublierManetteSeule,
   showsTouchPad,
   storedTheme,
@@ -37,6 +39,14 @@ describe("la forme du menu, retirée (M1)", () => {
 
 describe("le choix retenu", () => {
   beforeEach(() => localStorage.clear());
+
+  it("retient le choix des indicateurs de la salle", () => {
+    expect(storedIndicateurs()).toBe(false);
+    rememberIndicateurs(true);
+    expect(storedIndicateurs()).toBe(true);
+    rememberIndicateurs(false);
+    expect(storedIndicateurs()).toBe(false);
+  });
 
   it("applique la même règle aux ambiances", () => {
     localStorage.setItem("nel3ab:theme", "une ambiance qui n'existe pas");

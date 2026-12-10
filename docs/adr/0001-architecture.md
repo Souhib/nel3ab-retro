@@ -12850,3 +12850,23 @@ first room's number and no launch order sent. Releasing the lock while
 leaving its file in place lets the second room resume. The new private query
 works after the worker upgrade. An old worker keeps the existing launch
 behavior and safety lock.
+
+### D87: A quick FPS and latency toggle, and a separate service health probe, 2026-12-10
+
+The room column offers « FPS et latence » beside the link status during a game. The switch is off on
+first use and remembers the choice in the browser. The numbers reuse the
+existing half-second media snapshots and the cadence calculation from
+« Ta liaison ». FPS counts canvas paints over at least one second. Latency is
+the network round trip to the worker, measured on the input socket. A missing
+measurement is a dash. A full measurement window with zero paints shows zero
+FPS. The numbers live in the column, outside the picture.
+
+The black box already records gameplay and machine activity. A separate
+systemd timer checks that the catalogue responds locally and through HTTPS,
+that open rooms answer the lobby, that the ROM and save filesystems have
+space, that the black box still writes, and that the NAS backup has a recent
+successful receipt. It persists only its latest report and journals confirmed
+failures, changes of cause and recoveries. Two failed readings avoid an alert
+during a normal restart. It runs once a minute without starting a room or
+touching its files. Five live readings on lgf at rest took 131–141 ms elapsed
+on 2026-12-10. See [surveillance](../surveillance.md) for what each check proves.

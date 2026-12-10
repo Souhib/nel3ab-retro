@@ -499,6 +499,52 @@ async function mesurerSaut(mutant) {
 }
 
 const ETAPES = {
+  async "indicateurs-rapides"() {
+    const page = await nouvelle(PC, { "nel3ab:indicateurs": "0" });
+    try {
+      await entrer(page);
+      const ligne = "#side #indicateursRapides";
+      if (!(await page.$(ligne))) throw new Defaut("le bouton FPS et latence manque dans la colonne");
+      if ((await page.$eval(ligne, (b) => b.getAttribute("aria-pressed"))) !== "false")
+        throw new Defaut("les indicateurs devraient être désactivés au départ");
+      await page.click(ligne);
+      if ((await page.evaluate(() => document.activeElement?.id)) !== "zone-jeu")
+        throw new Defaut("le clic sur les indicateurs garde le clavier hors du jeu");
+      const lecture = await page.waitForFunction(
+        (sel) => {
+          const b = document.querySelector(sel);
+          return b?.getAttribute("aria-pressed") === "true" &&
+            /[1-9][0-9]* FPS · [0-9]+ ms/.test(b.textContent);
+        },
+        { timeout: 5000 },
+        ligne,
+      ).catch(() => null);
+      if (!lecture) throw new Defaut("les images affichées et l’aller-retour ne se lisent pas ensemble");
+      if ((await page.evaluate(() => localStorage.getItem("nel3ab:indicateurs"))) !== "1")
+        throw new Defaut("l’affichage des indicateurs n’est pas mémorisé");
+      await capture(page, "indicateurs-rapides");
+      banc.regler({ video: "freeze" });
+      const fige = await page.waitForFunction(
+        (sel) => /^0 FPS/.test(document.querySelector(`${sel} span[aria-hidden]`)?.textContent ?? ""),
+        { timeout: 5000 },
+        ligne,
+      ).catch(() => null);
+      if (!fige) throw new Defaut("les FPS ne retombent pas à zéro quand l’image se fige");
+      await page.focus(ligne);
+      await page.keyboard.press("Enter");
+      const eteint = await page.$eval(ligne, (b) =>
+        b.getAttribute("aria-pressed") === "false" &&
+        !b.querySelector("#valeursIndicateurs") &&
+        localStorage.getItem("nel3ab:indicateurs") === "0",
+      );
+      if (!eteint) throw new Defaut("la désactivation au clavier ne retire pas les valeurs");
+      if ((await page.evaluate(() => document.activeElement?.id)) !== "indicateursRapides")
+        throw new Defaut("la désactivation au clavier quitte le bouton");
+    } finally {
+      await page.close();
+    }
+  },
+
   /** Le 26 novembre 2026, à 0 % la salle jouait encore. La page tenait deux
    * sessions depuis qu'elle avait quitté « manette seule » : l'ancienne avait
    * rouvert son image et son son, et le volume ne réglait que la nouvelle.
@@ -3133,6 +3179,7 @@ async function colonneStableEn(fit) {
  * lance, y compris quand elle mesure aussi un téléphone à côté du bureau.
  * « tenu » : son sujet est le téléphone ou la tablette, hors de la porte. */
 const SORTES = {
+  "indicateurs-rapides": "bureau",
   "sourdine-une-session": "bureau",
   "sourdine-deux-onglets": "bureau",
   "colonne-tiree": "bureau",

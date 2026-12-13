@@ -12853,7 +12853,8 @@ behavior and safety lock.
 
 ### D87: A quick FPS and latency toggle, and a separate service health probe, 2026-12-10
 
-The room column offers « FPS et latence » beside the link status during a game. The switch is off on
+Since 2026-12-13, the room column offers « FPS et latence » in its main
+controls, next to the clip button during a game. The switch is off on
 first use and remembers the choice in the browser. The numbers reuse the
 existing half-second media snapshots and the cadence calculation from
 « Ta liaison ». FPS counts canvas paints over at least one second. Latency is

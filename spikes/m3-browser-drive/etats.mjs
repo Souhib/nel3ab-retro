@@ -503,8 +503,18 @@ const ETAPES = {
     const page = await nouvelle(PC, { "nel3ab:indicateurs": "0" });
     try {
       await entrer(page);
-      const ligne = "#side #indicateursRapides";
-      if (!(await page.$(ligne))) throw new Defaut("le bouton FPS et latence manque dans la colonne");
+      const ligne = '#side > nav > [data-rang="indicateurs"] > #indicateursRapides';
+      if (!(await page.$(ligne)))
+        throw new Defaut("le bouton FPS et latence manque dans les commandes principales");
+      const aCoteDuClip = await page.$eval(ligne, (b) => {
+        const rang = b.parentElement;
+        const clip = rang.previousElementSibling;
+        return clip?.getAttribute("data-rang") === "garder" &&
+          Math.abs(clip.getBoundingClientRect().top - rang.getBoundingClientRect().top) < 1;
+      });
+      if (!aCoteDuClip) throw new Defaut("les indicateurs devraient partager la ligne du clip");
+      if ((await page.$$("#side #indicateursRapides")).length !== 1)
+        throw new Defaut("le bouton FPS et latence apparaît plusieurs fois dans la colonne");
       if ((await page.$eval(ligne, (b) => b.getAttribute("aria-pressed"))) !== "false")
         throw new Defaut("les indicateurs devraient être désactivés au départ");
       await page.click(ligne);
@@ -514,6 +524,7 @@ const ETAPES = {
         (sel) => {
           const b = document.querySelector(sel);
           return b?.getAttribute("aria-pressed") === "true" &&
+            b.textContent.includes("FPS et latence") &&
             /[1-9][0-9]* FPS · [0-9]+ ms/.test(b.textContent);
         },
         { timeout: 5000 },

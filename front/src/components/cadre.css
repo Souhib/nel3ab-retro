@@ -25,6 +25,21 @@
   color: var(--encre);
 }
 
+.n3-rangs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.n3-rangs > [data-rang] {
+  grid-column: 1 / -1;
+}
+/* Les deux commandes tiennent sur la même ligne pour garder le menu du jeu
+   au-dessus du pied de la colonne à 1440 × 900 (focus-navigateur). */
+.n3-rangs > [data-rang="garder"]:has(+ [data-rang="indicateurs"]),
+.n3-rangs > [data-rang="indicateurs"] {
+  grid-column: auto;
+}
+
 /* Un rang : une ligne nommée en clair, avec un filet, 44 px au doigt. */
 .n3-rang {
   display: flex;
@@ -46,6 +61,13 @@
 .n3-rang:hover {
   border-color: var(--trait);
   color: var(--encre);
+}
+.n3-rang-indicateurs {
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 0;
+  line-height: 1.2;
 }
 /* 44 px au doigt pour chaque cible de la colonne et du coin. */
 @media (pointer: coarse) {
@@ -141,20 +163,8 @@
   color: var(--legende);
   text-align: left;
 }
-.n3-coin-ligne:hover,
-.n3-coin-ligne[aria-pressed="true"] {
+.n3-coin-ligne:hover {
   color: var(--encre);
-}
-.n3-coin-indicateurs {
-  flex-shrink: 0;
-  border-inline-start: 1px solid var(--filet);
-  padding-inline-start: 0.5rem;
-  white-space: nowrap;
-}
-@media (pointer: coarse) {
-  .n3-coin-indicateurs {
-    min-height: 2.75rem;
-  }
 }
 .n3-coin-scene {
   position: relative;

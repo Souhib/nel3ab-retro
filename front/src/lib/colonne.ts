@@ -21,6 +21,7 @@
  *   novembre 2026) ;
  * - son : un jeu tourne ;
  * - garder : les 45 dernières secondes, sous le son, un jeu tourne ;
+ * - indicateurs : les FPS et la latence, à côté du clip pendant une partie ;
  * - menu : partout sauf une salle fermée, au repos compris (K23 : le
  *   rayonnage se pose sur l'écran éteint, « Menu du jeu » reste ici) ; pas
  *   pour un spectateur, à qui Échap ouvre quand même le menu ;
@@ -42,6 +43,7 @@ export const RANGS = [
   "reglage",
   "son",
   "garder",
+  "indicateurs",
   "menu",
   "touches",
   "manette",
@@ -69,6 +71,7 @@ export function rangsDeLaColonne(e: {
   const rangs: Rang[] = [];
   if (joue && e.etat !== "fermee") rangs.push("reglage");
   if (jeu) rangs.push("son", "garder");
+  if (jeu && e.partie) rangs.push("indicateurs");
   if (joue && e.etat !== "fermee") rangs.push("menu");
   if (joue && jeu) {
     if (e.appareil === "clavier") rangs.push("touches");

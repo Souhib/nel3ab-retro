@@ -248,7 +248,7 @@ export function Colonne({
       {personnes}
       {panneau}
       {vue ?? (
-        <nav aria-label={COLONNE.rangs} className="flex flex-col gap-2">
+        <nav aria-label={COLONNE.rangs} className="n3-rangs">
           {rangs.map((rang) =>
             contenus[rang] ? (
               <div key={rang} data-rang={rang} className="flex">

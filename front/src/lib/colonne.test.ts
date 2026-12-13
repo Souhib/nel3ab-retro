@@ -18,6 +18,7 @@ describe("les rangs de la colonne", () => {
       "reglage",
       "son",
       "garder",
+      "indicateurs",
       "menu",
       "touches",
       "agrandir",
@@ -61,7 +62,7 @@ describe("les rangs de la colonne", () => {
     "n'offre ni son, ni clip, ni agrandir sans image ni partie (« %s »)",
     (etat) => {
       const rangs = rangsDeLaColonne({ ...base, etat, partie: false });
-      for (const absent of ["son", "garder", "agrandir", "touches"] as const) {
+      for (const absent of ["son", "garder", "indicateurs", "agrandir", "touches"] as const) {
         expect(rangs).not.toContain(absent);
       }
     },
@@ -108,7 +109,7 @@ describe("les rangs de la colonne", () => {
 
   it("ne donne à un spectateur ni le menu ni ses touches", () => {
     const rangs = rangsDeLaColonne({ ...base, role: "regarde" });
-    expect(rangs).toEqual(["son", "garder", "agrandir", "autres", "signaler"]);
+    expect(rangs).toEqual(["son", "garder", "indicateurs", "agrandir", "autres", "signaler"]);
   });
 
   it("cache Signaler pendant qu'une fiche parle, qui le porte : jamais deux (K25)", () => {

@@ -126,7 +126,7 @@ export function IndicateursRapides({
       type="button"
       id="indicateursRapides"
       data-rend-le-jeu=""
-      className="n3-coin-ligne n3-coin-indicateurs"
+      className="n3-rang n3-rang-indicateurs"
       aria-label={MESURES.indicateurs}
       aria-pressed={visibles}
       aria-describedby={visibles ? "valeursIndicateurs" : undefined}
@@ -135,8 +135,13 @@ export function IndicateursRapides({
     >
       {/* Le clic atteint le gestionnaire de focus du document après React.
           L'élément visé doit rester attaché au bouton quand les chiffres paraissent. */}
-      <span aria-hidden="true" className={visibles ? "tabular-nums font-medium" : undefined}>
-        {visibles ? `${MESURES.fps(fps)} · ${MESURES.latence(latence)}` : MESURES.indicateurs}
+      <span>{MESURES.indicateurs}</span>
+      <span
+        aria-hidden="true"
+        className="text-note font-medium text-text tabular-nums"
+        hidden={!visibles}
+      >
+        {visibles ? `${MESURES.fps(fps)} · ${MESURES.latence(latence)}` : null}
       </span>
       {visibles ? (
         <span id="valeursIndicateurs" className="sr-only">

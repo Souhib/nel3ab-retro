@@ -2774,6 +2774,14 @@ function Room({
             onActiver={() => void session?.sound.start()}
           />
         ),
+        indicateurs: (
+          <IndicateursRapides
+            visibles={indicateurs}
+            onBasculer={() => setIndicateurs((visibles) => !visibles)}
+            video={liaison.etat === "cachee" ? null : (shot?.video ?? null)}
+            allerRetourMs={shot?.input.roundTripMs ?? null}
+          />
+        ),
         menu: <RangMenu appareil={appareil} onMenu={() => setMenu(true)} />,
         /* « Touches et manettes », en tête sous Signaler (chantier manettes). */
         reglage: session ? <RangReglage onOuvrir={() => ouvrirLesTouches("manette")} /> : null,
@@ -2945,16 +2953,6 @@ function Room({
         <Coin
           mesures={mode === "details"}
           onMesures={() => setMode(mode === "details" ? "normal" : "details")}
-          indicateurs={
-            room?.game && !idle && !salleFermee ? (
-              <IndicateursRapides
-                visibles={indicateurs}
-                onBasculer={() => setIndicateurs((visibles) => !visibles)}
-                video={liaison.etat === "cachee" ? null : (shot?.video ?? null)}
-                allerRetourMs={shot?.input.roundTripMs ?? null}
-              />
-            ) : null
-          }
           // L'état de la liaison en clair (chantier personnes).
           // Elle se tait quand une fiche dit déjà l'état (`ligneCoin`).
           ligne={

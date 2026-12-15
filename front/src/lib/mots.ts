@@ -587,6 +587,7 @@ export const REGARDENT = {
 export const MESURES = {
   titre: "Ta liaison",
   indicateurs: "FPS et latence",
+  indicateursImage: "FPS / ms sur l’image",
   fps: (n: number | null) => `${n ?? "–"} FPS`,
   latence: (ms: number | null) => `${ms ?? "–"} ms`,
   /** La ligne du coin et « Ta liaison », quand rien ne manque. */

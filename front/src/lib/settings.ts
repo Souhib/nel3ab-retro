@@ -66,6 +66,7 @@ export const SETTINGS: readonly Arranged[] = [
   { id: "half", group: MENU.groupes.image },
   { id: "sound", group: MENU.groupes.image },
   { id: "volume", group: MENU.groupes.image },
+  { id: "indicateurs-image", group: MENU.groupes.image },
   { id: "theme", group: MENU.groupes.appareil },
   { id: "effets", group: MENU.groupes.appareil },
   { id: "sonsMenu", group: MENU.groupes.appareil },

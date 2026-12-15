@@ -15,7 +15,7 @@ import { COLUMN, widest } from "../../lib/column";
 import { changerNiveau, changerSons, estNiveau, instantane, NIVEAUX } from "../../lib/effets";
 import { FITS, place, qualities, type Fit } from "../../lib/fit";
 import type { Ligne } from "../../lib/menu";
-import { EFFETS_RETRO, IMAGE } from "../../lib/mots";
+import { EFFETS_RETRO, IMAGE, MESURES } from "../../lib/mots";
 import { entreeConnexion } from "../../lib/rayons";
 import { arrange, avecAvances, selonAppareil } from "../../lib/settings";
 import { THEMES, type Theme } from "../../lib/theme";
@@ -40,6 +40,7 @@ export type EntreeReglages = {
   space: Taille;
   volume: number;
   setVolume: (volume: number) => void;
+  indicateursImage?: { visibles: boolean; basculer: () => void };
   theme: Theme;
   setTheme: (theme: Theme) => void;
   effets: ReturnType<typeof instantane>;
@@ -114,6 +115,18 @@ export function lignesReglages(e: EntreeReglages): Ligne[] {
             hint: "un navigateur ne fait pas de bruit avant qu'on le lui demande",
             onEnter: () => void session?.sound.start(),
           },
+          ...(e.indicateursImage
+            ? [
+                {
+                  id: "indicateurs-image",
+                  label: MESURES.indicateursImage,
+                  value: e.indicateursImage.visibles ? "affichés" : "masqués",
+                  hint: "Images par seconde et aller-retour réseau, dans le coin de l’image.",
+                  bascule: e.indicateursImage.visibles,
+                  onEnter: e.indicateursImage.basculer,
+                },
+              ]
+            : []),
           {
             id: "half",
             // Ce qu'on choisit est la qualité qu'on REÇOIT.

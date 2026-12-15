@@ -77,12 +77,13 @@ function useCadence(video: VideoStats | null, horloge: () => number): number | n
   const avant = useRef<Releve | null>(null);
   const [dite, setDite] = useState<number | null>(null);
   useEffect(() => {
-    if (video === null) {
+    const compteur = video?.painted;
+    if (compteur == null) {
       avant.current = null;
       setDite(null);
       return;
     }
-    const maintenant = { a: horloge(), peintes: video.painted };
+    const maintenant = { a: horloge(), peintes: compteur };
     if (avant.current === null || maintenant.peintes < avant.current.peintes) {
       avant.current = maintenant;
       setDite(null);
@@ -95,6 +96,23 @@ function useCadence(video: VideoStats | null, horloge: () => number): number | n
     }
   }, [video, horloge]);
   return dite;
+}
+
+/** Les chiffres restent lisibles une fois la colonne repliée. */
+export function IndicateursSurImage({
+  video,
+  allerRetourMs,
+}: {
+  video: VideoStats | null;
+  allerRetourMs: number | null;
+}) {
+  const fps = useCadence(video, parDefaut);
+  return (
+    <span id="indicateursSurImage" aria-label="Images par seconde et aller-retour réseau">
+      {MESURES.fps(fps)} ·{" "}
+      {MESURES.latence(allerRetourMs === null ? null : Math.round(allerRetourMs))} réseau
+    </span>
+  );
 }
 
 const parDefaut = () => Date.now();

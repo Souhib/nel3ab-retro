@@ -97,18 +97,19 @@ export type Mode = "normal" | "details";
 
 const MODE = "nel3ab:mode";
 const INDICATEURS = "nel3ab:indicateurs";
+const INDICATEURS_IMAGE = "nel3ab:indicateurs-image";
 
-export function storedIndicateurs(): boolean {
+export function storedIndicateurs(surImage = false): boolean {
   try {
-    return localStorage.getItem(INDICATEURS) === "1";
+    return localStorage.getItem(surImage ? INDICATEURS_IMAGE : INDICATEURS) === "1";
   } catch {
     return false;
   }
 }
 
-export function rememberIndicateurs(visibles: boolean): void {
+export function rememberIndicateurs(visibles: boolean, surImage = false): void {
   try {
-    localStorage.setItem(INDICATEURS, visibles ? "1" : "0");
+    localStorage.setItem(surImage ? INDICATEURS_IMAGE : INDICATEURS, visibles ? "1" : "0");
   } catch {
     /* navigation privée */
   }

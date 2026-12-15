@@ -533,6 +533,32 @@ const ETAPES = {
       if (!lecture) throw new Defaut("les images affichées et l’aller-retour ne se lisent pas ensemble");
       if ((await page.evaluate(() => localStorage.getItem("nel3ab:indicateurs"))) !== "1")
         throw new Defaut("l’affichage des indicateurs n’est pas mémorisé");
+      const surImage = "#item-indicateurs-image";
+      const mesure = "#indicateursSurImage";
+      await page.click("#openMenu");
+      await page.waitForSelector("#menu", { visible: true });
+      if (!(await page.$(surImage)) || (await page.$(mesure)))
+        throw new Defaut("le réglage sur l’image doit exister et rester indépendant de la colonne");
+      await page.click(surImage);
+      await page.click("#closeMenu");
+      await page.waitForSelector("#menu", { hidden: true });
+      await page.waitForFunction((sel) => /[1-9][0-9]* FPS · [0-9]+ ms réseau/.test(
+        document.querySelector(sel)?.textContent ?? ""), { timeout: 5000 }, mesure);
+      const bienPlace = await page.$eval(mesure, (e) => {
+        const box = e.getBoundingClientRect();
+        const image = document.querySelector("#screen").getBoundingClientRect();
+        return box.top >= image.top && box.top < image.top + 24 &&
+          box.right <= image.right && box.right > image.right - 24 &&
+          getComputedStyle(e).pointerEvents === "none" && localStorage.getItem("nel3ab:indicateurs-image") === "1";
+      });
+      if (!bienPlace) throw new Defaut("les mesures doivent rester dans le coin droit de l’image, sans capter les commandes");
+      await page.click("#openMenu");
+      await page.waitForSelector("#menu", { visible: true });
+      await page.click(surImage);
+      await page.click("#closeMenu");
+      await page.waitForSelector("#menu", { hidden: true });
+      if ((await page.$(mesure)) || (await page.$eval(ligne, (b) => b.getAttribute("aria-pressed"))) !== "true")
+        throw new Defaut("masquer les mesures sur l’image ne doit pas changer la colonne");
       await capture(page, "indicateurs-rapides");
       banc.regler({ video: "freeze" });
       const fige = await page.waitForFunction(

@@ -111,7 +111,7 @@ import { Places } from "./components/Places";
 import { CartePlace } from "./components/CartePlace";
 import { DemandeRecue, type DemandeEnCours } from "./components/DemandeRecue";
 import { IlsRegardent } from "./components/IlsRegardent";
-import { IndicateursRapides, Mesures } from "./components/Mesures";
+import { IndicateursRapides, IndicateursSurImage, Mesures } from "./components/Mesures";
 import { ligneDeLaLiaison } from "./lib/mesures";
 import { SuiviPlaces } from "./components/SuiviPlaces";
 import { encreDuJoueur } from "./lib/etiquette";
@@ -780,6 +780,8 @@ function Room({
    * les veut encore au prochain chargement. */
   const [mode, setMode] = useState(storedMode);
   const [indicateurs, setIndicateurs] = useState(storedIndicateurs);
+  const [surImage, setSurImage] = useState(() => storedIndicateurs(true));
+  const basculerSurImage = () => setSurImage((visible) => !visible);
   /** Comment l'image est posée à l'écran. Séparé du format transporté: le
    * premier se choisit sur le débit qu'on a, le second sur ce qu'on aime voir. */
   const [fit, setFit] = useState(storedFit);
@@ -797,6 +799,7 @@ function Room({
   useEffect(() => retenirVibration(vibration), [vibration]);
   useEffect(() => rememberMode(mode), [mode]);
   useEffect(() => rememberIndicateurs(indicateurs), [indicateurs]);
+  useEffect(() => rememberIndicateurs(surImage, true), [surImage]);
   /** Le jeu demandé et l'image peinte au moment où on l'a demandé.
    *
    * Deux choses parce que la fin du chargement se reconnaît à une IMAGE, pas à
@@ -1886,6 +1889,7 @@ function Room({
         space,
         volume,
         setVolume,
+        indicateursImage: enPartie ? { visibles: surImage, basculer: basculerSurImage } : undefined,
         theme,
         setTheme,
         effets,
@@ -3022,6 +3026,14 @@ function Room({
             attendu={attenduDuJeu}
             onSpace={setSpace}
             onPrescale={(times) => session?.video.setPrescale(times)}
+            indicateurs={
+              enPartie && surImage ? (
+                <IndicateursSurImage
+                  video={liaison.etat === "cachee" ? null : (shot?.video ?? null)}
+                  allerRetourMs={shot?.input.roundTripMs ?? null}
+                />
+              ) : null
+            }
           />
           {!avisDansLaBande && lieuAvis.rect ? avis : null}
           {/* La borne autour de l'image (étape 7) : le fronton dans la bande

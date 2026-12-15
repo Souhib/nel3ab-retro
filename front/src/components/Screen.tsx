@@ -15,7 +15,14 @@
  * qu'elle change quand la colonne se replie ou qu'on passe en plein écran, et
  * qu'aucun de ces deux gestes ne rend ce composant.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { place, type Fit } from "../lib/fit";
 import { anneauApresTouche, ZONE_JEU } from "../lib/focus-jeu";
 
@@ -30,7 +37,9 @@ export function Screen({
   attendu = null,
   onSpace,
   onPrescale,
+  indicateurs,
 }: {
+  indicateurs?: ReactNode;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   /** La zone de jeu, que la page focalise à l'entrée et en fermant le menu. */
   zoneRef?: React.RefObject<HTMLDivElement | null>;
@@ -179,6 +188,12 @@ export function Screen({
       aria-describedby={aide ? "aideZoneJeu" : undefined}
       tabIndex={jouable ? 0 : -1}
       className="n3-zone-jeu relative flex min-h-0 flex-1 items-center justify-center bg-ecran"
+      style={
+        {
+          "--n3-video-width": `${at.width}px`,
+          "--n3-video-height": `${at.height}px`,
+        } as CSSProperties
+      }
     >
       {/* `hidden` : sans boîte, donc rien sur l'image ; aria-describedby lit
           quand même un texte caché. */}
@@ -203,6 +218,7 @@ export function Screen({
           imageRendering: at.smooth ? "auto" : "pixelated",
         }}
       />
+      {indicateurs}
       {/* Il y avait ici une petite étiquette « en attente de l'image ». Elle
           disait vrai et n'aidait personne: quand la salle n'envoie plus rien, ce
           qu'on veut lire est CE QUI ARRIVE, pas qu'il n'y a rien. L'écran de

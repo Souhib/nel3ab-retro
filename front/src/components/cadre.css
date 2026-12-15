@@ -425,6 +425,19 @@
   background: var(--ecran);
 }
 
+#indicateursSurImage {
+  position: absolute;
+  top: max(0.45rem, calc((100% - var(--n3-video-height)) / 2 + 0.45rem));
+  right: max(0.45rem, calc((100% - var(--n3-video-width)) / 2 + 0.45rem));
+  z-index: 1;
+  padding: 0.3rem 0.6rem;
+  border-radius: 0.25rem;
+  background: rgba(0, 0, 0, 0.8);
+  color: white;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
 /* Le ▶ du socle (effet « curseur ») se pose à 16 px à gauche du rang visé
    (10 px de flèche, 6 d'écart). La marge de 12 px de la colonne le coupait
    au bord : 20 px quand l'effet est allumé (relecture du 23 novembre 2026). */

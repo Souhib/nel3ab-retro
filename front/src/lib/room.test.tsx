@@ -2,7 +2,13 @@ import { act, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useLobby } from "./room";
+import { readAttenteManette } from "../client";
+import { useAttenteManette, useLobby } from "./room";
+
+vi.mock("../client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../client")>()),
+  readAttenteManette: vi.fn(),
+}));
 
 const socket = vi.hoisted(() => ({
   connected: false,
@@ -115,4 +121,37 @@ it("jumeau : « Regarder » l'annonce, à la connexion puis chaque seconde", () 
   act(() => vi.advanceTimersByTime(1000));
   expect(socket.volatile.emit).toHaveBeenCalledExactlyOnceWith("seat", { port: null, claim: null });
   hook.close();
+});
+
+it("affiche l’attente signalée par la salle puis l’enlève après la reprise", async () => {
+  const reponse = new Response(null);
+  const lecture = vi.mocked(readAttenteManette);
+  lecture.mockResolvedValueOnce({
+    data: true,
+    request: new Request(location.href),
+    response: reponse,
+  });
+  lecture.mockResolvedValueOnce({
+    data: false,
+    request: new Request(location.href),
+    response: reponse,
+  });
+  const client = new QueryClient();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const hook = renderHook(({ active }) => useAttenteManette(active), {
+    initialProps: { active: false },
+    wrapper,
+  });
+  expect(hook.result.current).toBe(false);
+  expect(lecture).not.toHaveBeenCalled();
+  hook.rerender({ active: true });
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(hook.result.current).toBe(true);
+  await act(() => vi.advanceTimersByTimeAsync(2001));
+  expect(hook.result.current).toBe(false);
+  expect(lecture).toHaveBeenCalledTimes(2);
+  hook.unmount();
+  client.clear();
 });

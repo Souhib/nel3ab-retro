@@ -64,6 +64,7 @@ from typing import Any
 
 import httpx
 
+from nel3ab_control.connection import route_of
 from nel3ab_control.identity import TAILSCALED, _with_port
 
 #: netlink, la famille qui parle des sockets (`linux/sock_diag.h`).
@@ -321,6 +322,17 @@ def qui_tailscaled(adresse: str) -> str | None:
     return login or None
 
 
+def trajets(client: httpx.Client) -> dict[str, Any]:
+    """Un état local par tour pour toutes les places. Ne jamais journaliser son contenu."""
+    try:
+        reponse = client.get("http://local-tailscaled.sock/localapi/v0/status")
+        reponse.raise_for_status()
+        etat = reponse.json()
+    except (OSError, ValueError, httpx.HTTPError):
+        return {}
+    return etat if isinstance(etat, dict) else {}
+
+
 class Places:
     """Quelle place chaque compte tient, d'après les mesures des pages.
 
@@ -378,8 +390,10 @@ class Liaisons:
         qui: Callable[[str], str | None] = qui_tailscaled,
         horloge: Callable[[], float] = time.monotonic,
         relecteur: Callable[[Iterable[Connexion]], Iterable[Connexion]] = relire,
+        routes: httpx.Client | None = None,
     ) -> None:
         self._places = places
+        self._routes = routes
         self._port = port
         self._lecteur = lecteur
         self._relecteur = relecteur
@@ -431,10 +445,15 @@ class Liaisons:
         for adresse in [a for a in self._comptes if a not in par_pair]:
             del self._comptes[adresse]
         entrees: list[dict[str, Any]] = []
+        etat = None
         for pair, connexions in par_pair.items():
             entree = self._entree(connexions, duree)
             places = self._places.de(self._compte(pair, t), maintenant)
             entree["places"] = [{"salle": salle, "place": place} for salle, place in places]
+            if places and self._routes is not None:
+                if etat is None:
+                    etat = trajets(self._routes)
+                entree["trajet"] = route_of(etat, pair).kind
             entrees.append(entree)
         self._avant = {c.cookie: c.info for c in nos}
         self._t_avant = t
@@ -485,6 +504,22 @@ class Liaisons:
                 valeur = somme(cle)
                 if valeur is not None:
                     entree[nom] = round(valeur / echelle, 1)
+            # Le 23 décembre 2026 une ancienne connexion gardait 819 Kio
+            # en attente. Isoler celle qui a le plus envoyé sur ce tour.
+            # Une identité nouvelle ou silencieuse ne prouve aucune activité.
+            octets = envoyes[chargee.cookie]
+            if octets:
+                active = {"envoye_kio_s": round(octets / (1024 * duree), 1)}
+                if "rtt_ms" in entree:
+                    active["rtt_ms"] = entree["rtt_ms"]
+                if "lost" in info:
+                    active["perdus"] = info["lost"]
+                if "notsent_bytes" in info:
+                    active["en_file_kio"] = round(info["notsent_bytes"] / 1024, 1)
+                retransmis = ecart(chargee, "bytes_retrans")
+                if retransmis is not None:
+                    active["retransmis_kio_s"] = round(retransmis / (1024 * duree), 1)
+                entree["active"] = active
             # Le temps freiné de la connexion la plus freinée, pas la somme: les
             # connexions de l'image et du son d'une page freinées ensemble
             # pendant une seconde font une seconde, pas deux. Borné à l'intervalle.

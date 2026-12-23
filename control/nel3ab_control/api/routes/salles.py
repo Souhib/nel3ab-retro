@@ -1,13 +1,15 @@
 """Les salles de la machine: les lister, en ouvrir une, la fermer. No logic here."""
 
 from contextlib import nullcontext
+from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Body, HTTPException, status
+from fastapi import APIRouter, Body, HTTPException, Path, Response, status
 
 from nel3ab_control.api.controllers.salles import PresencesDuSalon, SurUnJeu
 from nel3ab_control.api.schemas.salle import OuvrirSalle, Salle
 from nel3ab_control.api.ws.handlers import DEJA_EN_JEU, REFUS_NOUVELLE, deja_en_jeu_par_cle
+from nel3ab_control.boite_noire.manette_en_attente import alerte_manette
 from nel3ab_control.dependencies import CallerDep, PeopleDep, SallesDep, SalonsDep, SettingsDep
 from nel3ab_control.parties import JeuJoue
 from nel3ab_control.personnes import empreinte
@@ -33,6 +35,15 @@ async def read_salles(salles: SallesDep, people: PeopleDep, salons: SalonsDep) -
     liste dirait « quelqu'un » plutôt que l'adresse.
     """
     return await salles.etat(PresencesDuSalon(people, salons.eveilles))
+
+
+@router.get("/salles/{numero}/manette-en-attente", response_model=bool)
+def read_attente_manette(
+    numero: Annotated[int, Path(ge=1)], settings: SettingsDep, response: Response
+) -> bool:
+    """Vrai lorsqu'un jeu Switch est bloqué en attendant la place 2."""
+    response.headers["Cache-Control"] = "no-store"
+    return alerte_manette(settings.boite_noire_dir, settings.salles_dir, numero, datetime.now(UTC))
 
 
 @router.post("/salles", response_model=Salle, status_code=status.HTTP_201_CREATED)

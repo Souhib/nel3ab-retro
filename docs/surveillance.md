@@ -25,3 +25,44 @@ qui éteint lgf ou coupe son accès aux autres appareils demande un observateur
 sur un autre hôte. Les alertes actuelles vont dans le journal local. Aucun jeu
 n'est lancé par la sonde. Les mesures en partie et les traces pour enquêter
 sur un gel restent dans la boîte noire. [Architecture](adr/0001-architecture.md)
+
+## Ralentissements par place
+
+Depuis le changement du 23 décembre 2026, la boîte noire ajoute
+une ligne par mesure difficile en cours de jeu. Pour lire ces lignes sur lgf
+après mise en service, choisir le jour à l'heure de Paris.
+
+```bash
+jour=$(TZ=Europe/Paris date +%F)
+jq -c 'select(.quoi == "ralentissement")' \
+  "$HOME/.local/state/nel3ab/boite-noire/releves/$jour.jsonl"
+```
+
+Chaque ligne donne la salle, la place et la fin de la fenêtre côté salon.
+Les pages cachées, même pendant une partie de la fenêtre, les bancs et les
+chargements reconnus par la boîte noire sont exclus. Un trou de 250 ms,
+des commandes lentes au 95e centile ou moins de 90 % de la cadence que
+permettent le jeu et l'écran suffisent. Plusieurs indices peuvent coexister.
+
+- Comparer `arrivees_ms`, `attente_ms` et `affichage_ms`. Le premier mesure
+  les arrivées de cette fenêtre, le deuxième l'attente encore en cours et
+  le troisième le plus long arrêt de l'image affichée.
+- Si `navigateur_ms` est élevé, le navigateur lui-même a tardé à rafraîchir
+  l'écran. `commandes_p95_ms` donne le délai aller-retour sous lequel passent
+  95 % des commandes mesurées. `demi` indique le flux léger.
+- `liaison.pics` conserve le maximum de chaque compteur de la connexion
+  qui a envoyé le plus d'octets entre deux relevés. Ce peut être une autre
+  connexion que la vidéo. Les pics peuvent venir de tours différents.
+  `liaison.trajets` décrit les trajets Tailscale observés pendant la fenêtre.
+  En cas d'attribution ambiguë à une place, le tour est écarté. Une mesure
+  absente reste inconnue. Aucun compte ni adresse ne figure sur cette ligne.
+- Comparer les places et les pics d'attente du conteneur dans
+  `pics_attente_salle_ms`. Une attente en entrée-sortie peut aussi venir
+  d'une page mémoire déplacée. Pour vérifier le débit de la capture et les
+  événements communs aux joueurs, lire aussi `just chronologie`.
+
+Dans Mario Kart, un jeu qui réclame deux manettes peut continuer à envoyer
+la même image à 60 images/s. Le journal du conteneur Switch indique
+`neutral_seats` quand le superviseur rebranche une manette au repos.
+Vérifier ensuite `Hid RefreshSeats` et la fin des demandes répétées
+`ControllerApplet`. Le joueur restant peut avoir à valider « Resume ».

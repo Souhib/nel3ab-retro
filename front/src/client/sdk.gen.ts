@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CloseSalleData, CloseSalleErrors, CloseSalleResponses, DepositArtData, DepositArtErrors, DepositArtResponses, KeepBindingsData, KeepBindingsErrors, KeepBindingsResponses, OpenSalleData, OpenSalleErrors, OpenSalleResponses, PublishRoomBindingsData, PublishRoomBindingsErrors, PublishRoomBindingsResponses, ReadArtData, ReadArtErrors, ReadArtResponses, ReadBindingsData, ReadBindingsResponses, ReadCatalogueData, ReadCatalogueErrors, ReadCatalogueResponses, ReadMeData, ReadMeResponses, ReadMyConnectionData, ReadMyConnectionResponses, ReadMyGamesData, ReadMyGamesResponses, ReadMyPlaysData, ReadMyPlaysErrors, ReadMyPlaysResponses, ReadMyProfileData, ReadMyProfileResponses, ReadMySavesData, ReadMySavesErrors, ReadMySavesResponses, ReadRoomBindingsData, ReadRoomBindingsResponses, ReadRoomData, ReadRoomResponses, ReadSallesData, ReadSallesResponses, RemoveArtData, RemoveArtErrors, RemoveArtResponses, RenameMeData, RenameMeErrors, RenameMeResponses, RenameMySaveData, RenameMySaveErrors, RenameMySaveResponses } from './types.gen';
+import type { CloseSalleData, CloseSalleErrors, CloseSalleResponses, DepositArtData, DepositArtErrors, DepositArtResponses, KeepBindingsData, KeepBindingsErrors, KeepBindingsResponses, OpenSalleData, OpenSalleErrors, OpenSalleResponses, PublishRoomBindingsData, PublishRoomBindingsErrors, PublishRoomBindingsResponses, ReadArtData, ReadArtErrors, ReadArtResponses, ReadAttenteManetteData, ReadAttenteManetteErrors, ReadAttenteManetteResponses, ReadBindingsData, ReadBindingsResponses, ReadCatalogueData, ReadCatalogueErrors, ReadCatalogueResponses, ReadMeData, ReadMeResponses, ReadMyConnectionData, ReadMyConnectionResponses, ReadMyGamesData, ReadMyGamesResponses, ReadMyPlaysData, ReadMyPlaysErrors, ReadMyPlaysResponses, ReadMyProfileData, ReadMyProfileResponses, ReadMySavesData, ReadMySavesErrors, ReadMySavesResponses, ReadRoomBindingsData, ReadRoomBindingsResponses, ReadRoomData, ReadRoomResponses, ReadSallesData, ReadSallesResponses, RemoveArtData, RemoveArtErrors, RemoveArtResponses, RenameMeData, RenameMeErrors, RenameMeResponses, RenameMySaveData, RenameMySaveErrors, RenameMySaveResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -228,6 +228,13 @@ export const openSalle = <ThrowOnError extends boolean = false>(options?: Option
         ...options?.headers
     }
 });
+
+/**
+ * Read Attente Manette
+ *
+ * Vrai lorsqu'un jeu Switch est bloqué en attendant la place 2.
+ */
+export const readAttenteManette = <ThrowOnError extends boolean = false>(options: Options<ReadAttenteManetteData, ThrowOnError>): RequestResult<ReadAttenteManetteResponses, ReadAttenteManetteErrors, ThrowOnError> => (options.client ?? client).get<ReadAttenteManetteResponses, ReadAttenteManetteErrors, ThrowOnError>({ url: '/api/salles/{numero}/manette-en-attente', ...options });
 
 /**
  * Close Salle

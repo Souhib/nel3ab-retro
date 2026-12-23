@@ -11,11 +11,13 @@ a demandé, et aucune vraie salle ne s'allume ni ne s'éteint.
 """
 
 import json
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 from fastapi import FastAPI
 
+from nel3ab_control.boite_noire.manette_en_attente import Instance
 from nel3ab_control.parties import JeuJoue
 from nel3ab_control.settings import Settings
 from tests.conftest import SOUHIB, VINCENT
@@ -605,3 +607,24 @@ async def test_ouvrir_sur_un_jeu_deja_joue_ailleurs_dit_deja_en_jeu(
     else:
         assert answer.status_code == 201, answer.text
         assert (settings.salles_dir / "1" / "ouvrir-sur").exists()
+
+
+async def test_la_salle_publie_et_retire_l_attente_de_la_manette(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    url = "/api/salles/2/manette-en-attente"
+    instance = Instance(2, "nel3ab-switch-room-switch-Abc123", 42, 24.0)
+    places = instance.places(settings.salles_dir)
+    places.parent.mkdir(parents=True)
+    places.write_text("1\n")
+    assert (await client.get(url)).json() is False
+
+    instance.publier(settings.boite_noire_dir, datetime.now(UTC))
+    answer = await client.get(url)
+    assert answer.status_code == 200
+    assert answer.headers["cache-control"] == "no-store"
+    assert answer.json() is True
+    assert (await client.get("/api/salles/1/manette-en-attente")).json() is False
+
+    places.write_text("1\n2\n")
+    assert (await client.get(url)).json() is False

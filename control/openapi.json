@@ -559,6 +559,51 @@
         }
       }
     },
+    "/api/salles/{numero}/manette-en-attente": {
+      "get": {
+        "tags": [
+          "salles"
+        ],
+        "summary": "Read Attente Manette",
+        "description": "Vrai lorsqu'un jeu Switch est bloqué en attendant la place 2.",
+        "operationId": "read_attente_manette",
+        "parameters": [
+          {
+            "name": "numero",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Numero"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean",
+                  "title": "Response Read Attente Manette"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/salles/{numero}": {
       "delete": {
         "tags": [

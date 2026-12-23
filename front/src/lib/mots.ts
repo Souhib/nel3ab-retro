@@ -414,6 +414,7 @@ export const TEMPS = {
 export const ZONE = {
   nom: (jeu: string) => `${jeu}, l'image de la partie`,
   sansJeu: "L'image de la partie",
+  manetteEnAttente: "Le jeu attend que quelqu’un reprenne la place 2.",
   aide: "Ctrl agrandit l'image, Échap ouvre le menu du jeu, Tab en sort.",
 } as const;
 

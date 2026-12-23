@@ -326,9 +326,10 @@ def moments(
 def moments_des_pages(
     pages: list[dict[str, Any]], salle: int, de_la_salle: list[Moment]
 ) -> list[Moment]:
-    """Les trous qu'une page a reçus alors que la salle produisait normalement.
+    """Les trous à la réception ou à l'écran sans chute connue de la salle.
 
-    Ce trou-là est sur la liaison de cette page, pas dans la salle. Une page est
+    La capture peut répéter une image, le navigateur peut tarder à la peindre.
+    Les compteurs de la liaison se lisent séparément. Une page est
     nommée par son ordre d'apparition, jamais par son pseudo ou son compte. Une
     page cachée, même une partie de sa fenêtre, ne compte pas: un onglet en
     arrière-plan ne peint rien, et le 30 novembre 2026 l'une d'elles écrivait
@@ -348,12 +349,21 @@ def moments_des_pages(
             continue
         visite = str(ligne.get("visite") or "?")
         numero = ordre.setdefault(visite, len(ordre) + 1)
-        cachee = _nombre((vu.get("page") or {}).get("cachéeMs"))
-        if cachee is None or cachee > 0:
+        page = vu.get("page")
+        if (
+            not isinstance(page, dict)
+            or page.get("visible") is False
+            or _nombre(page.get("cachéeMs")) != 0
+        ):
             continue
+        # Les 600 dernières arrivées peuvent encore contenir le trou précédent.
+        # Les anciennes pages ne connaissaient que ce maximum glissant.
+        ecarts = vu.get("écarts")
+        pire = _nombre(ecarts.get("pire")) if isinstance(ecarts, dict) else None
         arrivees = vu.get("arrivées")
-        pire = _nombre(arrivees[2]) if isinstance(arrivees, list) and len(arrivees) == 3 else None
-        pire = max(pire or 0.0, _nombre(vu.get("attente")) or 0.0)
+        if "écarts" not in vu and isinstance(arrivees, list) and len(arrivees) == 3:
+            pire = _nombre(arrivees[2])
+        pire = max(pire or 0.0, _nombre(vu.get("attente")) or 0.0, _nombre(vu.get("arrêt")) or 0.0)
         if pire < TROU_MS:
             continue
         duree = timedelta(seconds=_nombre(vu.get("s")) or 10.0)
@@ -378,10 +388,7 @@ def moments_des_pages(
                 pire_ms=pire,
                 perdues=0,
                 attendues=0,
-                constats=[
-                    "la salle produisait normalement : "
-                    f"le trou est sur la liaison de la page {numero}"
-                ],
+                constats=[f"la page {numero} signale un trou sans chute de capture relevée"],
                 page=nom,
                 place=place,
             )
@@ -420,7 +427,7 @@ def constats_de_liaison(
                 and places[0].get("place") == moment.place
             ):
                 trouvees.append(entree)
-        return trouvees
+        return trouvees if len(trouvees) == 1 else []
 
     dedans = _releves_dans(releves, moment.debut, moment.fin)
     pendant = [(releve, entree) for releve in dedans for entree in de_la_place(releve)]

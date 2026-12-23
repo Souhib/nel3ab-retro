@@ -187,6 +187,7 @@ import { HoteDesSurcouches, Surcouche } from "./components/Surcouche";
 import { choisirTransition, transition } from "./retro/transitions";
 import { useMe, useRename } from "./lib/me";
 import {
+  useAttenteManette,
   useLobby,
   useRoom,
   type Asked,
@@ -837,6 +838,7 @@ function Room({
   bootingNow.current = booting;
   /** Un jeu tourne et a fini de démarrer: la partie, au sens de la page. */
   const enPartie = playing === true && booting === null;
+  const attenteManette = useAttenteManette(enPartie && room?.game?.console === "switch");
   /** L'instant de lancement du jeu en cours, d'après l'âge que le salon
    * publie (`Room.partie.depuis_s`, ADR D43) : le temps de jeu du panneau. */
   const lancement = useLancement(room?.partie, enPartie);
@@ -2528,7 +2530,7 @@ function Room({
      23 novembre 2026, cette pile se posait en haut de l'image (`#avisDuHaut`),
      et l'avis du format réduit en bas. */
   const avis =
-    pastille.pile || pastilleAgrandie || pauseClavier ? (
+    pastille.pile || pastilleAgrandie || pauseClavier || attenteManette ? (
       <div
         id="avisDuCadre"
         ref={setPile}
@@ -2558,6 +2560,11 @@ function Room({
           </div>
         ) : pastille.pile ? (
           <EtatPastille modele={modele} onAller={allerAuGeste} />
+        ) : null}
+        {attenteManette ? (
+          <p role="status" className="regie-nuit border border-rule bg-panel px-3 py-2 text-corps">
+            {ZONE.manetteEnAttente}
+          </p>
         ) : null}
         {/* Le clavier ne joue plus: le focus est sur la colonne (`lib/focus-jeu`,
             `clavierEnPause`). */}

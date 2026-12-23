@@ -31,10 +31,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
+import httpx
+
 from nel3ab_control.boite_noire.capture import Capteur
 from nel3ab_control.boite_noire.conservation import balayer_captures
 from nel3ab_control.boite_noire.declencheur import Chute, Declencheur, Suiveur
 from nel3ab_control.boite_noire.liaisons import Liaisons, Places
+from nel3ab_control.boite_noire.manette_en_attente import SuiviManettes
 from nel3ab_control.boite_noire.noyau import (
     Episode,
     Lecteur,
@@ -44,9 +47,11 @@ from nel3ab_control.boite_noire.noyau import (
     delais_du_module,
     en_clair,
 )
+from nel3ab_control.boite_noire.ralentissements import Ralentissements
 from nel3ab_control.boite_noire.releve import Racines, Releveur
 from nel3ab_control.boite_noire.resume import DELAI, Partie, Resumeur
 from nel3ab_control.boite_noire.roulant import Roulant
+from nel3ab_control.identity import TAILSCALED
 from nel3ab_control.journal import Journal, _zone
 from nel3ab_control.settings import Settings
 
@@ -114,9 +119,12 @@ class BoiteNoire:
         noyau: SuiveurNoyau | None = None,
         lecteur: Lecteur | None = None,
         liaisons: Liaisons | None = None,
+        manettes: SuiviManettes | None = None,
     ) -> None:
         self._reglages = reglages
         self._liaisons = liaisons
+        self._ralentissements = Ralentissements()
+        self._manettes = manettes
         self._releveur = releveur
         self._capteur = capteur
         self._journal = journal
@@ -183,11 +191,20 @@ class BoiteNoire:
         for etat in etats:
             self._journal.write(str(etat.pop("quoi")), when=maintenant, **etat)
 
+        moteurs = [moteur for moteur in ligne.get("moteurs") or [] if isinstance(moteur, dict)]
+        self._ralentissements.relever(maintenant, ligne.get("liaisons", []), moteurs)
         for lue in self._suiveur.nouvelles(maintenant):
-            self._declencheur.lire(lue)
+            if self._declencheur.lire(lue):
+                incident = self._ralentissements.lire(lue)
+                if incident is not None:
+                    self._journal.write("ralentissement", when=maintenant, **incident)
             if self._liaisons is not None:
                 self._liaisons.lire(lue)
-        moteurs = [moteur for moteur in ligne.get("moteurs") or [] if isinstance(moteur, dict)]
+        if self._manettes is not None:
+            for alerte in self._manettes.tour(moteurs):
+                self._journal.write(
+                    "manette manquante", when=maintenant, salle=alerte.salle, place=2
+                )
         self._suivre_parties(maintenant, ligne.get("noyau"), moteurs)
         self._lire_noyau(lues, maintenant, moteurs, ligne.get("voisins_gpu") or {})
         # Le `perf` roulant suit la partie en cours et s'arrête avec elle: une
@@ -641,6 +658,14 @@ def main() -> None:  # pragma: no cover - la boucle réelle, prouvée par son un
     zone = _zone(reglages.journal_zone)
     racines = Racines()
     releves = reglages.boite_noire_dir / "releves"
+    sondes_manettes = ThreadPoolExecutor(max_workers=1, thread_name_prefix="manettes")
+    # Réutiliser le client local. Si tailscaled tarde, garder le relevé TCP
+    # sans trajet plutôt que de perdre le tour entier de deux secondes.
+    routes = (
+        httpx.Client(transport=httpx.HTTPTransport(uds=TAILSCALED), timeout=0.1)
+        if reglages.boite_noire_liaisons
+        else None
+    )
     boite = BoiteNoire(
         reglages,
         Releveur(racines),
@@ -662,7 +687,8 @@ def main() -> None:  # pragma: no cover - la boucle réelle, prouvée par son un
         resumeur=Resumeur(reglages.boite_noire_dir / "parties", reglages.journal_dir, zone),
         noyau=(noyau := noyau_depuis(reglages)),
         lecteur=Lecteur(delais_du_module()),
-        liaisons=Liaisons(Places(), port=reglages.boite_noire_liaisons_port)
+        manettes=SuiviManettes(reglages.boite_noire_dir, reglages.salles_dir, sondes_manettes),
+        liaisons=Liaisons(Places(), port=reglages.boite_noire_liaisons_port, routes=routes)
         if reglages.boite_noire_liaisons
         else None,
     )
@@ -682,5 +708,8 @@ def main() -> None:  # pragma: no cover - la boucle réelle, prouvée par son un
             if erreurs[genre] == 1:
                 _log.exception("un tour a échoué; la boîte noire continue")
             pas = reglages.boite_noire_pas_repos_s
+    if routes is not None:
+        routes.close()
+    sondes_manettes.shutdown(cancel_futures=True)
     if noyau is not None:
         noyau.arreter()

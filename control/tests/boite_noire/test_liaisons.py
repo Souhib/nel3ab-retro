@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from nel3ab_control.boite_noire import liaisons as module
@@ -31,6 +32,7 @@ from nel3ab_control.boite_noire.liaisons import (
     connexions_tcp,
     relire,
 )
+from nel3ab_control.boite_noire.ralentissements import Ralentissements
 from nel3ab_control.boite_noire.service import BoiteNoire, declencheur_depuis
 from nel3ab_control.journal import Journal
 from nel3ab_control.settings import Settings
@@ -108,9 +110,12 @@ def test_les_decalages_du_tcp_info_disent_les_octets_vraiment_envoyes() -> None:
     """
     with _connexion_envoyant(1_048_576) as grand, _connexion_envoyant(300_000) as petit:
         g, p = _du_port(grand, 1_048_576), _du_port(petit, 300_000)
-        assert (g.info["bytes_sent"], g.info["bytes_acked"]) == (1_048_576, 1_048_577)
-        assert (p.info["bytes_sent"], p.info["bytes_acked"]) == (300_000, 300_001)
-        assert g.info["bytes_retrans"] == 0
+        # Même en boucle locale, le 23 décembre 2026 la porte a vu 1 096 192
+        # octets envoyés pour 1 048 576 livrés. Le compteur de la RFC 4898
+        # (tcpEStatsPerfHCDataOctetsOut) inclut les retransmissions.
+        for connexion, taille in ((g, 1_048_576), (p, 300_000)):
+            assert connexion.info["bytes_acked"] == taille + 1
+            assert connexion.info["bytes_sent"] == taille + connexion.info["bytes_retrans"]
         assert g.info["snd_cwnd"] >= 10
         assert 0 < g.info["rtt_us"] < 1_000_000
         assert g.info["delivery_rate"] > 0
@@ -162,6 +167,16 @@ def _tcp_info(**champs: int) -> bytes:
         decalage, forme = module.TCP_INFO[nom]
         struct.pack_into("=" + forme, donnees, decalage, valeur)
     return bytes(donnees)
+
+
+def test_les_retransmissions_ont_leur_propre_compteur_sur_64_bits() -> None:
+    # Décalages de linux/tcp.h, indépendants de la table du lecteur.
+    donnees = bytearray(232)
+    struct.pack_into("=QQ", donnees, 200, 2**34 + 1_096_192, 2**32 + 47_616)
+    brut = _connexion_brute(TAILNET_LOCAL, 443, JOUEUR_1, bytes(donnees))
+    (connexion,), _ = analyser(_message(20, brut))
+    assert connexion.info["bytes_sent"] == 2**34 + 1_096_192
+    assert connexion.info["bytes_retrans"] == 2**32 + 47_616
 
 
 def test_une_reponse_en_deux_datagrammes_finit_sur_done() -> None:
@@ -473,3 +488,160 @@ def test_le_journal_du_service_n_ecrit_pas_les_requetes_a_tailscaled(
         logging.getLogger("nel3ab_control.boite_noire.service").info("un tour a eu lieu")
     assert JOUEUR_1 not in caplog.text
     assert "un tour a eu lieu" in caplog.text
+
+
+def test_la_file_d_une_ancienne_connexion_ne_devient_pas_celle_du_flux_actif() -> None:
+    machine = Machine()
+    liaisons, _ = _liaisons(machine)
+    machine.connexions = [
+        _c(1, JOUEUR_1, bytes_sent=9000000, notsent_bytes=838000, lost=109, bytes_retrans=0),
+        _c(2, JOUEUR_1, bytes_sent=0, notsent_bytes=1024, lost=0, bytes_retrans=0),
+    ]
+    (premier,) = liaisons.prendre(MAINTENANT)
+    assert "active" not in premier
+    machine.t = 2
+    machine.connexions[1] = _c(
+        2, JOUEUR_1, bytes_sent=200000, notsent_bytes=1024, lost=0, rtt_us=24000, bytes_retrans=2048
+    )
+    (second,) = liaisons.prendre(MAINTENANT + timedelta(seconds=2))
+    assert second["perdus"] == 109
+    assert second.get("active") == {
+        "en_file_kio": 1.0,
+        "perdus": 0,
+        "rtt_ms": 24.0,
+        "retransmis_kio_s": 1.0,
+        "envoye_kio_s": 97.7,
+    }
+    machine.t = 4
+    (calme,) = liaisons.prendre(MAINTENANT + timedelta(seconds=4))
+    assert "active" not in calme
+
+
+def test_la_boite_ecrit_le_ressenti_de_la_place_sans_son_compte(tmp_path: Path) -> None:
+    boite, reglages = _boite(tmp_path, LiaisonsFausses())
+    boite.tour()
+    (journal,) = reglages.journal_dir.glob("*.jsonl")
+    ligne = _mesures("un@exemple.invalid", 1, 2)
+    ligne["vu"].update(
+        s=10,
+        page={"visible": True, "cachéeMs": 0},
+        jeuHz=60,
+        écranHz=60,
+        peintes=320,
+        vues=364,
+        arrêt=805,
+        écranMax=65,
+        écarts={"pire": 314},
+        demi=True,
+        jetées=44,
+    )
+    journal.write_text(json.dumps(ligne) + "\n")
+    boite.tour()
+    incidents = [r for r in _releves(reglages) if r["quoi"] == "ralentissement"]
+    assert len(incidents) == 1
+    incident = incidents[0]
+    assert (incident["salle"], incident["place"], incident["ips"], incident["demi"]) == (
+        1,
+        2,
+        32,
+        True,
+    )
+    assert incident["indices"] == ["arrivées", "affichage", "cadence"]
+    assert "exemple.invalid" not in json.dumps(incident)
+
+
+def test_un_etat_tailscale_par_tour_sans_adresse_et_une_panne_ne_masque_pas_tcp() -> None:
+    machine = Machine()
+    machine.connexions = [_c(1, JOUEUR_1, rtt_us=7000), _c(2, JOUEUR_2, rtt_us=18000)]
+    requetes = []
+
+    def etat(requete: httpx.Request) -> httpx.Response:
+        requetes.append(requete.url.path)
+        if len(requetes) > 1:
+            raise httpx.ReadTimeout("lent")
+        return httpx.Response(
+            200,
+            json={
+                "Peer": {
+                    "premier": {
+                        "TailscaleIPs": [JOUEUR_1],
+                        "Active": True,
+                        "CurAddr": "privé",
+                        "Relay": "par",
+                    },
+                    "second": {"TailscaleIPs": [JOUEUR_2], "Active": True, "Relay": "par"},
+                }
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(etat)) as client:
+        liaisons = Liaisons(
+            Places(),
+            lecteur=machine.lire,
+            qui=machine.qui,
+            horloge=lambda: machine.t,
+            relecteur=machine.relire,
+            routes=client,
+        )
+        liaisons.prendre(MAINTENANT)
+        assert not requetes
+        liaisons.lire(_mesures("un@exemple.invalid", 1, 1))
+        liaisons.lire(_mesures("deux@exemple.invalid", 1, 2))
+        releve = liaisons.prendre(MAINTENANT)
+        assert [e["trajet"] for e in releve] == ["direct", "relay"]
+        assert requetes == ["/localapi/v0/status"]
+        assert JOUEUR_1 not in json.dumps(releve) and JOUEUR_2 not in json.dumps(releve)
+        suivant = liaisons.prendre(MAINTENANT)
+        assert [(e["trajet"], e["rtt_ms"]) for e in suivant] == [("unknown", 7), ("unknown", 18)]
+
+
+def test_une_place_unique_et_les_pics_de_sa_fenetre_seulement() -> None:
+    suivi = Ralentissements()
+    ligne = _mesures("un@exemple.invalid", 1, 2)
+    vu = ligne["vu"]
+    vu.update(
+        s=10,
+        page={"visible": True, "cachéeMs": 0},
+        jeuHz=60,
+        écranHz=30,
+        peintes=300,
+        arrivées=[16, 22, 1500],
+        écarts={"pire": 25},
+    )
+    assert suivi.lire(ligne) is None
+    vu.update(écranMax=270, arrêt=305)
+    vu["manette"]["retour"] = [4500, 5100]
+    cible = {"salle": 1, "place": 2}
+    autre = {"salle": 2, "place": 2}
+    element = {"places": [cible], "active": {"rtt_ms": 4032}, "trajet": "relay"}
+    calme = {"places": [cible], "active": {"rtt_ms": 40}, "trajet": "direct"}
+    parasite = {"places": [cible], "active": {"rtt_ms": 9000}}
+    suivi.relever(MAINTENANT - timedelta(seconds=11), [parasite], [])
+    suivi.relever(MAINTENANT - timedelta(seconds=9), [calme, parasite], [])
+    suivi.relever(MAINTENANT - timedelta(seconds=7), [{**parasite, "places": [cible, autre]}], [])
+    suivi.relever(MAINTENANT - timedelta(seconds=5), [element, {**parasite, "places": [autre]}], [])
+    suivi.relever(
+        MAINTENANT,
+        [calme],
+        [
+            {"salle": 2, "cgroup_pression_ms": {"some": 1800}},
+            {"salle": 1, "cgroup_pression_ms": {"some": 24}, "memoire_attente_ms": {"some": 0}},
+        ],
+    )
+    suivi.relever(MAINTENANT + timedelta(seconds=1), [parasite], [])
+    lu = suivi.lire(ligne)
+    assert lu is not None
+    assert lu["pics_attente_salle_ms"] == {"cpu": 24, "memoire": 0}
+    assert lu["indices"] == ["affichage", "navigateur", "commandes"]
+    assert lu["liaison"] == {
+        "releves_actifs": 2,
+        "pics": {"rtt_ms": 4032},
+        "trajets": ["direct", "relay"],
+    }
+    vu["page"]["cachéeMs"] = 1
+    assert suivi.lire(ligne) is None
+    vu["page"] = {"visible": False, "cachéeMs": 0}
+    assert suivi.lire(ligne) is None
+    vu["page"]["visible"] = True
+    vu["manette"]["place"] = None
+    assert suivi.lire(ligne) is None

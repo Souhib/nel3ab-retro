@@ -15,7 +15,7 @@ import type { MuteNews } from "./sourdine";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
-import { readRoom, type Room } from "../client";
+import { readAttenteManette, readRoom, type Room } from "../client";
 import { device } from "./device";
 import type { Trail, Vitals } from "./vitals";
 import { onBench, VISIT } from "./visit";
@@ -85,6 +85,26 @@ export function useRoom() {
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
+}
+
+/** Le relevé indépendant du jeu, au pas de deux secondes de la boîte noire. */
+export function useAttenteManette(active: boolean): boolean {
+  const numero = salle();
+  const { data } = useQuery({
+    queryKey: ["manette-en-attente", numero],
+    queryFn: async ({ signal }) => {
+      try {
+        const { data: attente } = await readAttenteManette({ path: { numero }, signal });
+        return attente === true;
+      } catch {
+        return false;
+      }
+    },
+    enabled: active,
+    refetchInterval: active ? 2_000 : false,
+    gcTime: 0,
+  });
+  return active && data === true;
 }
 
 /** Ce qu'on peut dire au salon une fois connecté. */

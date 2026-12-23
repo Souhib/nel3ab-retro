@@ -324,22 +324,22 @@ class Declencheur:
         #: Les mesures dont le creux a déjà eu sa capture, par leur rang.
         self._creux_pris: set[int] = set()
 
-    def lire(self, ligne: dict[str, Any]) -> None:
-        """Retient une ligne du journal du salon si c'est une mesure utile."""
+    def lire(self, ligne: dict[str, Any]) -> bool:
+        """Retient la mesure et indique si elle appartient à une partie hors démarrage."""
         if ligne.get("banc"):
-            return
+            return False
         if ligne.get("quoi") == "changement":
             self._changement(ligne)
-            return
+            return False
         if ligne.get("quoi") != "mesures":
-            return
+            return False
         vu, salle = ligne.get("vu"), ligne.get("salle")
         if not isinstance(vu, dict) or not isinstance(salle, dict) or not salle.get("jeu"):
-            return
+            return False
         cadence = _cadence(vu)
         quand = _quand(ligne)
         if quand is None:
-            return
+            return False
         numero = salle.get("numéro")
         if isinstance(numero, bool) or not isinstance(numero, int):
             numero = None
@@ -353,7 +353,7 @@ class Declencheur:
         attente = _nombre(vu.get("attente"))
         gel = max(pire or 0.0, attente or 0.0)
         if cadence is None and gel <= 0:
-            return
+            return False
         ecarts = vu.get("écarts")
         trou: tuple[datetime, datetime] | None = None
         if isinstance(ecarts, dict):
@@ -386,6 +386,7 @@ class Declencheur:
                 mesure = replace(mesure, demarrage=True)
         self._derniere_de[visite] = mesure
         self._mesures.setdefault(numero, deque()).append(mesure)
+        return not mesure.demarrage
 
     def _meme_gel(self, avant: _Mesure, apres: _Mesure) -> bool:
         """Vrai si la fenêtre `apres` de la même page continue le gel de `avant`."""

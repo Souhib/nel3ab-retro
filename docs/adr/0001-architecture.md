@@ -12172,6 +12172,31 @@ starts. The owner kept the real-console behaviour on PS4 and Xbox 360 after
 reading the Xbox 360 profile risk: « On garde le comportement d'une vraie
 console ».
 
+#### D85, Switch exception for a repeated controller request, 2026-12-23
+
+Mario Kart 8 Deluxe kept requesting exactly two controllers every 50 ms
+after seat 2 left. It received one and kept presenting the same frame.
+Restoring the neutral port in the live room at 19:49:10 UTC ended that
+loop. The game showed Resume. The lobby still had only seat 1 held.
+
+Keep the worker's five-second grace and its file. On Ryubing alone the
+supervisor mirrors the file into the container's private runtime and
+forwards the game's output. Only a decrease in connected seats opens a
+three-second window. The first refusal in the recorded incident came
+26 ms after disconnection. Two consecutive matching replies below the
+exact requested count allow the supervisor to restore only the missing
+ports among those just removed. It never writes the worker's file or
+sends an input. A seat change or a new game updates the list again.
+Keeping all four connected at startup would force doubles in Mario Tennis.
+A neutral port can still count in a later menu before the seats change.
+In a private 50cc Grand Prix on Mario Kart Stadium, two input sockets
+held the seats. Closing the second during the race and later on the pause
+screen left only 1 in the worker's file. Ryubing reconnected port 2 after
+251 and 250 ms respectively from unplugging, after the worker's grace.
+The game accepted two controllers on both occasions. Player 1 accelerated,
+player 2 rejoined and accelerated, and player 1 could resume from pause
+after the second departure. Both the worker and the game exited cleanly.
+
 ### D86: A person keeps up to five numbered saves per game, `joueur-<key>-s<n>` beside the first, numbered by the lobby at launch and named in the carnet, 2026-12-08
 
 The request is D83's second half: « si on en a plusieurs, ça devrait afficher

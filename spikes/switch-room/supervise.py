@@ -7,6 +7,8 @@
 
 import json
 import os
+import re
+import select
 import signal
 import subprocess
 import sys
@@ -15,7 +17,119 @@ import time
 from pathlib import Path
 
 
-def wait_game(child, close_window, stopping, timeout=30, healthy=lambda: True):
+class Seats:
+    """Only Ryubing reads this private copy. The worker keeps owning /pads/seats.
+
+    On 2026-12-23 Mario Kart asked every 50 ms for two controllers after P2
+    left. Reconnecting that neutral port ended the loop. Never add a controller
+    on a lone request or at startup: Mario Tennis counts each one as a player.
+    """
+
+    def __init__(self, source, target, output):
+        self.source = source
+        self.target = target
+        self.output = output
+        self.real = set()
+        self.connected = set()
+        self.departed = set()
+        self.pending = b""
+        self.request = self.failed = None
+        self.until = 0
+        self.error = None
+
+    def tick(self):
+        try:
+            self.update()
+            self.error = None
+        except OSError as error:
+            # A missed read or failed rename must not tear down the game.
+            if self.error != error.errno:
+                self.error = error.errno
+                sys.stderr.write(json.dumps({"seats_errno": error.errno}) + "\n")
+
+    def update(self):
+        descriptor = os.open(self.source, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        try:
+            raw = os.read(descriptor, 16)
+        finally:
+            os.close(descriptor)
+        if not re.fullmatch(rb"[1-4]( [1-4]){0,3}\n", raw):
+            return
+        real = {int(w) for w in raw.split()}
+        if real != self.real:
+            # A seat swap (including the worker's idle seat 1) must not
+            # create another player. Two departures can span two polls.
+            departed = set()
+            if real < self.connected:
+                departed = self.connected - real
+                if time.monotonic() < self.until:
+                    departed.update(self.departed - real)
+            self.publish(real)
+            self.real = real
+            self.departed = departed
+            self.pending = b""
+            self.request = self.failed = None
+            # The first refusal came 26 ms after unplugging on 2026-12-23.
+            # Allow for Ryubing's 250 ms poll and a busy room. Later requests
+            # can belong to a new match and must not invite former players.
+            self.until = time.monotonic() + 3 if departed else 0
+        elif self.failed and self.failed[1] >= 2 and time.monotonic() < self.until:
+            missing = self.failed[0] - len(real)
+            neutral = sorted(self.departed)[:missing]
+            self.publish(real.union(neutral))
+            self.until = 0
+            event = {"neutral_seats": neutral, "seats": sorted(real), "requested": self.failed[0]}
+            self.output.write((json.dumps(event) + "\n").encode())
+            self.output.flush()
+
+    def publish(self, seats):
+        if self.connected != seats:
+            tmp = self.target.with_suffix(".tmp")
+            tmp.write_text(" ".join(map(str, sorted(seats))) + "\n")
+            tmp.replace(self.target)
+            self.connected = seats
+
+    def feed(self, chunk):
+        self.output.write(chunk)
+        if time.monotonic() >= self.until:
+            self.pending = b""
+            return
+        # Forward even binary output verbatim. Keep only a partial HID line.
+        lines = (self.pending + chunk).split(b"\n")
+        self.pending = lines.pop()[-256:]
+        for line in lines:
+            _, marker, payload = line.partition(b" ServiceHid Start: Stubbed. ControllerApplet ")
+            if not marker:
+                continue
+            if payload.startswith(b"Arg "):
+                match = re.fullmatch(rb"Arg ([2-4]) \1 [01] [01]\r?", payload)
+                self.request = int(match[1]) if match else None
+            elif payload.startswith(b"ReturnResult "):
+                count, self.request = self.request, None
+                result = re.fullmatch(rb"ReturnResult ([1-4]) 0\r?", payload)
+                if (
+                    count is None
+                    or result is None
+                    or int(result[1]) != len(self.real)
+                    or not 1 <= count - len(self.real) <= len(self.departed)
+                ):
+                    self.failed = None
+                else:
+                    previous = self.failed[1] if self.failed and self.failed[0] == count else 0
+                    self.failed = (count, previous + 1)
+
+
+def game_process(executable, env, output):
+    if executable != "/emulator/publish/Ryujinx" or not env.get("NEL3AB_SEATS_FILE"):
+        return None
+    target = Path(env["XDG_RUNTIME_DIR"]) / "ryubing-seats"
+    monitor = Seats(Path(env["NEL3AB_SEATS_FILE"]), target, output)
+    monitor.tick()
+    env["NEL3AB_SEATS_FILE"] = str(target)
+    return monitor
+
+
+def wait_game(child, close_window, stopping, timeout=30, healthy=lambda: True, monitor=None):
     """Keep abnormal exits and forced shutdowns visible to Docker and the report.
 
     Thirty seconds is a recovery ceiling for this prototype, not a measured
@@ -24,6 +138,7 @@ def wait_game(child, close_window, stopping, timeout=30, healthy=lambda: True):
     requested = None
     acknowledged = False
     forced = False
+    next_tick = 0
     while child.poll() is None:
         if not healthy():
             forced = True
@@ -39,7 +154,21 @@ def wait_game(child, close_window, stopping, timeout=30, healthy=lambda: True):
                 child.kill()
                 break
         # The event stays set during shutdown; Event.wait would then busy-loop.
-        time.sleep(0.1)
+        if monitor is None:
+            time.sleep(0.1)
+        else:
+            now = time.monotonic()
+            if now >= next_tick:
+                monitor.tick()
+                next_tick = now + 0.1
+            if not forward(child.stdout, monitor, max(0, next_tick - now)):
+                time.sleep(max(0, next_tick - time.monotonic()))
+    if monitor is not None:
+        # Only the remaining pipe contents. A descendant can inherit stdout
+        # and stay alive after an emulator crash.
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline and forward(child.stdout, monitor, 0):
+            pass
     status = child.wait()
     return {
         "exit_code": status if status >= 0 else 128 - status,
@@ -48,6 +177,17 @@ def wait_game(child, close_window, stopping, timeout=30, healthy=lambda: True):
         "forced": forced,
         "stop_seconds": None if requested is None else time.monotonic() - requested,
     }
+
+
+def forward(pipe, monitor, timeout):
+    if not select.select([pipe], [], [], timeout)[0]:
+        return False
+    chunk = os.read(pipe.fileno(), 65536)
+    if not chunk:
+        return False
+    monitor.feed(chunk)
+    monitor.output.flush()
+    return True
 
 
 def refresh_hz(environ):
@@ -114,9 +254,7 @@ def x_display(directory=Path("/tmp/.X11-unix")):  # noqa: S108
     with an empty /tmp, so a second one is a defect worth stopping for.
     """
     sockets = sorted(
-        path.name
-        for path in directory.glob("X*")
-        if path.name[1:].isdigit() and path.is_socket()
+        path.name for path in directory.glob("X*") if path.name[1:].isdigit() and path.is_socket()
     )
     if len(sockets) > 1:
         raise RuntimeError(f"several X displays in {directory}: {', '.join(sockets)}")
@@ -174,12 +312,18 @@ def main():
                 except (OSError, subprocess.TimeoutExpired, ValueError):
                     return False
 
-            with subprocess.Popen(sys.argv[1:], env=env) as child:
+            monitor = game_process(sys.argv[1], env, sys.stdout.buffer)
+            stdout = subprocess.PIPE if monitor is not None else None
+            with subprocess.Popen(sys.argv[1:], env=env, stdout=stdout) as child:
                 temporary = display_file.with_suffix(".tmp")
                 temporary.write_text(json.dumps({"display": displays[0].name, "pid": child.pid}))
                 temporary.replace(display_file)
                 report = wait_game(
-                    child, close_window, stopping, healthy=lambda: compositor.poll() is None
+                    child,
+                    close_window,
+                    stopping,
+                    healthy=lambda: compositor.poll() is None,
+                    monitor=monitor,
                 )
                 Path("/run-data/lifecycle.json").write_text(json.dumps(report, indent=2) + "\n")
                 sys.stdout.write(json.dumps({"emulator_shutdown": report}) + "\n")

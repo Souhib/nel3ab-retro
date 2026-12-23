@@ -1606,6 +1606,38 @@ export type OpenSalleResponses = {
 
 export type OpenSalleResponse = OpenSalleResponses[keyof OpenSalleResponses];
 
+export type ReadAttenteManetteData = {
+    body?: never;
+    path: {
+        /**
+         * Numero
+         */
+        numero: number;
+    };
+    query?: never;
+    url: '/api/salles/{numero}/manette-en-attente';
+};
+
+export type ReadAttenteManetteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReadAttenteManetteError = ReadAttenteManetteErrors[keyof ReadAttenteManetteErrors];
+
+export type ReadAttenteManetteResponses = {
+    /**
+     * Response Read Attente Manette
+     *
+     * Successful Response
+     */
+    200: boolean;
+};
+
+export type ReadAttenteManetteResponse = ReadAttenteManetteResponses[keyof ReadAttenteManetteResponses];
+
 export type CloseSalleData = {
     body?: never;
     path: {

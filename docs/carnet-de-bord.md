@@ -42166,6 +42166,102 @@ manettes. Le serveur avait mesuré 115,76 ms pour un silence demandé de
 120 ms. Le passage complet, lancé après la fermeture des salles de labo,
 a réussi cet essai aussi.
 
+### 23 décembre 2026 · Mario Kart attend une manette, les images continuent
+
+À 20 h 15 min 56 s, après la perte de la place 2, Ryubing a débranché la
+seconde manette. Mario Kart a demandé exactement deux manettes toutes les
+50 ms environ et n'en recevait qu'une. Trois captures de la salle sur
+plusieurs minutes montraient exactement la même image de la course, que le
+serveur expédiait encore 60 fois par seconde. La boîte noire comptait des
+images livrées et attribuait les trous d'arrivée au joueur distant. À
+20 h 19 min 59 s, Ryubing a reconnu les deux manettes et la course a repris.
+
+La boîte noire vérifie désormais trois indices avant de prévenir la salle :
+seule la place 1 est reliée au jeu, le jeu exige deux manettes à répétition,
+et deux captures espacées montrent les mêmes pixels. On attend ces trois
+indices pour laisser tranquille un menu ou une pause. La sonde a son propre
+fil et réutilise la commande de capture existante. Chaque nouvelle
+connexion de la place 2 efface immédiatement l'attente côté salon.
+
+Le même soir, le joueur 2 a essayé « Image légère » vers 20 h 25. Sur six
+fenêtres en 720p avant le changement, il a affiché de 33 à 42 images/s
+(médiane 40). Sur les quinze fenêtres suivantes en 640 × 360, la médiane
+était de 53 images/s. Le changement de scène rend la comparaison
+indicative. Un trou de 3,7 s persistait en image légère, pendant que le
+joueur 1 restait à 60 images/s. La liaison du joueur 2 avait alors un
+aller-retour TCP de 4,0 s et retransmettait des données. Vers 20 h 32, les
+deux joueurs avaient un trajet Tailscale direct ; l'état de la route au
+moment du trou reste inconnu. Cette coupure de la liaison et l'attente de
+la manette dans le jeu ont chacune leur propre manifestation.
+
+À 20 h 49 min 10 s, pendant un second blocage, on a rendu au jeu la
+manette virtuelle de la place 2, déjà au repos. Ryubing a reconnu les deux
+manettes 96 ms plus tard. La demande en boucle a cessé et l'écran montrait
+« Resume ». La place 2 restait libre au salon. Aucun bouton n'a été pressé.
+
+Le correctif laisse passer les cinq secondes habituelles pour
+revenir après une actualisation. Ensuite, le programme qui surveille Ryubing
+attend deux refus de suite dans les trois secondes du retrait. Le premier
+refus observé tombait 26 ms après le retrait. Il rebranche juste les manettes
+manquantes dans une copie privée de la liste, jusqu'au prochain changement
+de places ou de jeu. Brancher tout le monde dès le début imposait le double
+dans Mario Tennis. Une manette ainsi gardée peut encore compter dans un
+menu ultérieur. En rejouant le journal de Mario Kart avec un processus de
+test, la copie a retrouvé les deux places en 102 ms.
+
+Le même soir, on a joué à deux sur une copie de la sauvegarde partagée,
+dans une salle privée. Sur Mario Kart Stadium en 50 cm³, on a coupé la
+connexion de la deuxième manette. Après les cinq secondes de grâce, Ryubing
+a rebranché la manette au repos en 251 ms. Le premier kart a avancé et le
+deuxième joueur a pu revenir et accélérer à son tour. On a refait le test
+depuis le menu pause. Ryubing a rebranché la manette en 250 ms. La place 2
+était libre au salon et la place 1 a pu valider « Resume ». Ces temps
+viennent des messages du moteur, sans mesure du délai jusqu'à l'écran.
+
+Un autre piège est apparu côté réseau. Une ancienne connexion gardait
+environ 819 Kio à envoyer alors que la suivante fonctionnait. Le nouveau
+relevé sépare la connexion qui a le plus envoyé pendant le tour du total
+de toutes les connexions. Il indique aussi si Tailscale passait en direct
+ou par relais quand on l'a interrogé. Sur lgf, douze lectures de cet état
+local ont pris 2,0 ms en médiane et 2,9 ms au maximum le 23 décembre.
+
+La relecture de 534 mesures de la soirée entre 20 h 05 et 20 h 52
+a laissé de côté les 114 fenêtres cachées en tout ou partie. À 20 h 25
+min 32 s, le joueur 2 avait attendu 3 570 ms entre deux arrivées et
+3 690 ms entre deux images affichées. Pendant ce temps, le plus grand
+écart entre deux rafraîchissements du navigateur était de 51 ms. Les
+commandes ont elles aussi pris plusieurs secondes de retard. On ne peut
+pas reconstituer le trajet d'alors à partir des anciens relevés.
+
+La vérification du 23 décembre a aussi révélé une hypothèse fragile dans
+le test de la liaison locale. Pour 1 048 576 octets livrés, le noyau en a
+compté 1 096 192 à l'envoi. Le [compteur des octets envoyés](https://www.rfc-editor.org/rfc/rfc4898.html#section-4)
+inclut les retransmissions. Le premier essai ne gardait pas la valeur
+retransmise à l'échec. Le test vérifie désormais séparément que tous les
+octets ont reçu leur accusé de réception et que le surplus correspond
+exactement aux octets retransmis. Un exemple avec deux compteurs distincts
+de plus de 32 bits vérifie aussi où les lire.
+
+### 23 décembre 2026 · Les sept plateaux de Jamboree
+
+L'ancienne sauvegarde partagée de septembre donnait accès à Pauline et
+Ninji. On n'avait pas vérifié les plateaux. Elle restait donc invisible
+dans la liste. Avec la [partie de Sea_Proposal6197](https://www.reddit.com/r/MARIOPARTY/comments/1gdgv0e/jamboree_100_save_file/),
+la salle d'essai a montré les 22 personnages. On a choisi Pauline puis
+parcouru les sept plateaux et validé Mario's Rainbow Castle jusqu'au choix
+des adversaires. Les règles pro étaient proposées. Le jeu annonçait la
+version 2.3.0. Certaines collections et certains succès restent à finir.
+
+Après fermeture de la salle, l'import dans « Tout débloqué » a repris
+les deux fichiers vérifiés, dans chacune des deux copies du jeu. L'ancien
+emplacement a une copie de secours. Aucun compte personnel n'a changé.
+
+Plus tôt, à 21 h 10 min 45 s, une partie de Jamboree à quatre s'était
+arrêtée sur un accès mémoire à l'adresse zéro, dans `stpcpy`. Ryubing
+est sorti avec le code 134. Les quatre manettes étaient branchées.
+Le journal de ce plantage est conservé sous `plantages/` à la date
+`2026-12-23T20-05-49Z`. La cause reste à établir.
+
 ## 12. Glossaire complet
 
 **AppImage** : format qui range un programme Linux et ses bibliothèques en un

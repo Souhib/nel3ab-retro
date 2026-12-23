@@ -107,6 +107,42 @@ def lancer(argv: Sequence[str], sortie: Path, delai: float) -> int:
     return fini.returncode
 
 
+def prendre_ecran(
+    conteneur: str,
+    dossier: Path,
+    codes: dict[str, int],
+    lanceur: Lanceur = lancer,
+    delai: float = 10,
+    delai_ecran: float = 15,
+) -> None:
+    """L'image de l'affichage que la salle a écrit, et rien sans lui.
+
+    `wayland-1` était supposé jusqu'au 22 novembre 2026. Un affichage lu
+    plutôt que supposé ne capture jamais l'écran d'un autre compositeur; un
+    affichage illisible laisse la capture sans image, avec son code.
+    """
+    lu = dossier / "affichage.json"
+    codes["affichage"] = lanceur(["docker", "exec", conteneur, "cat", AFFICHAGE], lu, delai)
+    if codes["affichage"] != 0:
+        return
+    try:
+        nom = affichage(lu.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        nom = None
+    if nom is None:
+        codes["affichage"] = -1
+        return
+    codes["ecran"] = lanceur(
+        [
+            *("docker", "exec", conteneur, "sh", "-c"),
+            f"WAYLAND_DISPLAY={nom} XDG_RUNTIME_DIR=/tmp/nel3ab-runtime "
+            "nice -n 19 grim -t png -l 1 -",
+        ],
+        dossier / "ecran.png",
+        delai_ecran,
+    )
+
+
 #: Ce qu'un descripteur doit viser pour tenir la carte: ses nœuds DRM, ou ROCm.
 NOEUDS_GPU = ("/dev/dri/", "/dev/kfd")
 
@@ -334,7 +370,7 @@ class Capteur:
             and moteur.get("moteur") in CONSOLES.roles_with_a_screen()
             and moteur.get("conteneur")
         ):
-            self._ecran(str(moteur["conteneur"]), dossier, codes)
+            prendre_ecran(str(moteur["conteneur"]), dossier, codes, self._lanceur, self._secondes)
 
         (dossier / "capture.json").write_text(
             json.dumps(
@@ -386,36 +422,6 @@ class Capteur:
         (dossier / "noyau.log").write_text(gardees, encoding="utf-8")
         brut.unlink(missing_ok=True)
         return code
-
-    def _ecran(self, conteneur: str, dossier: Path, codes: dict[str, int]) -> None:
-        """L'image de l'affichage que la salle a écrit, et rien sans lui.
-
-        `wayland-1` était supposé jusqu'au 22 novembre 2026. Un affichage lu
-        plutôt que supposé ne capture jamais l'écran d'un autre compositeur; un
-        affichage illisible laisse la capture sans image, avec son code.
-        """
-        lu = dossier / "affichage.json"
-        codes["affichage"] = self._lanceur(
-            ["docker", "exec", conteneur, "cat", AFFICHAGE], lu, self._secondes
-        )
-        if codes["affichage"] != 0:
-            return
-        try:
-            nom = affichage(lu.read_text(encoding="utf-8", errors="replace"))
-        except OSError:
-            nom = None
-        if nom is None:
-            codes["affichage"] = -1
-            return
-        codes["ecran"] = self._lanceur(
-            [
-                *("docker", "exec", conteneur, "sh", "-c"),
-                f"WAYLAND_DISPLAY={nom} XDG_RUNTIME_DIR=/tmp/nel3ab-runtime "
-                "nice -n 19 grim -t png -l 1 -",
-            ],
-            dossier / "ecran.png",
-            15,
-        )
 
     def _pages(self, dossier: Path, quand: datetime) -> None:
         if self._journal_salon is None:

@@ -407,7 +407,17 @@ plusieurs n'a été jouée. Aucune sauvegarde complète vérifiable : l'index
 NX_Saves ne contient pas ce jeu. Souhib a fourni un export Checkpoint du
 23 octobre 2024 (`bqSaveData`, `bqSaveData2`) : avec lui, le choix des
 personnages en propose 22, Pauline et Ninji compris, et la place propose la
-montgolfière. Il est importé dans `debloquee`. Ce n'est pas un 100 % vérifié.
+montgolfière. Cet import de septembre a été conservé à part le 23 décembre.
+
+Depuis le 23 décembre 2026, « Tout débloqué » propose la
+[sauvegarde de Sea_Proposal6197](https://www.reddit.com/r/MARIOPARTY/comments/1gdgv0e/jamboree_100_save_file/)
+([les deux fichiers de progression](https://drive.google.com/drive/folders/1eoXZ8tPLEDbFJVN53ourR_s2SEPW2uTW)).
+En salle privée sur la version 2.3.0, les 22 personnages étaient présents,
+Pauline et Ninji compris. Après la montgolfière, choisir Mario Party puis
+les règles classiques. Les sept plateaux sont accessibles, y compris
+Western Land, Mario's Rainbow Castle et King Bowser's Keep. L'auteur
+annonce le rang 50 et l'histoire terminée. Les collections et les succès
+sont partiels. L'import exclut les photos.
 
 ## Super Smash Bros. Ultimate
 

@@ -716,3 +716,15 @@ def test_l_habitude_de_la_liaison_vient_de_toute_la_journee() -> None:
     journee = [_releve(t, liaisons=[_liaison(2, 25.0)]) for t in range(0, 100, 2)] + plage
     (dit,) = c.constats_de_liaison(moment, plage, journee)
     assert "(d'habitude 25)" in dit
+
+
+def test_un_ancien_trou_ne_se_repete_pas_et_un_ecran_bloque_ne_condamne_pas_la_liaison() -> None:
+    ancienne = _mesure(110, "aaa", 1500)
+    ancienne["vu"]["écarts"] = {"pire": 25}
+    assert c.moments_des_pages([ancienne], 1, []) == []
+    locale = _mesure(115, "bbb", 25)
+    locale["vu"].update(arrêt=610, écranMax=630, écarts={"pire": 25})
+    moments = c.moments_des_pages([locale], 1, [])
+    assert len(moments) == 1
+    assert moments[0].pire_ms == 610
+    assert "liaison" not in str(moments[0].constats)
